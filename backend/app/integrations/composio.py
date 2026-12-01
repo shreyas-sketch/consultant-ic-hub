@@ -1,0 +1,104 @@
+"""Composio (composio.dev): OAuth and tool calls for accounts we don't run our own developer app for.
+
+Used for LinkedIn when VENDOR_LINKEDIN=composio: Composio holds the LinkedIn sign-in (its managed app),
+we keep only the connected-account id. Plain REST over httpx (API v3.1), no SDK.
+
+Docs read 2026-12-02: sessions + Connect Link for sign-in, GET connected_accounts/{id} for status,
+POST tools/execute/{slug} to run a tool. Where the docs were vague (field names in tool output),
+the readers below look in several places and fail loudly rather than guess.
+"""
+import logging
+
+import httpx
+
+from app.core import settings
+from app.core.util import AppError
+
+log = logging.getLogger("app.composio")
+BASE = "https://backend.composio.dev/api/v3.1"
+
+
+def configured() -> bool:
+    return bool(settings.COMPOSIO_API_KEY)
+
+
+async def _call(method, path, body=None):
+    if not configured():
+        raise AppError("not_configured", "Composio isn't set up yet (COMPOSIO_API_KEY is missing).", 503)
+    try:
+        async with httpx.AsyncClient(base_url=BASE, timeout=30) as c:
+            r = await c.request(method, path, json=body, headers={"x-api-key": settings.COMPOSIO_API_KEY})
+    except httpx.HTTPError:
+        raise AppError("vendor_failed", "Composio couldn't be reached. Please try again.", 502)
+    try:
+        data = r.json()
+    except ValueError:
+        data = {}
+    if r.status_code >= 300:
+        err = (data.get("error") or {}) if isinstance(data, dict) else {}
+        log.warning("composio refused", extra={"path": path.split("?")[0], "status": r.status_code,
+                                               "reply": (err.get("message") if isinstance(err, dict) else str(err)) or r.text[:200]})
+        if r.status_code in (401, 403) and path.startswith("/tools/"):
+            raise AppError("reconnect", "Your LinkedIn connection needs to be renewed. Reconnect it in Settings.", 401)
+        raise AppError("vendor_failed", "Composio didn't accept the request.", 502)
+    return data
+
+
+def user_key(ws_id, user_id):
+    """Composio's user id for one consultant in one practice."""
+    return f"{ws_id}:{user_id}"
+
+
+async def start_link(user_id: str, toolkit: str, callback_url: str):
+    """A sign-in link for the toolkit. Returns (redirect_url, connected_account_id)."""
+    s = await _call("POST", "/tool_router/session", {"user_id": user_id})
+    sid = s.get("session_id") or s.get("id")
+    if not sid:
+        raise AppError("vendor_failed", "Composio didn't start a session.", 502)
+    body = {"toolkit": toolkit, "callback_url": callback_url}
+    if toolkit == "linkedin" and settings.COMPOSIO_LINKEDIN_AUTH_CONFIG:
+        body["auth_config_id"] = settings.COMPOSIO_LINKEDIN_AUTH_CONFIG
+    link = await _call("POST", f"/tool_router/session/{sid}/link", body)
+    url = link.get("redirect_url") or link.get("redirectUrl")
+    if not url:
+        raise AppError("vendor_failed", "Composio didn't return a sign-in link.", 502)
+    return url, link.get("connected_account_id") or link.get("connectedAccountId")
+
+
+async def account(account_id: str):
+    """(status, owner user id) of a connected account, as Composio records it."""
+    a = await _call("GET", f"/connected_accounts/{account_id}")
+    owner = a.get("user_id") or (a.get("connection") or {}).get("user_id") or find_value(a, ("user_id", "userId", "entity_id"))
+    return str(a.get("status") or "").upper(), owner
+
+
+async def execute(slug: str, user_id: str, account_id: str, arguments: dict) -> dict:
+    r = await _call("POST", f"/tools/execute/{slug}", {"user_id": user_id, "connected_account_id": account_id, "arguments": arguments})
+    if not r.get("successful", r.get("result_type") == "completed"):
+        err = str(r.get("error") or "")
+        log.warning("composio tool failed", extra={"slug": slug, "reply": err[:300]})
+        if any(w in err.lower() for w in ("401", "unauthorized", "expired", "revoked", "invalid_token", "reauth")):
+            raise AppError("reconnect", "Your LinkedIn connection needs to be renewed. Reconnect it in Settings.", 401)
+        raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
+    return r.get("data") or {}
+
+
+def find_value(obj, keys, depth=0):
+    """First non-empty value for any of `keys`, searching nested dicts/lists (tool output shapes vary)."""
+    if depth > 5:
+        return None
+    if isinstance(obj, dict):
+        for k in keys:
+            v = obj.get(k)
+            if isinstance(v, (str, int)) and str(v).strip():
+                return str(v).strip()
+        for v in obj.values():
+            hit = find_value(v, keys, depth + 1)
+            if hit:
+                return hit
+    elif isinstance(obj, list):
+        for v in obj:
+            hit = find_value(v, keys, depth + 1)
+            if hit:
+                return hit
+    return None

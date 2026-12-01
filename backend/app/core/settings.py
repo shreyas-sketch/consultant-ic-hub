@@ -130,6 +130,10 @@ LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "")
 LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "")
 # Pin LinkedIn's API version (YYYYMM). Empty: a recent month, stepping back if LinkedIn says it isn't active.
 LINKEDIN_VERSION = os.getenv("LINKEDIN_VERSION", "").strip()
+# Composio (VENDOR_LINKEDIN=composio): Composio holds the LinkedIn sign-in. The auth config is optional
+# (empty = Composio's managed LinkedIn app; set ac_... to use your own LinkedIn app inside Composio).
+COMPOSIO_API_KEY = os.getenv("COMPOSIO_API_KEY", "").strip()
+COMPOSIO_LINKEDIN_AUTH_CONFIG = os.getenv("COMPOSIO_LINKEDIN_AUTH_CONFIG", "").strip()
 MEETBOT_API_URL = os.getenv("MEETBOT_API_URL", "")
 MEETBOT_API_KEY = os.getenv("MEETBOT_API_KEY", "")
 
@@ -189,8 +193,11 @@ def problems() -> list:
     if not HOOK_SECRET and any(vendor_mode(v) == "live" for v in ("whatsapp", "email", "gmail", "outlook", "meetbot")):
         out.append("HOOK_SECRET must be set when WhatsApp, email or the notetaker is live (it protects /api/hooks/*).")
     for v in VENDORS:
-        if vendor_mode(v) not in ("live", "fake", "off"):
-            out.append(f"VENDOR_{v.upper()} must be live, fake or off.")
+        allowed = ("live", "fake", "off", "composio") if v == "linkedin" else ("live", "fake", "off")
+        if vendor_mode(v) not in allowed:
+            out.append(f"VENDOR_{v.upper()} must be {', '.join(allowed[:-1])} or {allowed[-1]}.")
+    if vendor_mode("linkedin") == "composio" and not COMPOSIO_API_KEY:
+        out.append("VENDOR_LINKEDIN=composio needs COMPOSIO_API_KEY (Composio dashboard → Settings → API keys).")
     return out
 
 

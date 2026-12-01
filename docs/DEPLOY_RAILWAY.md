@@ -99,6 +99,8 @@ Then switch on each outside service as its keys arrive. Set each pair on both we
 | Google (Gmail, Calendar, Meet) | `VENDOR_GMAIL`, `VENDOR_GCAL`, `VENDOR_MEET` = `live`; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
 | Outlook | `VENDOR_OUTLOOK`, `VENDOR_OUTLOOK_CAL` = `live`; `MS_CLIENT_ID`, `MS_CLIENT_SECRET` |
 | Zoom | `VENDOR_ZOOM=live`; `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` |
+| LinkedIn posting, own app | `VENDOR_LINKEDIN=live`; `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` (products: Share on LinkedIn, Sign In with OpenID Connect); optional `LINKEDIN_VERSION` (YYYYMM) |
+| LinkedIn posting, via Composio | `VENDOR_LINKEDIN=composio`; `COMPOSIO_API_KEY`; optional `COMPOSIO_LINKEDIN_AUTH_CONFIG` (`ac_...`, your own LinkedIn app inside Composio; empty uses Composio's managed app). Deploy the code before setting these: older code refuses to boot with `composio` |
 | Notetaker | `VENDOR_MEETBOT=live`; `MEETBOT_API_URL`, `MEETBOT_API_KEY` |
 | Errors | `SENTRY_DSN` |
 

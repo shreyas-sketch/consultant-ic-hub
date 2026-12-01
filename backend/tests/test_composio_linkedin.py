@@ -1,0 +1,145 @@
+"""LinkedIn through Composio (VENDOR_LINKEDIN=composio), against a simulated Composio v3.1 REST API:
+connect (session -> Connect Link -> callback), post (GET_MY_INFO -> CREATE_LINKED_IN_POST), and the bad days."""
+import json
+
+import httpx
+import pytest
+
+from conftest import act
+from app.core import settings
+from app.db import get_db
+from app.integrations import composio, vendors
+from test_core_loop import setup_owner
+
+
+class FakeComposio:
+    def __init__(self):
+        self.calls, self.status, self.owner = [], "ACTIVE", None
+        self.post_ok, self.me, self.down = True, {"sub": "AbC123", "name": "Priya Mehta"}, False
+
+    def __call__(self, req: httpx.Request):
+        self.calls.append(req)
+        if self.down:
+            raise httpx.ConnectError("down", request=req)
+        assert req.headers.get("x-api-key") == "test-key"
+        p, body = req.url.path, json.loads(req.content or b"{}")
+        if p.endswith("/tool_router/session"):
+            self.user = body["user_id"]
+            return httpx.Response(200, json={"session_id": "sess_1"})
+        if p.endswith("/tool_router/session/sess_1/link"):
+            assert body["toolkit"] == "linkedin" and "state=" in body["callback_url"]
+            return httpx.Response(200, json={"redirect_url": "https://connect.composio.dev/link/xyz", "connected_account_id": "ca_1"})
+        if "/connected_accounts/" in p:
+            return httpx.Response(200, json={"id": "ca_1", "status": self.status, "user_id": self.owner or self.user})
+        if p.endswith("/tools/execute/LINKEDIN_GET_MY_INFO"):
+            return httpx.Response(200, json={"successful": True, "data": self.me, "error": None})
+        if p.endswith("/tools/execute/LINKEDIN_CREATE_LINKED_IN_POST"):
+            self.post_body = body
+            if not self.post_ok:
+                return httpx.Response(200, json={"successful": False, "data": {}, "error": "401 Unauthorized: token expired"})
+            return httpx.Response(200, json={"successful": True, "data": {"x-restli-id": "urn:li:share:9001"}, "error": None})
+        return httpx.Response(404, json={"error": {"message": "nope"}})
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    f = FakeComposio()
+    real = httpx.AsyncClient
+
+    def client(*a, **kw):
+        if str(kw.get("base_url", "")).startswith(composio.BASE):
+            kw["transport"] = httpx.MockTransport(f)
+        return real(*a, **kw)
+    monkeypatch.setattr(composio.httpx, "AsyncClient", client)
+    monkeypatch.setattr(settings, "COMPOSIO_API_KEY", "test-key")
+    monkeypatch.setattr(vendors, "mode", lambda name: "composio" if name == "linkedin" else "fake")
+    return f
+
+
+async def connect(c, fake):
+    r = await c.get("/api/connect/linkedin/start")
+    assert r.status_code == 200 and r.json()["url"] == "https://connect.composio.dev/link/xyz", r.text
+    st = await get_db().oauth_states.find_one({"provider": "linkedin"})
+    return st["_id"]
+
+
+async def test_connect_then_post_through_composio(fake):
+    c, ws = await setup_owner()
+    state = await connect(c, fake)
+    r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
+    assert r.headers["location"] == "/settings?connected=linkedin"
+    conns = await act(c, "connections.list")
+    li = next(x for x in conns if x["provider"] == "linkedin")
+    assert li["account"] == "Priya Mehta"
+    conn = await get_db().connections.find_one({"provider": "linkedin"})
+    out = await vendors.linkedin_post(ws["id"], conn, "Pricing (part 2) #consulting")
+    assert out == {"status": "posted", "post_id": "urn:li:share:9001", "url": "https://www.linkedin.com/feed/update/urn:li:share:9001/"}
+    args = fake.post_body["arguments"]
+    assert args["author"] == "urn:li:person:AbC123" and args["commentary"] == "Pricing \\(part 2\\) \\#consulting"
+    assert fake.post_body["connected_account_id"] == "ca_1" and fake.post_body["user_id"] == conn["composio_user"]
+
+
+async def test_callback_is_single_use_and_checks_the_account(fake):
+    c, ws = await setup_owner()
+    state = await connect(c, fake)
+    r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_OTHER", follow_redirects=False)
+    assert r.headers["location"] == "/settings?connect=failed"
+    r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
+    assert r.headers["location"] == "/settings?connect=failed"         # the state was used up
+    assert not await get_db().connections.find_one({"provider": "linkedin"})
+
+
+@pytest.mark.parametrize("problem", ["failed_status", "not_active", "someone_elses"])
+async def test_callback_refuses_bad_connections(fake, problem):
+    c, ws = await setup_owner()
+    state = await connect(c, fake)
+    status = "failed" if problem == "failed_status" else "success"
+    fake.status = "INITIATED" if problem == "not_active" else "ACTIVE"
+    fake.owner = "another-practice:user" if problem == "someone_elses" else None
+    r = await c.get(f"/api/connect/linkedin/callback?state={state}&status={status}&connected_account_id=ca_1", follow_redirects=False)
+    assert r.headers["location"] == "/settings?connect=failed"
+    assert not await get_db().connections.find_one({"provider": "linkedin"})
+
+
+async def test_expired_linkedin_asks_to_reconnect_and_content_falls_back(fake):
+    c, ws = await setup_owner()
+    state = await connect(c, fake)
+    await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1")
+    fake.post_ok = False
+    conn = await get_db().connections.find_one({"provider": "linkedin"})
+    with pytest.raises(vendors.AppError) as e:
+        await vendors.linkedin_post(ws["id"], conn, "hi")
+    assert e.value.code == "reconnect"
+
+
+async def test_missing_person_id_fails_loudly_not_a_bad_post(fake):
+    c, ws = await setup_owner()
+    state = await connect(c, fake)
+    await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1")
+    fake.me = {"headline": "Advisor"}
+    conn = await get_db().connections.find_one({"provider": "linkedin"})
+    with pytest.raises(vendors.AppError):
+        await vendors.linkedin_post(ws["id"], conn, "hi")
+    assert not hasattr(fake, "post_body")
+
+
+async def test_old_direct_connection_must_reconnect_after_switching(fake):
+    with pytest.raises(vendors.AppError) as e:
+        await vendors.linkedin_post("ws", {"_id": "x", "provider": "linkedin", "tokens": "..."}, "hi")
+    assert e.value.code == "reconnect"
+
+
+async def test_composio_down_is_a_clean_error(fake):
+    c, ws = await setup_owner()
+    fake.down = True
+    r = await c.get("/api/connect/linkedin/start")
+    assert r.status_code == 502 and "Composio" in r.json()["error"]["message"]
+
+
+def test_production_config_needs_the_key(monkeypatch):
+    monkeypatch.setattr(settings, "QA_MODE", False)
+    monkeypatch.setattr(settings, "vendor_mode", lambda n: "composio" if n == "linkedin" else "fake")
+    monkeypatch.setattr(settings, "COMPOSIO_API_KEY", "")
+    out = settings.problems()
+    assert any("needs COMPOSIO_API_KEY" in x for x in out)
+    assert not any("VENDOR_LINKEDIN must be" in x for x in out)      # composio is a valid LinkedIn mode

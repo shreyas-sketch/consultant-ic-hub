@@ -289,6 +289,8 @@ async def linkedin_post(ws_id, conn, text):
     if m == "fake":
         d = await _log("linkedin", ws_id, text=text[:3000])
         return {"status": "posted", "post_id": d["_id"], "url": f"https://www.linkedin.com/feed/update/urn:li:share:{d['_id']}/"}
+    if m == "composio" or conn.get("via") == "composio":
+        return await _linkedin_post_composio(conn, text)
     tok = await access_token(conn)
     failed = AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
     try:
@@ -318,6 +320,26 @@ async def linkedin_post(ws_id, conn, text):
         raise failed
     pid = r.headers.get("x-restli-id") or r.headers.get("x-linkedin-id") or ""
     return {"status": "posted", "post_id": pid, "url": f"https://www.linkedin.com/feed/update/{pid}/" if pid else None}
+
+
+async def _linkedin_post_composio(conn, text):
+    """Same promise as the direct path (never reports a post LinkedIn didn't accept), through Composio's tools."""
+    from app.integrations import composio
+    if conn.get("via") != "composio" or not conn.get("composio_account_id"):
+        raise _reconnect("linkedin")      # a direct-LinkedIn connection from before the switch: connect again
+    uid, aid = conn["composio_user"], conn["composio_account_id"]
+    me = await composio.execute("LINKEDIN_GET_MY_INFO", uid, aid, {})
+    pid = composio.find_value(me, ("sub", "person_id", "personId", "id", "author_id"))
+    if pid and pid.startswith("urn:li:person:"):
+        pid = pid.split(":")[-1]
+    if not pid:
+        log.warning("composio linkedin: no person id in GET_MY_INFO", extra={"keys": list(me)[:20] if isinstance(me, dict) else type(me).__name__})
+        raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
+    body = {"author": f"urn:li:person:{pid}", "commentary": little_text(text)[:3000], "visibility": "PUBLIC", "lifecycleState": "PUBLISHED"}
+    out = await composio.execute("LINKEDIN_CREATE_LINKED_IN_POST", uid, aid, body)
+    post = composio.find_value(out, ("x-restli-id", "x_restli_id", "post_id", "postId", "urn", "id", "share_urn"))
+    url = f"https://www.linkedin.com/feed/update/{post}/" if post and post.startswith("urn:li:") else None
+    return {"status": "posted", "post_id": post or "", "url": url}
 
 
 _LITTLE_RESERVED = set("\\|{}@[]()<>#*_~")
