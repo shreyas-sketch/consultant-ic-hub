@@ -269,6 +269,10 @@ async def invoices_create(ctx, p: InvoiceIn):
     if p.template_id:
         t = await ctx.data.templates.get(p.template_id)
         lines = lines or (t or {}).get("body", {}).get("lines", [])
+    if not all(isinstance(l, dict) for l in lines):
+        raise AppError("invalid", "Each line needs a name, a quantity and a price.", 400)
+    validate_lines(lines)
+    validate_schedule(p.schedule)
     inv = await new_invoice(ctx, pr, lines, p.schedule, p.title)
     await log(ctx, pr["_id"], "invoice", f"Draft invoice created ({inr(inv['totals']['total'])})", ref=inv["_id"])
     return await view(ctx, inv)
@@ -315,6 +319,35 @@ def validate_lines(lines):
         raise AppError("invalid", "The invoice total can't be below zero.", 400)
 
 
+def validate_schedule(schedule):
+    """Every payment is a positive part of the invoice: percentages each above 0 and adding up to exactly 100,
+    fixed amounts above zero. A plan the client can't pay (a negative line) would leave the invoice unpaid forever."""
+    if schedule is None:
+        return
+    if not isinstance(schedule, list) or not schedule:
+        raise AppError("invalid", "Add at least one payment to the plan.", 400)
+    if len(schedule) > 60:
+        raise AppError("invalid", "A payment plan can have at most 60 payments.", 400)
+    pct_total = 0
+    for s in schedule:
+        if not isinstance(s, dict):
+            raise AppError("invalid", "Each payment in the plan needs a label and a share.", 400)
+        if s.get("amount_paise_fixed"):   # same rule as compute(): 0/None means "use the percentage"
+            v = s["amount_paise_fixed"]
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                raise AppError("invalid", f"\"{s.get('label') or 'A payment'}\" needs an amount above zero.", 400)
+            continue
+        try:
+            pct = int(s.get("pct", 0))
+        except (TypeError, ValueError):
+            raise AppError("invalid", "Each payment's share must be a whole percentage.", 400)
+        if not 0 < pct <= 100:
+            raise AppError("invalid", f"\"{s.get('label') or 'A payment'}\" must be between 1% and 100% of the invoice.", 400)
+        pct_total += pct
+    if any(not s.get("amount_paise_fixed") for s in schedule) and pct_total != 100:
+        raise AppError("invalid", f"The percentages add up to {pct_total}%. They need to add up to 100%.", 400)
+
+
 @action("invoices.update", "internal", InvoiceUpdate, roles=STAFF, desc="Edit a draft or unpaid invoice. Paid lines are locked.")
 async def invoices_update(ctx, p: InvoiceUpdate):
     inv = await get_inv(ctx, p.id, act=True)
@@ -330,15 +363,13 @@ async def invoices_update(ctx, p: InvoiceUpdate):
             from app.domain.billing.timebill import on_lines_changed
             await on_lines_changed(ctx, inv, ch["lines"])
     if "schedule" in ch:
+        validate_schedule(ch["schedule"])
         paid_ids = {s["id"] for s in inv["schedule"] if s["status"] == "paid"}
         new_ids = {s.get("id") for s in ch["schedule"]}
         if not paid_ids <= new_ids:
             raise AppError("locked", "Paid schedule items can't be removed.", 409)
         old = {s["id"]: s for s in inv["schedule"]}
         ch["schedule"] = [dict(old.get(s.get("id"), {}), **s) if s.get("id") in old else s for s in ch["schedule"]]
-        pct = sum(int(s.get("pct", 0)) for s in ch["schedule"] if not s.get("amount_paise_fixed"))
-        if any(not s.get("amount_paise_fixed") for s in ch["schedule"]) and pct != 100:
-            raise AppError("invalid", f"The percentages add up to {pct}%. They need to add up to 100%.", 400)
     if "discount" in ch and ch["discount"].get("kind") == "pct_bp" and not 0 <= ch["discount"].get("value", 0) <= 10000:
         raise AppError("invalid", "A discount must be between 0% and 100%.", 400)
     inv.update(ch)
@@ -463,7 +494,10 @@ class RemindIn(P):
 async def invoices_remind(ctx, p: RemindIn):
     from app.domain.engagement.inbox import contact_for, send_message
     from app.domain.documents.merge import build, client_base
+    from app.core import settings
     inv = await get_inv(ctx, p.id, act=True)
+    if inv["status"] in ("draft", "void", "paid"):
+        raise AppError("nothing_due", "Nothing is due on this invoice.", 400)
     pr = await ctx.data.projects.get(inv["project_id"])
     c = await contact_for(ctx, pr, inv.get("contact_id"))
     ws = await ctx.ws()
@@ -472,6 +506,14 @@ async def invoices_remind(ctx, p: RemindIn):
     if not items:
         raise AppError("nothing_due", "Nothing is due on this invoice.", 400)
     s = items[0]
+    # One manual reminder per payment per cooldown, claimed atomically in the database: double clicks, a second
+    # tab, "Remind all" right after "Remind", or several web servers can't send the client the same reminder twice.
+    hrs = settings.MANUAL_REMIND_COOLDOWN_HOURS
+    fld = f"manual_reminded_at.{s['id']}"
+    got = await ctx.data.invoices.update(
+        {"_id": inv["_id"], "$or": [{fld: None}, {fld: {"$lt": now() - timedelta(hours=hrs)}}]}, {fld: now()}, raw=REV_BUMP)
+    if not got.modified_count:
+        raise AppError("too_soon", f"A reminder for this payment already went out in the last {hrs} hours.", 429)
     left = s["amount_paise"] + s.get("late_fee_paise", 0) - s.get("paid_paise", 0)
     vals = await build(ctx, pr, c)
     when = fmt_date(s["due_date"]) if s.get("due_date") else "now"
@@ -601,9 +643,20 @@ class VoidIn(P):
         desc="Cancel an unpaid invoice. Its time goes back to unbilled (or is marked non-billable).")
 async def invoices_void(ctx, p: VoidIn):
     inv = await get_inv(ctx, p.id, act=True)
+    if inv["status"] == "void":
+        return {"ok": True, "already_void": True, "time_released": 0}
     if has_payments(inv):
         raise AppError("locked", "An invoice with payments can't be voided. Use a credit note.", 409)
-    await ctx.data.invoices.update({"_id": inv["_id"]}, {"status": "void"}, raw=REV_BUMP)
+    if any(s["status"] == "processing" for s in inv["schedule"]):
+        raise AppError("locked", "Your client says they've paid this invoice. Confirm or reject their payment first, then void it.", 409)
+    # One atomic step: void only if, at this moment, nothing is paid and no claim is waiting (a claim or payment
+    # landing between the read above and this write makes it refuse instead of voiding a paid invoice).
+    got = await ctx.data.invoices.update(
+        {"_id": inv["_id"], "status": {"$nin": ["paid", "partially_paid", "void"]},
+         "schedule": {"$not": {"$elemMatch": {"$or": [{"status": {"$in": ["paid", "processing"]}}, {"paid_paise": {"$gt": 0}}]}}}},
+        {"status": "void"}, raw=REV_BUMP)
+    if not got.modified_count:
+        raise AppError("changed", "This invoice just changed (a payment or claim came in). Please check it again.", 409)
     from app.domain.billing.timebill import release_invoice_time
     n = await release_invoice_time(ctx, inv, p.time_to)
     return {"ok": True, "time_released": n}
@@ -664,6 +717,9 @@ class ConfirmIn(P):
 
 
 async def confirm_payment(ctx, inv, item_id, received=None, tds=0, method="upi", reference=""):
+    if inv["status"] in ("void", "draft"):
+        raise AppError("locked", "This invoice was cancelled (void)." if inv["status"] == "void"
+                       else "Send this invoice before recording a payment on it.", 409)
     s = next((x for x in inv["schedule"] if x["id"] == item_id), None)
     if not s:
         raise not_found("That payment")
@@ -686,6 +742,8 @@ async def confirm_payment(ctx, inv, item_id, received=None, tds=0, method="upi",
     seen = {}
 
     def mark_paid(fresh):
+        if fresh["status"] == "void":
+            raise AppError("locked", "This invoice was cancelled (void) a moment ago.", 409)
         seen["first_ever"] = not any(x["status"] == "paid" for x in fresh["schedule"])
         for x in fresh["schedule"]:
             if x["id"] == item_id and x["status"] != "paid":
@@ -694,7 +752,13 @@ async def confirm_payment(ctx, inv, item_id, received=None, tds=0, method="upi",
         seen["all_paid"] = all(x["status"] == "paid" for x in fresh["schedule"])
         fresh["status"] = "paid" if seen["all_paid"] else "partially_paid"
 
-    await mutate_invoice(ctx, inv["_id"], mark_paid)
+    try:
+        await mutate_invoice(ctx, inv["_id"], mark_paid)
+    except AppError:
+        # Voided between our check and the write: take back the payment rows written above, so money and invoice agree.
+        await ctx.data.ledger.hard_delete({"key": {"$in": [f"pay:{pay_id}", f"tds:{pay_id}"]}})
+        await ctx.data.payments.hard_delete({"_id": pay_id})
+        raise
     first_ever, all_paid = seen["first_ever"], seen["all_paid"]
     if s.get("claim_id"):
         await ctx.data.payment_claims.update({"_id": s["claim_id"]}, {"status": "confirmed"})

@@ -13,13 +13,21 @@ from app.db import get_db
 
 
 def client_ip(request: Request) -> str:
-    """Best-effort client IP behind Railway's edge proxy (X-Real-IP), then X-Forwarded-For."""
-    real = request.headers.get("x-real-ip")
-    if real:
-        return real.strip()
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
+    """Client IP for rate limits and records.
+
+    Behind Railway's edge the proxy sets X-Real-IP. PROXY_IP_HEADER names the header to trust ("" trusts none,
+    for a deployment with no proxy in front, where any such header comes from the caller and can be forged).
+    X-Forwarded-For is read from the right: the last entry is the one our proxy added; the left ones are the caller's.
+    Rate limits must never rest on the IP alone (see forms.submit's per-form cap)."""
+    from app.core import settings
+    hdr = settings.PROXY_IP_HEADER
+    if hdr:
+        real = request.headers.get(hdr)
+        if real:
+            return real.strip()[:64]
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd:
+            return fwd.split(",")[-1].strip()[:64]
     return request.client.host if request.client else "?"
 
 

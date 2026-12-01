@@ -137,6 +137,7 @@ def specs():
         Ix("uploads", [WS, "project_id"]),
         Ix("lead_forms", [WS, "slug"]),
         Ix("form_events", [WS, "kind", "ip", "at"]),
+        Ix("form_events", [WS, "form_id", "kind", "at"]),          # per-form submit cap
 
         # ---- scheduling ----
         Ix("sessions", ["status", "start"]),                       # reminders job

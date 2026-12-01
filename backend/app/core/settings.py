@@ -149,6 +149,12 @@ SENTRY_DSN = os.getenv("SENTRY_DSN", "")
 # whenever WhatsApp, email or the notetaker is live.
 HOOK_SECRET = os.getenv("HOOK_SECRET", "")
 
+# Header our edge proxy puts the client IP in (Railway: X-Real-IP). Empty = no proxy: use the connection address.
+PROXY_IP_HEADER = os.getenv("PROXY_IP_HEADER", "x-real-ip").strip().lower()
+# Lead form backstop that doesn't depend on the IP (which a proxy may let callers forge): submits per form per hour.
+FORM_SUBMITS_PER_FORM_PER_HOUR = _i("FORM_SUBMITS_PER_FORM_PER_HOUR", 200)
+# A client gets at most one manual payment reminder per invoice in this many hours (Remind / Remind all).
+MANUAL_REMIND_COOLDOWN_HOURS = _i("MANUAL_REMIND_COOLDOWN_HOURS", 12)
 OTP_PER_IP_PER_HOUR = _i("OTP_PER_IP_PER_HOUR", 30 if not QA_MODE else 1000)
 
 # Tests only: Client ID Metadata Documents served without the network (QA mode, *.test hosts).
