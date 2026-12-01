@@ -269,7 +269,7 @@ async def expenses_delete(ctx, p):
 
 
 class StatementIn(P):
-    rows: list   # parsed CSV/Excel rows from the screen
+    rows: list[dict]   # parsed CSV/Excel rows from the screen
     default_category: str = "Bank"
 
 

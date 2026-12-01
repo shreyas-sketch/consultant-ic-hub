@@ -5,6 +5,8 @@ import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, date, dt, fromDateInput, hm, inr, istDateInput, plural, titleCase } from "@/shared/lib/format";
 import { BudgetBar, ClientTaskSheet, LogTimeSheet, TimeInvoiceSheet } from "@/app/widgets/billing";
 import { useWs } from "@/app/layout/AppShell";
+import { who as whoOf } from "@/app/lib/office";
+import { DeliveryTab, JourneyPanel, LevelPicker, PlanTab, ResearchTab, ResultsTab, UpdatesTab } from "@/app/features/projects/Journey";
 import {
   AgentChip, Button, Card, Chip, Empty, ErrorCard, Field, Input, Kicker, MoneyInput, Segmented, Select, Sheet, SkeletonList, Tabs, Textarea, Toggle, cx, toast,
 } from "@/app/ui";
@@ -47,7 +49,8 @@ export default function Project() {
             {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           {p.value_paise !== null && p.value_paise > 0 && <span className="tnum font-bold text-gold">{inr(p.value_paise)}</span>}
-          <div className="ml-auto flex gap-2">
+          <div className="flex w-full flex-wrap gap-2 md:ml-auto md:w-auto">
+            <LevelPicker p={p} onChange={reload} />
             <Button size="sm" variant="ai" icon={Bot} onClick={async () => { try { const r = await act("agents.run", { agent: "proposal", project_id: id }); toast(r.summary, "ai"); reload(); } catch (e) { toast(e.message, "error"); } }}>Draft proposal</Button>
             {!p.archived ? <Button size="sm" variant="quiet" icon={Archive} onClick={() => setArchiveOpen(true)}>Archive</Button> :
               <Button size="sm" variant="quiet" onClick={async () => { await act("projects.unarchive", { id }); reload(); }}>Unarchive</Button>}
@@ -55,13 +58,21 @@ export default function Project() {
         </div>
       </div>
 
+      <JourneyPanel p={p} />
       <div className="lg:grid lg:grid-cols-[1fr_320px] lg:gap-6">
         <div className="min-w-0">
           <Tabs value={tab} onChange={(t) => setSp({ tab: t })} tabs={[
-            { value: "activity", label: "Activity" }, { value: "files", label: "Files", count: p.files.length },
+            { value: "activity", label: "Activity" }, { value: "plan", label: "Plan" }, { value: "delivery", label: "Delivery" },
+            { value: "updates", label: "Updates" }, { value: "research", label: "Next problems" }, { value: "results", label: "Results" },
+            { value: "files", label: "Files", count: p.files.length },
             { value: "tasks", label: "Tasks", count: openTasks.length }, { value: "time", label: "Time" }, { value: "budget", label: "Budget" },
             { value: "payments", label: "Payments", count: p.invoices.length },
             { value: "notes", label: "Notes", count: p.notes.length }, { value: "details", label: "Details" }]} />
+          {tab === "plan" && <PlanTab p={p} />}
+          {tab === "delivery" && <DeliveryTab p={p} />}
+          {tab === "updates" && <UpdatesTab p={p} />}
+          {tab === "research" && <ResearchTab p={p} />}
+          {tab === "results" && <ResultsTab p={p} />}
           {tab === "activity" && (
             <>
               {openTasks.length > 0 && <details className="mb-3 rounded-card border border-hairline bg-panel p-3 lg:hidden"><summary className="font-bold">{plural(openTasks.length, "open task")}</summary>
@@ -123,12 +134,8 @@ function WhyButton({ p }) {
 }
 
 function actorLabel(a) {
-  if (!a) return "";
-  if (a.startsWith("agent:")) return `${titleCase(a.slice(6))} agent`;
-  if (a.startsWith("automation:")) return "Automation";
-  if (a === "client") return "Client";
-  if (a.startsWith("system")) return "";
-  return "";
+  if (!a || a === "system") return "";
+  return whoOf(a);
 }
 
 function Activity({ items }) {
@@ -365,7 +372,7 @@ function BudgetTab({ p, onChange }) {
         : <Field label="Hours"><Input inputMode="decimal" value={f.amount_hours} onChange={(e) => setF({ ...f, amount_hours: e.target.value })} /></Field>}
       {f.type === "fee" && <Field label="Counts"><Segmented value={f.counts} onChange={(v) => setF({ ...f, counts: v })} options={[{ value: "time", label: "Billable time" }, { value: "expenses", label: "Expenses" }, { value: "both", label: "Both" }]} /></Field>}
       <Field label="Starts fresh" hint="Unused budget never carries over. Use a retainer for that."><Segmented value={f.reset} onChange={(v) => setF({ ...f, reset: v })} options={[{ value: "none", label: "Never" }, { value: "weekly", label: "Weekly" }, { value: "monthly", label: "Monthly" }, { value: "quarterly", label: "Quarterly" }]} /></Field>
-      <p className="text-[13px] text-ivory-70">You're told at 80% and 100%, once each per cycle. At 80% the follow-up agent drafts a short scope check for the client.</p>
+      <p className="text-[13px] text-ivory-70">You're told at 80% and 100%, once each per cycle. At 80% your Follow-up Executive drafts a short scope check for the client.</p>
       <Button variant="primary" onClick={() => save(!!b)}>Save budget</Button>
     </Card>
   );
@@ -622,7 +629,7 @@ function NotesTab({ p, onChange }) {
           <Button size="sm" variant="primary" disabled={!text.trim()} onClick={async () => { await act("notes.add", { project_id: p.id, text, shared }); setText(""); onChange(); }}>Add note</Button></div>
       </Card>
       <Card ai>
-        <Kicker ai>Call notes for the Meeting agent</Kicker>
+        <Kicker ai>Call notes for your Project Coordinator</Kicker>
         <Textarea ai className="mt-2" placeholder="Paste a transcript or your notes from the call" value={tr} onChange={(e) => setTr(e.target.value)} />
         <Button className="mt-2" size="sm" variant="ai" busy={busy} onClick={async () => { setBusy(true); try { const r = await act("meetings.add_transcript", { project_id: p.id, text: tr }); toast(r.summary, "ai"); setTr(""); onChange(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); } }}>Write it up</Button>
       </Card>

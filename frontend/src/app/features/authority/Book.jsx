@@ -1,0 +1,191 @@
+// Outcome 1: your book reaches new decision-makers every month.
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { Upload } from "lucide-react";
+import { act, fileToDataUrl, parseCsv, post, useAct, useRefresh } from "@/shared/api";
+import { date } from "@/shared/lib/format";
+import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, cx, toast } from "@/app/ui";
+import { sanitize } from "@/shared/lib/safeHtml";
+
+const STATUS_TONE = { draft: "teal", sent: "gold", opened: "gold", replied: "gold", skipped: "muted", failed: "alert" };
+
+export default function Book() {
+  const q = useAct("book.get");
+  const [tab, setTab] = useState("batch");
+  return (
+    <div>
+      <PageHeader kicker="Authority · Outcome 1" title="Your book reaches" accent="new decision-makers every month"
+        sub="Your Book and PR Manager prepares a short personal note with your book for each person on your list. Nothing goes until you approve the batch." />
+      <Loadable q={q}>
+        {(d) => (
+          <div className="space-y-5">
+            <BookCard d={d} onSaved={() => q.refetch()} />
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {[["On your list", d.targets], ["Sent this month", d.this_month.sent + d.this_month.opened + d.this_month.replied], ["Opened", d.this_month.opened + d.this_month.replied],
+                ["Replied", d.this_month.replied]].map(([l, v]) => (
+                <div key={l} className="rounded-card border border-hairline bg-panel p-3"><div className="text-[12px] uppercase tracking-[0.14em] text-ivory-70">{l}</div>
+                  <div className="tnum text-[24px] font-extrabold text-gold">{v}</div></div>
+              ))}
+            </div>
+            {!d.inbox.connected && <Card className="border-gold-deep"><b>Connect your inbox to send.</b> <span className="text-ivory-70">Book notes go only from your own Gmail or Outlook, because WhatsApp doesn't allow cold messages.</span>
+              <div className="mt-2"><Button size="sm" onClick={() => (location.href = "/settings/connections")}>Connect Gmail or Outlook</Button></div></Card>}
+            <p className="text-[13px] text-ivory-35">Up to {d.cap} notes a month. Nobody gets a second note within {d.gap_days} days. Anyone who opts out is never written to again ({d.opted_out} so far).</p>
+            <Tabs value={tab} onChange={setTab} tabs={[{ value: "batch", label: "This month's notes" }, { value: "targets", label: "Your list", count: d.targets }]} />
+            {tab === "batch" && <Batch month={d.month} onChange={() => q.refetch()} />}
+            {tab === "targets" && <Targets onChange={() => q.refetch()} />}
+          </div>
+        )}
+      </Loadable>
+    </div>
+  );
+}
+
+function BookCard({ d, onSaved }) {
+  const [b, setB] = useState({ title: d.book.title || "", link: d.book.link || "", blurb: d.book.blurb || "" });
+  const [busy, setBusy] = useState(false);
+  async function save(extra = {}) {
+    setBusy(true);
+    try { await act("book.save", { ...b, ...extra }); toast("Book saved"); onSaved(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
+  return (
+    <Card>
+      <Kicker>Your book</Kicker>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Field label="Title"><Input value={b.title} onChange={(e) => setB({ ...b, title: e.target.value })} placeholder="The Founder's Exit" /></Field>
+        <Field label="Link to the book" hint="A page or a PDF link. Or upload the file below."><Input value={b.link} onChange={(e) => setB({ ...b, link: e.target.value })} placeholder="https://" /></Field>
+      </div>
+      <Field className="mt-3" label="One line about it" hint="Used in each note."><Textarea rows={2} value={b.blurb} onChange={(e) => setB({ ...b, blurb: e.target.value })} placeholder="How founders of family businesses step out of daily sales" /></Field>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button variant="primary" size="sm" busy={busy} onClick={() => save()}>Save</Button>
+        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-gold-deep px-4 text-[14px] font-bold">
+          <Upload size={14} />{d.book.upload_id ? "Replace the file" : "Upload the book (PDF)"}
+          <input type="file" accept="application/pdf" className="hidden" onChange={async (e) => {
+            const f = e.target.files?.[0]; if (!f) return;
+            try { const r = await post("/api/upload", { data: await fileToDataUrl(f), name: f.name, kind: "book", client_visible: true }); await save({ upload_id: r.id }); }
+            catch (x) { toast(x.message, "error"); }
+          }} /></label>
+        {d.book.upload_id && <Chip tone="gold">File uploaded</Chip>}
+      </div>
+    </Card>
+  );
+}
+
+function Batch({ month, onChange }) {
+  const q = useAct("outreach.list", { month });
+  const ap = useAct("approvals.list", { status: "pending" });
+  const nav = useNavigate();
+  const refresh = useRefresh();
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const waiting = (ap.data || []).find((a) => a.action === "outreach.send_batch");
+  async function prepare() {
+    setBusy(true);
+    try { const r = await act("agents.run", { agent: "book_pr", instruction: "Prepare this month's book batch." }); toast(r.summary, "ai"); refresh("outreach", "approvals", "book"); onChange(); }
+    catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ai" size="sm" busy={busy} onClick={prepare}>Prepare this month's batch</Button>
+        {waiting && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Review and approve the batch</Button>}
+      </div>
+      <Loadable q={q} empty={<Empty title="No notes this month yet" line="Your Book and PR Manager prepares the batch on the 1st of each month, or now if you ask." />}>
+        {(rows) => (
+          <Card className="p-0">
+            {rows.map((n) => (
+              <button key={n.id} onClick={() => setOpen(n)} className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3 text-left first:border-0 hover:bg-panel-raised">
+                <span className="min-w-0 flex-1"><b className="block truncate">{n.name}</b><span className="block truncate text-[13px] text-ivory-70">{n.company || n.email}</span></span>
+                <Chip tone={STATUS_TONE[n.status] || "muted"}>{n.status === "draft" ? "Waiting for your OK" : n.status}</Chip>
+              </button>
+            ))}
+          </Card>
+        )}
+      </Loadable>
+      <NoteSheet n={open} onClose={() => { setOpen(null); q.refetch(); }} />
+    </div>
+  );
+}
+
+function NoteSheet({ n, onClose }) {
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [editing, setEditing] = useState(false);
+  if (!n) return null;
+  const draft = n.status === "draft";
+  async function save(extra = {}) {
+    try { await act("outreach.update_note", { id: n.id, ...(editing ? { subject, body } : {}), ...extra }); toast(extra.skip ? "Skipped" : "Saved"); onClose(); }
+    catch (e) { toast(e.message, "error"); }
+  }
+  async function replied() {
+    try { const r = await act("outreach.mark_replied", { id: n.id, text: "" }); toast("Added as a lead"); onClose(); if (r.project_id) location.href = `/projects/${r.project_id}`; }
+    catch (e) { toast(e.message, "error"); }
+  }
+  return (
+    <Sheet open={!!n} onClose={onClose} title={`Note to ${n.name}`} wide>
+      {editing ? (
+        <div className="space-y-2"><Input value={subject} onChange={(e) => setSubject(e.target.value)} /><Textarea rows={10} value={body} onChange={(e) => setBody(e.target.value)} /></div>
+      ) : (
+        <div><b>{n.subject}</b><div className="prose-dark mt-2 text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(n.body) }} /></div>
+      )}
+      <p className="mt-2 text-[13px] text-ivory-35">{n.email}{n.sent_at ? ` · sent ${date(n.sent_at)}` : ""}{n.skip_reason ? ` · ${n.skip_reason}` : ""}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {draft && !editing && <Button size="sm" onClick={() => { setSubject(n.subject); setBody(n.body); setEditing(true); }}>Edit</Button>}
+        {draft && editing && <Button size="sm" variant="primary" onClick={() => save()}>Save</Button>}
+        {draft && <Button size="sm" variant="quiet" onClick={() => save({ skip: true })}>Skip this person</Button>}
+        {["sent", "opened"].includes(n.status) && <Button size="sm" variant="primary" onClick={replied}>They replied: add as a lead</Button>}
+      </div>
+    </Sheet>
+  );
+}
+
+function Targets({ onChange }) {
+  const [qs, setQs] = useState("");
+  const q = useAct("targets.list", { q: qs });
+  const [add, setAdd] = useState(false);
+  const [f, setF] = useState({ name: "", email: "", company: "", role: "", why: "" });
+  const [res, setRes] = useState(null);
+  async function addOne() {
+    try { await act("targets.add", f); toast("Added to your list"); setF({ name: "", email: "", company: "", role: "", why: "" }); setAdd(false); q.refetch(); onChange(); }
+    catch (e) { toast(e.message, "error"); }
+  }
+  async function importFile(e) {
+    const file = e.target.files?.[0]; if (!file) return;
+    try { const r = await act("targets.import_csv", { rows: parseCsv(await file.text()) }); setRes(r); q.refetch(); onChange(); }
+    catch (x) { toast(x.message, "error"); }
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="max-w-xs" placeholder="Search your list" value={qs} onChange={(e) => setQs(e.target.value)} />
+        <Button size="sm" onClick={() => setAdd(!add)}>Add a person</Button>
+        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-gold-deep px-4 text-[14px] font-bold"><Upload size={14} />Import CSV
+          <input type="file" accept=".csv,text/csv" className="hidden" onChange={importFile} /></label>
+      </div>
+      <p className="text-[13px] text-ivory-35">CSV columns: name, email, company, role, why (why they'd value the book).</p>
+      {res && <Card><b>Added {res.added}, skipped {res.skipped}.</b>{res.problems.map((p, i) => <p key={i} className="text-[13px] text-ivory-70">{p}</p>)}</Card>}
+      {add && (
+        <Card className="grid gap-2 md:grid-cols-2">
+          <Input placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <Input placeholder="Email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <Input placeholder="Company" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} />
+          <Input placeholder="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} />
+          <Input className="md:col-span-2" placeholder="Why they'd value it (optional)" value={f.why} onChange={(e) => setF({ ...f, why: e.target.value })} />
+          <Button variant="primary" size="sm" onClick={addOne}>Add</Button>
+        </Card>
+      )}
+      <Loadable q={q} empty={<Empty title="Your list is empty" line="Add the decision-makers you'd like to read your book, or import a CSV." />}>
+        {(d) => (
+          <Card className="p-0">
+            {d.items.map((t) => (
+              <div key={t.id} className="flex items-center gap-3 border-t border-hairline px-4 py-3 first:border-0">
+                <span className="min-w-0 flex-1"><b className="block truncate">{t.name}</b><span className="block truncate text-[13px] text-ivory-70">{[t.role, t.company, t.email].filter(Boolean).join(" · ")}</span></span>
+                {t.opt_out ? <Chip>Opted out</Chip> : t.last ? <Chip tone={STATUS_TONE[t.last.status] || "muted"}>{t.last.status} · {t.last.month}</Chip> : <Chip>Not written to yet</Chip>}
+                <button className={cx("text-[13px] font-bold text-ivory-35 hover:text-ivory")} onClick={async () => { await act("targets.update", { id: t.id, is_target: false }); q.refetch(); onChange(); }}>Remove</button>
+              </div>
+            ))}
+          </Card>
+        )}
+      </Loadable>
+    </div>
+  );
+}

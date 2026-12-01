@@ -97,7 +97,8 @@ async def send_message(ctx, project_id, contact, channel, subject="", html="", t
                                             "message. Send an approved template instead.", 400, {"templates": list(WA_TEMPLATES)})
     # Quiet hours apply to agents and automations. Sends by hand and transactional
     # messages (booking confirmations, session reminders, OTPs, signed copies) go now.
-    if ctx.actor.startswith(("agent:", "automation:")) and ctx.via != "approval" and in_quiet_hours(ws) and not schedule_at:
+    if ctx.actor.startswith(("agent:", "automation:")) and ctx.via != "approval" and in_quiet_hours(ws) and not schedule_at \
+            and not ctx.first_reply_quiet:
         schedule_at = next_morning(ws)
     base = idem_key or ctx.idem_key
     key = f"{base}:{channel}:{kind}" if base else new_id()
@@ -143,8 +144,9 @@ async def deliver(ctx, msg):
     await ctx.data.outbound_queue.update({"idempotency_key": msg["idempotency_key"]}, {"status": "done"})
     await ctx.data.threads.update({"_id": msg["thread_id"]}, {"last_message_at": now()})
     await ctx.data.projects.update({"_id": msg["project_id"]}, {"last_activity_at": now()})
-    who = {"user": "", "client": ""}.get(ctx.actor, f" by {ctx.actor.replace('agent:', '').replace('_', ' ')}"
-                                         f"{' agent' if ctx.actor.startswith('agent:') else ''}")
+    from app.core.engines import employee_name
+    who = {"user": "", "client": ""}.get(ctx.actor, f" by {employee_name(ctx.actor)}" if ctx.actor.startswith("agent:")
+                                         else " by an automation" if ctx.actor.startswith("automation:") else "")
     label = msg.get("subject") or (msg.get("body_text") or msg.get("wa_template") or "")[:60]
     failed = ch["status"] == "failed"
     # A failed send is for the consultant only: the client never received it.
@@ -152,7 +154,24 @@ async def deliver(ctx, msg):
               ref=msg["_id"], client_visible=not failed)
     if ctx.by_hand() and ch["status"] != "failed":
         await emit(ctx, "message.sent_by_hand", {"message_id": msg["_id"]}, msg["project_id"])
+    if not failed and msg.get("kind", "message") == "message":
+        await mark_first_reply(ctx, msg)
+        if ctx.actor == "agent:followup":   # outcome 7: count the nudges a lead has had
+            await ctx.data.projects.update({"_id": msg["project_id"]}, {"last_nudge_at": now()}, raw={"$inc": {"nudges": 1}})
     return await ctx.data.messages.get(msg["_id"])
+
+
+async def mark_first_reply(ctx, msg):
+    """Outcome 6: the first message a new enquiry receives, and how fast it went (measured, once per project)."""
+    how = "sent by itself (your setting)" if ctx.first_reply_opt_in else "approved by you" if ctx.via == "approval" \
+        else "by an automation" if ctx.actor.startswith("automation:") else "by you"
+    r = await ctx.data.projects.update({"_id": msg["project_id"], "first_reply_at": None},
+                                       {"first_reply_at": now(), "first_reply_how": how})
+    if r.modified_count:
+        pr = await ctx.data.projects.get(msg["project_id"])
+        mins = int((now() - aware(pr["created_at"])).total_seconds() // 60) if pr else None
+        await ctx.data.projects.update({"_id": msg["project_id"]}, {"first_reply_minutes": mins})
+        await emit(ctx, "enquiry.first_replied", {"minutes": mins, "how": how}, msg["project_id"])
 
 
 async def _report_failure(ctx, msg, error):

@@ -50,7 +50,12 @@ async def create_workspace(user, name="My practice"):
           "settings": {"lead_sources": defaults.LEAD_SOURCES, "project_types": defaults.PROJECT_TYPES,
                        "lost_reasons": defaults.LOST_REASONS, "custom_fields": [], "quiet_hours": {"start": 21, "end": 8},
                        "hide_money_roles": [], "revenue_goal_paise": 0, "sending_domain": "", "portal_link_default": True,
-                       "timezone": "Asia/Kolkata", "notetaker_name": f"{name} notetaker"},
+                       "timezone": "Asia/Kolkata", "notetaker_name": f"{name} notetaker",
+                       # Consultant's Office (outcomes 5-7 and the journey alerts)
+                       "first_reply_auto": False, "first_reply_quiet_hours": False, "followup_max_nudges": 3, "followup_gap_days": 3,
+                       "enquiry_target_month": 0, "journey_stuck_days": 7, "journey_wait_hours": 24, "whatsapp_alerts": True,
+                       "level_targets": {}},
+          "levels": [], "book": {},
           "domains": [], "connections": {}}
     for attempt in range(8):
         try:

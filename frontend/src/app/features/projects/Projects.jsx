@@ -6,6 +6,7 @@ import { act, parseCsv, useAct, useRefresh } from "@/shared/api";
 import { ago, inr } from "@/shared/lib/format";
 import { CreateMenu, NewLead, useWs } from "@/app/layout/AppShell";
 import { BudgetBar } from "@/app/widgets/billing";
+import { STEP_LABEL } from "@/app/lib/office";
 import { Button, Card, Chip, Empty, Input, Loadable, PageHeader, Segmented, Select, Sheet, cx, toast, useDebounced } from "@/app/ui";
 
 const COLS = [["name", "Project"], ["client", "Client"], ["stage", "Stage"], ["value", "Value"], ["budget", "Budget"], ["type", "Type"], ["source", "Source"], ["activity", "Last activity"]];
@@ -24,7 +25,9 @@ export default function Projects() {
   const [importOpen, setImportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const dq = useDebounced(f.q, 250);
-  const body = { ...f, q: dq, sort, type: f.type || undefined, source: f.source || undefined, tag: f.tag || undefined, waiting_on_client: f.waiting_on_client || undefined };
+  const journey = sp.get("journey") || undefined;
+  const body = { ...f, q: dq, sort, type: f.type || undefined, source: f.source || undefined, tag: f.tag || undefined, waiting_on_client: f.waiting_on_client || undefined,
+    journey_step: journey, archived: sp.get("archived") === "1" ? true : f.archived };
   const q = useAct("projects.search", body, { keepPreviousData: true });
   const refresh = useRefresh();
   const stages = ws.data?.stages || [];
@@ -57,6 +60,7 @@ export default function Projects() {
           <Button variant="ai" size="sm" icon={ImagePlus} onClick={() => setCreateOpen(true)}>From screenshot</Button>
           <Button variant="primary" size="sm" icon={Plus} onClick={() => setNewOpen(true)}>New lead</Button></>} />
 
+      {journey && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Journey step: {STEP_LABEL[journey] || journey} ×</Chip></button></div>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Segmented value={mode} onChange={setM} options={[{ value: "board", label: <span className="flex items-center gap-1"><Columns3 size={14} /> Board</span> }, { value: "table", label: <span className="flex items-center gap-1"><List size={14} /> Table</span> }]} />
         <div className="scroll-x flex gap-1">

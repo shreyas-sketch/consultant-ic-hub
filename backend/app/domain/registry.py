@@ -30,6 +30,7 @@ class Action:
     # Changes who gets paid or who has access (payout details, team, roles). Agents and the
     # MCP connector may only *propose* these: they always go to Approvals, whatever the autonomy.
     sensitive: bool = False
+    engine: str = "office"      # authority | revenue | success | office (see core/engines.py)
 
     @property
     def tool_name(self):
@@ -39,11 +40,14 @@ class Action:
 ACTIONS: dict = {}
 
 
-def action(name, level, model=None, roles=ALL, desc="", agent_ok=True, sensitive=False):
+def action(name, level, model=None, roles=ALL, desc="", agent_ok=True, sensitive=False, engine=None):
     assert level in LEVELS, level
+    from app.core.engines import ENGINES, action_engine
+    eng = engine or action_engine(name)
+    assert eng in ENGINES, eng
 
     def deco(fn):
-        ACTIONS[name] = Action(name, fn, level, frozenset(roles), model, desc or (fn.__doc__ or "").strip(), agent_ok, sensitive)
+        ACTIONS[name] = Action(name, fn, level, frozenset(roles), model, desc or (fn.__doc__ or "").strip(), agent_ok, sensitive, eng)
         return fn
     return deco
 
@@ -83,7 +87,7 @@ def by_tool_name(tool):
 def tool_schema(a: Action) -> dict:
     schema = a.model.model_json_schema() if a.model else {"type": "object", "properties": {}}
     schema.pop("title", None)
-    return {"name": a.tool_name, "description": f"[{a.level}] {a.desc}"[:1000], "input_schema": schema}
+    return {"name": a.tool_name, "description": f"[{a.level}] [{a.engine}] {a.desc}"[:1000], "input_schema": schema}
 
 
 def registry_table():
@@ -91,7 +95,7 @@ def registry_table():
     for a in sorted(ACTIONS.values(), key=lambda x: x.name):
         props = list((a.model.model_json_schema().get("properties", {}) if a.model else {}).keys())
         rows.append({"name": a.name, "level": a.level, "roles": sorted(a.roles - {"system"}),
-                     "inputs": props, "desc": a.desc, "agent_ok": a.agent_ok, "sensitive": a.sensitive})
+                     "inputs": props, "desc": a.desc, "agent_ok": a.agent_ok, "sensitive": a.sensitive, "engine": a.engine})
     return rows
 
 

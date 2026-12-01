@@ -7,7 +7,7 @@ import { useWs } from "@/app/layout/AppShell";
 import { ChecklistsSection, ConnectedApps, RatesSection, WinChances } from "@/app/features/settings/SettingsRates";
 import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, PageHeader, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
 
-const SECTIONS = [["profile", "Practice"], ["branding", "Client pages"], ["invoice", "Invoices and payment"], ["rates", "Services and rates"], ["pipeline", "Pipeline"],
+const SECTIONS = [["profile", "Practice"], ["office", "Office rules"], ["levels", "Levels"], ["branding", "Client pages"], ["invoice", "Invoices and payment"], ["rates", "Services and rates"], ["pipeline", "Pipeline"],
   ["checklists", "Checklists"], ["lists", "Lists and fields"],
   ["team", "Team"], ["forms", "Lead forms"], ["connections", "Connected accounts"], ["messages", "Messages"], ["connector", "AI connector"], ["audit", "Audit log"]];
 
@@ -26,6 +26,8 @@ export default function Settings() {
           {(w) => (
             <div className="min-w-0 space-y-4">
               {section === "profile" && <Profile w={w} />}
+              {section === "office" && <OfficeRules w={w} />}
+              {section === "levels" && <LevelsSection />}
               {section === "branding" && <Branding w={w} />}
               {section === "invoice" && <InvoiceSet w={w} />}
               {section === "pipeline" && <><Pipeline w={w} /><WinChances w={w} /></>}
@@ -63,7 +65,7 @@ function Profile({ w }) {
         {[["practice_name", "Practice name"], ["consultant_name", "Your name"], ["email", "Email"], ["phone", "Phone"], ["website", "Website"], ["address", "Address"]].map(([k, l]) => (
           <Field key={k} label={l}><Input value={p[k] || ""} onChange={(e) => setP({ ...p, [k]: e.target.value })} /></Field>))}
         <Field label="State (for GST place of supply)"><Input value={p.state || ""} onChange={(e) => setP({ ...p, state: e.target.value })} /></Field>
-        <Field label="Yearly revenue goal"><MoneyInput paise={goal} onChange={(v) => setGoal(v || 0)} /></Field>
+        <Field label="Your yearly number (income goal)" hint="The dashboard shows progress to it."><MoneyInput paise={goal} onChange={(v) => setGoal(v || 0)} /></Field>
       </div>
       <Button variant="primary" onClick={() => save({ name: p.practice_name, profile: p, settings: { revenue_goal_paise: goal } })}>Save</Button>
     </Card>
@@ -292,12 +294,13 @@ function Connections() {
     <Card className="space-y-3">
       <Kicker>Connected accounts</Kicker>
       {[["gmail", "Google (Gmail + Calendar + Meet)", "Mail sends from your own address, replies land on projects, calendar busy times block slots."],
-        ["outlook", "Microsoft (Outlook mail + calendar)", "The same, for Outlook."], ["zoom", "Zoom", "Zoom links for session types set to Zoom."]].map(([p, l, d]) => {
+        ["outlook", "Microsoft (Outlook mail + calendar)", "The same, for Outlook."], ["zoom", "Zoom", "Zoom links for session types set to Zoom."],
+        ["linkedin", "LinkedIn", "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder."]].map(([p, l, d]) => {
         const c = has(p);
         return (
           <div key={p} className="flex flex-wrap items-center gap-3 border-t border-hairline pt-3 first:border-0 first:pt-0">
             <div className="min-w-0 flex-1"><b>{l}</b><div className="text-[13px] text-ivory-70">{c ? `Connected: ${c.account}` : d}</div></div>
-            {c && p !== "zoom" && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Lead finder" />}
+            {c && ["gmail", "outlook"].includes(p) && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Lead finder" />}
             {c ? <Button size="sm" variant="quiet" onClick={async () => { await act("connections.disconnect", { id: c.id }); q.refetch(); }}>Disconnect</Button> : <Button size="sm" onClick={() => connect(p)}>Connect</Button>}
           </div>);
       })}
@@ -312,7 +315,7 @@ function Messages({ w }) {
     <div className="space-y-4">
     <Card className="space-y-3">
       <Kicker>Quiet hours</Kicker>
-      <p className="text-[14px] text-ivory-70">Agents and automations never message clients in these hours; the message waits until the morning. What you send by hand goes straight away.</p>
+      <p className="text-[14px] text-ivory-70">Your employees and automations never message clients in these hours; the message waits until the morning. What you send by hand goes straight away.</p>
       <div className="flex flex-wrap items-center gap-2">
         <Input className="w-24" inputMode="numeric" aria-label="Quiet hours start" value={s.quiet_hours.start} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, start: Number(e.target.value) || 21 } })} />
         <span className="text-[14px] text-ivory-70">to</span>
@@ -376,5 +379,84 @@ function Audit() {
   const q = useAct("audit.list");
   return (
     <Loadable q={q}>{(rows) => <Card>{rows.map((r) => <div key={r.id} className="flex gap-3 border-t border-hairline py-2 text-[13px] first:border-0"><span className="w-40 shrink-0 text-ivory-35">{dt(r.created_at)}</span><span className="flex-1">{r.action}</span><span className="text-ivory-70">{r.actor}</span></div>)}</Card>}</Loadable>
+  );
+}
+
+function OfficeRules({ w }) {
+  const save = useSave();
+  const st = w.settings || {};
+  const [f, setF] = useState({
+    first_reply_auto: !!st.first_reply_auto, first_reply_quiet_hours: !!st.first_reply_quiet_hours,
+    followup_max_nudges: st.followup_max_nudges ?? 3, followup_gap_days: st.followup_gap_days ?? 3, enquiry_target_month: st.enquiry_target_month ?? 0,
+    journey_stuck_days: st.journey_stuck_days ?? 7, journey_wait_hours: st.journey_wait_hours ?? 24, whatsapp_alerts: st.whatsapp_alerts ?? true,
+  });
+  const n = (k) => (e) => setF({ ...f, [k]: Math.max(0, Number(e.target.value) || 0) });
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3">
+        <Kicker>First reply to a new enquiry</Kicker>
+        <p className="text-[14px] text-ivory-70">Your Lead Manager drafts the first reply in minutes. By default it waits for your OK, and you get a WhatsApp if it has waited 30 minutes.</p>
+        <Toggle on={f.first_reply_auto} onChange={(v) => setF({ ...f, first_reply_auto: v })} label="Let the first reply go out without my approval" />
+        <Toggle on={f.first_reply_quiet_hours} onChange={(v) => setF({ ...f, first_reply_quiet_hours: v })} label="…including during quiet hours" />
+        <p className="text-[13px] text-ivory-35">Only the very first reply. Everything after it follows each employee's mode.</p>
+      </Card>
+      <Card className="space-y-3">
+        <Kicker>Follow-up until there is a yes or a no</Kicker>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="Nudges before closing a lead" hint="Then it's closed with the reason No reply. 0 never closes."><Input inputMode="numeric" value={f.followup_max_nudges} onChange={n("followup_max_nudges")} /></Field>
+          <Field label="Days to wait after the last nudge"><Input inputMode="numeric" value={f.followup_gap_days} onChange={n("followup_gap_days")} /></Field>
+        </div>
+        <p className="text-[13px] text-ivory-35">Each quarter, leads closed as No budget or No reply get one fresh message, for your approval.</p>
+      </Card>
+      <Card className="space-y-3">
+        <Kicker>Enquiries</Kicker>
+        <Field label="Monthly enquiry target" hint="The Authority Engine's headline number. You're told when a month runs behind."><Input inputMode="numeric" value={f.enquiry_target_month} onChange={n("enquiry_target_month")} /></Field>
+      </Card>
+      <Card className="space-y-3">
+        <Kicker>Client journey alerts</Kicker>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="Tell me when something has waited on me for (hours)"><Input inputMode="numeric" value={f.journey_wait_hours} onChange={n("journey_wait_hours")} /></Field>
+          <Field label="Tell me when a step is stuck for (days)"><Input inputMode="numeric" value={f.journey_stuck_days} onChange={n("journey_stuck_days")} /></Field>
+        </div>
+        <Toggle on={f.whatsapp_alerts} onChange={(v) => setF({ ...f, whatsapp_alerts: v })} label="Also send alerts to me on WhatsApp" />
+        <p className="text-[13px] text-ivory-35">Each alert is sent once: in the app, in your morning brief and (if on) on WhatsApp.</p>
+      </Card>
+      <Button variant="primary" onClick={() => save({ settings: { ...f, journey_wait_hours: Math.max(1, f.journey_wait_hours), journey_stuck_days: Math.max(1, f.journey_stuck_days) } })}>Save</Button>
+    </div>
+  );
+}
+
+function LevelsSection() {
+  const q = useAct("levels.get");
+  return <Loadable q={q}>{(d) => <LevelsForm d={d} onSaved={() => q.refetch()} />}</Loadable>;
+}
+
+function LevelsForm({ d, onSaved }) {
+  const blank = (n) => ({ n, name: "", gets: "", fee_paise: 0, monthly: false });
+  const [lv, setLv] = useState(d.levels.length === 3 ? d.levels : [1, 2, 3].map(blank));
+  const [t, setT] = useState({ 1: d.targets["1"] || 0, 2: d.targets["2"] || 0, 3: d.targets["3"] || 0 });
+  const set = (i, k, v) => setLv(lv.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  async function save() {
+    try { await act("levels.save", { levels: lv, targets: t }); toast("Levels saved"); onSaved(); } catch (e) { toast(e.message, "error"); }
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-[14px] text-ivory-70">Every proposal presents all three. Each client has a current level, and your Client Growth Manager takes them to the next one at the right moment. The seat target is how many clients you want at each level.</p>
+      {lv.map((x, i) => (
+        <Card key={i} className="space-y-2">
+          <Kicker>Level {i + 1}</Kicker>
+          <div className="grid gap-2 md:grid-cols-[1fr_180px]">
+            <Field label="Name"><Input value={x.name} onChange={(e) => set(i, "name", e.target.value)} placeholder={["Business health audit", "Growth programme", "Advisory retainer"][i]} /></Field>
+            <Field label="Fee"><MoneyInput paise={x.fee_paise} onChange={(v) => set(i, "fee_paise", v || 0)} /></Field>
+          </div>
+          <Field label="What the client gets"><Input value={x.gets} onChange={(e) => set(i, "gets", e.target.value)} /></Field>
+          <div className="flex flex-wrap items-center gap-4">
+            <Toggle on={x.monthly} onChange={(v) => set(i, "monthly", v)} label="Charged monthly" />
+            <Field label="Seat target"><Input className="w-24" inputMode="numeric" value={t[i + 1]} onChange={(e) => setT({ ...t, [i + 1]: Math.max(0, Number(e.target.value) || 0) })} /></Field>
+          </div>
+        </Card>
+      ))}
+      <Button variant="primary" onClick={save}>Save levels</Button>
+    </div>
   );
 }

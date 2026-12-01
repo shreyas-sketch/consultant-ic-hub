@@ -2,6 +2,8 @@
 
 Plain status of what's built, what's tested, and what's left before real consultants use it.
 
+Updated 1 Dec 2026: **Consultant's Office** built on `feature/consultants-office` (section "Consultant's Office" below). Users now only see that name.
+
 Updated 13 Nov 2026: the add-ons from the Bonsai study are now built (section "Add-ons" below).
 
 Updated 20 Nov 2026: fixed four bugs from code review (money job crash on a failed reminder; stale invoice saves undoing confirmed payments; WhatsApp replies reaching every practice with that contact; agents and MCP changing payout details or the team without approval). Tests in `backend/tests/test_review_fixes.py`.
@@ -28,6 +30,25 @@ All steps of the main playbook, plus all seven add-on phases.
 - **Reports.** Pipeline, sales, forecast, profit and effective rate, utilisation, money view, tax pack, CSV export.
 
 Counts: 225 actions, 9 agents, 31 limit keys, 21 consultant screens (plus 13 settings sections and 10 Admin pages), 8 client page types.
+
+## Consultant's Office (1 Dec 2026)
+
+Full list in `docs/FEATURES.md` section 34.
+
+- **Three engines**, each with its own page: Authority "Be seen", Revenue "Be chosen", Client Success "Be trusted", plus Office.
+- **15 outcomes**, five per engine, each with a live status.
+- **13 employees** with role names (7 new): Content Strategist, Book and PR Manager, Case Study Writer, Client Growth Manager, Engagement Manager, Research Analyst, Reporting Analyst.
+- **10-step client journey** on every project, with "Mark step complete", prospects added after a meeting, delivery problem-solving drafts and once-only alerts (app, brief, WhatsApp).
+- **New dashboard**: yearly number, engines, journey board, client health, what needs you, employee feed.
+- **AI budget default** raised from ₹400 to ₹1,000 a month (estimate in `docs/FEATURES_AND_LIMITS.md`).
+- **Counts now:** 307 actions, 13 employees plus 3 helpers, 57 limit keys, 28 consultant screens (15 settings sections), 10 client page types, 197 tests.
+
+Before launch, for the office:
+
+- [ ] LinkedIn app with "Share on LinkedIn" (`w_member_social`). Set `LINKEDIN_CLIENT_ID` / `SECRET`. Live posting is untested.
+- [ ] AiSensy template for owner alerts (`consultant_alert`). About 1–3 days.
+- [ ] Check the first month's AI spend per practice against the ₹1,000 estimate.
+- [ ] Book notes go from the consultant's own Gmail or Outlook: check sending limits and the opt-out link on a live inbox.
 
 ## Add-ons (Bonsai study)
 
@@ -119,3 +140,5 @@ Legal and CA (outside the code):
 - **Storage.** The limit is enforced (atomically) on upload. `vendors.storage_delete()` gives space back, but no screen deletes uploads yet.
 - **Retainer plan changes** (fee, hours, rules) take effect from the next period, by design. There's no way to change the current period's plan.
 - **Seed.** The QA "staff" persona also gets an empty practice of its own. QA only.
+- **Book note opens** are counted from clicks on the book link, not an email open pixel.
+- **Fake mode** for delivery drafts and research findings uses rules over the client's notes, not a model. With an AI key, the model does it.

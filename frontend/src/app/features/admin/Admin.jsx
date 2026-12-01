@@ -209,8 +209,8 @@ function Ai() {
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3"><Stat label="Total this month" value={inr(d.total_paise)} /><Stat label="Average per practice" value={inr(d.average_paise)} /><Stat label="Practices using AI" value={d.accounts} gold={false} /></div>
       <Card><Kicker className="mb-2">Top 20 practices</Kicker>{d.top.map((t) => <div key={t.workspace_id} className="flex justify-between border-t border-hairline py-1.5 text-[14px] first:border-0"><span>{t.name}</span><b className="tnum text-gold">{inr(t.cost_paise)}</b></div>)}</Card>
-      <Card ai><Kicker ai className="mb-2">Agent kill switches (for everyone)</Kicker>
-        {d.agents.map((a) => <Toggle key={a} ai on={!d.agents_off.includes(a)} onChange={async (on) => { await post("/api/admin/agents/kill", { agent: a, off: !on }); q.refetch(); }} label={titleCase(a)} />)}</Card>
+      <Card ai><Kicker ai className="mb-2">Employee kill switches (for everyone)</Kicker>
+        {d.agents.map((a) => <Toggle key={a} ai on={!d.agents_off.includes(a)} onChange={async (on) => { await post("/api/admin/agents/kill", { agent: a, off: !on }); q.refetch(); }} label={(d.agent_names || {})[a] || titleCase(a)} />)}</Card>
       <p className="text-[13px] text-ivory-35">The cap is a limit (AI cost cap per workspace per month). Change it for everyone in Limits, or for one practice in Accounts.</p>
     </div>)}</Loadable>;
 }

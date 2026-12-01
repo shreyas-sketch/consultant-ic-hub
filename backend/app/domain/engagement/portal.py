@@ -71,9 +71,21 @@ async def client_project(ctx, contact_ids, pid):
             last = await ctx.data.retainer_periods.find({"retainer_id": r["_id"], "status": "closed"}, sort=[("index", -1)], limit=1)
             if last:
                 retainer["last_period"] = await statement(ctx, r, last[0], for_client=True)
+    # The Consultant's Office: the approved plan, measures of success and weekly updates (outcomes 11, 12, 14).
+    plan = await ctx.data.plans.find_one({"project_id": pid, "status": "approved", "client_visible": True})
+    from app.domain.success.plans import measure_out
+    measures = [{k: o.get(k) for k in ("name", "baseline_label", "latest_label", "target_label", "progress_pct", "by", "achieved")}
+                for o in (measure_out(m) for m in await ctx.data.measures.find({"project_id": pid, "client_visible": True}, sort=[("created_at", 1)]))]
+    updates = [{"week": u["week"], "text": u["text"], "sent_at": clean(u).get("sent_at")}
+               for u in await ctx.data.updates.find({"project_id": pid, "status": "sent", "client_visible": True}, sort=[("sent_at", -1)], limit=12)]
+    plan_out = {"scope": plan.get("scope"), "start": plan.get("start"), "end": plan.get("end"),
+                "phases": [{"name": ph["name"], "start": ph.get("start"), "end": ph.get("end"),
+                            "milestones": [{"title": m["title"], "due": m.get("due"), "done": bool(m.get("done"))} for m in ph.get("milestones", [])]}
+                           for ph in plan.get("phases", [])]} if plan else None
     return {"id": pid, "name": pr["name"], "stage": stages.get(pr["stage_id"], ""), "details": pr.get("shared_details", {}),
             "files": files, "invoices": invoices, "sessions": sessions, "messages": msgs, "activity": activity,
-            "notes": notes, "uploads": uploads, "client_tasks": ctasks, "retainer": retainer}
+            "notes": notes, "uploads": uploads, "client_tasks": ctasks, "retainer": retainer,
+            "plan": plan_out, "measures": measures, "updates": updates}
 
 
 _ = (AppError, now)

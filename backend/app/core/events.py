@@ -13,6 +13,10 @@ EVENT_TYPES = [
     "retainer.period_started", "retainer.usage_threshold", "retainer.period_closed", "retainer.renewal_due",
     "estimate.finalised", "quote.accepted", "estimate.converted",
     "client_task.assigned", "client_task.completed", "client_task.overdue",
+    # Consultant's Office: the client journey and the fifteen outcomes
+    "journey.step_started", "journey.step_completed", "plan.approved", "measure.updated", "result.recorded",
+    "research.findings_ready", "update.sent", "case_study.published", "outreach.replied", "growth.next_level_due",
+    "client.level_changed", "promise.due_soon", "enquiry.first_replied", "opportunity.received",
 ]
 
 
@@ -22,20 +26,23 @@ async def emit(ctx, etype: str, payload: dict = None, project_id: str = None):
     assert etype in EVENT_TYPES, etype
     if ctx.dry_run:
         return None
+    from app.core.engines import event_engine
     return await ctx.data.events.insert({
         "type": etype, "payload": payload or {}, "project_id": project_id,
-        "processed": False, "actor": ctx.actor,
+        "processed": False, "actor": ctx.actor, "engine": event_engine(etype),
     })
 
 
-async def log(ctx, project_id, kind, text, ref=None, client_visible=False, meta=None):
-    """Activity feed entry on a project. Agent work is labelled by actor."""
+async def log(ctx, project_id, kind, text, ref=None, client_visible=False, meta=None, engine=None):
+    """Activity feed entry on a project. Employee work is labelled by actor; every entry carries an engine."""
     if not project_id or ctx.dry_run:
         return None
+    from app.core.engines import activity_engine
     return await ctx.data.activity.insert({
         "project_id": project_id, "kind": kind, "text": text, "ref": ref,
         "actor": ctx.actor, "user_id": ctx.user_id, "client_visible": client_visible,
         "agent_run_id": ctx.agent_run_id, "meta": meta or {}, "at": now(),
+        "engine": engine or activity_engine(kind, ctx.actor),
     })
 
 

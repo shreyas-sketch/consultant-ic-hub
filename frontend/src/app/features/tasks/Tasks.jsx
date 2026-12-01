@@ -13,7 +13,7 @@ export default function Tasks() {
   const nav = useNavigate();
   return (
     <div>
-      <PageHeader kicker="Tasks" title="What needs doing," accent="today" sub="Tasks from you, your automations and your agents. Clients never see them." />
+      <PageHeader kicker="Tasks" title="What needs doing," accent="today" sub="Tasks from you, your automations and your employees. Clients never see them." />
       <div className="mb-3"><Segmented value={view} onChange={setView} options={[{ value: "team", label: "Team tasks" }, { value: "client", label: "Waiting on clients" }]} /></div>
       {view === "team" && <Segmented value={scope} onChange={setScope} options={[{ value: "today", label: "Today" }, { value: "overdue", label: "Overdue" }, { value: "upcoming", label: "Upcoming" }, { value: "open", label: "All open" }, { value: "done", label: "Done" }]} />}
       <div className="mt-4">

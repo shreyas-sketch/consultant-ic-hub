@@ -6,8 +6,6 @@ each provider's public HTTP API but have NOT been tested against live keys yet
 (see docs/HANDOVER.md, before-launch list).
 """
 import base64
-import hashlib
-import json
 import logging
 import random
 from datetime import timedelta
@@ -208,6 +206,9 @@ OAUTH = {
                     cid="MS_CLIENT_ID", sec="MS_CLIENT_SECRET"),
     "zoom": dict(auth="https://zoom.us/oauth/authorize", token="https://zoom.us/oauth/token", scope="meeting:write",
                  cid="ZOOM_CLIENT_ID", sec="ZOOM_CLIENT_SECRET"),
+    # "Share on LinkedIn" (member posts) with "Sign In with LinkedIn using OpenID Connect" for the member id.
+    "linkedin": dict(auth="https://www.linkedin.com/oauth/v2/authorization", token="https://www.linkedin.com/oauth/v2/accessToken",
+                     scope="openid profile w_member_social", cid="LINKEDIN_CLIENT_ID", sec="LINKEDIN_CLIENT_SECRET"),
 }
 
 
@@ -249,6 +250,37 @@ async def access_token(conn):
     tok["expires_at"] = (now() + timedelta(seconds=int(j.get("expires_in", 3600)) - 60)).isoformat()
     await get_db().connections.update_one({"_id": conn["_id"]}, {"$set": {"tokens": encrypt(tok)}})
     return tok["access_token"]
+
+
+# ---------------- LinkedIn (outcome 2: weekly thinking) ----------------
+
+async def linkedin_post(ws_id, conn, text):
+    """Post on the consultant's own LinkedIn. Returns {"status": "posted", "post_id", "url"}.
+
+    live: LinkedIn's Posts API for the signed-in member (written to the public docs, not yet tested
+    against a live app); fake: recorded in the vendor log; off: refused, so the screen falls back
+    to "copy and post". Never reports a post that LinkedIn didn't accept."""
+    m = mode("linkedin")
+    if m == "off" or not conn:
+        _off("Posting to LinkedIn")
+    if m == "fake":
+        d = await _log("linkedin", ws_id, text=text[:3000])
+        return {"status": "posted", "post_id": d["_id"], "url": f"https://www.linkedin.com/feed/update/urn:li:share:{d['_id']}/"}
+    tok = await access_token(conn)
+    async with httpx.AsyncClient(timeout=20) as c:
+        me = await c.get("https://api.linkedin.com/v2/userinfo", headers={"Authorization": f"Bearer {tok}"})
+        if me.status_code >= 300:
+            raise AppError("vendor_failed", "LinkedIn didn't accept the connection. Reconnect it in Settings.", 502)
+        author = f"urn:li:person:{me.json().get('sub')}"
+        r = await c.post("https://api.linkedin.com/rest/posts",
+                         headers={"Authorization": f"Bearer {tok}", "LinkedIn-Version": "202405", "X-Restli-Protocol-Version": "2.0.0"},
+                         json={"author": author, "commentary": text[:3000], "visibility": "PUBLIC",
+                               "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
+                               "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False})
+    if r.status_code >= 300:
+        raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
+    pid = r.headers.get("x-restli-id") or r.headers.get("x-linkedin-id") or ""
+    return {"status": "posted", "post_id": pid, "url": f"https://www.linkedin.com/feed/update/{pid}/" if pid else None}
 
 
 # ---------------- Calendar and video ----------------

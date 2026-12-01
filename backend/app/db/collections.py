@@ -17,6 +17,9 @@ TENANT_COLLECTIONS = [
     # add-ons: rates, time billing, budgets, retainers, estimates, task templates, exports
     "services", "rate_cards", "rate_card_lines", "rate_changes", "member_cost_rates", "timers",
     "budgets", "budget_cycles", "retainers", "retainer_periods", "estimates", "task_templates", "exports",
+    # Consultant's Office
+    "alerts", "outreach", "content_pieces", "case_studies", "testimonials", "opportunities", "plans", "measures", "updates",
+    "findings", "delivery_docs", "results", "level_events",
 ]
 
 # Collections with no workspace_id (global by design).

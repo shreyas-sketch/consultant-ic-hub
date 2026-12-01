@@ -71,7 +71,8 @@ function Project({ slug, pid, back }) {
   if (s.error) return <Fail error={s.error} />;
   const p = s.data;
   const open = (p.client_tasks || []).filter((t) => !t.done);
-  const tabs = [["activity", "Activity"], ...((p.client_tasks || []).length ? [["todo", `For you${open.length ? ` (${open.length})` : ""}`]] : []), ...(p.retainer ? [["plan", "Your plan"]] : []),
+  const progress = p.plan || (p.measures || []).length || (p.updates || []).length;
+  const tabs = [["activity", "Activity"], ...(progress ? [["progress", "Plan and progress"]] : []), ...((p.client_tasks || []).length ? [["todo", `For you${open.length ? ` (${open.length})` : ""}`]] : []), ...(p.retainer ? [["plan", "Your retainer"]] : []),
     ["files", "Files"], ["payments", "Payments"], ["sessions", "Sessions"], ["messages", "Messages"], ["details", "Details"]];
   return (
     <div>
@@ -85,6 +86,7 @@ function Project({ slug, pid, back }) {
               <span className={`block text-[13px] ${t.overdue ? "font-bold text-[#B33A2A]" : "c-muted"}`}>{t.done ? "Done" : t.due ? `Due ${t.due}` : ""}</span></span>
             {!t.done && <span className="text-[13px] font-bold underline">Open</span>}</a>))}
         {tab === "plan" && p.retainer && <RetainerStatement r={p.retainer} />}
+        {tab === "progress" && <Progress p={p} tz={tz} />}
         {tab === "activity" && p.activity.map((a) => <div key={a.id} className="border-l-2 border-[#e6e1d6] py-1.5 pl-3 text-[14px]">{a.text}<div className="text-[12px] c-muted">{fmtDate(a.at, tz)}</div></div>)}
         {tab === "files" && <>{p.files.map((f) => <a key={f.id} href={f.link} className="c-card flex justify-between p-4"><b>{f.title}</b><span className="text-[13px] c-muted">{f.status === "completed" ? "Done" : "Open"}</span></a>)}
           {p.uploads.map((u) => <a key={u.link} href={u.link} className="c-card flex justify-between p-4"><span>{u.name}</span><span className="text-[13px] c-muted">Download</span></a>)}
@@ -126,6 +128,55 @@ function RetainerStatement({ r }) {
       {(r.entries || []).length > 0 && <div className="c-card p-4"><b>This period's work</b>{r.entries.map((e, i) => (
         <div key={i} className="flex gap-3 border-t border-[#efebe2] py-2 text-[14px]"><span className="w-24 c-muted">{e.date}</span><span className="min-w-0 flex-1">{e.note || e.task}</span><span className="tnum">{e.hours}h</span></div>))}</div>}
       {r.last_period && <p className="text-[13px] c-muted">Last period ({r.last_period.period}): {h(r.last_period.used)} used{r.last_period.kind === "hours" ? ` of ${h(r.last_period.available)}` : ""}.</p>}
+    </div>
+  );
+}
+
+function Progress({ p, tz }) {
+  const day = (d) => (d ? fmtDate(d.length === 10 ? `${d}T12:00:00+05:30` : d, tz) : "");
+  return (
+    <div className="space-y-3">
+      {(p.measures || []).length > 0 && (
+        <div className="c-card p-4">
+          <div className="c-kicker">How we'll know it worked</div>
+          {p.measures.map((m, i) => (
+            <div key={i} className="mt-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2"><b>{m.name}</b>{m.achieved && <span className="text-[13px] font-bold" style={{ color: "var(--c-primary)" }}>Target reached</span>}</div>
+              <div className="tnum text-[14px] c-muted">Start {m.baseline_label} · Now <b className="text-[var(--c-text)]">{m.latest_label}</b> · Target {m.target_label}{m.by ? ` by ${day(m.by)}` : ""}</div>
+              {m.progress_pct !== null && m.progress_pct !== undefined && <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#ece7dc]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, m.progress_pct)}%`, background: "var(--c-primary)" }} /></div>}
+            </div>
+          ))}
+        </div>
+      )}
+      {(p.updates || []).length > 0 && (
+        <div className="c-card p-4">
+          <div className="c-kicker">Weekly updates</div>
+          {p.updates.map((u, i) => (
+            <div key={i} className="mt-3 border-t border-[#efebe2] pt-3 first:border-0 first:pt-0">
+              <div className="text-[13px] c-muted">{u.sent_at ? fmtDate(u.sent_at, tz) : `Week ${u.week}`}</div>
+              <p className="mt-1 whitespace-pre-wrap text-[14px]">{u.text}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {p.plan && (
+        <div className="c-card p-4">
+          <div className="c-kicker">The plan</div>
+          {p.plan.scope && <p className="mt-2 text-[14px]">{p.plan.scope}</p>}
+          {(p.plan.start || p.plan.end) && <p className="text-[13px] c-muted">{day(p.plan.start)} to {day(p.plan.end)}</p>}
+          {p.plan.phases.map((ph, i) => (
+            <div key={i} className="mt-3">
+              <b>{ph.name}</b>{ph.start && <span className="text-[13px] c-muted"> · {day(ph.start)} – {day(ph.end)}</span>}
+              {ph.milestones.map((m, k) => (
+                <div key={k} className="mt-1 flex items-center gap-2 text-[14px]">
+                  <span className="h-4 w-4 shrink-0 rounded-full border-2" style={{ borderColor: "var(--c-primary)", background: m.done ? "var(--c-primary)" : "transparent" }} />
+                  <span className={m.done ? "line-through c-muted" : ""}>{m.title}</span>{m.due && <span className="ml-auto text-[12px] c-muted">{day(m.due)}</span>}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

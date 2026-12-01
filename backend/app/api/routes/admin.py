@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.api.deps import get_admin
-from app.auth import norm_phone, revoke_sessions
+from app.auth import norm_phone
 from app.core import limits, settings
 from app.db import get_db
 from app.core.util import AppError, aware, clean, fmt_date, month_key, new_id, now
@@ -258,7 +258,7 @@ async def usage_report():
         out.append({"key": key, "label": label, **b})
     feats = {}
     for name, col in (("Lead forms", "lead_forms"), ("Client files sent", "client_files"), ("Automations run", "automation_runs"),
-                      ("Agent runs", "agent_runs"), ("Sessions booked", "sessions"), ("Expenses", "expenses"), ("MCP tokens", "mcp_tokens")):
+                      ("Employee runs", "agent_runs"), ("Sessions booked", "sessions"), ("Expenses", "expenses"), ("MCP tokens", "mcp_tokens")):
         feats[name] = len(await db[col].distinct("workspace_id"))
     return {"limits": out, "features_used_by_accounts": feats, "accounts": len(wss),
             "note": "This is the data to price on later."}
@@ -276,7 +276,8 @@ async def ai_cost():
     total = sum(i["cost_paise"] for i in items)
     kill = await db.admin_settings.find_one({"_id": "agents"}) or {"off": []}
     return {"top": items[:20], "average_paise": round(total / len(items)) if items else 0, "total_paise": total,
-            "accounts": len(items), "agents_off": kill.get("off", []), "agents": limits.AGENT_KEYS}
+            "accounts": len(items), "agents_off": kill.get("off", []), "agents": limits.AGENT_KEYS,
+            "agent_names": {k: __import__("app.core.engines", fromlist=["x"]).employee_name(k) for k in limits.AGENT_KEYS}}
 
 
 class KillIn(BaseModel):
@@ -287,7 +288,7 @@ class KillIn(BaseModel):
 @router.post("/agents/kill")
 async def agent_kill(body: KillIn, admin=Depends(get_admin)):
     if body.agent not in limits.AGENT_KEYS:
-        raise AppError("not_found", "Unknown agent.", 404)
+        raise AppError("not_found", "Unknown employee.", 404)
     db = get_db()
     cur = (await db.admin_settings.find_one({"_id": "agents"}) or {}).get("off", [])
     new = sorted(set(cur) | {body.agent}) if body.off else [a for a in cur if a != body.agent]

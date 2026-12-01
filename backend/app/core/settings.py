@@ -28,7 +28,7 @@ QA_DB = os.getenv("QA_DB", "memory").strip().lower()
 ENVIRONMENT = os.getenv("ENVIRONMENT", os.getenv("RAILWAY_ENVIRONMENT_NAME", "qa" if QA_MODE else "production")).strip().lower()
 
 # The ONE place the product name lives on the server (frontend: src/brand.js).
-BRAND_NAME = os.getenv("BRAND_NAME", "Practice OS")
+BRAND_NAME = os.getenv("BRAND_NAME", "Consultant's Office")
 
 
 def _default_app_url():
@@ -93,7 +93,7 @@ USD_TO_INR_NOTE = "Prices above assume about ₹85 per US$. Check the current pr
 # Vendor modes: live | fake | off. QA_MODE forces fake.
 VENDORS = [
     "ai", "whatsapp", "sms", "email", "gmail", "outlook", "gcal", "outlook_cal",
-    "meet", "zoom", "meetbot", "enrich", "storage", "dns",
+    "meet", "zoom", "meetbot", "enrich", "storage", "dns", "linkedin",
 ]
 
 
@@ -126,6 +126,8 @@ MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")
 MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")
 ZOOM_CLIENT_ID = os.getenv("ZOOM_CLIENT_ID", "")
 ZOOM_CLIENT_SECRET = os.getenv("ZOOM_CLIENT_SECRET", "")
+LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "")
+LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "")
 MEETBOT_API_URL = os.getenv("MEETBOT_API_URL", "")
 MEETBOT_API_KEY = os.getenv("MEETBOT_API_KEY", "")
 

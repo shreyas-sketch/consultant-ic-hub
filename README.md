@@ -1,6 +1,8 @@
-# Practice OS
+# Consultant's Office (repo: Practice OS)
 
-An agent-run practice app for Indian consultants. Leads, proposals, contracts, invoices, booking, inbox, automations and AI agents in one place. Plus rates, time billing, budgets, retainers, estimates, forecast and client tasks. Clients pay by UPI or bank transfer; the consultant confirms. Agents draft, the consultant approves.
+An employee-run office for Indian consultants, organised as three engines: Authority (be seen), Revenue (be chosen) and Client Success (be trusted). Leads, three-level proposals, contracts, invoices, booking, inbox, book outreach, weekly content, published proof, engagement plans, weekly updates and a 10-step client journey in one place. Clients pay by UPI or bank transfer; the consultant confirms. Employees draft, the consultant approves.
+
+Users only see the name Consultant's Office. The code keeps the old name.
 
 Invite-only. Login is a WhatsApp code (SMS as backup).
 
@@ -20,14 +22,15 @@ cd backend && pip install -r requirements-dev.txt && python ../scripts/qa_server
 
 - Log in with any persona from the QA bar at the top, or with `+919000000001` and code `000000`.
 - Personas: owner, admin, manager, member, collaborator, new (fresh account, goes through setup), staff (our Admin screen).
-- "Run jobs" in the QA bar runs automations, reminders and agents now instead of waiting.
-- Client pages: `http://localhost:8765/c/mehta-growth/book/discovery-call`
+- "Run background work" in the QA bar runs automations, reminders and employees now instead of waiting.
+- The demo practice (Mehta Growth Advisory) has a client at every journey step and all three engines filled in.
+- Client pages: `http://localhost:8765/c/mehta-growth/book/discovery-call` and the proof page `http://localhost:8765/c/mehta-growth/proof`
 - Frontend with live reload: `cd frontend && npm run dev` (port 5173, API proxied to 8765).
 
 ## Tests
 
 ```bash
-cd backend && python -m pytest -q          # 141 tests, about 20 seconds
+cd backend && python -m pytest -q          # 197 tests, about 40 seconds
 ```
 
 ```bash
@@ -72,10 +75,11 @@ All settings are in `backend/.env.example`. Production refuses to boot with unsa
 | Path | What |
 |---|---|
 | `backend/app/api` | HTTP layer: routers, request context, middleware, error shape |
-| `backend/app/domain` | business actions by bounded context: sales, documents, billing, engagement, workspace, automation, analytics |
+| `backend/app/core/engines.py` | the three engines, 15 outcomes and employee names: the one place they are defined |
+| `backend/app/domain` | business actions by bounded context: sales, documents, billing, engagement, workspace, automation, analytics, and the office ones: authority, revenue, success, journey |
 | `backend/app/auth` | OTP login, sessions, accounts |
-| `backend/app/agents`, `backend/app/automations` | agent runtime, automation engine |
-| `backend/app/integrations` | WhatsApp, SMS, email, calendar, video, notetaker, file storage, AI |
+| `backend/app/agents`, `backend/app/automations` | employee (agent) runtime and plans, automation engine |
+| `backend/app/integrations` | WhatsApp, SMS, email, calendar, video, notetaker, file storage, LinkedIn, AI |
 | `backend/app/db` | Mongo client, collections, indexes, tenant scoping, locks, migrations |
 | `backend/app/workers` | scheduled jobs and the worker process |
 | `frontend/src/app` | consultant app: `features/`, `ui/`, `widgets/`, `layout/`, route table |

@@ -21,7 +21,7 @@ function List() {
     <div>
       <PageHeader kicker="Estimates" title="Price it properly," accent="then quote" sub="Work out price, cost and margin before anything goes to the client. The client only ever sees the quote."
         right={<Button variant="primary" icon={Plus} onClick={() => setOpen(true)}>New estimate</Button>} />
-      <Loadable q={q} empty={<Empty title="No estimates yet" line="Start one from scratch, or describe the work and let the agent draft it." />}>
+      <Loadable q={q} empty={<Empty title="No estimates yet" line="Start one from scratch, or describe the work and let your Proposal Specialist draft it." />}>
         {(rows) => (
           <div className="overflow-x-auto rounded-card border border-hairline">
             <table className="w-full min-w-[620px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Estimate</th><th className="p-3">Project</th><th className="p-3">Status</th><th className="p-3 text-right">Time</th><th className="p-3 text-right">Price</th><th className="p-3 text-right">Margin</th></tr></thead>
@@ -37,7 +37,7 @@ function List() {
       <Sheet open={open} onClose={() => setOpen(false)} title="New estimate">
         <div className="space-y-3">
           <ProjectSelect value={f.project_id} onChange={(v) => setF({ ...f, project_id: v })} />
-          <Field label="Describe the work (optional)" hint="e.g. a 6-week pricing study, two days a week. The agent drafts phases from your rate card and states its assumptions.">
+          <Field label="Describe the work (optional)" hint="e.g. a 6-week pricing study, two days a week. Your Proposal Specialist drafts phases from your rate card and states its assumptions.">
             <Textarea value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={!f.project_id} busy={busy} onClick={async () => { setBusy(true); try { const e = await act("estimates.create", { project_id: f.project_id }); nav(`/estimates/${e.id}`); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); } }}>Blank</Button>

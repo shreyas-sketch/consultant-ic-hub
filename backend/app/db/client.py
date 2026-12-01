@@ -17,7 +17,7 @@ def _real_client():
     from motor.motor_asyncio import AsyncIOMotorClient
     return AsyncIOMotorClient(
         settings.MONGO_URL,
-        appname=f"{settings.BRAND_NAME}-{settings.ENVIRONMENT}",
+        appname=f"practice-os-{settings.ENVIRONMENT}",   # internal identifier (ASCII)
         maxPoolSize=settings.MONGO_MAX_POOL,
         minPoolSize=settings.MONGO_MIN_POOL,
         serverSelectionTimeoutMS=settings.MONGO_TIMEOUT_MS,

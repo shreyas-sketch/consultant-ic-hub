@@ -26,6 +26,22 @@ MODULES = [
     "app.domain.automation.agent_actions",
     "app.domain.analytics.reports",
     "app.domain.analytics.insight",
+    # Consultant's Office: the three engines, the fifteen outcomes and the client journey
+    "app.domain.authority.book",
+    "app.domain.authority.content",
+    "app.domain.authority.proof",
+    "app.domain.authority.speaking",
+    "app.domain.authority.enquiries",
+    "app.domain.revenue.levels",
+    "app.domain.revenue.pipeline",
+    "app.domain.success.plans",
+    "app.domain.success.updates",
+    "app.domain.success.promises",
+    "app.domain.success.research",
+    "app.domain.success.delivery",
+    "app.domain.journey.alerts",
+    "app.domain.journey.journey",
+    "app.domain.journey.dashboard",
 ]
 
 

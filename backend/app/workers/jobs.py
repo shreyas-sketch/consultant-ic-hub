@@ -3,7 +3,6 @@ database lease lock so each job runs once even with several workers."""
 import asyncio
 import logging
 import time
-import traceback
 from datetime import timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -296,6 +295,79 @@ async def j_client_tasks():
     return await _each_ws(run_due)
 
 
+# ---------------- Consultant's Office ----------------
+
+async def j_journey():
+    """Every 15 minutes: the client journey's time-based moves and every once-only alert."""
+    from app.domain.journey.journey import sweep
+    return await _each_ws(lambda ws_id: sweep(system_ctx(ws_id)))
+
+
+async def j_weekly_updates():
+    """Fridays: the Reporting Analyst drafts each client-in-delivery's weekly update."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.domain.success.updates import projects_in_delivery, week_key
+
+    async def one(ws_id):
+        ctx = system_ctx(ws_id)
+        n = 0
+        for pr in await projects_in_delivery(ctx):
+            try:
+                await run_agent(ws_id, "reporting", trigger={"kind": "schedule", "week": week_key()}, project_id=pr["_id"],
+                                idem_prefix=f"upd:{pr['_id']}:{week_key()}")
+                n += 1
+            except AgentOff:
+                break
+        return n
+    return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
+
+
+async def j_content_weekly():
+    return await _agent_all("content_strategist")
+
+
+async def j_book_monthly():
+    from app.agents.runtime import AgentOff, run_agent
+
+    async def one(ws_id):
+        try:
+            await run_agent(ws_id, "book_pr", trigger={"kind": "monthly"}, instruction="Prepare this month's book batch.",
+                            idem_prefix=f"book:{month_key()}")
+            return 1
+        except AgentOff:
+            return 0
+    return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
+
+
+async def j_revive_quarterly():
+    """In the first week of each quarter: one fresh message to lost leads (No budget / No reply), once per quarter."""
+    from pymongo.errors import DuplicateKeyError
+
+    from app.agents.runtime import AgentOff, run_agent
+    from app.core import limits
+    from app.domain.revenue.pipeline import quarter_of
+    t = now().astimezone(IST)
+    if t.month not in (1, 4, 7, 10) or t.day > 7:
+        return 0
+
+    async def one(ws_id):
+        ctx = system_ctx(ws_id)
+        if not await limits.value(ws_id, "lead_revival"):
+            return 0
+        try:
+            await ctx.data.alerts.insert({"key": f"{ws_id}:revive:{quarter_of()}", "kind": "revival", "text": "Quarterly revival",
+                                          "at": now(), "seen": True, "silent": True})
+        except DuplicateKeyError:
+            return 0
+        try:
+            await run_agent(ws_id, "followup", trigger={"kind": "revival"}, instruction="Bring back lost leads.",
+                            idem_prefix=f"revive:{quarter_of()}")
+            return 1
+        except AgentOff:
+            return 0
+    return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
+
+
 async def build_export(ex):
     """Job: build one queued ZIP (claimed once, so two workers don't both build it)."""
     import zipfile
@@ -304,7 +376,8 @@ async def build_export(ex):
     from app.core.context import system_ctx
     from app.db import get_db
     from app.services.pdf import invoice_pdf
-    from app.domain.billing.timebill import io, notify, now, timedelta
+    from app.core.events import notify
+    from app.domain.billing.timebill import io, now, timedelta
     db = get_db()
     got = await db.exports.find_one_and_update({"_id": ex["_id"], "status": "queued"}, {"$set": {"status": "building", "started_at": now()}})
     if not got:
@@ -390,7 +463,7 @@ async def j_inbox_finder():
 
 
 JOBS = {
-    "dispatch": (j_dispatch, "every 10 s", "Process events (stage rules, automations, agent triggers)"),
+    "dispatch": (j_dispatch, "every 10 s", "Process events (stage rules, automations, employee triggers, the client journey)"),
     "tick": (j_tick, "every 30 s", "Run due automation steps"),
     "outbound": (j_outbound, "every 30 s", "Send scheduled messages and files"),
     "sessions": (j_sessions, "every 1 min", "Holds, reminders, session start/end"),
@@ -407,6 +480,11 @@ JOBS = {
     "recurring_tasks": (j_recurring_tasks, "hourly", "Next occurrence of repeating tasks"),
     "client_tasks": (j_client_tasks, "hourly", "Client task reminders and overdue"),
     "exports": (j_exports, "every 1 min", "Build invoice ZIPs"),
+    "journey": (j_journey, "every 15 min", "Client journey moves and once-only alerts"),
+    "weekly_updates": (j_weekly_updates, "Fridays 16:00 IST", "Reporting Analyst: weekly client updates"),
+    "content_weekly": (j_content_weekly, "Mondays 09:30 IST", "Content Strategist: this week's piece"),
+    "book_monthly": (j_book_monthly, "1st of the month 10:30 IST", "Book and PR Manager: the monthly book batch"),
+    "revive_quarterly": (j_revive_quarterly, "daily 09:40 IST (acts in a quarter's first week)", "Follow-up Executive: bring back lost leads"),
 }
 
 
@@ -451,7 +529,10 @@ def start_scheduler():
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
             "inbox_finder": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
-            "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1)}
+            "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
+            "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri", hour=16, minute=0),
+            "content_weekly": CronTrigger(day_of_week="mon", hour=9, minute=30), "book_monthly": CronTrigger(day=1, hour=10, minute=30),
+            "revive_quarterly": CronTrigger(hour=9, minute=40)}
     for name, t in trig.items():
         s.add_job(run_job, t, args=[name], id=name, max_instances=1, coalesce=True)
     s.start()

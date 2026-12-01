@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Bot, CalendarDays, CheckCircle2, CheckSquare, FileText, Home, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator } from "lucide-react";
+import { Bell, CalendarDays, CheckCircle2, CheckSquare, FileText, Home, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake } from "lucide-react";
+import { ENGINES } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, useAct } from "@/shared/api";
 import { ago } from "@/shared/lib/format";
@@ -11,14 +12,20 @@ import { Button, Chip, Input, Sheet, cx, toast, useDebounced } from "@/app/ui";
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get("/api/auth/me"), retry: false, staleTime: 60_000 });
 export const useWs = () => useAct("workspace.get", {}, { staleTime: 60_000 });
 
-const NAV = [
-  ["/", "Home", Home], ["/projects", "Projects", LayoutGrid], ["/contacts", "Contacts", Users], ["/inbox", "Inbox", InboxIcon],
-  ["/calendar", "Calendar", CalendarDays], ["/files", "Files & templates", FileText], ["/automations", "Automations", Workflow],
-  ["/time", "Time", Clock], ["/retainers", "Retainers", Repeat], ["/estimates", "Estimates", Calculator],
-  ["/payments", "Payments", Receipt], ["/reports", "Reports", BarChart3], ["/agents", "Agents", Bot], ["/approvals", "Approvals", CheckCircle2],
-  ["/tasks", "Tasks", CheckSquare], ["/settings", "Settings", Cog],
+// The engines, each with the screens that run its outcomes.
+const ENGINE_NAV = [
+  ["authority", [["/book", "Book"], ["/content", "Content"], ["/proof", "Proof"], ["/speaking", "Speaking"]]],
+  ["revenue", [["/projects", "Pipeline"], ["/growth", "Levels and growth"], ["/payments", "Payments"]]],
+  ["success", [["/promises", "Promises"], ["/calendar", "Calendar"]]],
 ];
-const PHONE = [["/", "Home", Home], ["/projects", "Projects", LayoutGrid], ["/inbox", "Inbox", InboxIcon], ["/calendar", "Calendar", CalendarDays]];
+const NAV = [
+  ["/", "Dashboard", Home], ["/approvals", "Approvals", CheckCircle2], ["/employees", "Employees", Sparkles],
+  ["/projects", "Projects", LayoutGrid], ["/contacts", "Contacts", Users], ["/inbox", "Inbox", InboxIcon],
+  ["/calendar", "Calendar", CalendarDays], ["/tasks", "Tasks", CheckSquare], ["/promises", "Promises", Handshake], ["/files", "Files & templates", FileText],
+  ["/payments", "Payments", Receipt], ["/automations", "Automations", Workflow], ["/time", "Time", Clock], ["/retainers", "Retainers", Repeat],
+  ["/estimates", "Estimates", Calculator], ["/reports", "Reports", BarChart3], ["/settings", "Settings", Cog],
+];
+const PHONE = [["/", "Home", Home], ["/projects", "Projects", LayoutGrid], ["/approvals", "Approvals", CheckCircle2], ["/inbox", "Inbox", InboxIcon]];
 
 export function Wordmark({ small }) {
   return (
@@ -67,14 +74,22 @@ export function AppShell({ children }) {
             {wss.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
         )}
-        <nav className="mt-5 flex-1 space-y-0.5 overflow-y-auto">
-          {NAV.map(([to, label, Icon]) => (
-            <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => cx("flex h-11 items-center gap-3 rounded-input px-3 text-[15px] font-bold",
-              isActive ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
-              <Icon size={18} className={to === "/agents" ? "text-teal" : ""} /> <span className="flex-1">{label}</span>
-              {to === "/approvals" && pending > 0 && <Chip tone="teal">{pending}</Chip>}
-            </NavLink>
-          ))}
+        <nav className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
+          {NAV.slice(0, 3).map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
+          <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Your engines</div>
+          {ENGINE_NAV.map(([key, subs]) => {
+            const E = ENGINES[key];
+            return (
+              <div key={key}>
+                <NavItem to={`/engines/${key}`} label={E.short} Icon={E.icon} />
+                <div className="ml-[42px] flex flex-wrap gap-x-3 pb-1">
+                  {subs.map(([to, l]) => <NavLink key={to} to={to} className={({ isActive }) => cx("text-[13px]", isActive ? "text-gold" : "text-ivory-35 hover:text-ivory")}>{l}</NavLink>)}
+                </div>
+              </div>
+            );
+          })}
+          <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Office</div>
+          {NAV.slice(3).map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
           {u?.is_admin && <NavLink to="/admin" className="flex h-11 items-center gap-3 rounded-input px-3 text-[15px] font-bold text-ivory-70 hover:bg-panel-raised"><Shield size={18} /> Admin</NavLink>}
         </nav>
         <div className="mt-3 flex items-center gap-2 border-t border-hairline px-2 pt-3">
@@ -115,8 +130,17 @@ export function AppShell({ children }) {
       </nav>
 
       <Sheet open={menu} onClose={() => setMenu(false)} title="Menu">
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          {ENGINE_NAV.map(([key]) => { const E = ENGINES[key]; return (
+            <NavLink key={key} to={`/engines/${key}`} className="flex h-16 flex-col items-start justify-center gap-1 rounded-input border border-gold-deep px-3 text-[13px] font-bold"><E.icon size={16} className="text-gold" />{E.short}</NavLink>); })}
+        </div>
+        <div className="mb-3 flex flex-wrap gap-2">
+          {ENGINE_NAV.flatMap(([, subs]) => subs).filter(([to]) => !["/projects", "/payments", "/calendar"].includes(to)).map(([to, l]) => (
+            <NavLink key={to} to={to} className="flex h-10 items-center rounded-full border border-hairline px-3 text-[14px] font-bold">{l}</NavLink>
+          ))}
+        </div>
         <div className="grid grid-cols-2 gap-2">
-          {NAV.filter((n) => !PHONE.find((p) => p[0] === n[0])).map(([to, label, Icon]) => (
+          {NAV.filter((n) => !PHONE.find((p) => p[0] === n[0]) && n[0] !== "/promises").map(([to, label, Icon]) => (
             <NavLink key={to} to={to} className="flex h-14 items-center gap-3 rounded-input border border-hairline px-3 font-bold"><Icon size={18} />{label}
               {to === "/approvals" && pending > 0 && <Chip tone="teal">{pending}</Chip>}</NavLink>
           ))}
@@ -142,6 +166,16 @@ export function AppShell({ children }) {
   );
 }
 
+function NavItem({ to, label, Icon, pending }) {
+  return (
+    <NavLink to={to} end={to === "/"} className={({ isActive }) => cx("flex h-10 items-center gap-3 rounded-input px-3 text-[15px] font-bold",
+      isActive ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
+      <Icon size={18} className={to === "/employees" ? "text-teal" : ""} /> <span className="flex-1">{label}</span>
+      {to === "/approvals" && pending > 0 && <Chip tone="teal">{pending}</Chip>}
+    </NavLink>
+  );
+}
+
 function QaBar() {
   const qc = useQueryClient();
   async function as(persona) {
@@ -151,11 +185,11 @@ function QaBar() {
   }
   return (
     <div className="scroll-x flex items-center gap-2 border-b border-hairline bg-panel/80 px-4 py-1.5 text-[12px] text-ivory-35 md:px-8">
-      <span className="shrink-0 whitespace-nowrap font-mono">QA MODE · sample data</span>
+      <span className="shrink-0 whitespace-nowrap font-mono">DEMO PRACTICE · view as</span>
       {["owner", "admin", "manager", "member", "collaborator", "new", "staff"].map((p) => (
         <button key={p} onClick={() => as(p)} className="shrink-0 whitespace-nowrap rounded-full border border-hairline px-2 py-0.5 hover:text-ivory">{p}</button>
       ))}
-      <button className="shrink-0 whitespace-nowrap rounded-full border border-hairline px-2 py-0.5 hover:text-ivory" onClick={async () => { await post("/api/qa/run_jobs"); qc.invalidateQueries(); toast("Ran all jobs now"); }}>run jobs</button>
+      <button className="shrink-0 whitespace-nowrap rounded-full border border-hairline px-2 py-0.5 hover:text-ivory" onClick={async () => { await post("/api/qa/run_jobs"); qc.invalidateQueries(); toast("The Office caught up on its background work"); }}>run background work</button>
     </div>
   );
 }
@@ -188,15 +222,15 @@ export function CreateMenu({ open, onClose }) {
   const [mode, setMode] = useState(null);
   const close = () => { setMode(null); onClose(); };
   return (
-    <Sheet open={open} onClose={close} title={mode === "lead" ? "New lead" : mode === "shot" ? "Lead from a screenshot" : "Create"} ai={mode === "shot"}>
+    <Sheet open={open} onClose={close} title={mode === "lead" ? "New lead" : mode === "shot" ? "Lead from a screenshot" : mode === "met" ? "Prospect after a meeting" : "Create"} ai={mode === "shot" || mode === "met"}>
       {!mode && (
         <div className="grid grid-cols-2 gap-2">
-          {[["lead", "New lead or project", Plus], ["shot", "Lead from a screenshot", ImagePlus], ["file", "Client file", FileText],
+          {[["met", "Prospect after a meeting", NotebookPen], ["lead", "New lead or project", Plus], ["shot", "Lead from a screenshot", ImagePlus], ["file", "Client file", FileText],
             ["invoice", "Invoice", Receipt], ["session", "Book a session", CalendarDays], ["form", "Lead form", LayoutGrid]].map(([k, l, I]) => (
             <button key={k} onClick={() => {
-              if (k === "lead" || k === "shot") setMode(k);
+              if (k === "lead" || k === "shot" || k === "met") setMode(k);
               else { close(); nav(k === "form" ? "/settings/forms" : k === "session" ? "/calendar?book=1" : "/projects?pick=" + k); }
-            }} className={cx("flex h-20 flex-col items-start justify-center gap-1 rounded-input border px-3 text-left font-bold", k === "shot" ? "ai border-teal/50 text-teal" : "border-hairline")}>
+            }} className={cx("flex h-20 flex-col items-start justify-center gap-1 rounded-input border px-3 text-left font-bold", k === "shot" || k === "met" ? "ai border-teal/50 text-teal" : "border-hairline")}>
               <I size={18} />{l}
             </button>
           ))}
@@ -204,6 +238,7 @@ export function CreateMenu({ open, onClose }) {
       )}
       {mode === "lead" && <NewLead onDone={(pid) => { close(); nav(`/projects/${pid}`); }} />}
       {mode === "shot" && <ShotLead onDone={(pid) => { close(); nav(`/projects/${pid}`); }} />}
+      {mode === "met" && <AfterMeeting onDone={(pid) => { close(); nav(`/projects/${pid}`); }} />}
     </Sheet>
   );
 }
@@ -248,12 +283,41 @@ function ShotLead({ onDone }) {
   }
   return (
     <div className="space-y-3">
-      <p className="text-ivory-70">Upload a screenshot of a WhatsApp, LinkedIn or Instagram message. The Lead agent reads it and creates the contact and project, then drafts a reply for your OK.</p>
+      <p className="text-ivory-70">Upload a screenshot of a WhatsApp, LinkedIn or Instagram message. Your Lead Manager reads it, creates the contact and project, then drafts a reply for your OK.</p>
       <label className="ai flex h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-frame border border-dashed border-teal/60 text-teal">
         {busy ? "Reading…" : <><ImagePlus size={24} /> Choose a screenshot</>}
         <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={pick} />
       </label>
       {err && <p className="text-alert">{err.message}</p>}
+    </div>
+  );
+}
+
+function AfterMeeting({ onDone }) {
+  const ws = useWs();
+  const [f, setF] = useState({ name: "", phone: "", email: "", company: "", source: "", project_type: "", notes: "" });
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const s = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const st = ws.data?.settings || {};
+  async function save() {
+    setBusy(true); setErr(null);
+    try { const r = await act("prospects.add_after_meeting", f); toast("Added. Your Proposal Specialist is drafting the three-level proposal now.", "ai"); onDone(r.project.id); }
+    catch (e) { setErr(e); } finally { setBusy(false); }
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-ivory-70">Already met them? Paste your notes. The journey starts at the Proposal step: your Project Coordinator writes up the meeting and your Proposal Specialist drafts a proposal at all three levels, for your OK.</p>
+      <Input placeholder="Name" value={f.name} onChange={s("name")} />
+      <div className="grid grid-cols-2 gap-2"><Input placeholder="Mobile" inputMode="tel" value={f.phone} onChange={s("phone")} /><Input placeholder="Email" type="email" value={f.email} onChange={s("email")} /></div>
+      <Input placeholder="Company" value={f.company} onChange={s("company")} />
+      <div className="grid grid-cols-2 gap-2">
+        <select aria-label="Source" className="rounded-input border border-hairline bg-panel px-3 py-3" value={f.source} onChange={s("source")}><option value="">Source</option>{(st.lead_sources || []).map((x) => <option key={x}>{x}</option>)}</select>
+        <select aria-label="Project type" className="rounded-input border border-hairline bg-panel px-3 py-3" value={f.project_type} onChange={s("project_type")}><option value="">Project type</option>{(st.project_types || []).map((x) => <option key={x}>{x}</option>)}</select>
+      </div>
+      <textarea aria-label="Meeting notes" className="min-h-[160px] w-full rounded-input border border-teal/50 bg-panel px-3 py-3 font-mono text-[14px]" placeholder="Your meeting notes: who they are, the numbers they gave, what they want, what you promised." value={f.notes} onChange={s("notes")} />
+      {err && <p className="text-alert">{err.message}</p>}
+      <Button variant="primary" size="lg" className="w-full" busy={busy} onClick={save}>Add and start the proposal</Button>
     </div>
   );
 }

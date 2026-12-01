@@ -1,5 +1,40 @@
 # QA report
 
+## Consultant's Office — 1 Dec 2026
+
+Scope: everything on `feature/consultants-office`. Run on the in-memory database only. Not yet run on real MongoDB or with live keys.
+
+What was run:
+
+- Backend suite: 197 tests, all pass (about 40 s). 27 are new for the office.
+- The 8-step check story from the brief, as one test that runs without prompting:
+  1. a prospect added after a first meeting, with notes
+  2. summary, tasks and a three-level proposal waiting for approval
+  3. sent, signed, countersigned, advance confirmed
+  4. onboarding, and an engagement plan with measures waiting for approval
+  5. delivery drafts, a weekly update and a promise alert
+  6. a measure updated, a further problem found, a next-level proposal prepared
+  7. completed: results summary, case study draft, testimonial request
+  8. the dashboard shows the journey, the three engines and the employee feed
+- Authorization and crash fuzzers now cover all 307 actions, including the new ones. 0 leaks, 0 crashes.
+- Tenant isolation test: no new domain module touches the raw database.
+- Frontend: ESLint clean, build OK.
+- Screen crawl: every screen at 390 px and 1280 px, 165 screenshots, clean. New screens checked by eye: dashboard, the three engine pages, employees, book, content, proof, speaking, growth, promises, settings (office rules, levels), the project journey and its plan, delivery, updates, research and results tabs, the client portal's progress tab and the public proof page.
+
+Bugs found and fixed while building:
+
+1. Countersign tasks never closed after both sides signed. Now done when the contract is fully signed.
+2. The journey could jump to Next level during delivery, so the midway review never ran. Next level now comes only from Results.
+3. A full monthly book batch still let one more note through. Fixed at zero room.
+4. Fee parsing took "2-week" as a fee of ₹2. Rewritten: ₹ amounts first, then a number with a unit.
+5. A CSV import with a bad row crashed (found by the fuzzer). Rows are now typed.
+6. Growth signals fired before the work started. Now only from delivery onward.
+
+Not covered:
+
+- Live LinkedIn posting, live book notes from a real Gmail or Outlook, live WhatsApp owner alerts.
+- Real token use per employee run. The ₹1,000 budget is an estimate.
+
 ## Full QA round — 19 Nov 2026
 
 Scope: the whole hub after the restructure — backend, consultant app, client pages, admin, background jobs — on a **real MongoDB 7 replica set** (not only the in-memory fake), plus fuzzing and browser journeys. Every bug below is fixed and has a test that fails if it comes back.

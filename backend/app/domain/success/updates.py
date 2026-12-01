@@ -1,0 +1,165 @@
+"""Outcome 12: every client in delivery gets a short weekly update without asking.
+
+The Reporting Analyst drafts it (done, next, waiting on the client, where each
+measure stands). After approval it goes by email or WhatsApp and stays in the portal.
+One update per project per week (unique key), so a rerun never drafts two.
+"""
+from datetime import timedelta
+from typing import Optional
+
+from pymongo.errors import DuplicateKeyError
+
+from app.core import limits
+from app.core.events import emit, log
+from app.core.util import IST, AppError, aware, clean, fmt_date, not_found, now
+from app.domain import perm
+from app.domain.registry import STAFF, P, action
+
+
+def week_key(t=None):
+    d = aware(t or now()).astimezone(IST)
+    y, w, _ = d.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+async def build_update(ctx, pr):
+    from app.domain.success.plans import measure_out
+    since = now() - timedelta(days=7)
+    done = [t["title"] for t in await ctx.data.tasks.find({"project_id": pr["_id"], "audience": {"$ne": "client"}, "done": True,
+                                                            "done_at": {"$gte": since}}, sort=[("done_at", 1)], limit=8)]
+    plan = await ctx.data.plans.find_one({"project_id": pr["_id"]})
+    for ph in (plan or {}).get("phases", []):
+        for m in ph.get("milestones", []):
+            if m.get("done") and m.get("done_at") and aware(m["done_at"]) >= since:
+                done.append(f"Milestone: {m['title']}")
+    nxt = [t["title"] for t in await ctx.data.tasks.find({"project_id": pr["_id"], "audience": {"$ne": "client"}, "done": False},
+                                                         sort=[("due_at", 1)], limit=5)]
+    for ph in (plan or {}).get("phases", []):
+        open_ms = [m for m in ph.get("milestones", []) if not m.get("done")]
+        if open_ms:
+            nxt.append(f"Milestone: {open_ms[0]['title']}" + (f" (by {fmt_date(open_ms[0]['due'])})" if open_ms[0].get("due") else ""))
+            break
+    waiting = [t["title"] + (f" (due {fmt_date(t['due_at'])})" if t.get("due_at") else "")
+               for t in await ctx.data.tasks.find({"project_id": pr["_id"], "audience": "client", "done": False}, sort=[("due_at", 1)], limit=5)]
+    ms = []
+    for m in await ctx.data.measures.find({"project_id": pr["_id"]}, sort=[("created_at", 1)]):
+        o = measure_out(m)
+        ms.append({"name": o["name"], "latest": o["latest_label"], "target": o["target_label"], "progress_pct": o["progress_pct"]})
+    return {"done": done, "next": nxt, "waiting": waiting, "measures": ms}
+
+
+def update_text(pr, u, first_name="") -> str:
+    parts = [f"Hi {first_name}," if first_name else "Hi,", f"Here is this week's update on {pr['name']}."]
+    if u["done"]:
+        parts.append("Done this week: " + "; ".join(u["done"]) + ".")
+    if u["next"]:
+        parts.append("Next: " + "; ".join(u["next"]) + ".")
+    if u["waiting"]:
+        parts.append("Waiting on you: " + "; ".join(u["waiting"]) + ".")
+    if u["measures"]:
+        parts.append("Where we stand: " + "; ".join(f"{m['name']} {m['latest']} (target {m['target']})" for m in u["measures"]) + ".")
+    if not (u["done"] or u["next"] or u["waiting"]):
+        parts.append("A quiet week on our side; nothing is waiting on you.")
+    return "\n".join(parts)
+
+
+def update_html(text) -> str:
+    return "".join(f"<p>{line}</p>" for line in text.split("\n"))
+
+
+class PidIn(P):
+    project_id: str
+
+
+@action("updates.draft", "internal", PidIn, roles=STAFF, desc="Draft this week's client update: done, next, waiting on the client, measures.")
+async def updates_draft(ctx, p: PidIn):
+    await limits.require(ctx, "weekly_updates")
+    pr = await perm.project(ctx, p.project_id, act=True)
+    wk = week_key()
+    key = f"{ctx.ws_id}:{pr['_id']}:{wk}"
+    old = await ctx.data.updates.find_one({"key": key})
+    if old:
+        return clean(old)
+    u = await build_update(ctx, pr)
+    c = await ctx.data.contacts.get(pr["contact_ids"][0]) if pr.get("contact_ids") else None
+    text = update_text(pr, u, (c or {}).get("first_name") or "")
+    try:
+        doc = await ctx.data.updates.insert(dict(u, project_id=pr["_id"], week=wk, key=key, status="draft", text=text,
+                                                 channel="email" if (c or {}).get("email") else "whatsapp", drafted_by=ctx.actor))
+    except DuplicateKeyError:
+        return clean(await ctx.data.updates.find_one({"key": key}))
+    await log(ctx, pr["_id"], "update", f"Weekly update drafted for week {int(wk.split('-W')[1])}", ref=doc["_id"])
+    return clean(doc)
+
+
+class SendIn(P):
+    id: str
+    channel: Optional[str] = None
+    text: Optional[str] = None
+    body: Optional[str] = None      # edited in Approvals (HTML or plain text)
+
+
+@action("updates.send", "external", SendIn, roles=STAFF, desc="Send the weekly update to the client (email or WhatsApp); it stays in their portal.")
+async def updates_send(ctx, p: SendIn):
+    from app.domain.engagement.inbox import contact_for, send_message
+    u = await ctx.data.updates.get(p.id)
+    if not u:
+        raise not_found("That update")
+    pr = await perm.project(ctx, u["project_id"], act=True)
+    if u["status"] == "sent":
+        return clean(u)
+    import re as _re
+    edited = _re.sub(r"<br\s*/?>|</p>", "\n", p.body or "") if p.body else None
+    text = (p.text or (_re.sub(r"<[^>]+>", "", edited).strip() if edited else None) or u["text"]).strip()
+    if not text:
+        raise AppError("invalid", "The update is empty.", 400)
+    c = await contact_for(ctx, pr)
+    ch = p.channel or u.get("channel") or "email"
+    if ch == "email" and not c.get("email"):
+        ch = "whatsapp"
+    subject = f"Weekly update: {pr['name']}"
+    if ch == "email":
+        m = await send_message(ctx, pr["_id"], c, "email", subject, update_html(text), idem_key=ctx.idem_key or f"upd:{u['_id']}",
+                               kind="update")
+    else:
+        m = await send_message(ctx, pr["_id"], c, "whatsapp", wa_template="general_update",
+                               wa_params=[c.get("first_name") or c["name"], text.split("\n", 1)[-1][:900]],
+                               idem_key=ctx.idem_key or f"upd:{u['_id']}", kind="update")
+    ok = (m or {}).get("status") != "failed"
+    await ctx.data.updates.update({"_id": u["_id"]}, {"status": "sent" if ok else "failed", "text": text, "channel": ch,
+                                                      "sent_at": now() if ok else None, "client_visible": ok, "message_id": (m or {}).get("_id")})
+    if ok:
+        await log(ctx, pr["_id"], "update", f"Weekly update sent by {'email' if ch == 'email' else 'WhatsApp'}", ref=u["_id"], client_visible=True)
+        await emit(ctx, "update.sent", {"update_id": u["_id"]}, pr["_id"])
+    return clean(await ctx.data.updates.get(u["_id"]))
+
+
+class ListIn(P):
+    project_id: Optional[str] = None
+    status: Optional[str] = None
+
+
+@action("updates.list", "read", ListIn, desc="Weekly client updates, newest first.")
+async def updates_list(ctx, p: ListIn):
+    f = {}
+    if p.project_id:
+        await perm.project(ctx, p.project_id)
+        f["project_id"] = p.project_id
+    if p.status:
+        f["status"] = p.status
+    rows = await ctx.data.updates.find(f, sort=[("created_at", -1)], limit=100)
+    out = []
+    for r in rows:
+        if not p.project_id:
+            pr = await ctx.data.projects.get(r["project_id"])
+            if not pr or not perm.can_see(ctx, pr):
+                continue
+        out.append(clean(r))
+    return out
+
+
+async def projects_in_delivery(ctx):
+    rows = []
+    for pr in await ctx.data.projects.find({"archived": False, "journey.step": {"$in": ["delivery", "results", "next_level"]}}):
+        rows.append(pr)
+    return rows

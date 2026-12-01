@@ -5,7 +5,6 @@ from typing import Optional
 
 from app.domain import perm
 from app.domain.registry import ADMINS, STAFF, P, action
-from app.core import limits
 from app.core.events import audit, emit, log
 from app.core.util import AppError, aware, clean, due_time, new_id, not_found, now
 
@@ -145,7 +144,7 @@ async def contacts_update(ctx, p: ContactUpdate):
 
 
 class ImportRows(P):
-    rows: list
+    rows: list[dict]
     create_projects: bool = False
     source: str = "Import"
 
@@ -166,7 +165,7 @@ async def contacts_import(ctx, p: ImportRows):
         created += new
         matched += (not new)
         if p.create_projects and new:
-            await create_project(ctx, {"name": f"{c['name']} — enquiry", "contact_ids": [c["_id"]], "source": p.source})
+            await create_project(ctx, {"name": f"{c['name']} — enquiry", "contact_ids": [c["_id"]], "source": p.source, "via": "csv"})
     return {"created": created, "matched": matched, "skipped": skipped}
 
 
@@ -187,7 +186,7 @@ async def create_project(ctx, d: dict):
            "utm": d.get("utm") or {}, "tags": d.get("tags") or [], "owner_id": d.get("owner_id") or ctx.user_id,
            "team_ids": d.get("team_ids") or [], "booked": False, "archived": False, "archived_reason": None,
            "custom": d.get("custom") or {}, "shared_details": {}, "portal_link_on": True, "last_activity_at": now(),
-           "stage_entered_at": now()}
+           "stage_entered_at": now(), "via": d.get("via") or "manual", "first_reply_at": None, "level": None}
     pr = await ctx.data.projects.insert(doc)
     await log(ctx, pr["_id"], "project", f"Project created in {st['name']}")
     await emit(ctx, "project.created", {"source": doc["source"]}, pr["_id"])
@@ -229,6 +228,7 @@ class ProjectSearch(P):
     archived: bool = False
     booked: Optional[bool] = None
     waiting_on_client: Optional[bool] = None
+    journey_step: Optional[str] = None
     created_from: Optional[str] = None
     created_to: Optional[str] = None
     sort: str = "-last_activity_at"
@@ -248,6 +248,8 @@ async def _project_filter(ctx, p: ProjectSearch, with_stage=True):
         f["booked"] = p.booked
     if p.waiting_on_client:
         f["waiting_on_client"] = True
+    if p.journey_step:
+        f["journey.step"] = p.journey_step
     if with_stage and p.stage_id:
         f["stage_id"] = p.stage_id
     if p.created_from or p.created_to:
@@ -642,7 +644,7 @@ async def create_lead(ctx, d: dict):
     ws = await ctx.ws()
     pr = await create_project(ctx, {"name": d.get("project_name") or f"{c['name']} — {d.get('project_type') or 'enquiry'}",
                                     "contact_ids": [c["_id"]], "type": d.get("project_type") or "",
-                                    "source": d.get("source") or "", "utm": d.get("utm") or {},
+                                    "source": d.get("source") or "", "utm": d.get("utm") or {}, "via": d.get("via") or "manual",
                                     "owner_id": ws["owner_id"] if ctx.user_id is None else ctx.user_id})
     if d.get("message") or d.get("answers"):
         txt = (d.get("message") or "") + ("\n" if d.get("message") and d.get("answers") else "") + \

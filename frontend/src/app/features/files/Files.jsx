@@ -53,7 +53,7 @@ function Templates({ kind }) {
           <Card key={t.id} className="flex items-center gap-3">
             {kind === "email" ? <Mail size={17} className="text-gold" /> : <ScrollText size={17} className="text-gold" />}
             <button className="min-w-0 flex-1 truncate text-left font-bold" onClick={async () => kind === "file" ? nav(`/templates/${t.id}`) : setEdit(await act("templates.get", { id: t.id }))}>{t.name}</button>
-            {t.by_setup && <Chip tone="teal">Written by the Setup agent</Chip>}
+            {t.by_setup && <Chip tone="teal">Written during setup</Chip>}
           </Card>))}</div>}
       </Loadable>
       {edit && <TemplateSheet t={edit} onClose={() => { setEdit(null); q.refetch(); }} />}

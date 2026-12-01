@@ -1,0 +1,415 @@
+"""Outcome 1: your book reaches new decision-makers every month.
+
+- The consultant stores their book (title, a link or an uploaded file, a line about it).
+- Target decision-makers are contacts marked as targets (added by hand or by CSV).
+- Each month the Book and PR Manager prepares a batch: one short personal note with
+  the book for each target, waiting for approval as one batch (each note can be
+  edited or skipped first).
+- Email only, through the consultant's own connected inbox (WhatsApp does not allow
+  cold messages). A monthly cap (limit), an opt-out that is always honoured, and
+  nobody is written to twice within the gap (limit, default 90 days).
+- Tracked: sent, opened (they opened the book link), replied. A reply becomes a lead.
+"""
+import re
+from datetime import timedelta
+from typing import Optional
+
+from pymongo.errors import DuplicateKeyError
+
+from app.core import limits, settings
+from app.core.events import audit, emit, log
+from app.core.util import AppError, aware, clean, month_key, not_found, now, token
+from app.domain import perm
+from app.domain.registry import ADMINS, STAFF, P, action
+
+EMAIL_RX = re.compile(r"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$")
+
+
+def book_of(ws) -> dict:
+    return (ws or {}).get("book") or {}
+
+
+async def connected_inbox(ctx):
+    return await ctx.data.connections.find_one({"provider": {"$in": ["gmail", "outlook"]}})
+
+
+# ---------------- the book ----------------
+
+class BookIn(P):
+    title: Optional[str] = None
+    link: Optional[str] = None
+    blurb: Optional[str] = None
+    upload_id: Optional[str] = None
+
+
+@action("book.get", "read", desc="The consultant's book: title, link, a line about it, and how outreach is going.")
+async def book_get(ctx, p):
+    ws = await ctx.ws()
+    b = book_of(ws)
+    mk = month_key()
+    stats = {s: await ctx.data.outreach.count({"month": mk, "status": s}) for s in ("draft", "approved", "sent", "opened", "replied", "skipped")}
+    targets = await ctx.data.contacts.count({"is_target": True})
+    opted = await ctx.data.contacts.count({"is_target": True, "opt_out": True})
+    conn = await connected_inbox(ctx)
+    return {"book": b, "targets": targets, "opted_out": opted, "month": mk, "this_month": stats,
+            "inbox": {"connected": bool(conn), "account": (conn or {}).get("account")},
+            "cap": await limits.get(ctx, "book_outreach_per_month"), "gap_days": await limits.get(ctx, "book_outreach_gap_days")}
+
+
+@action("book.save", "internal", BookIn, roles=ADMINS | {"manager"}, desc="Save the book's title, link and a line about it.")
+async def book_save(ctx, p: BookIn):
+    from app.db import get_db
+    await limits.require(ctx, "book_outreach")
+    ws = await ctx.ws()
+    b = dict(book_of(ws))
+    if p.title is not None:
+        b["title"] = p.title.strip()[:160]
+    if p.link is not None:
+        link = p.link.strip()
+        if link and not re.match(r"^https?://", link):
+            raise AppError("invalid", "The link should start with https://", 400)
+        b["link"] = link[:500]
+    if p.blurb is not None:
+        b["blurb"] = p.blurb.strip()[:600]
+    if p.upload_id is not None:
+        if p.upload_id and not await ctx.data.uploads.get(p.upload_id):
+            raise not_found("That file")
+        b["upload_id"] = p.upload_id or None
+    await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"book": b}})
+    ctx._ws = None
+    await audit(ctx, "book.saved", None)
+    return await book_get(ctx, None)
+
+
+# ---------------- target decision-makers ----------------
+
+class TargetIn(P):
+    name: str
+    email: str
+    company: str = ""
+    role: str = ""
+    why: str = ""
+
+
+async def add_target(ctx, d):
+    from app.domain.sales.crm import upsert_contact
+    email = (d.get("email") or "").strip().lower()
+    if not EMAIL_RX.match(email):
+        raise AppError("invalid", f"“{d.get('email') or ''}” isn't an email address.", 400)
+    c, new = await upsert_contact(ctx, {"name": d.get("name"), "email": email, "company": d.get("company"), "role": d.get("role"),
+                                        "source": "Target list"})
+    ch = {"is_target": True}
+    if d.get("why"):
+        ch["target_why"] = str(d["why"])[:300]
+    if d.get("role") and not c.get("role"):
+        ch["role"] = d["role"]
+    await ctx.data.contacts.update({"_id": c["_id"]}, ch)
+    return c, new
+
+
+@action("targets.add", "internal", TargetIn, roles=STAFF, desc="Add a decision-maker to the book target list (needs an email).")
+async def targets_add(ctx, p: TargetIn):
+    await limits.require(ctx, "book_outreach")
+    await limits.check_count(ctx, "book_targets", await ctx.data.contacts.count({"is_target": True}))
+    c, _ = await add_target(ctx, p.model_dump())
+    return clean(await ctx.data.contacts.get(c["_id"]))
+
+
+class ImportIn(P):
+    rows: list[dict]
+
+
+@action("targets.import_csv", "internal", ImportIn, roles=ADMINS | {"manager"}, agent_ok=False,
+        desc="Import target decision-makers from CSV rows (name, email, company, role, why).")
+async def targets_import(ctx, p: ImportIn):
+    await limits.require(ctx, "book_outreach")
+    if len(p.rows) > 2000:
+        raise AppError("too_many", "Please import at most 2,000 rows at a time.", 400)
+    have = await ctx.data.contacts.count({"is_target": True})
+    cap = await limits.get(ctx, "book_targets")
+    added = skipped = 0
+    problems = []
+    for i, r in enumerate(p.rows):
+        r = {str(k).strip().lower(): (str(v).strip() if v is not None else "") for k, v in r.items()}
+        if cap is not None and have + added >= cap:
+            problems.append(f"Row {i + 1}: the target list is full ({cap}).")
+            skipped += len(p.rows) - i
+            break
+        try:
+            c, new = await add_target(ctx, {"name": r.get("name") or r.get("full name"), "email": r.get("email"), "company": r.get("company"),
+                                            "role": r.get("role") or r.get("title") or r.get("designation"), "why": r.get("why") or r.get("notes")})
+            added += 1
+        except AppError as e:
+            skipped += 1
+            if len(problems) < 10:
+                problems.append(f"Row {i + 1}: {e.message}")
+    return {"added": added, "skipped": skipped, "problems": problems}
+
+
+class TargetList(P):
+    q: str = ""
+    limit: int = 200
+
+
+@action("targets.list", "read", TargetList, desc="The book target list, with the last note each person got.")
+async def targets_list(ctx, p: TargetList):
+    f = {"is_target": True}
+    if p.q:
+        rx = {"$regex": re.escape(p.q.strip()), "$options": "i"}
+        f["$or"] = [{"name": rx}, {"email": rx}, {"company": rx}]
+    rows = await ctx.data.contacts.find(f, sort=[("name", 1)], limit=min(p.limit, 1000))
+    out = []
+    for c in rows:
+        last = await ctx.data.outreach.find_one({"contact_id": c["_id"]}, sort=[("created_at", -1)])
+        o = {k: c.get(k) for k in ("name", "email", "company", "role", "target_why", "opt_out")}
+        o["id"] = c["_id"]
+        o["last"] = {"status": last["status"], "month": last["month"], "sent_at": clean(last).get("sent_at")} if last else None
+        out.append(o)
+    return {"items": out, "total": await ctx.data.contacts.count(f)}
+
+
+class TargetSet(P):
+    id: str
+    is_target: Optional[bool] = None
+    opt_out: Optional[bool] = None
+    why: Optional[str] = None
+
+
+@action("targets.update", "internal", TargetSet, roles=STAFF, desc="Take someone off the target list, record an opt-out, or note why they're a target.")
+async def targets_update(ctx, p: TargetSet):
+    c = await ctx.data.contacts.get(p.id)
+    if not c:
+        raise not_found("That person")
+    ch = {}
+    if p.is_target is not None:
+        ch["is_target"] = p.is_target
+    if p.opt_out is not None:
+        if c.get("opt_out") and p.opt_out is False and ctx.via != "api":
+            raise AppError("forbidden", "An opt-out can only be undone by you.", 403)
+        ch["opt_out"] = p.opt_out
+        ch["opt_out_at"] = now() if p.opt_out else None
+    if p.why is not None:
+        ch["target_why"] = p.why.strip()[:300]
+    await ctx.data.contacts.update({"_id": c["_id"]}, ch)
+    if p.opt_out:
+        await ctx.data.outreach.update_many({"contact_id": c["_id"], "status": {"$in": ["draft", "approved"]}}, {"status": "skipped", "skip_reason": "Opted out"})
+    return clean(await ctx.data.contacts.get(c["_id"]))
+
+
+# ---------------- the monthly batch ----------------
+
+def note_for(ws, book, c, custom=None):
+    first = (c.get("name") or "").split(" ")[0] or "there"
+    who = ws.get("profile", {}).get("consultant_name") or ws["name"]
+    niche = (ws.get("setup") or {}).get("ideal_client") or "businesses like yours"
+    subject = (custom or {}).get("subject") or f"A book for you, {first}"
+    why = c.get("target_why")
+    body = (custom or {}).get("body") or (
+        f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:] if niche else 'business owners'}"
+        + (f", and {why[0].lower() + why[1:].rstrip('.')}" if why else "") + ".</p>"
+        f"<p>I wrote <b>{book.get('title')}</b>" + (f": {book['blurb'].rstrip('.')}" if book.get("blurb") else "") + ". "
+        "I thought it might be useful to you, so here is a copy, with my compliments.</p>"
+        "<p>No reply needed. If anything in it is worth a conversation, I'd be glad to hear from you.</p>"
+        f"<p>Warmly,<br>{who}</p>")
+    return subject, body
+
+
+async def eligible_targets(ctx, limit):
+    if limit <= 0:
+        return []
+    gap = await limits.get(ctx, "book_outreach_gap_days") or 90
+    since = now() - timedelta(days=int(gap))
+    out = []
+    for c in await ctx.data.contacts.find({"is_target": True, "opt_out": {"$ne": True}}, sort=[("created_at", 1)], limit=5000):
+        if not c.get("email"):
+            continue
+        recent = await ctx.data.outreach.find_one({"contact_id": c["_id"], "$or": [
+            {"sent_at": {"$gte": since}}, {"status": {"$in": ["draft", "approved"]}}]})
+        if recent:
+            continue
+        if await ctx.data.projects.find_one({"contact_ids": c["_id"], "archived": False}):
+            continue   # already in conversation: not a cold note
+        out.append(c)
+        if len(out) >= limit:
+            break
+    return out
+
+
+class BatchIn(P):
+    notes: list = []          # optional [{contact_id, subject, body}] written by the Book and PR Manager
+
+
+@action("outreach.prepare_batch", "internal", BatchIn, roles=STAFF,
+        desc="Prepare this month's book notes for eligible targets (within the monthly cap). Nothing is sent.")
+async def outreach_prepare(ctx, p: BatchIn):
+    await limits.require(ctx, "book_outreach")
+    ws = await ctx.ws()
+    book = book_of(ws)
+    if not book.get("title") or not (book.get("link") or book.get("upload_id")):
+        raise AppError("no_book", "Add your book's title and a link or file first.", 400)
+    mk = month_key()
+    cap = await limits.get(ctx, "book_outreach_per_month") or 0
+    used = await ctx.data.outreach.count({"month": mk, "status": {"$nin": ["skipped"]}})
+    room = max(0, cap - used)
+    custom = {n.get("contact_id"): n for n in (p.notes or []) if isinstance(n, dict)}
+    made = []
+    for c in await eligible_targets(ctx, room):
+        subject, body = note_for(ws, book, c, custom.get(c["_id"]))
+        try:
+            made.append(await ctx.data.outreach.insert({"contact_id": c["_id"], "name": c["name"], "email": c["email"], "company": c.get("company"),
+                                                        "month": mk, "key": f"{ctx.ws_id}:{c['_id']}:{mk}", "status": "draft",
+                                                        "subject": subject, "body": body, "token": token(18), "drafted_by": ctx.actor}))
+        except DuplicateKeyError:
+            continue
+    batch = await ctx.data.outreach.find({"month": mk, "status": "draft"}, sort=[("created_at", 1)])
+    return {"month": mk, "made": len(made), "batch": len(batch), "cap": cap, "used": used + len(made),
+            "summary": (f"Prepared {len(made)} book note{'s' if len(made) != 1 else ''} for {mk}." if made
+                        else "No one on the target list is due a note this month.")}
+
+
+@action("outreach.list", "read", type("OutList", (P,), {"__annotations__": {"month": Optional[str]}, "month": None}),
+        desc="Book notes for a month: draft, sent, opened, replied or skipped.")
+async def outreach_list(ctx, p):
+    mk = p.month or month_key()
+    rows = await ctx.data.outreach.find({"month": mk}, sort=[("created_at", 1)], limit=1000)
+    return [dict(clean({k: v for k, v in r.items() if k not in ("token", "key")})) for r in rows]
+
+
+class NoteEdit(P):
+    id: str
+    subject: Optional[str] = None
+    body: Optional[str] = None
+    skip: Optional[bool] = None
+
+
+@action("outreach.update_note", "internal", NoteEdit, roles=STAFF, desc="Edit or skip one book note before the batch goes out.")
+async def outreach_update(ctx, p: NoteEdit):
+    o = await ctx.data.outreach.get(p.id)
+    if not o:
+        raise not_found("That note")
+    if o["status"] not in ("draft", "approved"):
+        raise AppError("locked", "This note has already gone out.", 409)
+    ch = {}
+    if p.subject is not None:
+        ch["subject"] = p.subject.strip()[:200]
+    if p.body is not None:
+        ch["body"] = p.body[:8000]
+    if p.skip:
+        ch.update({"status": "skipped", "skip_reason": "Skipped by you"})
+    await ctx.data.outreach.update({"_id": o["_id"]}, ch)
+    return clean(await ctx.data.outreach.get(o["_id"]))
+
+
+class SendBatch(P):
+    month: Optional[str] = None
+
+
+def _with_links(ws, o, book):
+    base = settings.APP_URL.rstrip("/")
+    open_link = f"{base}/api/public/b/{o['token']}"
+    opt = f"{base}/c/{ws['slug']}/optout/{o['token']}"
+    body = o["body"]
+    if "{{book.link}}" in body:
+        body = body.replace("{{book.link}}", open_link)
+    else:
+        body += f'<p><a href="{open_link}">Read {book.get("title") or "the book"}</a></p>'
+    body += f'<p style="font-size:12px;color:#888">Don\'t want notes like this? <a href="{opt}">Tell me and I won\'t write again</a>.</p>'
+    return body
+
+
+@action("outreach.send_batch", "external", SendBatch, roles=STAFF,
+        desc="Send this month's approved book notes from your own connected inbox (email only).")
+async def outreach_send(ctx, p: SendBatch):
+    from app.integrations import vendors
+    await limits.require(ctx, "book_outreach")
+    conn = await connected_inbox(ctx)
+    if not conn:
+        raise AppError("no_inbox", "Connect your Gmail or Outlook first. Book notes only go from your own inbox.", 400)
+    ws = await ctx.ws()
+    book = book_of(ws)
+    mk = p.month or month_key()
+    cap = await limits.get(ctx, "book_outreach_per_month") or 0
+    sent = failed = 0
+    for o in await ctx.data.outreach.find({"month": mk, "status": {"$in": ["draft", "approved"]}}, sort=[("created_at", 1)]):
+        if await ctx.data.outreach.count({"month": mk, "status": {"$in": ["sent", "opened", "replied"]}}) >= cap:
+            break
+        c = await ctx.data.contacts.get(o["contact_id"])
+        if not c or c.get("opt_out") or not c.get("is_target"):
+            await ctx.data.outreach.update({"_id": o["_id"]}, {"status": "skipped", "skip_reason": "Opted out" if (c or {}).get("opt_out") else "Not a target"})
+            continue
+        claim = await ctx.data.outreach.find_one_and_update({"_id": o["_id"], "status": {"$in": ["draft", "approved"]}},
+                                                            {"$set": {"status": "sending"}})
+        if not claim:
+            continue
+        try:
+            r = await vendors.email_send(ctx.ws_id, o["email"], o["subject"], _with_links(ws, o, book),
+                                         reply_to=f"o-{o['_id']}@{settings.INBOUND_DOMAIN}",
+                                         from_name=ws.get("profile", {}).get("consultant_name") or ws["name"], connection=conn)
+            ok = r.get("status") == "sent"
+        except AppError as e:
+            ok, r = False, {"error": e.message}
+        await ctx.data.outreach.update({"_id": o["_id"]}, {"status": "sent" if ok else "failed", "sent_at": now() if ok else None,
+                                                           "error": None if ok else r.get("error") or "Not sent"})
+        sent += ok
+        failed += (not ok)
+    await audit(ctx, "outreach.batch_sent", mk, {"sent": sent, "failed": failed})
+    return {"sent": sent, "failed": failed, "summary": f"Sent {sent} book note{'s' if sent != 1 else ''}" + (f"; {failed} didn't go" if failed else "") + "."}
+
+
+async def mark_replied(ctx, o, text=""):
+    """A reply to a book note becomes a lead (once)."""
+    from app.domain.sales.crm import create_lead
+    if o.get("lead_project_id"):
+        return o["lead_project_id"]
+    claim = await ctx.data.outreach.find_one_and_update({"_id": o["_id"], "lead_project_id": None},
+                                                        {"$set": {"status": "replied", "replied_at": now(), "lead_project_id": "pending"}})
+    if not claim:
+        return (await ctx.data.outreach.get(o["_id"])).get("lead_project_id")
+    c = await ctx.data.contacts.get(o["contact_id"]) or {}
+    _, pr = await create_lead(ctx, {"name": c.get("name") or o["name"], "email": o["email"], "company": c.get("company"),
+                                    "source": "Book", "message": (text or "Replied to your book note.")[:4000], "via": "inbox",
+                                    "project_name": f"{c.get('company') or c.get('name') or o['name']} — book reply"})
+    await ctx.data.outreach.update({"_id": o["_id"]}, {"lead_project_id": pr["_id"]})
+    await log(ctx, pr["_id"], "outreach", f"{c.get('name') or o['name']} replied to your book note", engine="authority")
+    await emit(ctx, "outreach.replied", {"outreach_id": o["_id"]}, pr["_id"])
+    return pr["_id"]
+
+
+class RepliedIn(P):
+    id: str
+    text: str = ""
+
+
+@action("outreach.mark_replied", "internal", RepliedIn, roles=STAFF,
+        desc="Record that someone replied to their book note (for replies that came to your own inbox). The reply becomes a lead.")
+async def outreach_mark_replied(ctx, p: RepliedIn):
+    o = await ctx.data.outreach.get(p.id)
+    if not o or o["status"] not in ("sent", "opened", "replied"):
+        raise not_found("That sent note")
+    pid = await mark_replied(ctx, o, p.text)
+    return {"ok": True, "project_id": pid}
+
+
+async def record_open(ctx, o):
+    if o["status"] == "sent":
+        await ctx.data.outreach.update({"_id": o["_id"], "status": "sent"}, {"status": "opened", "opened_at": now()})
+
+
+async def record_opt_out(ctx, o):
+    await ctx.data.contacts.update({"_id": o["contact_id"]}, {"opt_out": True, "opt_out_at": now()})
+    await ctx.data.outreach.update_many({"contact_id": o["contact_id"], "status": {"$in": ["draft", "approved"]}},
+                                        {"status": "skipped", "skip_reason": "Opted out"})
+
+
+async def outreach_stats(ctx, days=30):
+    since = now() - timedelta(days=days)
+    sent = await ctx.data.outreach.count({"sent_at": {"$gte": since}})
+    opened = await ctx.data.outreach.count({"sent_at": {"$gte": since}, "status": {"$in": ["opened", "replied"]}})
+    replied = await ctx.data.outreach.count({"sent_at": {"$gte": since}, "status": "replied"})
+    pending = await ctx.data.outreach.count({"status": "draft"})
+    last = await ctx.data.outreach.find_one({"sent_at": {"$ne": None}}, sort=[("sent_at", -1)])
+    return {"sent": sent, "opened": opened, "replied": replied, "pending": pending,
+            "last_sent_at": aware(last["sent_at"]) if last and last.get("sent_at") else None}
+
+
+_ = perm

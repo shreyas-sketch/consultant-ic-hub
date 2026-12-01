@@ -5,7 +5,7 @@ each agent's `plan` produces realistic tool calls from the real account data, so
 every screen and approval can be tested with no keys.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Callable, Optional
 
@@ -32,6 +32,16 @@ class AgentDef:
     def why(self, trigger):
         t = (trigger or {})
         return self.why_text or t.get("event") or t.get("kind") or self.label
+
+    @property
+    def engine(self):
+        from app.core.engines import employee_engine
+        return employee_engine(self.name)
+
+    @property
+    def role(self):
+        from app.core.engines import EMPLOYEES
+        return EMPLOYEES.get(self.name, ("", "", ""))[2]
 
 
 async def _contact(ctx, pr):
@@ -166,7 +176,15 @@ async def followup_plan(ctx, pack, trigger, instruction, project_id, chat):
     from app.domain.documents.merge import build, client_base
     if (trigger or {}).get("event"):
         return await followup_event(ctx, trigger, project_id)
+    if (trigger or {}).get("kind") == "revival" or re.search(r"\brevive|bring back\b", instruction or "", re.I):
+        from app.domain.revenue.pipeline import revival_candidates, revive_message
+        calls = [("leads.revive", await revive_message(ctx, pr, c)) for pr, c in await revival_candidates(ctx)]
+        n = len(calls)
+        return calls, (f"A new quarter: drafted one fresh message for {n} lost lead{'s' if n != 1 else ''} (No budget or No reply). "
+                       "Each waits for your OK." if n else "No lost leads to bring back this quarter.")
     ws = await ctx.ws()
+    from app.domain.journey.alerts import office_settings
+    max_nudges = office_settings(ws)["followup_max_nudges"]
     opp = [s["_id"] for s in await ctx.data.stages.find({"group": "opportunity"})]
     quiet = await ctx.data.projects.find({"stage_id": {"$in": opp}, "archived": False, "last_activity_at": {"$lt": now() - timedelta(days=3)}},
                                          limit=20)
@@ -184,6 +202,8 @@ async def followup_plan(ctx, pack, trigger, instruction, project_id, chat):
         if await ctx.data.approvals.find_one({"project_id": pid, "status": "pending", "agent": "followup"}):
             continue
         p = t[1]
+        if max_nudges and int(p.get("nudges") or 0) >= max_nudges:
+            continue   # had its nudges: the follow-up rule closes it if there's still no reply
         c = await _contact(ctx, p)
         if not c or not c.get("email"):
             continue
@@ -268,10 +288,41 @@ async def meeting_after(ctx, run, plan):
 
 # ---------------- Proposal agent ----------------
 
+async def _proposal_waiting(ctx, pr):
+    """A proposal drafted for this client in the last day that hasn't gone out yet (so we never draft two)."""
+    recent = now() - timedelta(days=1)
+    for f in await ctx.data.client_files.find({"project_id": pr["_id"], "created_at": {"$gte": recent}}):
+        from app.domain.journey.journey import is_proposal
+        if is_proposal(f) and not f.get("next_level") and f.get("status") in ("draft", "sent", "viewed"):
+            return f
+    return None
+
+
 async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
     pr = await ctx.data.projects.get(project_id) if project_id else None
     if not pr:
         return [], "No project."
+    from app.domain.revenue.levels import practice_levels
+    if not re.search(r"\b(estimate|quote|price it|cost it|retainer)\b", instruction or "", re.I):
+        waiting = await _proposal_waiting(ctx, pr)
+        if waiting:
+            return [], f"A proposal (“{waiting['title']}”) is already prepared for this client."
+        ws = await ctx.ws()
+        if len(practice_levels(ws)) >= 3:
+            mn = await ctx.data.meeting_notes.find_one({"project_id": pr["_id"]}, sort=[("created_at", -1)])
+            heard = (mn or {}).get("summary", "").split("\n")[0].replace("Call summary: ", "")
+            if not heard:
+                n = await ctx.data.notes.find_one({"project_id": pr["_id"], "kind": {"$in": ["meeting", "enquiry"]}}, sort=[("created_at", -1)])
+                heard = ((n or {}).get("text") or "")[:300]
+            rounds = [[("proposals.three_levels", {"project_id": pr["_id"], "intro": heard})],
+                      [lambda res: ("files.send", {"id": res["proposals.three_levels"]["id"], "channel": "email",
+                                                   "message": "Thank you for the conversation. Here are three ways we could work together, based on what you shared."})
+                       if (res.get("proposals.three_levels") or {}).get("id") else None]]
+
+            def s3(res):
+                f = res.get("proposals.three_levels") or {}
+                return f.get("error") or "Drafted a proposal at all three levels from the meeting notes. It waits for your OK before it goes out."
+            return rounds, s3
     if re.search(r"\b(estimate|quote|price it|cost it)\b", instruction or "", re.I):
         notes = " ".join(n["text"] for n in await ctx.data.notes.find({"project_id": pr["_id"]}, sort=[("created_at", -1)], limit=5))
         rounds = [[("estimates.draft_from_text", {"project_id": pr["_id"], "text": (instruction or "") + " " + notes})],
@@ -427,6 +478,16 @@ async def brief_data(ctx):
     n_appr = await ctx.data.approvals.count({"status": "pending"})
     if n_appr:
         items.append({"text": f"{n_appr} thing{'s' if n_appr != 1 else ''} waiting for your OK", "link": "/approvals", "kind": "approval"})
+    from app.domain.journey.alerts import recent_alerts
+    for a in await recent_alerts(ctx, hours=24, limit=3):
+        if a["kind"] in ("stuck", "waited", "plan_missing", "first_reply", "proposal_eod", "promise_due", "enquiries_low", "step_ready"):
+            items.append({"text": a["text"].rstrip("."), "link": a.get("link") or "/", "kind": "alert"})
+    review = await ctx.data.findings.count({"status": "to_review"})
+    if review:
+        items.append({"text": f"Review further problems found on {review} client{'s' if review != 1 else ''}", "link": "/growth", "kind": "task"})
+    due_lvl = await ctx.data.projects.count({"archived": False, "growth.due": True})
+    if due_lvl:
+        items.append({"text": f"{due_lvl} client{'s' if due_lvl != 1 else ''} due for the next level", "link": "/growth", "kind": "lead"})
     claims = await ctx.data.payment_claims.count({"status": "pending"})
     if claims:
         items.append({"text": f"Confirm {claims} payment{'s' if claims != 1 else ''} clients say they've made", "link": "/payments", "kind": "money"})
@@ -682,38 +743,44 @@ async def chat_plan(ctx, pack, trigger, instruction, project_id, chat):
 
 
 AGENTS = {
-    "setup": AgentDef("setup", "Setup agent", "You interview a new consultant and build their account.", [], "draft", "large",
+    "setup": AgentDef("setup", "Setup", "You interview a new consultant and build their account.", [], "draft", "large",
                       wakes_on="First login"),
-    "lead": AgentDef("lead", "Lead agent",
-                     "You are the Lead agent for a consulting practice. For a new enquiry: score the fit (0–100) against the ideal client "
+    "lead": AgentDef("lead", "Lead Manager",
+                     "You are the Lead Manager for a consulting practice. For a new enquiry: score the fit (0–100) against the ideal client "
                      "and say why in a note, then write a short, warm first reply that offers 2–3 call times from availability.find_slots "
                      "and the booking link. Send it with messages.send (it will wait for the consultant's OK).",
                      ["projects.get", "contacts.get", "availability.find_slots", "session_types.list", "notes.add", "tags.add",
                       "messages.send", "messages.draft"], plan=lead_plan, after=lead_after, why_text="New enquiry", wakes_on="New lead or inbound email",
                      default_instruction="Reply to this new enquiry and offer call slots."),
-    "followup": AgentDef("followup", "Follow-up agent",
-                         "You find leads that went quiet, proposals not opened, and contracts not signed, and write one short nudge for each.",
+    "followup": AgentDef("followup", "Follow-up Executive",
+                         "You are the Follow-up Executive. You find leads that went quiet, proposals not opened, and contracts not signed, "
+                         "and write one short nudge for each. Each quarter you write one fresh message to lost leads marked No budget or "
+                         "No reply, with leads.revive.",
                          ["projects.search", "projects.get", "files.list", "files.status", "messages.send", "client_tasks.remind",
-                          "budgets.get", "retainers.statement"], plan=followup_plan,
+                          "budgets.get", "retainers.statement", "leads.revive"], plan=followup_plan,
                          why_text="Morning follow-up check", wakes_on="Every morning, 8:00 IST"),
-    "meeting": AgentDef("meeting", "Meeting agent",
-                        "Before a session: write a one-page prep brief as a note. After: turn the transcript into a summary, decisions and "
+    "meeting": AgentDef("meeting", "Project Coordinator",
+                        "You are the Project Coordinator. Before a session: write a one-page prep brief as a note. After: turn the transcript into a summary, decisions and "
                         "to-dos; add each to-do as a task. Anything the client promised to send becomes a client task.",
                         ["projects.get", "notes.add", "tasks.create", "client_tasks.assign"], "internal_auto", plan=meeting_plan,
                         after=meeting_after, why_text="Session", wakes_on="1 hour before and right after each session"),
-    "proposal": AgentDef("proposal", "Proposal agent",
-                         "Turn call notes into a client file: pick the right proposal template, write the intro from what the client said, "
-                         "set the contract dates, then send it (it will wait for the consultant's OK).",
+    "proposal": AgentDef("proposal", "Proposal Specialist",
+                         "You are the Proposal Specialist. Turn call notes into a proposal the same day. When the practice has three levels, "
+                         "use proposals.three_levels so the client sees all three (name, what they get, fee), with what you heard in the intro; "
+                         "otherwise pick the right proposal template, write the intro and set the contract dates. Then send it with files.send "
+                         "(it will wait for the consultant's OK).",
                          ["projects.get", "templates.list", "files.create_from_template", "files.get", "files.update_block", "files.send",
+                          "proposals.three_levels", "levels.get",
                           "estimates.draft_from_text", "estimates.finalise", "estimates.to_quote", "estimates.get", "rates.resolve",
                           "reports.profitability"],
                          plan=proposal_plan, model_size="large", why_text="After the discovery call", wakes_on="After a discovery call, or on request"),
-    "collections": AgentDef("collections", "Collections agent",
-                            "For overdue payments, pick the right tone by how late and how large, draft the reminder, and flag possible "
+    "collections": AgentDef("collections", "Accounts Manager",
+                            "You are the Accounts Manager. For overdue payments, pick the right tone by how late and how large, draft the reminder, and flag possible "
                             "disputes to the consultant instead of chasing. At month end, draft invoices for unbilled time.",
                             ["payments.list_due", "invoices.get", "messages.send", "time.unbilled", "invoices.add_unbilled_time", "invoices.send"],
                             plan=collections_plan, why_text="Overdue payment", wakes_on="Payment overdue, and daily"),
-    "daily_brief": AgentDef("daily_brief", "Daily brief", "Write today's three priorities, money due this week and what changed.",
+    "daily_brief": AgentDef("daily_brief", "Chief of Staff", "Bring the consultant what needs their decision each morning: three priorities, "
+                            "money due this week, what changed, and every alert since yesterday.",
                             [], "read_only", plan=brief_plan, after=brief_after, wakes_on="Every morning", uses_model=False),
     "automation_builder": AgentDef("automation_builder", "Automation builder", BUILDER_PROMPT,
                                    ["automations.create_from_spec", "templates.list"],
@@ -722,3 +789,64 @@ AGENTS = {
                      "You answer questions about this practice's account and carry out requests with the tools you have. Keep answers short.",
                      "*", "per_level", plan=chat_plan, kind="chat", wakes_on="Any time"),
 }
+
+
+def _new_employees():
+    from app.agents import employees as E
+    AGENTS.update({
+        "content_strategist": AgentDef(
+            "content_strategist", "Content Strategist",
+            "You are the Content Strategist. Each week, draft one short LinkedIn piece in the consultant's voice from their positioning "
+            "(content.context: ideal client, problem, book) and anonymised lessons from client work. Never name a client or invent a "
+            "number. Save it with content.draft, then content.publish (it waits for the consultant's OK).",
+            ["content.context", "content.list", "content.draft", "content.publish"], model_size="large", plan=E.content_plan,
+            why_text="This week's piece", wakes_on="Every Monday, 9:30 IST"),
+        "book_pr": AgentDef(
+            "book_pr", "Book and PR Manager",
+            "You are the Book and PR Manager. Monthly: prepare short personal book notes for eligible targets with outreach.prepare_batch "
+            "(you may pass your own note per target), then outreach.send_batch (it waits for the consultant's OK). Email only. "
+            "For the speaking and writing list, draft a pitch for each new item with opportunities.draft_pitch and send it with "
+            "opportunities.send_pitch. Never invent an opportunity: only work the list.",
+            ["book.get", "targets.list", "outreach.prepare_batch", "outreach.send_batch", "outreach.list", "opportunities.list",
+             "opportunities.draft_pitch", "opportunities.send_pitch"], plan=E.book_pr_plan,
+            why_text="Book and PR", wakes_on="1st of each month, and when a speaking request arrives"),
+        "case_study": AgentDef(
+            "case_study", "Case Study Writer",
+            "You are the Case Study Writer. When a project is completed: make sure the results summary exists (results.summarise), "
+            "draft an anonymised case study (case_studies.draft) with the result in the client's own numbers, ask to publish it "
+            "(case_studies.publish) and send the testimonial request (messages.send). Both wait for the consultant's OK.",
+            ["projects.get", "results.get", "results.summarise", "case_studies.draft", "case_studies.publish", "messages.send"],
+            model_size="large", plan=E.case_study_plan, why_text="Project completed", wakes_on="When a project is completed"),
+        "client_growth": AgentDef(
+            "client_growth", "Client Growth Manager",
+            "You are the Client Growth Manager. At the right moment (work nearly done, a result recorded, budget at 80%, a renewal "
+            "due, or a new problem found), flag 'next level due' with growth.flag and a short note on how to raise it, draft the "
+            "next-level proposal with proposals.next_level, and send it with files.send (it waits for the consultant's OK).",
+            ["growth.context", "growth.flag", "notes.add", "proposals.next_level", "files.send", "levels.get"], model_size="large",
+            plan=E.growth_plan, why_text="The right moment for the next level",
+            wakes_on="Work nearly done, a result, budget at 80%, a renewal, or a new problem found"),
+        "engagement": AgentDef(
+            "engagement", "Engagement Manager",
+            "You are the Engagement Manager. After the advance is paid, draft the engagement plan and measures of success from the "
+            "proposal, call notes and questionnaire (plans.draft), then ask to share it (plans.publish). In delivery, draft the "
+            "problem-solving stages (delivery.draft). Where a fact is missing, say so as a question; never invent one.",
+            ["projects.get", "plans.draft", "plans.get", "plans.save", "plans.publish", "measures.save", "delivery.draft", "delivery.list"],
+            model_size="large", plan=E.engagement_plan, why_text="Week one plan", wakes_on="When the advance is paid, and when delivery starts"),
+        "research": AgentDef(
+            "research", "Research Analyst",
+            "You are the Research Analyst. Midway and before the end of an engagement, read research.sources and list further "
+            "problems with findings.save: the problem, the evidence (a short quote) and the source {kind, id} it came from, and "
+            "which level would address it. Every item must cite its source. Never invent a problem.",
+            ["research.sources", "findings.save", "findings.find", "levels.get"], model_size="large", plan=E.research_plan,
+            why_text="Finding the next problem", wakes_on="Midway through the work, and before it ends"),
+        "reporting": AgentDef(
+            "reporting", "Reporting Analyst",
+            "You are the Reporting Analyst. Each week, for each client in delivery, draft a short update (updates.draft): done, "
+            "next, waiting on the client, and where each measure stands; then updates.send (it waits for the consultant's OK). "
+            "When the work ends, write the results summary (results.summarise).",
+            ["updates.draft", "updates.send", "results.summarise", "measures.list"], plan=E.reporting_plan,
+            why_text="Weekly update", wakes_on="Every Friday, 4 pm IST"),
+    })
+
+
+_new_employees()

@@ -539,6 +539,9 @@ async def check_fully_signed(ctx, f, blk, rendered):
         return False
     from app.domain.sales.crm import set_booked
     await set_booked(ctx, f["project_id"], "contract signed")
+    # The countersign to-do is done once every required signature is in.
+    await ctx.data.tasks.update_many({"project_id": f["project_id"], "done": False, "title": f"Countersign the contract: {f['title']}"},
+                                     {"done": True, "done_at": now()})
     await ctx.data.client_files.update({"_id": f["_id"]}, {f"signed_blocks.{blk['id']}": now()})
     # Final PDF with the audit page, stored on the project and sent to every signer.
     try:

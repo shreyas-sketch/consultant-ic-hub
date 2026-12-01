@@ -13,16 +13,21 @@ from app.core.util import IST, AppError, clean, not_found, now
 MODES = ["off", "suggest", "draft", "auto", "internal_auto", "read_only", "per_level"]
 
 
-@action("agents.list", "read", agent_ok=False, desc="Each agent: on/off, autonomy, instructions, recent runs, cost this month.")
+@action("agents.list", "read", agent_ok=False, desc="Your employees: on/off, autonomy, instructions, cost cap, recent runs, cost this month.")
 async def agents_list(ctx, p):
+    from app.agents.runtime import MAX_COST_PER_RUN
+    from app.core.engines import ENGINES, UTILITIES
     out = []
     month_start = now().astimezone(IST).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    for name, d in AGENTS.items():
+    order = ["authority", "revenue", "success", "office"]
+    for name, d in sorted(AGENTS.items(), key=lambda kv: (kv[0] in UTILITIES, order.index(kv[1].engine))):
         s = await ctx.data.agent_settings.find_one({"agent": name}) or {}
         runs = await ctx.data.agent_runs.find({"agent": name}, sort=[("created_at", -1)], limit=5)
         month = await ctx.data.agent_runs.find({"agent": name, "created_at": {"$gte": month_start}}, projection={"cost_paise": 1})
-        out.append({"agent": name, "label": d.label, "wakes_on": d.wakes_on, "autonomy": s.get("autonomy", d.default_mode),
-                    "enabled": s.get("enabled", True), "instructions": s.get("instructions", ""),
+        out.append({"agent": name, "label": d.label, "role": d.role, "engine": d.engine, "engine_name": ENGINES[d.engine]["name"],
+                    "utility": name in UTILITIES, "wakes_on": d.wakes_on, "autonomy": s.get("autonomy", d.default_mode),
+                    "default_mode": d.default_mode, "enabled": s.get("enabled", True), "instructions": s.get("instructions", ""),
+                    "max_cost_paise": int(s.get("max_cost_paise") or MAX_COST_PER_RUN), "model_size": d.model_size,
                     "available": await limits.value(ctx.ws_id, f"agent_{name}"),
                     "runs": [{"id": r["_id"], "summary": r["summary"], "status": r["status"], "at": clean(r)["created_at"],
                               "cost_paise": r["cost_paise"], "approvals": len(r.get("approvals", []))} for r in runs],
@@ -35,12 +40,13 @@ class AgentSet(P):
     autonomy: Optional[str] = None
     enabled: Optional[bool] = None
     instructions: Optional[str] = None
+    max_cost_paise: Optional[int] = None    # the per-run cost cap
 
 
 @action("agents.update", "internal", AgentSet, roles=ADMINS, agent_ok=False, desc="Change an agent's autonomy, on/off or standing instructions.")
 async def agents_update(ctx, p: AgentSet):
     if p.agent not in AGENTS:
-        raise not_found("That agent")
+        raise not_found("That employee")
     ch = {}
     if p.autonomy is not None:
         if p.autonomy not in MODES:
@@ -52,6 +58,10 @@ async def agents_update(ctx, p: AgentSet):
         ch["enabled"] = p.enabled
     if p.instructions is not None:
         ch["instructions"] = p.instructions.strip()[:2000]
+    if p.max_cost_paise is not None:
+        if not 100 <= p.max_cost_paise <= 20000:
+            raise AppError("invalid", "The cap per run is between ₹1 and ₹200.", 400)
+        ch["max_cost_paise"] = int(p.max_cost_paise)
     s = await ctx.data.agent_settings.find_one({"agent": p.agent})
     if s:
         await ctx.data.agent_settings.update({"_id": s["_id"]}, ch)
@@ -67,7 +77,7 @@ class RunsIn(P):
     limit: int = 50
 
 
-@action("agents.runs", "read", RunsIn, agent_ok=False, desc="Agent runs with every tool call, cost and result.")
+@action("agents.runs", "read", RunsIn, agent_ok=False, desc="Employee runs with every step, cost and result.")
 async def agents_runs(ctx, p: RunsIn):
     f = {}
     if p.agent:
@@ -99,11 +109,11 @@ class RunIn(P):
     instruction: str = ""
 
 
-@action("agents.run", "internal", RunIn, roles=STAFF, agent_ok=False, desc="Ask an agent to do its job now.")
+@action("agents.run", "internal", RunIn, roles=STAFF, agent_ok=False, desc="Ask an employee to do their job now.")
 async def agents_run(ctx, p: RunIn):
     from app.agents.runtime import AgentOff, run_agent
     if p.agent not in AGENTS or p.agent in ("setup", "chat"):
-        raise not_found("That agent")
+        raise not_found("That employee")
     if p.agent == "automation_builder" and ctx.role not in ADMINS | {"manager"}:
         raise AppError("forbidden", "Only owners, admins and managers can create automations.", 403)
     if p.project_id:
@@ -223,7 +233,7 @@ SHOT_FAKE = {"name": "Rohan Kapoor", "phone": "+919820012345", "email": "", "com
 
 
 @action("leads.from_screenshot", "internal", ShotIn, roles=STAFF, agent_ok=False,
-        desc="Upload a screenshot of a WhatsApp, LinkedIn or Instagram message; the Lead agent creates the lead.")
+        desc="Upload a screenshot of a WhatsApp, LinkedIn or Instagram message; the Lead Manager creates the lead.")
 async def leads_from_screenshot(ctx, p: ShotIn):
     import json
 
@@ -264,7 +274,7 @@ class TranscriptIn(P):
 
 
 @action("meetings.add_transcript", "internal", TranscriptIn, agent_ok=False,
-        desc="Paste notes or a transcript from a call; the Meeting agent writes it up and creates tasks.")
+        desc="Paste notes or a transcript from a call; the Project Coordinator writes it up and creates tasks.")
 async def meetings_add(ctx, p: TranscriptIn):
     from app.agents.runtime import AgentOff, run_agent
     await perm.project(ctx, p.project_id, act=True)
