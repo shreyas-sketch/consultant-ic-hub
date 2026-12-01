@@ -137,6 +137,9 @@ async def submit(ctx, form, body: dict, ip: str):
     hour = now() - timedelta(hours=1)
     if await ctx.data.form_events.count({"kind": "submit", "ip": ip, "at": {"$gte": hour}}) >= 20:
         raise AppError("rate_limited", "Too many submissions from this network. Please try again later.", 429)
+    from app.core import settings
+    if await ctx.data.form_events.count({"kind": "submit", "form_id": form["_id"], "at": {"$gte": hour}}) >= settings.FORM_SUBMITS_PER_FORM_PER_HOUR:
+        raise AppError("rate_limited", "This form is getting a lot of submissions right now. Please try again in a little while.", 429)
     contact = body.get("contact") or {}
     if not (contact.get("name") or "").strip():
         raise AppError("invalid", "Please tell us your name.", 400)

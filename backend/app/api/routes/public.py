@@ -328,10 +328,16 @@ async def file_view(tok: str, request: Request, track: int = 1):
 @router.post("/f/{tok}/page")
 async def file_page(tok: str, body: dict):
     f, ctx = await file_by_token(tok)
-    i = int(body.get("index", 0))
+    try:
+        i = int(body.get("index", 0))
+    except (TypeError, ValueError):
+        raise AppError("invalid", "That page doesn't exist.", 400)
+    v = await live_pages(ctx, f)
+    if not 0 <= i < len(v["pages"]):
+        raise AppError("invalid", "That page doesn't exist.", 400)
     await ctx.data.file_events.insert({"file_id": f["_id"], "type": "page", "page": i, "at": now()})
-    if i > f.get("progress", 0):
-        await ctx.data.client_files.update({"_id": f["_id"]}, {"progress": i})
+    # Only ever moves forward, in one atomic step (two tabs can't move it back).
+    await ctx.data.client_files.update({"_id": f["_id"], "$or": [{"progress": {"$lt": i}}, {"progress": None}]}, {"progress": i})
     return {"ok": True}
 
 
@@ -379,13 +385,31 @@ async def file_answers(tok: str, body: dict):
     return {"ok": True}
 
 
+async def _price_locked(ctx, f):
+    """The price is agreed once anyone has signed this version (re-sending a new version cancels the old signatures)."""
+    if await ctx.data.signatures.count({"file_id": f["_id"], "status": "active"}):
+        raise AppError("locked", "The package and price are fixed once the agreement is signed. "
+                                 "Ask your consultant if you'd like to change it.", 409)
+
+
+def _qty(q):
+    try:
+        return max(1, min(int(q or 1), 100))
+    except (TypeError, ValueError):
+        raise AppError("invalid", "Please choose a quantity between 1 and 100.", 400)
+
+
 @router.post("/f/{tok}/select")
 async def file_select(tok: str, body: dict):
     f, ctx = await file_by_token(tok)
+    await _price_locked(ctx, f)
     v = await live_pages(ctx, f)
     b = _block(v["pages"], body.get("block_id"), "services")
     items = {i["id"]: i for i in b.get("items", [])}
-    picks = {k: max(1, min(int(q or 1), 100)) for k, q in (body.get("picks") or {}).items() if k in items}
+    picks = body.get("picks") or {}
+    if not isinstance(picks, dict):
+        raise AppError("invalid", "Please choose a package.", 400)
+    picks = {k: _qty(q) for k, q in picks.items() if k in items}
     if b.get("select", "single") == "single":
         pk = [k for k in picks if items[k].get("kind", "package") == "package"]
         if len(pk) > 1:
@@ -431,7 +455,8 @@ async def file_promo(tok: str, body: dict):
     inv = await ctx.data.invoices.get(body.get("invoice_id"))
     if not inv or inv.get("file_id") != f["_id"]:
         raise not_found("That invoice")
-    await M.apply_promo(ctx, inv, body.get("code", ""))
+    await _price_locked(ctx, f)
+    await M.apply_promo(ctx, inv, str(body.get("code") or ""))
     return {"ok": True}
 
 
@@ -873,13 +898,14 @@ async def _outreach_by_token(tok):
 
 
 @router.get("/b/{tok}")
-async def book_open(tok: str):
-    """The book link in a book note: records "opened", then goes to the book."""
+async def book_open(tok: str, request: Request):
+    """The book link in a book note: records "opened" (people only, not mail scanners), then goes to the book.
+    If the book was removed since the note went out, the reader lands on the practice's public page, never an error."""
     from fastapi.responses import RedirectResponse
 
     from app.domain.authority.book import record_open
     row, ctx = await _outreach_by_token(tok)
-    await record_open(ctx, row)
+    await record_open(ctx, row, request.headers.get("user-agent", ""))
     ws = await ctx.ws()
     b = ws.get("book") or {}
     if b.get("link"):
@@ -888,7 +914,7 @@ async def book_open(tok: str):
         up = await ctx.data.uploads.get(b["upload_id"])
         if up and up.get("token"):
             return RedirectResponse(f"/api/public/d/{up['token']}", status_code=302)
-    raise not_found("The book")
+    return RedirectResponse(f"/c/{ws['slug']}/proof", status_code=302)
 
 
 @router.get("/optout/{tok}")

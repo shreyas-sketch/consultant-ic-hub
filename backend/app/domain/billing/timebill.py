@@ -756,7 +756,7 @@ async def exports_list(ctx, p):
 async def invoices_bulk_remind(ctx, p: InvFilter):
     from app.domain.billing.money import RemindIn, invoices_remind
     await limits.require(ctx, "bulk_invoice_actions")
-    sent = skipped = 0
+    sent = skipped = recent = 0
     for r in await filtered_invoices(ctx, p):
         if r["status"] in ("draft", "void", "paid"):
             skipped += 1
@@ -764,10 +764,16 @@ async def invoices_bulk_remind(ctx, p: InvFilter):
         try:
             await invoices_remind(ctx, RemindIn(id=r["_id"], channel="both"))
             sent += 1
-        except AppError:
-            skipped += 1
-    return {"ok": True, "sent": sent, "skipped": skipped,
-            "summary": f"Reminders sent for {sent} invoice{'s' if sent != 1 else ''}" + (f", {skipped} skipped (nothing due)." if skipped else ".")}
+        except AppError as e:
+            if e.code == "too_soon":
+                recent += 1
+            else:
+                skipped += 1
+    parts = [f"{skipped} skipped (nothing due)"] if skipped else []
+    if recent:
+        parts.append(f"{recent} already reminded recently")
+    return {"ok": True, "sent": sent, "skipped": skipped + recent, "recently_reminded": recent,
+            "summary": f"Reminders sent for {sent} invoice{'s' if sent != 1 else ''}" + (", " + ", ".join(parts) + "." if parts else ".")}
 
 
 @action("invoices.export", "read", InvFilter, roles=STAFF, desc="Invoices as a CSV for your CA.")

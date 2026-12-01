@@ -204,6 +204,8 @@ async def test_daily_brief_spends_nothing_and_counts_only_confirmed_payments():
     assert not any("payment" in x and "confirmed" in x for x in b["changes"])   # a claim isn't a confirmed payment
     assert "Confirm 1 payment clients say" in " ".join(i["text"] for i in b["items"])
     await act(c, "payments.confirm", {"invoice_id": inv["id"], "item_id": full["schedule"][0]["id"]})
+    # The test clock is pinned, so both briefs share a created_at and "newest" would be a coin toss: drop the first.
+    await get_db().daily_briefs.delete_many({"workspace_id": ws["id"]})
     await run_agent(ws["id"], "daily_brief", trigger={"kind": "test"})
     b = await get_db().daily_briefs.find_one({"workspace_id": ws["id"]}, sort=[("created_at", -1)])
     assert "1 payment confirmed" in b["changes"]

@@ -11,6 +11,8 @@ from app.db import get_db
 from tests.conftest import act, client, login, run_jobs
 from tests.test_core_loop import blk
 
+BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
 NOTES = """Met Vikram Rao at the CII breakfast. Rao Logistics, ₹40 Cr revenue, trucking across Maharashtra and Gujarat.
 Growth has stalled for two years and sales depend on Vikram; he is in every big customer meeting.
 Vikram wants to reach ₹60 Cr in 18 months.
@@ -288,7 +290,13 @@ async def test_book_outreach_monthly_batch_cap_opt_out_gap_and_reply_becomes_lea
     # Opened (the book link) and opted out (always honoured).
     row = await get_db().outreach.find_one({"status": "sent"})
     pub = client()
-    r = await pub.get(f"/api/public/b/{row['token']}", follow_redirects=False)
+    # The mail scanner fetches the link as the note lands: not an open.
+    r = await pub.get(f"/api/public/b/{row['token']}", follow_redirects=False,
+                      headers={"user-agent": "Mozilla/5.0 (compatible; Microsoft Office SafeLinks)"})
+    assert r.status_code == 302 and r.headers["location"] == "https://mehtagrowth.in/book"
+    assert (await get_db().outreach.find_one({"_id": row["_id"]}))["status"] == "sent"
+    advance_clock(minutes=2)
+    r = await pub.get(f"/api/public/b/{row['token']}", follow_redirects=False, headers={"user-agent": BROWSER})
     assert r.status_code == 302 and r.headers["location"] == "https://mehtagrowth.in/book"
     assert (await get_db().outreach.find_one({"_id": row["_id"]}))["status"] == "opened"
     other = await get_db().outreach.find_one({"status": "sent"})

@@ -267,10 +267,10 @@ async def delivery_ask(ctx, p: AskIn):
     if not d:
         raise not_found("That draft")
     pr = await perm.project(ctx, d["project_id"], act=True)
-    try:
-        g = d["gaps"][p.index]
-    except IndexError:
+    gaps = d.get("gaps") or []
+    if not 0 <= p.index < len(gaps):     # -1 would quietly pick the last question and send it
         raise not_found("That question")
+    g = gaps[p.index]
     if g.get("task_id"):
         return {"ok": True, "task_id": g["task_id"], "already": True}
     t = await call(ctx.child(idem_key=f"ask:{d['_id']}:{p.index}"), "client_tasks.assign",
