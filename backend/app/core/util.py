@@ -37,6 +37,18 @@ def aware(dt):
     return dt
 
 
+def due_time(v, hour=18):
+    """A due date. A bare date ("2026-11-24", as agents and date pickers send) means the end of that
+    working day in India, not midnight UTC (which shows as 5:30 AM)."""
+    if isinstance(v, str) and len(v.strip()) == 10:
+        try:
+            d = datetime.fromisoformat(v.strip())
+        except ValueError:
+            raise AppError("invalid", "That date isn't valid. Please pick it again.", 400) from None
+        return d.replace(hour=hour, tzinfo=IST).astimezone(UTC)
+    return aware(v)
+
+
 def new_id() -> str:
     return uuid.uuid4().hex
 

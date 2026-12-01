@@ -118,6 +118,12 @@ def preview_for(action_name, args, result_hint=None):
         return {"subject": "Send invoice" if action_name == "invoices.send" else "Payment reminder", "invoice_id": args.get("id")}
     if action_name == "payments.request":
         return {"subject": f"Payment request: {args.get('label', '')}", "amount_paise": args.get("amount_paise")}
+    if action_name == "client_tasks.assign":
+        due = str(args.get("due_at") or "")[:10]
+        return {"channel": args.get("channel", "both"), "subject": f"Ask the client: {args.get('title', '')}",
+                "body": " · ".join(x for x in [args.get("details") or "", f"Due {due}" if due else ""] if x)}
+    if action_name == "tasks.create":
+        return {"subject": f"Add a to-do: {args.get('title', '')}", "summary": str(args.get("details") or "")[:300]}
     if action_name == "sessions.book":
         return {"subject": "Book a session", "start": args.get("start")}
     return {"subject": action_name.replace(".", " ").replace("_", " ").capitalize(), "summary": json.dumps(args)[:300]}
@@ -164,6 +170,8 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
         return [{"type": "text", "text": s}]
 
     size = d.model_size
+    if not d.uses_model:
+        step = MAX_STEPS   # worked out without the model: go straight to saving the run
     while step < MAX_STEPS:
         step += 1
         try:

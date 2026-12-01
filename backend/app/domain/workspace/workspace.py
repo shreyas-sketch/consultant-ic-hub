@@ -153,9 +153,18 @@ async def ws_update(ctx, p: WsUpdate):
 
 # ---------------- team ----------------
 
+def _invited(m):
+    return str(m["user_id"]).startswith("pending:")
+
+
+def _on_team(m):
+    """Active members, plus people invited who haven't logged in yet. Not anyone removed."""
+    return not m.get("removed") and (m.get("active") or _invited(m))
+
+
 @action("team.list", "read", desc="List the team members and their roles.")
 async def team_list(ctx, p):
-    ms = await ctx.data.memberships.find({"active": True})
+    ms = [m for m in await ctx.data.memberships.find({}) if _on_team(m)]
     out = []
     for m in ms:
         u = await get_db().users.find_one({"_id": m["user_id"]}) if not str(m["user_id"]).startswith("pending:") else None
@@ -180,14 +189,19 @@ async def team_add(ctx, p: TeamAdd):
     phone = norm_phone(p.phone)
     db = get_db()
     if p.role != "collaborator":
-        n = await ctx.data.memberships.count({"active": True, "role": {"$ne": "collaborator"}})
+        n = sum(1 for m in await ctx.data.memberships.find({"role": {"$ne": "collaborator"}}) if _on_team(m))
         await limits.check_count(ctx, "users_per_workspace", n)
     u = await db.users.find_one({"phone": phone})
     uid = u["_id"] if u else "pending:" + phone
-    if await ctx.data.memberships.find_one({"user_id": uid}):
+    doc = {"user_id": uid, "role": p.role, "active": bool(u), "phone": phone, "name": p.name, "removed": False,
+           "project_ids": p.project_ids if p.role == "collaborator" else []}
+    old = await ctx.data.memberships.find_one({"user_id": uid})
+    if old and _on_team(old):
         raise AppError("exists", "This person is already on the team.", 409)
-    await ctx.data.memberships.insert({"user_id": uid, "role": p.role, "active": bool(u), "phone": phone, "name": p.name,
-                                       "project_ids": p.project_ids if p.role == "collaborator" else []})
+    if old:   # removed earlier: bring them back with the new role
+        await ctx.data.memberships.update({"_id": old["_id"]}, doc)
+    else:
+        await ctx.data.memberships.insert(doc)
     if not await db.invites.find_one({"phone": phone}):
         await db.invites.insert_one({"_id": new_id(), "phone": phone, "name": p.name, "note": f"Team of {(await ctx.ws())['name']}",
                                      "invited_by": ctx.user_id, "status": "joined" if u else "invited", "created_at": now(),
@@ -205,7 +219,7 @@ class TeamRole(P):
 @action("team.update_role", "internal", TeamRole, roles=ADMINS, sensitive=True, desc="Change a team member's role.")
 async def team_role(ctx, p: TeamRole):
     m = await ctx.data.memberships.get(p.membership_id)
-    if not m:
+    if not m or not _on_team(m):
         raise not_found("That team member")
     if m["role"] == "owner" or p.role == "owner":
         raise AppError("invalid", "There is exactly one Owner per practice. The Owner's role can't be changed here.", 400)
@@ -228,7 +242,7 @@ async def team_remove(ctx, p: TeamRemove):
     m = await ctx.data.memberships.get(p.membership_id)
     if not m or m["role"] == "owner":
         raise AppError("invalid", "The Owner can't be removed.", 400)
-    await ctx.data.memberships.update({"_id": m["_id"]}, {"active": False})
+    await ctx.data.memberships.update({"_id": m["_id"]}, {"active": False, "removed": True})
     await audit(ctx, "team.removed", m["user_id"])
     return await team_list(ctx, None)
 
@@ -288,7 +302,7 @@ class ViewSave(P):
     mode: str = "board"
 
 
-@action("views.save", "internal", ViewSave, desc="Save a pipeline view (filters, columns, order, sort).")
+@action("views.save", "internal", ViewSave, roles=STAFF, desc="Save a pipeline view (filters, columns, order, sort).")
 async def views_save(ctx, p: ViewSave):
     doc = {"name": p.name.strip()[:40] or "View", "filters": p.filters, "columns": p.columns, "sort": p.sort, "mode": p.mode}
     if p.id:
@@ -303,7 +317,7 @@ class IdOnly(P):
     id: str
 
 
-@action("views.delete", "internal", IdOnly, desc="Delete a saved view.")
+@action("views.delete", "internal", IdOnly, roles=STAFF, desc="Delete a saved view.")
 async def views_delete(ctx, p: IdOnly):
     await ctx.data.views.hard_delete({"_id": p.id})
     return await views_list(ctx, None)

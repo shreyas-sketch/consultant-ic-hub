@@ -39,6 +39,11 @@ export async function req(method, url, body) {
   } catch {
     data = null;
   }
+  const failed = r.headers.get("x-send-failures");
+  if (failed) {
+    // A message this action tried to send didn't go out. The admin screens show it as a warning.
+    try { window.dispatchEvent(new CustomEvent("send-failed", { detail: JSON.parse(failed) })); } catch { /* ignore */ }
+  }
   if (!r.ok) {
     const e = data?.error || {};
     if (r.status === 401) goToLogin();

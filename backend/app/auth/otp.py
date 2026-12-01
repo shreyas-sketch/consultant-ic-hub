@@ -58,10 +58,11 @@ async def check_otp(phone, code) -> bool:
     row = await db.otp_codes.find_one({"phone": phone, "used": False}, sort=[("created_at", -1)])
     if not row or aware(row["expires_at"]) < now():
         raise AppError("otp_expired", "That code has expired. Please ask for a new one.", 400)
-    if row["tries"] >= MAX_TRIES:
+    # Take a try before comparing, in one atomic step: parallel guesses can't get more than MAX_TRIES between them.
+    took = await db.otp_codes.update_one({"_id": row["_id"], "used": False, "tries": {"$lt": MAX_TRIES}}, {"$inc": {"tries": 1}})
+    if not took.modified_count:
         raise AppError("otp_locked", "Too many wrong tries. Please ask for a new code.", 429)
     if not secrets_equal(row["code_hash"], hash_secret((code or "").strip())):
-        await db.otp_codes.update_one({"_id": row["_id"]}, {"$inc": {"tries": 1}})
         raise AppError("otp_wrong", "That code is not right. Please check and try again.", 400)
     # Claim the code atomically so two parallel verifies can't both succeed.
     claimed = await db.otp_codes.update_one({"_id": row["_id"], "used": False}, {"$set": {"used": True}})

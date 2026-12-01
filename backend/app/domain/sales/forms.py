@@ -156,13 +156,20 @@ async def submit(ctx, form, body: dict, ip: str):
                 raise AppError("invalid", f"Please answer: {q['label']}", 400)
             if q.get("referral") and str(answers.get(q["id"], "")).strip():
                 referral = answers[q["id"]]
+    # The same person sending the same answers again (double tap, retry on a slow network) gets the first result back.
+    import hashlib, json as _json
+    fp = hashlib.sha256(_json.dumps([norm_phone_soft(contact.get("phone")) or "", (contact.get("email") or "").strip().lower(),
+                                     answers, body.get("slot_start") or ""], sort_keys=True, default=str).encode()).hexdigest()
+    prev = await ctx.data.form_submissions.find_one({"form_id": form["_id"], "fp": fp, "created_at": {"$gte": now() - timedelta(minutes=10)}})
+    if prev and prev.get("result"):
+        return prev["result"]
     utm = body.get("utm") or {}
     source = "Client referral" if referral else (utm.get("utm_source") or "").title() or form.get("source") or "Website"
     c, pr = await create_lead(ctx, {"name": contact.get("name"), "phone": contact.get("phone"), "email": contact.get("email"),
                                     "source": source, "project_type": form.get("project_type"), "utm": dict(utm, referrer=body.get("referrer", "")),
                                     "answers": {labels.get(k, k): v for k, v in answers.items()}, "form_id": form["_id"], "via": "form"})
-    await ctx.data.form_submissions.insert({"form_id": form["_id"], "answers": answers, "contact_id": c["_id"], "project_id": pr["_id"],
-                                            "utm": utm, "ip": ip})
+    sub = await ctx.data.form_submissions.insert({"form_id": form["_id"], "answers": answers, "contact_id": c["_id"], "project_id": pr["_id"],
+                                                  "utm": utm, "ip": ip, "fp": fp})
     await ctx.data.form_events.insert({"form_id": form["_id"], "kind": "submit", "source": source, "ip": ip, "at": now()})
     out = {"ok": True, "thank_you": form["thank_you"], "project_id": pr["_id"]}
     sched = next((b for b in form["blocks"] if b.get("type") == "scheduler" and b.get("session_type_id")), None)
@@ -182,4 +189,5 @@ async def submit(ctx, form, body: dict, ip: str):
             await ctx.data.sessions.update({"_id": out["session"]["id"]}, {"file_id": f"form:{inv['_id']}"})
             await ctx.data.invoices.update({"_id": inv["_id"]}, {"file_id": f"form:{inv['_id']}"})
         out["invoice_token"] = inv["token"]
+    await ctx.data.form_submissions.update({"_id": sub["_id"]}, {"result": out})
     return out

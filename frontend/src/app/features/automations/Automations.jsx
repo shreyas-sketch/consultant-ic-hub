@@ -23,10 +23,17 @@ function List() {
   const nav = useNavigate();
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
   async function build() {
     setBusy(true);
-    try { const r = await act("agents.run", { agent: "automation_builder", instruction: ask }); toast(r.summary, "ai"); setAsk(""); q.refetch(); }
-    catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+    setNote(null);
+    try {
+      const r = await act("agents.run", { agent: "automation_builder", instruction: ask });
+      const made = (r.calls || []).map((c) => { try { return c.tool === "automations.create_from_spec" ? JSON.parse(c.result) : null; } catch { return null; } }).filter((x) => x && x.id).pop();
+      q.refetch();
+      if (made) { toast(`Drafted "${made.name}". Check it, then switch it on.`, "ai"); setAsk(""); nav(`/automations/${made.id}`); }
+      else setNote({ ok: false, text: r.summary || "The builder couldn't draft that. Try describing the trigger and steps more plainly." });
+    } catch (e) { setNote({ ok: false, text: e.message }); } finally { setBusy(false); }
   }
   return (
     <div>
@@ -36,7 +43,8 @@ function List() {
         <Kicker ai>Describe it</Kicker>
         <div className="mt-2 flex gap-2"><input className="ai min-w-0 flex-1 rounded-input border border-hairline bg-bg px-3.5 py-3 font-mono text-[14px] focus:border-teal focus:outline-none" value={ask} onChange={(e) => setAsk(e.target.value)}
           placeholder="If a proposal isn't opened in 3 days, remind me" /><Button variant="ai" busy={busy} disabled={!ask.trim()} onClick={build}>Draft it</Button></div>
-        <p className="mt-2 text-[13px] text-ivory-70">The Automation builder drafts it switched off, so you can check it first.</p>
+        <p className="mt-2 text-[13px] text-ivory-70">{busy ? "Drafting… this takes a few seconds." : "The Automation builder drafts it switched off, so you can check it first."}</p>
+        {note && <p className="mt-2 whitespace-pre-wrap rounded-input border border-alert/40 p-3 text-[13px] text-ivory-70">{note.text}</p>}
       </Card>
       <Loadable q={q} empty={<Empty title="No automations" />}>
         {(rows) => <div className="space-y-2">{rows.map((a) => (

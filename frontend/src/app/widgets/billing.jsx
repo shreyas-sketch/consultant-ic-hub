@@ -1,7 +1,7 @@
 // Shared pieces for the add-ons: budget bar, log time, invoice unbilled time, ask the client.
 import { useState } from "react";
-import { act, useAct } from "@/shared/api";
-import { fromDateInput, hm, inr, todayISO } from "@/shared/lib/format";
+import { act, useAct, useRefresh } from "@/shared/api";
+import { date, fromDateInput, hm, inr, todayISO } from "@/shared/lib/format";
 import { Button, Chip, Field, Input, Meter, Segmented, Select, Sheet, Textarea, Toggle, cx, toast } from "@/app/ui";
 
 export function BudgetBar({ b, compact }) {
@@ -42,6 +42,7 @@ export function LogTimeSheet({ open, onClose, projectId, onDone }) {
   const [f, setF] = useState({ project_id: projectId || "", date: todayISO(), h: "", m: "", note: "", task_id: "", billable: true, reason: "admin" });
   const tasks = useAct("tasks.list", { scope: "open", project_id: f.project_id || projectId }, { enabled: !!(f.project_id || projectId) });
   const [busy, setBusy] = useState(false);
+  const refresh = useRefresh();
   const minutes = (Number(f.h) || 0) * 60 + (Number(f.m) || 0);
   async function save() {
     setBusy(true);
@@ -50,6 +51,8 @@ export function LogTimeSheet({ open, onClose, projectId, onDone }) {
         task_id: f.task_id || null, billable: f.billable, reason: f.billable ? null : f.reason });
       toast(r.summary || "Time logged");
       setF({ ...f, h: "", m: "", note: "" });
+      // Every screen that shows hours (week grid, entries, unbilled, budgets, the project) picks it up.
+      refresh("time", "projects", "budgets", "retainers", "reports");
       onDone && onDone();
       onClose();
     } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
@@ -98,8 +101,13 @@ export function TimeInvoiceSheet({ open, onClose, projectId, onDone }) {
   return (
     <Sheet open={open} onClose={onClose} title="Invoice unbilled time">
       <div className="space-y-4">
-        {item ? <p className="text-[14px] text-ivory-70"><b className="text-gold">{inr(item.amount_paise)}</b> unbilled ({hm(item.minutes)}), oldest from {item.oldest}.</p>
-          : <p className="text-[14px] text-ivory-70">Checking unbilled time…</p>}
+        {item ? <p className="text-[14px] text-ivory-70"><b className="text-gold">{inr(item.amount_paise)}</b> unbilled ({hm(item.minutes)}), oldest from {date(item.oldest)}.</p>
+          : <p className="text-[14px] text-ivory-70">{un.data ? "No unbilled time on this project." : "Checking unbilled time…"}</p>}
+        {item?.no_rate_minutes > 0 && (
+          <p className="rounded-input border border-alert/40 p-3 text-[14px] text-ivory-70">
+            {hm(item.no_rate_minutes)} has no hourly rate, so it would go on the invoice at ₹0. Add an hourly item in Settings → Services and rates (or log the time against a service with a rate) first.
+          </p>
+        )}
         <Field label="Which time"><Segmented value={f.range} onChange={(v) => setF({ ...f, range: v })} options={[{ value: "all", label: "All unbilled" }, { value: "dates", label: "A date range" }]} /></Field>
         {f.range === "dates" && <div className="grid grid-cols-2 gap-2">
           <Field label="From"><Input type="date" value={f.date_from} onChange={(e) => setF({ ...f, date_from: e.target.value })} /></Field>
@@ -112,7 +120,7 @@ export function TimeInvoiceSheet({ open, onClose, projectId, onDone }) {
           <Segmented value={f.timesheet} onChange={(v) => setF({ ...f, timesheet: v })} options={[{ value: "full", label: "Under the invoice" }, { value: "link", label: "As a link" }, { value: "none", label: "No" }]} /></Field>
         {f.timesheet !== "none" && <div className="flex flex-wrap gap-2">{["date", "task", "note", "person"].map((c) => (
           <button key={c} onClick={() => col(c)} className={cx("h-9 rounded-full border px-3 text-[13px] font-bold", f.columns.includes(c) ? "border-gold-deep text-gold" : "border-hairline text-ivory-35")}>{c[0].toUpperCase() + c.slice(1)}</button>))}</div>}
-        <Button variant="primary" className="w-full" busy={busy} onClick={go}>Make the draft invoice</Button>
+        <Button variant="primary" className="w-full" busy={busy} disabled={un.data && !item} onClick={go}>{item && !item.amount_paise ? "Make it anyway (₹0)" : "Make the draft invoice"}</Button>
         <p className="text-[13px] text-ivory-35">Time stays unbilled until you send the invoice. Then it's locked.</p>
       </div>
     </Sheet>

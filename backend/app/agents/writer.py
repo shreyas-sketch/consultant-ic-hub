@@ -89,13 +89,20 @@ async def edit_invoice(ctx, inv, instruction):
     fake = {"changes": ch, "summary": said or "no change"}
     prompt = (f"Invoice JSON: {{'lines': {inv['lines']}, 'schedule': {inv['schedule']}, 'discount': {inv.get('discount')}}}\n"
               f"Instruction: {instruction}\nReturn JSON {{\"changes\": {{lines?, schedule?, discount?}}, \"summary\": str}}. "
-              "Prices are integer paise. Discount is {kind: pct_bp|flat, value}. Schedule items have label, pct, due.")
+              "Prices are integer paise. Discount is {kind: pct_bp|flat, value}. Schedule items have label, pct, due. "
+              "The summary is one short plain sentence for the consultant, with amounts in rupees like ₹50,000 (never paise).")
     data, res = await llm.complete_json("small", "You edit draft invoices exactly as asked.", prompt, fake)
     await _meter(ctx, res)
     changes = {k: v for k, v in (data.get("changes") or {}).items() if k in ("lines", "schedule", "discount", "service_charge")}
     if not changes:
         raise AppError("unclear", "I couldn't work out that change. Try: \"add a 10% discount\" or \"split into three payments\".", 400)
-    return changes, data.get("summary") or said
+    return changes, rupees_text(data.get("summary") or said)
+
+
+def rupees_text(text):
+    """'5,000,000 paise' -> '₹50,000', in case the model talks in the storage unit anyway."""
+    from app.core.util import inr
+    return re.sub(r"(?:₹\s?)?([\d,]+)\s*paise", lambda m: inr(int(m.group(1).replace(",", ""))), text or "")
 
 
 _ = inr

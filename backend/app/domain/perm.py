@@ -107,5 +107,19 @@ def strip_money(ctx, obj):
     if isinstance(obj, list):
         return [strip_money(ctx, o) for o in obj]
     if isinstance(obj, dict):
-        return {k: (None if k.endswith("_paise") and k not in ("price_paise",) else strip_money(ctx, v)) for k, v in obj.items()}
+        return {k: (None if _is_money(k, v) else _strip_totals(v) if k in MONEY_GROUPS else strip_money(ctx, v)) for k, v in obj.items()}
     return obj
+
+
+# Dicts whose numbers are all money (invoice totals, estimate totals, budget figures).
+MONEY_GROUPS = {"totals", "money", "amounts"}
+
+
+def _is_money(k, v):
+    return str(k).endswith("_paise") and not isinstance(v, (dict, list))
+
+
+def _strip_totals(v):
+    if isinstance(v, dict):
+        return {k: (None if isinstance(x, (int, float)) and not isinstance(x, bool) else _strip_totals(x)) for k, x in v.items()}
+    return v

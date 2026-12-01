@@ -450,8 +450,10 @@ def parse_scope(text):
     t = (text or "").lower()
     n = r"(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|half)"
     weeks = re.search(n + r"[\s-]*weeks?", t)
-    dpw = re.search(n + r"\s*days?\s*(?:a|per|each)\s*week", t)
-    days = re.search(n + r"\s*(?:working\s*)?days?(?!\s*(?:a|per|each)\s*week)", t)
+    # Up to two words may sit between the number and "days": "two consulting days a week", "3 full days".
+    gap = r"\s*(?:[a-z]+\s+){0,2}"
+    dpw = re.search(n + gap + r"days?\s*(?:a|per|each|/|every)\s*week", t)
+    days = re.search(n + gap + r"days?(?!\s*(?:a|per|each|/|every)\s*week)", t)
     hours = re.search(n + r"\s*hours?", t)
     assume = []
     if weeks and dpw:

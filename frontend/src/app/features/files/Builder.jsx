@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Copy, Eye, GripVertical, History, Image as ImageIcon, LayoutList, ListChecks, Minus, PenLine, Plus, Receipt, Redo2, Save, Send, Signature, Trash2, Type, Undo2, Video, Building2, PartyPopper, Milestone, Package, Repeat } from "lucide-react";
 import { act, fileToDataUrl, post, useAct } from "@/shared/api";
-import { dt, inr, titleCase } from "@/shared/lib/format";
+import { date, dt, inr, titleCase } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
 import RichText from "@/app/ui/RichText";
 import { Button, Card, Chip, Field, Input, Kicker, MoneyInput, Segmented, Select, Sheet, SkeletonList, Toggle, cx, toast, useAutosave } from "@/app/ui";
@@ -30,6 +30,10 @@ export default function Builder() {
   const q = useAct(isTpl ? "templates.get" : "files.get", { id: id || tid });
   if (q.isLoading) return <div className="p-6"><SkeletonList rows={6} /></div>;
   if (q.isError) return <div className="p-6"><Card>{q.error.message}</Card></div>;
+  // Only file templates have pages. Others (emails, packages, contracts) are edited from Files & templates.
+  if (isTpl && (q.data.kind !== "file" || !q.data.body?.pages)) {
+    return <div className="p-6"><Card><div className="mb-3">This template is edited from Files &amp; templates.</div><Link className="font-bold text-gold" to="/files">Open Files &amp; templates</Link></Card></div>;
+  }
   return <Editor initial={q.data} isTpl={isTpl} reload={() => q.refetch()} />;
 }
 
@@ -188,7 +192,7 @@ function BlockPreview({ b, ws, invoice, pages }) {
       <div className="text-[18px] font-extrabold">{b.name}</div><div className="font-extrabold" style={{ color: "#8F7635" }}>{b.kind === "payg" ? `Up to ${inr(b.cap_paise || 0)}` : inr(b.fee_paise || 0)} a {b.period === "quarterly" ? "quarter" : "month"}</div>
       {b.kind === "hours" && <div className="text-[13px] text-[#5A5D66]">Includes {b.included_hours} hours. When the client completes this file, the retainer is set up.</div>}</div>;
     case "quote": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">{(b.items || []).map((i, k) => <div key={k} className="flex justify-between border-t border-[#efebe2] py-1 first:border-0"><span>{i.label}</span><span>{inr(i.price_paise)}</span></div>)}
-      <div className="mt-2 flex justify-between font-extrabold"><span>Total</span><span style={{ color: "#8F7635" }}>{inr(b.total_paise || 0)}</span></div><div className="mt-1 text-[13px] text-[#5A5D66]">Valid until {b.valid_until}. The client taps Accept.</div></div>;
+      <div className="mt-2 flex justify-between font-extrabold"><span>Total</span><span style={{ color: "#8F7635" }}>{inr(b.total_paise || 0)}</span></div><div className="mt-1 text-[13px] text-[#5A5D66]">Valid until {b.valid_until ? date(b.valid_until) : "—"}. The client taps Accept.</div></div>;
     default: return null;
   }
 }
@@ -251,7 +255,7 @@ function Settings({ b, set, fields, file, isTpl, reload }) {
           </div>))}
         <Button size="sm" icon={Plus} onClick={() => up("fields", [...items("fields"), { key: `f${items("fields").length + 1}`, label: "New field", permission: "consultant", value: "" }])}>Add field</Button>
         <p className="text-[12px] text-ivory-35">Insert a field in the text with "Insert field…". Fields you fill show red until filled, and sending waits for them.</p>
-        {!isTpl && file.version > 0 && <Button size="sm" icon={PenLine} onClick={async () => { const n = prompt("Type your full name to sign"); if (n) { try { await act("files.consultant_sign", { id: file.id, block_id: b.id, name: n }); toast("Signed"); reload(); } catch (e) { toast(e.message, "error"); } } }}>Sign as consultant</Button>}
+        {!isTpl && file.version > 0 && <ConsultantSign file={file} block={b} onDone={reload} />}
       </>}
       {b.type === "invoice" && <InvoiceSettings b={b} up={up} />}
       {b.type === "scheduler" && <>
@@ -322,7 +326,14 @@ function PreviewSheet({ file, slug, onClose }) {
 }
 
 function SendSheet({ file, onClose, onSent }) {
-  const [ch, setCh] = useState("email");
+  // Offer only the channels this client can be reached on, and start with one that works.
+  const pq = useAct("projects.get", { id: file.project_id }, { enabled: !!file.project_id });
+  const who = pq.data?.contacts?.[0];
+  const hasEmail = !!who?.email, hasPhone = !!who?.phone;
+  const [picked, setCh] = useState(null);
+  const ch = picked || (hasEmail ? "email" : hasPhone ? "whatsapp" : "link");
+  const channels = [hasEmail && { value: "email", label: "Email" }, hasPhone && { value: "whatsapp", label: "WhatsApp" },
+    hasEmail && hasPhone && { value: "both", label: "Both" }, { value: "link", label: "Just the link" }].filter(Boolean);
   const [msg, setMsg] = useState("");
   const [when, setWhen] = useState("");
   const [notify, setNotify] = useState(true);
@@ -348,7 +359,8 @@ function SendSheet({ file, onClose, onSent }) {
     <Sheet open onClose={onClose} title={resend ? "Resend with changes" : "Send to client"}>
       <div className="space-y-3">
         {file.issues?.length > 0 && <Card className="border-alert/40 text-[14px]"><b className="text-alert">Fix these first</b><ul className="mt-1 list-disc pl-5">{file.issues.map((x, i) => <li key={i}>{x}</li>)}</ul></Card>}
-        <Segmented value={ch} onChange={setCh} options={[{ value: "email", label: "Email" }, { value: "whatsapp", label: "WhatsApp" }, { value: "both", label: "Both" }, { value: "link", label: "Just the link" }]} />
+        <Segmented value={ch} onChange={setCh} options={channels} />
+        {who && (!hasEmail || !hasPhone) && <p className="text-[13px] text-ivory-35">{who.name} has no {!hasEmail && !hasPhone ? "email or mobile number" : !hasEmail ? "email" : "mobile number"} saved, so that option is hidden.</p>}
         <Field label="Message (optional)"><textarea className="w-full rounded-input border border-hairline bg-panel px-3 py-3" rows={3} value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
         {resend && <Toggle on={notify} onChange={setNotify} label="Tell the client what changed" />}
         <Field label="Send later (optional)"><input type="datetime-local" className="w-full rounded-input border border-hairline bg-panel px-3 py-3" value={when} onChange={(e) => setWhen(e.target.value)} /></Field>
@@ -375,3 +387,25 @@ function VersionsSheet({ file, onClose }) {
 }
 
 export { useMemo };
+
+/** Sign (or countersign) a contract as the consultant, with the name typed in place. */
+function ConsultantSign({ file, block, onDone }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const mine = (file.signatures || []).find((x) => x.block_id === block.id && x.role === "consultant" && x.status === "active");
+  const waiting = !!file.awaiting_countersign?.[block.id];
+  if (mine) return <p className="text-[13px] text-ivory-70">You signed this on {mine.signed_at_ist}.</p>;
+  return (
+    <div className={cx("space-y-2 rounded-input border p-3", waiting ? "border-gold" : "border-hairline")}>
+      <p className="text-[13px] text-ivory-70">{waiting ? "The client has signed. Countersign to make the contract binding." : "You can sign before or after the client."}</p>
+      <div className="flex gap-2">
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Type your full name" aria-label="Your full name" />
+        <Button size="sm" icon={PenLine} busy={busy} disabled={!name.trim()} onClick={async () => {
+          setBusy(true);
+          try { await act("files.consultant_sign", { id: file.id, block_id: block.id, name }); toast("Signed"); onDone(); }
+          catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+        }}>{waiting ? "Countersign" : "Sign"}</Button>
+      </div>
+    </div>
+  );
+}

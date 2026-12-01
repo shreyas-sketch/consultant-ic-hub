@@ -104,6 +104,8 @@ async def agents_run(ctx, p: RunIn):
     from app.agents.runtime import AgentOff, run_agent
     if p.agent not in AGENTS or p.agent in ("setup", "chat"):
         raise not_found("That agent")
+    if p.agent == "automation_builder" and ctx.role not in ADMINS | {"manager"}:
+        raise AppError("forbidden", "Only owners, admins and managers can create automations.", 403)
     if p.project_id:
         await perm.project(ctx, p.project_id, act=True)
     try:
@@ -166,7 +168,7 @@ async def onboarding_finish(ctx, p: PreviewIn):
     return out
 
 
-@action("onboarding.test_proposal", "external", agent_ok=False, desc="Send yourself a test proposal to see the client side.")
+@action("onboarding.test_proposal", "external", roles=ADMINS, agent_ok=False, desc="Send yourself a test proposal to see the client side.")
 async def onboarding_test(ctx, p):
     from app.domain.sales.crm import create_lead
     from app.domain.documents.files import create_file, do_send, SendIn
@@ -196,6 +198,8 @@ async def onboarding_test(ctx, p):
 
 @action("briefs.today", "read", agent_ok=False, desc="Today's brief: three priorities, money due this week, what changed.")
 async def briefs_today(ctx, p):
+    if ctx.role == "collaborator" or ctx.hide_money:
+        return None
     today = now().astimezone(IST).date().isoformat()
     b = await ctx.data.daily_briefs.find_one({"date": today}, sort=[("created_at", -1)])
     if not b:

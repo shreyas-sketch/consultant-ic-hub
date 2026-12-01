@@ -79,7 +79,9 @@ class DecideIn(P):
 @action("approvals.approve", "internal", DecideIn, agent_ok=False, desc="Approve and run a prepared action (optionally after editing it).")
 async def approvals_approve(ctx, p: DecideIn):
     await _may_decide(ctx, p.id)
-    a = await ctx.data.approvals.find_one_and_update({"_id": p.id, "status": "pending"}, {"$set": {"status": "executing", "decided_by": ctx.user_id}})
+    # A failed item can be tried again (usually after editing it).
+    a = await ctx.data.approvals.find_one_and_update({"_id": p.id, "status": {"$in": ["pending", "failed"]}},
+                                                     {"$set": {"status": "executing", "decided_by": ctx.user_id}})
     if not a:
         raise AppError("gone", "This item was already handled or has expired.", 409)
     args = dict(a["args"])
@@ -90,20 +92,30 @@ async def approvals_approve(ctx, p: DecideIn):
     try:
         result = await call(actx, a["action"], args)
     except AppError as e:
-        await ctx.data.approvals.update({"_id": a["_id"]}, {"status": "failed", "error": e.message})
+        await ctx.data.approvals.update({"_id": a["_id"]}, {"status": "failed", "error": e.message, "decided_at": now(),
+                                                            "args": args})
+        await log(ctx, a.get("project_id"), "approval", f"Approved but failed: {a['preview'].get('subject') or a['action']} ({e.message})",
+                  ref=a["_id"])
+        if a.get("run_id"):
+            from app.automations.engine import resume_after_approval
+            await resume_after_approval(a["run_id"], True, error=e.message)
         raise
-    await ctx.data.approvals.update({"_id": a["_id"]}, {"status": "approved", "decided_at": now(), "edited": bool(p.edits),
+    # A message that the provider refused comes back as status "failed" (it doesn't raise).
+    delivered = not (isinstance(result, dict) and result.get("status") == "failed")
+    await ctx.data.approvals.update({"_id": a["_id"]}, {"status": "approved", "decided_at": now(), "edited": bool(p.edits), "error": None,
+                                                        "delivered": delivered,
                                                         "result_ref": (result or {}).get("id") if isinstance(result, dict) else None})
     if a.get("run_id"):
         from app.automations.engine import resume_after_approval
-        await resume_after_approval(a["run_id"], True, "edited first" if p.edits else "")
-    return {"ok": True}
+        note = ", ".join(x for x in ["edited first" if p.edits else "", "" if delivered else "but the send failed"] if x)
+        await resume_after_approval(a["run_id"], True, note)
+    return {"ok": True, "delivered": delivered}
 
 
 @action("approvals.skip", "internal", DecideIn, agent_ok=False, desc="Skip a prepared action. Nothing is sent.")
 async def approvals_skip(ctx, p: DecideIn):
     await _may_decide(ctx, p.id)
-    a = await ctx.data.approvals.find_one_and_update({"_id": p.id, "status": "pending"}, {"$set": {"status": "skipped", "decided_by": ctx.user_id,
+    a = await ctx.data.approvals.find_one_and_update({"_id": p.id, "status": {"$in": ["pending", "failed"]}}, {"$set": {"status": "skipped", "decided_by": ctx.user_id,
                                                                                                   "decided_at": now()}})
     if not a:
         raise AppError("gone", "This item was already handled or has expired.", 409)

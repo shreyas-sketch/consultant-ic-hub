@@ -106,7 +106,7 @@ export function Booking() {
     return (
       <div className="min-h-screen"><Header brand={s.data.brand} />
         <main className="mx-auto max-w-2xl px-5 py-10 rise"><div className="c-kicker">Booked</div><h1 className="mt-1 text-[28px] font-extrabold">{fmtDay(done.start, myTz())}, {fmtTime(done.start, myTz())}</h1>
-          <p className="mt-2 c-muted">A confirmation is on its way by WhatsApp and email{done.meet_link ? ", with the call link" : ""}.</p>
+          <p className="mt-2 c-muted">{confirmLine(done)}</p>
           <a href={g} target="_blank" rel="noreferrer" className="c-btn2 mt-5 inline-flex items-center">Add to Google Calendar</a></main></div>
     );
   }
@@ -123,4 +123,12 @@ export function Booking() {
           <button className="c-btn w-full" disabled={busy} onClick={book}>{busy ? "Booking…" : `Book ${fmtDay(slot, myTz())}, ${fmtTime(slot, myTz())}`}</button></div>}
       </main><Footer brand={s.data.brand} /></div>
   );
+}
+
+/** Say only what was really sent. */
+function confirmLine(done) {
+  const ch = done.confirmations || [];
+  const by = ch.map((c) => (c === "whatsapp" ? "WhatsApp" : "email")).join(" and ");
+  if (!by) return `You're all set. ${done.meet_link ? "Save the call link from your calendar entry." : "We'll be in touch before the call."}`;
+  return `A confirmation is on its way by ${by}${done.meet_link ? ", with the call link" : ""}.`;
 }

@@ -25,9 +25,10 @@ async def login_phone(phone):
     if inv and inv.get("status") != "joined":
         await db.invites.update_one({"_id": inv["_id"]}, {"$set": {"status": "joined", "joined_at": now(), "user_id": user["_id"]}})
     has_ws = await db.memberships.find_one({"user_id": user["_id"], "active": True})
-    pending = await db.memberships.find_one({"user_id": "pending:" + phone})
+    live = {"user_id": "pending:" + phone, "removed": {"$ne": True}}   # an invite that was withdrawn stays withdrawn
+    pending = await db.memberships.find_one(live)
     if pending:
-        await db.memberships.update_many({"user_id": "pending:" + phone}, {"$set": {"user_id": user["_id"], "active": True}})
+        await db.memberships.update_many(live, {"$set": {"user_id": user["_id"], "active": True}})
         has_ws = True
     if not has_ws and not (user.get("is_admin") and not inv):
         from app.domain.workspace.workspace import create_workspace

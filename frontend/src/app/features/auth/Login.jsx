@@ -17,6 +17,8 @@ export default function Login() {
   const qc = useQueryClient();
   const codeRef = useRef(null);
   useEffect(() => { get("/api/health").then((h) => setQa(h.qa ? {} : null)).catch(() => {}); }, []);
+  // Already signed in (e.g. opened /login from a bookmark): go straight in instead of asking for a code again.
+  useEffect(() => { get("/api/auth/me").then(() => nav(nextUrl(), { replace: true })).catch(() => {}); }, []);
   useEffect(() => { if (cool > 0) { const t = setTimeout(() => setCool(cool - 1), 1000); return () => clearTimeout(t); } }, [cool]);
 
   async function request() {

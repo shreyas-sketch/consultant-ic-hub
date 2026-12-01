@@ -356,12 +356,20 @@ async def effective_rate_for_words(ctx, words):
     """For the proposal agent: what similar past work really earned per hour."""
     r = await reports_profitability(ctx, ProfitIn(group="project"))
     w = [x for x in (words or "").lower().split() if len(x) > 3]
-    rows = [x for x in r["rows"] if x["effective_hourly_paise"] and any(k in x["name"].lower() for k in w)] or \
-        [x for x in r["rows"] if x["effective_hourly_paise"]]
-    if not rows:
+    # Only projects with real history count: a few hours on one project isn't an average.
+    solid = [x for x in r["rows"] if x["effective_hourly_paise"] and x.get("hours", 0) >= MIN_HOURS]
+    similar = [x for x in solid if any(k in x["name"].lower() for k in w)]
+    rows = similar if len(similar) >= MIN_PROJECTS else solid
+    if len(rows) < MIN_PROJECTS:
         return None
-    avg = sum(x["effective_hourly_paise"] for x in rows) // len(rows)
-    return f"Your past projects earned about {inr(avg)}/hour on average (received ÷ hours logged)."
+    hours = sum(x["hours"] for x in rows)
+    avg = int(sum(x["effective_hourly_paise"] * x["hours"] for x in rows) / hours) if hours else 0
+    return (f"Your {'similar' if rows is similar else 'past'} projects earned about {inr(avg)}/hour "
+            f"({len(rows)} projects, {hours:g} hours logged; received ÷ hours).")
+
+
+MIN_PROJECTS = 3
+MIN_HOURS = 10
 
 
 _ = clean

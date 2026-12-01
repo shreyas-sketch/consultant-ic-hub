@@ -7,6 +7,7 @@ All client-facing sends go through send_message():
 - WhatsApp free-form text only inside 24 hours of the client's last message;
 - every send records its status: queued, scheduled, sent, delivered, opened, bounced, failed.
 """
+from contextvars import ContextVar
 from datetime import timedelta
 from typing import Optional
 
@@ -15,12 +16,16 @@ from pymongo.errors import DuplicateKeyError
 from app.integrations import vendors
 from app.domain import perm
 from app.domain.documents.merge import build, fill
-from app.domain.registry import STAFF, P, action
+from app.domain.registry import ADMINS, STAFF, P, action
 from app.core import limits
-from app.core.events import emit, log
+from app.core.events import emit, log, notify
 from app.core.util import IST, AppError, aware, clean, new_id, not_found, now
 
 CH = {"whatsapp": "WhatsApp", "email": "Email", "portal": "Portal message"}
+
+# Sends that failed while handling the current request. The actions route turns these into a
+# response header so the screen can say "WhatsApp failed" instead of "sent".
+FAILED_SENDS: ContextVar = ContextVar("failed_sends", default=None)
 
 WA_TEMPLATES = {
     "file_link": "Hi {{1}}, {{2}} sent you a document: {{3}}",
@@ -133,17 +138,36 @@ async def deliver(ctx, msg):
     except AppError as e:
         ch = {"status": "failed", "error": e.message}
     await ctx.data.messages.update({"_id": msg["_id"]}, ch)
+    if ch["status"] == "failed":
+        await _report_failure(ctx, msg, ch["error"])
     await ctx.data.outbound_queue.update({"idempotency_key": msg["idempotency_key"]}, {"status": "done"})
     await ctx.data.threads.update({"_id": msg["thread_id"]}, {"last_message_at": now()})
     await ctx.data.projects.update({"_id": msg["project_id"]}, {"last_activity_at": now()})
     who = {"user": "", "client": ""}.get(ctx.actor, f" by {ctx.actor.replace('agent:', '').replace('_', ' ')}"
                                          f"{' agent' if ctx.actor.startswith('agent:') else ''}")
     label = msg.get("subject") or (msg.get("body_text") or msg.get("wa_template") or "")[:60]
-    await log(ctx, msg["project_id"], "message", f"{CH.get(msg['channel'], msg['channel'])} {'sent' if ch['status'] != 'failed' else 'failed'}{who}: {label}",
-              ref=msg["_id"], client_visible=True)
+    failed = ch["status"] == "failed"
+    # A failed send is for the consultant only: the client never received it.
+    await log(ctx, msg["project_id"], "message", f"{CH.get(msg['channel'], msg['channel'])} {'failed' if failed else 'sent'}{who}: {label}",
+              ref=msg["_id"], client_visible=not failed)
     if ctx.by_hand() and ch["status"] != "failed":
         await emit(ctx, "message.sent_by_hand", {"message_id": msg["_id"]}, msg["project_id"])
     return await ctx.data.messages.get(msg["_id"])
+
+
+async def _report_failure(ctx, msg, error):
+    """Tell whoever is looking (the screen, via FAILED_SENDS) and, for sends nobody watched
+    (agents, automations, client pages), the owners by notification."""
+    pr = await ctx.data.projects.get(msg["project_id"]) or {}
+    what = CH.get(msg["channel"], msg["channel"])
+    item = {"message_id": msg["_id"], "project_id": msg["project_id"], "channel": msg["channel"],
+            "template": msg.get("wa_template"), "error": error}
+    bucket = FAILED_SENDS.get()
+    if bucket is not None:
+        bucket.append(item)
+    if not ctx.by_hand():
+        await notify(ctx, f"{what} to {pr.get('name', 'a client')} failed: {error}", kind="alert",
+                     link=f"/inbox/{msg['project_id']}")
 
 
 async def contact_for(ctx, project, contact_id=None):
@@ -192,6 +216,26 @@ async def messages_send(ctx, p: SendIn):
             raise AppError("invalid", "The message is empty.", 400)
         m = await send_message(ctx, pr["_id"], c, "whatsapp", text=fill(body, vals, False), schedule_at=p.schedule_at)
     return clean(m)
+
+
+class RetryIn(P):
+    id: str
+
+
+@action("messages.retry", "external", RetryIn, roles=STAFF, desc="Try a failed message again.")
+async def messages_retry(ctx, p: RetryIn):
+    m = await ctx.data.messages.get(p.id)
+    if not m or m.get("direction") != "out":
+        raise not_found("That message")
+    await perm.project(ctx, m["project_id"], act=True)
+    if m.get("status") != "failed":
+        raise AppError("invalid", "Only a failed message can be sent again.", 400)
+    # Claim it first so two clicks can't both send.
+    r = await ctx.data.messages.update({"_id": m["_id"], "status": "failed"}, {"status": "queued", "error": None})
+    if not r.modified_count:
+        raise AppError("invalid", "This message is already being sent.", 409)
+    m.update(status="queued", error=None)
+    return clean(await deliver(ctx, m))
 
 
 class DraftIn(P):
@@ -291,3 +335,21 @@ async def receive(ctx, project_id, channel, frm, subject="", text="", html=""):
 
 
 STAFF_ = STAFF
+
+
+@action("whatsapp.status", "read", roles=ADMINS, agent_ok=False,
+        desc="Which AiSensy campaign each WhatsApp message uses, and how it last went.")
+async def whatsapp_status(ctx, p=None):
+    import os
+    from app.core import settings
+    rows = []
+    for name, text in WA_TEMPLATES.items():
+        last = await ctx.data.messages.find_one({"channel": "whatsapp", "wa_template": name, "direction": "out",
+                                                 "status": {"$nin": ["queued", "scheduled", "draft"]}}, sort=[("created_at", -1)])
+        ok = await ctx.data.messages.find_one({"channel": "whatsapp", "wa_template": name, "direction": "out",
+                                               "status": {"$in": ["sent", "delivered", "opened", "read"]}}, sort=[("created_at", -1)])
+        rows.append({"template": name, "text": text, "campaign": settings.aisensy_campaign(name),
+                     "custom_name": bool((os.getenv(f"AISENSY_CAMPAIGN_{name.upper()}") or "").strip()),
+                     "last_status": last and last.get("status"), "last_at": last and last.get("created_at"),
+                     "last_error": last and last.get("error"), "last_ok_at": ok and ok.get("created_at")})
+    return {"mode": vendors.mode("whatsapp"), "templates": rows}

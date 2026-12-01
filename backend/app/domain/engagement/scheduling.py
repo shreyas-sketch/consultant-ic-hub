@@ -379,7 +379,7 @@ class SessIn(P):
     id: str
 
 
-@action("sessions.cancel", "external", SessIn, desc="Cancel a session and tell the client.")
+@action("sessions.cancel", "external", SessIn, roles=STAFF, desc="Cancel a session and tell the client.")
 async def sessions_cancel(ctx, p: SessIn):
     s = await ctx.data.sessions.get(p.id)
     if not s or s["status"] not in ("booked", "held"):
@@ -394,7 +394,7 @@ class ReschedIn(P):
     start: str
 
 
-@action("sessions.reschedule", "external", ReschedIn, desc="Move a session to a new time.")
+@action("sessions.reschedule", "external", ReschedIn, roles=STAFF, desc="Move a session to a new time.")
 async def sessions_reschedule(ctx, p: ReschedIn):
     s = await ctx.data.sessions.get(p.id)
     if not s or s["status"] != "booked":
@@ -412,7 +412,7 @@ class MarkIn(P):
     status: str   # completed | no_show
 
 
-@action("sessions.mark", "internal", MarkIn, desc="Mark a session completed or a no-show.")
+@action("sessions.mark", "internal", MarkIn, roles=STAFF, desc="Mark a session completed or a no-show.")
 async def sessions_mark(ctx, p: MarkIn):
     s = await ctx.data.sessions.get(p.id)
     if not s or p.status not in ("completed", "no_show"):

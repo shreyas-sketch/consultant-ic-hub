@@ -12,7 +12,7 @@ from app.domain import perm
 from app.domain.registry import STAFF, P, action
 from app.core import limits
 from app.core.events import emit, log, notify
-from app.core.util import IST, AppError, aware, clean, fmt_date, not_found, now, token
+from app.core.util import IST, AppError, aware, clean, due_time, fmt_date, not_found, now, token
 
 
 async def _refresh_flag(ctx, project_id):
@@ -71,7 +71,7 @@ async def client_tasks_assign(ctx, p: AssignIn):
         raise AppError("invalid", "What do you need from the client?", 400)
     if p.channel not in ("whatsapp", "email", "both"):
         raise AppError("invalid", "Send by WhatsApp, email or both.", 400)
-    due = aware(p.due_at) if p.due_at else None
+    due = due_time(p.due_at) if p.due_at else None
     t = await ctx.data.tasks.insert({"title": p.title.strip()[:200], "details": p.details[:1000], "project_id": pr["_id"], "audience": "client",
                                      "client_contact_id": p.contact_id or (pr.get("contact_ids") or [None])[0], "assignee_id": None,
                                      "due_at": due, "done": False, "created_by": ctx.actor, "token": token(18), "channel": p.channel,
