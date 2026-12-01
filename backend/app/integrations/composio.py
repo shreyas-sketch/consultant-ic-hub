@@ -47,8 +47,9 @@ async def _call(method, path, body=None):
 
 
 def user_key(ws_id, user_id):
-    """Composio's user id for one consultant in one practice."""
-    return f"{ws_id}:{user_id}"
+    """Composio's user id for one consultant in one practice. Letters, digits and _ only: Composio
+    rejects ids it considers badly formatted and doesn't document which characters it allows."""
+    return f"ws_{ws_id}_u_{user_id}"
 
 
 async def start_link(user_id: str, toolkit: str, callback_url: str):
