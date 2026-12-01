@@ -5,6 +5,9 @@ import { Question } from "@/client/pages/Public";
 import { sanitize } from "@/shared/lib/safeHtml";
 
 /** Review -> choose -> sign -> pay -> book, one page at a time, one big button at the bottom. */
+const THANKS_BLOCKS = ["thankyou", "text", "company", "divider", "spacer"];
+const thanksOnly = (pg) => pg.blocks.length > 0 && pg.blocks.every((b) => THANKS_BLOCKS.includes(b.type));
+
 export function FileViewer({ preview }) {
   const { token, fileId } = useParams();
   const base = preview ? null : `/api/public/f/${token}`;
@@ -29,19 +32,24 @@ export function FileViewer({ preview }) {
       const n = pi + 1;
       setPi(n); cpost(`${base}/page`, { index: n }).catch(() => {});
       top.current?.scrollIntoView({ behavior: "smooth" });
+      // A last page that only says thank you: arriving on it finishes the file, so closing the tab there loses nothing.
+      if (n === v.pages.length - 1 && thanksOnly(v.pages[n]) && !(v.pages[n].missing || []).length && v.status !== "completed") await complete(v.pages[n]);
       return;
     }
+    await complete(page);
+  }
+  async function complete(pg) {
     setBusy(true);
     try {
       await cpost(`${base}/complete`);
-      const ty = page.blocks.find((b) => b.type === "thankyou" && b.redirect_url);
+      const ty = pg.blocks.find((b) => b.type === "thankyou" && b.redirect_url);
       if (ty) { location.href = ty.redirect_url; return; }
       setFinished(true); refresh();
     } catch (e) { setErr(e); } finally { setBusy(false); }
   }
   const missing = page.missing || [];
   const isQuote = page.blocks.some((b) => b.type === "quote");
-  const isThanks = page.blocks.length && page.blocks.every((b) => ["thankyou", "text", "company", "divider", "spacer"].includes(b.type)) && last;
+  const isThanks = thanksOnly(page) && last;
   const done = finished || v.status === "completed";
   return (
     <div className="min-h-screen pb-32" ref={top}>
@@ -169,7 +177,7 @@ function SignSheet({ open, onClose, b, base, client, onDone }) {
   function pos(e) { const r = canvas.current.getBoundingClientRect(); const t = e.touches?.[0] || e; return [t.clientX - r.left, t.clientY - r.top]; }
   function down(e) { drawing.current = true; const c = canvas.current.getContext("2d"); c.lineWidth = 2.2; c.lineCap = "round"; c.strokeStyle = "#14151A"; c.beginPath(); c.moveTo(...pos(e)); }
   function move(e) { if (!drawing.current) return; e.preventDefault(); const c = canvas.current.getContext("2d"); c.lineTo(...pos(e)); c.stroke(); }
-  async function send() { setErr(null); try { const r = await cpost(`${base}/otp`); setSent(r); } catch (e) { setErr(e); } }
+  async function send() { setErr(null); try { const r = await cpost(`${base}/otp`); setSent(r); } catch (e) { if (e.code === "cooldown") setSent({ recent: true }); else setErr(e); } }
   async function sign() {
     setBusy(true); setErr(null);
     try { await cpost(`${base}/sign`, { block_id: b.id, signer_id: b.my_signer_id, name, method, image: method === "drawn" ? canvas.current.toDataURL("image/png") : null, code, fields }); onDone(); }

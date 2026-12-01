@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { ChevronLeft, ChevronRight, Clock, Play, Plus, Square } from "lucide-react";
-import { act, useAct } from "@/shared/api";
+import { act, useAct, useRefresh } from "@/shared/api";
 import { date, hm, inr } from "@/shared/lib/format";
 import { LogTimeSheet, ProjectSelect, StatusChip, TimeInvoiceSheet } from "@/app/widgets/billing";
 import { Button, Card, Empty, Field, Input, Loadable, PageHeader, Select, Sheet, Stat, Tabs, cx, toast } from "@/app/ui";
@@ -26,6 +26,7 @@ export default function Time() {
 
 function Timer() {
   const q = useAct("time.timer");
+  const refresh = useRefresh();
   const [pid, setPid] = useState("");
   const [note, setNote] = useState("");
   const [, tick] = useState(0);
@@ -37,7 +38,7 @@ function Timer() {
       <Card className="mb-4 flex flex-wrap items-center gap-3 border-gold-deep">
         <Clock size={18} className="text-gold" />
         <div className="min-w-0 flex-1"><b>{t.project}</b><div className="text-[13px] text-ivory-70">{t.note || "Timer running"} · {hm(mins)}</div></div>
-        <Button icon={Square} onClick={async () => { try { const r = await act("time.timer_stop"); toast(r.summary); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Stop and log</Button>
+        <Button icon={Square} onClick={async () => { try { const r = await act("time.timer_stop"); toast(r.summary); q.refetch(); refresh("time"); } catch (e) { toast(e.message, "error"); } }}>Stop and log</Button>
       </Card>
     );
   }

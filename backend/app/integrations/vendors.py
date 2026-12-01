@@ -78,6 +78,11 @@ async def whatsapp_send(ws_id, to, template=None, params=None, text=None, button
         log.warning("whatsapp send failed", extra={"fields": {
             "status": r.status_code, "campaign": settings.aisensy_campaign(template) if text is None else "(free text)",
             "to_suffix": str(to)[-4:], "reply": r.text[:300]}})
+        if text is None:
+            # Almost always a campaign that doesn't exist (or isn't live) in AiSensy under this name.
+            raise AppError("vendor_failed", f"WhatsApp didn't send '{template}'. Check that the AiSensy campaign "
+                                            f"'{settings.aisensy_campaign(template)}' exists and is live.", 502,
+                           {"template": template, "campaign": settings.aisensy_campaign(template)})
         raise AppError("vendor_failed", "The WhatsApp message could not be sent. Please try again.", 502)
     # Accepted is not delivered: keep the provider's reply so a later delivery failure can be traced.
     log.info("whatsapp accepted", extra={"fields": {

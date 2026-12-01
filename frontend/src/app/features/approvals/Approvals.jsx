@@ -13,7 +13,7 @@ export default function Approvals() {
   return (
     <div>
       <PageHeader ai kicker="Approvals" title="Needs" accent="your OK" sub="In Draft mode nothing leaves your account until you approve it here." />
-      <Segmented ai value={status} onChange={setStatus} options={[{ value: "pending", label: "Waiting" }, { value: "approved", label: "Approved" }, { value: "skipped", label: "Skipped" }, { value: "expired", label: "Expired" }]} />
+      <Segmented ai value={status} onChange={setStatus} options={[{ value: "pending", label: "Waiting" }, { value: "approved", label: "Approved" }, { value: "failed", label: "Failed" }, { value: "skipped", label: "Skipped" }, { value: "expired", label: "Expired" }]} />
       <div className="mt-4 space-y-3">
         <Loadable q={q} empty={<Empty title={status === "pending" ? "All caught up" : "Nothing here"} line={status === "pending" ? "When an agent drafts a reply, a nudge or a proposal, it waits here for you." : ""} />}>
           {(rows) => rows.map((a) => <Item key={a.id} a={a} onDone={() => q.refetch()} />)}
@@ -34,12 +34,15 @@ function Item({ a, onDone }) {
   async function decide(kind) {
     setBusy(kind);
     try {
-      await act(kind === "skip" ? "approvals.skip" : "approvals.approve", { id: a.id, edits: edit ? { subject, body } : null });
-      toast(kind === "skip" ? "Skipped. Nothing was sent." : "Approved and sent", kind === "skip" ? "ok" : "ai");
+      const r = await act(kind === "skip" ? "approvals.skip" : "approvals.approve", { id: a.id, edits: edit ? { subject, body } : null });
+      // When the send itself failed, the warning toast (from the response) says why; don't also claim it went.
+      if (kind === "skip") toast("Skipped. Nothing was sent.");
+      else if (r?.delivered !== false) toast("Approved and sent", "ai");
       onDone(); refresh("approvals", "home", "projects");
-    } catch (e) { toast(e.message, "error"); } finally { setBusy(""); }
+    } catch (e) { toast(e.message, "error"); onDone(); } finally { setBusy(""); }
   }
   const pending = a.status === "pending";
+  const failed = a.status === "failed";
   return (
     <Card ai={pending}>
       <div className="flex flex-wrap items-center gap-2">
@@ -51,7 +54,7 @@ function Item({ a, onDone }) {
       <div className="mt-3 rounded-input border border-hairline bg-bg/60 p-3">
         <div className="mb-1 flex items-center gap-2 text-[12px] uppercase tracking-[0.14em] text-ivory-35">
           {a.preview.channel === "whatsapp" ? <MessageCircle size={13} /> : <Mail size={13} />}{a.action.replace(".", " · ")}
-          {a.level === "money" && <Chip tone="gold">Money</Chip>}{!edit && pending && <AgentChip />}
+          {a.level === "money" && <Chip tone="gold">Money</Chip>}{!edit && pending && a.agent && <AgentChip />}
         </div>
         {edit ? (
           <div className="space-y-2">
@@ -63,18 +66,20 @@ function Item({ a, onDone }) {
             <b className="block">{a.preview.subject}</b>
             {a.preview.amount_paise ? <p className="text-gold">{inr(a.preview.amount_paise)}</p> : null}
             {a.preview.body && <div className="prose-dark mt-1 text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(a.preview.body) }} />}
+            {!a.preview.body && a.preview.summary && <p className="mt-1 whitespace-pre-wrap break-words text-[13px] text-ivory-70">{a.preview.summary}</p>}
             {a.preview.file_id && <button onClick={() => nav(`/files/${a.preview.file_id}`)} className="mt-1 text-[14px] font-bold text-gold">Open the client file</button>}
           </>
         )}
       </div>
-      {pending && (
+      {(pending || failed) && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" busy={busy === "ok"} onClick={() => decide("ok")}>{edit ? "Save and approve" : "Approve"}</Button>
+          <Button variant="primary" size="sm" busy={busy === "ok"} onClick={() => decide("ok")}>{edit ? "Save and approve" : failed ? "Try again" : "Approve"}</Button>
           {!edit && (a.action === "messages.send") && <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}
           <Button size="sm" variant="quiet" busy={busy === "skip"} onClick={() => decide("skip")}>Skip</Button>
         </div>
       )}
-      {a.status === "failed" && <p className="mt-2 text-[14px] text-alert">{a.error}</p>}
+      {failed && <p className="mt-2 text-[14px] text-alert">{a.error}</p>}
+      {a.status === "approved" && a.delivered === false && <p className="mt-2 text-[14px] text-alert">Approved, but the message didn't send. Retry it from the Inbox.</p>}
     </Card>
   );
 }

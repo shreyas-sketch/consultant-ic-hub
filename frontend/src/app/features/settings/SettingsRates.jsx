@@ -201,9 +201,10 @@ export function ChecklistsSection({ w }) {
       <Card className="space-y-2">
         <Kicker>Add a checklist when a project enters a stage</Kicker>
         {w.stages.map((s) => (
-          <div key={s.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 text-[14px]">{s.name}</span>
-            <Select className="w-56" disabled={!["owner", "admin"].includes(w.role)} value={s.task_template_id || ""} onChange={async (e) => { await act("stages.set_task_template", { stage_id: s.id, template_id: e.target.value || null }); refresh("workspace"); toast("Saved"); }}
-              options={[{ value: "", label: "None" }, ...(q.data || []).map((t) => ({ value: t.id, label: t.name }))]} /></div>))}
+          // The select's own styles are full width, so it sits in a fixed-width box; otherwise it squashes the stage name.
+          <div key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap"><span className="min-w-[8rem] flex-1 break-words text-[14px]">{s.name}</span>
+            <div className="w-full sm:w-56 sm:shrink-0"><Select disabled={!["owner", "admin"].includes(w.role)} value={s.task_template_id || ""} onChange={async (e) => { await act("stages.set_task_template", { stage_id: s.id, template_id: e.target.value || null }); refresh("workspace"); toast("Saved"); }}
+              options={[{ value: "", label: "None" }, ...(q.data || []).map((t) => ({ value: t.id, label: t.name }))]} /></div></div>))}
       </Card>
       {edit && (
         <Sheet open onClose={() => setEdit(null)} title={edit.id ? "Edit checklist" : "New checklist"} wide>

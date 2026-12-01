@@ -309,15 +309,47 @@ function Messages({ w }) {
   const save = useSave();
   const [s, setS] = useState(w.settings);
   return (
+    <div className="space-y-4">
     <Card className="space-y-3">
       <Kicker>Quiet hours</Kicker>
       <p className="text-[14px] text-ivory-70">Agents and automations never message clients in these hours; the message waits until the morning. What you send by hand goes straight away.</p>
-      <div className="flex items-center gap-2"><Input className="w-24" inputMode="numeric" value={s.quiet_hours.start} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, start: Number(e.target.value) || 21 } })} /> to
-        <Input className="w-24" inputMode="numeric" value={s.quiet_hours.end} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, end: Number(e.target.value) || 8 } })} /> (24-hour, client time)</div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="w-24" inputMode="numeric" aria-label="Quiet hours start" value={s.quiet_hours.start} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, start: Number(e.target.value) || 21 } })} />
+        <span className="text-[14px] text-ivory-70">to</span>
+        <Input className="w-24" inputMode="numeric" aria-label="Quiet hours end" value={s.quiet_hours.end} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, end: Number(e.target.value) || 8 } })} />
+      </div>
+      <p className="text-[12px] text-ivory-35">24-hour clock, client time. 21 to 8 means 9 pm to 8 am.</p>
       <Kicker className="pt-2">Sending domain (optional)</Kicker>
       <Field label="Send from your own domain" hint="We check SPF and DKIM first, so emails don't land in spam. Connecting Gmail or Outlook is easier."><Input value={s.sending_domain || ""} onChange={(e) => setS({ ...s, sending_domain: e.target.value })} placeholder="mehtagrowth.in" /></Field>
       <Field label="Notetaker name"><Input value={s.notetaker_name || ""} onChange={(e) => setS({ ...s, notetaker_name: e.target.value })} /></Field>
       <Button variant="primary" onClick={() => save({ settings: { quiet_hours: s.quiet_hours, sending_domain: s.sending_domain, notetaker_name: s.notetaker_name } })}>Save</Button>
+    </Card>
+    <WhatsAppCheck />
+    </div>
+  );
+}
+
+/** Each WhatsApp message the app sends is an AiSensy campaign. A missing campaign is the usual reason a send fails. */
+function WhatsAppCheck() {
+  const q = useAct("whatsapp.status");
+  return (
+    <Card className="space-y-3">
+      <Kicker>WhatsApp messages</Kicker>
+      <p className="text-[14px] text-ivory-70">Each message below must exist as a live API campaign in AiSensy with exactly this name. If one keeps failing, create it there, or set <span className="font-mono text-[13px]">AISENSY_CAMPAIGN_&lt;NAME&gt;</span> to the campaign you already have.</p>
+      <Loadable q={q}>{(d) => (
+        <div>
+          {d.mode !== "live" && <p className="mb-2 text-[13px] text-ivory-35">WhatsApp is in {d.mode} mode: nothing reaches clients.</p>}
+          {d.templates.map((t) => (
+            <div key={t.template} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline py-2 text-[14px] first:border-0">
+              <span className="min-w-0 flex-1"><b>{titleCase(t.template)}</b> <span className="font-mono text-[12px] text-ivory-35">{t.campaign}</span>
+                {t.last_status === "failed" && t.last_error && <span className="block text-[12px] text-alert">{t.last_error}</span>}</span>
+              <span className={cx("text-[13px]", t.last_status === "failed" ? "text-alert" : t.last_status ? "text-gold" : "text-ivory-35")}>
+                {t.last_status === "failed" ? `Failed ${dt(t.last_at)}` : t.last_status ? `Worked ${dt(t.last_ok_at || t.last_at)}` : "Not used yet"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}</Loadable>
     </Card>
   );
 }

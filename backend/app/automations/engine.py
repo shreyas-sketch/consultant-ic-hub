@@ -110,7 +110,10 @@ async def check(ctx, run, cond):
     if k == "file_completed":
         return bool(latest_file and latest_file["status"] == "completed")
     if k == "contract_signed":
-        return bool(await d.client_files.find_one({"project_id": pid, "signed_blocks": {"$exists": True, "$ne": {}}}))
+        # "Has the client signed?" — a contract waiting only for the consultant's countersignature counts,
+        # so the client isn't nudged about something they've already done.
+        return bool(await d.signatures.find_one({"project_id": pid, "role": "client", "status": "active"})
+                    or await d.client_files.find_one({"project_id": pid, "signed_blocks": {"$exists": True, "$ne": {}}}))
     if k == "questionnaire_submitted":
         return bool(await d.events.find_one({"project_id": pid, "type": "questionnaire.submitted"}))
     if k == "session_scheduled":
@@ -533,13 +536,18 @@ async def tick(limit=5000):
     return done
 
 
-async def resume_after_approval(run_id, approved: bool, note=""):
+async def resume_after_approval(run_id, approved: bool, note="", error=None):
     db = get_db()
     r = await db.automation_runs.find_one({"_id": run_id})
     if not r or r["status"] != "waiting_approval":
         return
     steps = r["snapshot"]["steps"]
     step = step_at(steps, r["path"])
+    if error:
+        # The approved step itself failed: end the run with the reason instead of leaving it waiting.
+        await db.automation_runs.update_one({"_id": run_id}, {"$set": {"status": "failed", "ended_at": now(), "lease_until": None},
+                                                              "$push": {"log": _l(step, "failed", error)}})
+        return
     nxt = advance(steps, r["path"])
     entry = _l(step, "done", ("Approved and sent" if approved else "Skipped by you") + (f": {note}" if note else ""))
     await db.automation_runs.update_one({"_id": run_id}, {"$set": {"status": "running" if nxt is not None else "done", "path": nxt,

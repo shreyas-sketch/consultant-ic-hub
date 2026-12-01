@@ -30,6 +30,15 @@ export default function Portal() {
   );
 }
 
+/** "Due: ₹75,000 · ₹75,000 being checked" so a client who tapped "I've paid" sees it counted. */
+function portalDue(i) {
+  if (i.due_paise <= 0) return "Paid in full";
+  const checking = (i.schedule || []).filter((s) => s.state === "processing").reduce((a, s) => a + s.amount_paise, 0);
+  const due = i.due_paise - checking;
+  if (due <= 0) return `${inr(checking)} being checked`;
+  return `Due: ${inr(due)}${checking ? ` · ${inr(checking)} being checked` : ""}`;
+}
+
 function Login({ slug, brand, onDone }) {
   const [key, setKey] = useState("");
   const [code, setCode] = useState("");
@@ -43,9 +52,10 @@ function Login({ slug, brand, onDone }) {
         <div className="mt-6 space-y-3">
           <input className="c-in" placeholder="Mobile number or email" value={key} onChange={(e) => setKey(e.target.value)} disabled={!!sent} />
           {sent && <><input className="c-in text-center text-[22px] tracking-[.4em]" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="Code" />
+            {sent.recent && <p className="text-[13px] c-muted">We sent you a code a moment ago. Enter it here.</p>}
             {sent.qa_code && <p className="text-[13px] c-muted">Test code: {sent.qa_code}</p>}</>}
           {err && <p className="font-bold text-[#B33A2A]">{err.message}</p>}
-          <button className="c-btn w-full" onClick={async () => { setErr(null); try { if (!sent) setSent(await cpost(`/api/public/${slug}/portal/code`, { phone: key })); else { await cpost(`/api/public/${slug}/portal/login`, { phone: key, code }); onDone(); } } catch (e) { setErr(e); } }}>{sent ? "Log in" : "Send me a code"}</button>
+          <button className="c-btn w-full" onClick={async () => { setErr(null); try { if (!sent) setSent(await cpost(`/api/public/${slug}/portal/code`, { phone: key }).catch((e) => { if (e.code === "cooldown") return { recent: true }; throw e; })); else { await cpost(`/api/public/${slug}/portal/login`, { phone: key, code }); onDone(); } } catch (e) { setErr(e); } }}>{sent ? "Log in" : "Send me a code"}</button>
         </div>
       </main></div>
   );
@@ -80,7 +90,7 @@ function Project({ slug, pid, back }) {
           {p.uploads.map((u) => <a key={u.link} href={u.link} className="c-card flex justify-between p-4"><span>{u.name}</span><span className="text-[13px] c-muted">Download</span></a>)}
           <label className="c-btn2 inline-flex cursor-pointer items-center">Upload a file<input type="file" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { await cpost(`/api/public/${slug}/portal/project/${pid}/upload`, { name: f.name, data: await toDataUrl(f) }); s.reload(); } }} /></label></>}
         {tab === "payments" && p.invoices.map((i) => <a key={i.id} href={i.link} className="c-card block p-4"><div className="flex justify-between"><b>{i.number}</b><span className="c-money">{inr(i.total_paise)}</span></div>
-          <div className="mt-1 text-[14px] c-muted">{i.due_paise > 0 ? `Due: ${inr(i.due_paise)}` : "Paid in full"}</div></a>)}
+          <div className="mt-1 text-[14px] c-muted">{portalDue(i)}</div></a>)}
         {tab === "sessions" && p.sessions.map((x) => (
           <div key={x.id} className="c-card p-4"><b>{x.title}</b><div className="text-[14px] c-muted">{fmtDay(x.start, tz)}, {fmtTime(x.start, tz)} · {x.status}</div>
             {x.meet_link && x.status === "booked" && <a href={x.meet_link} className="mt-1 block font-bold underline">Join</a>}

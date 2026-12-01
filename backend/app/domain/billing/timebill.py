@@ -437,10 +437,12 @@ async def unbilled_summary(ctx, project_ids=None):
         f["project_id"] = {"$in": [p for p in project_ids if p not in skip]}
     elif skip:
         f["project_id"] = {"$nin": list(skip)}
-    by = defaultdict(lambda: {"minutes": 0, "amount_paise": 0, "oldest": None, "count": 0})
+    by = defaultdict(lambda: {"minutes": 0, "amount_paise": 0, "oldest": None, "count": 0, "no_rate_minutes": 0})
     for e in await ctx.data.time_entries.find(f, projection={"project_id": 1, "minutes": 1, "rate_snapshot_paise": 1, "date": 1}):
         b = by[e["project_id"]]
         b["minutes"] += e["minutes"]
+        if not e.get("rate_snapshot_paise"):
+            b["no_rate_minutes"] += e["minutes"]   # would bill at ₹0: the screen warns before invoicing
         b["amount_paise"] += amount(e)
         b["count"] += 1
         b["oldest"] = min(b["oldest"] or e["date"], e["date"])

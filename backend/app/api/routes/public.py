@@ -154,9 +154,8 @@ async def booking_slots(ws_slug: str, type_slug: str, date_from: str, date_to: s
     ws = await ws_by_slug(ws_slug)
     ctx = cctx(ws["_id"])
     st = await get_type(ctx, type_slug)
-    a = aware(date_from)
-    b = aware(date_to) if date_to else a + timedelta(days=7)
-    return [s.isoformat() for s in await find_slots(ctx, st, a, min(b, a + timedelta(days=31)))]
+    a, b = _slot_range(date_from, date_to)
+    return [s.isoformat() for s in await find_slots(ctx, st, a, b)]
 
 
 @router.post("/{ws_slug}/book/{type_slug}")
@@ -172,9 +171,22 @@ async def booking_post(ws_slug: str, type_slug: str, body: dict, request: Reques
     for q in st.get("questions", []):
         if q.get("required") and not str((body.get("answers") or {}).get(q["id"], "")).strip():
             raise AppError("invalid", f"Please answer: {q['label']}", 400)
-    s = await book(ctx, st, body.get("start"), contact, None, body.get("answers"))
+    from app.domain.engagement.inbox import FAILED_SENDS
+    failed = []
+    token = FAILED_SENDS.set(failed)
+    try:
+        s = await book(ctx, st, body.get("start"), contact, None, body.get("answers"))
+    finally:
+        FAILED_SENDS.reset(token)
+    if contact.get("name_given"):
+        from app.core.events import log
+        await log(ctx, s["project_id"], "lead", f"Booked as \"{contact['name_given']}\", but this number or email is already saved as "
+                                                f"{contact['name']}. Edit the contact if that's wrong.")
+    # Only promise the confirmations that actually went out (the consultant is told about the rest).
+    bad = {f["channel"] for f in failed}
+    sent = [ch for ch, addr in (("whatsapp", contact.get("phone")), ("email", contact.get("email"))) if addr and ch not in bad]
     return {"ok": True, "session": {"start": s["start"].isoformat(), "end": s["end"].isoformat(), "meet_link": s.get("meet_link"),
-                                    "label": fmt_dt(s["start"])}}
+                                    "label": fmt_dt(s["start"]), "confirmations": sent}}
 
 
 # ---------------- client file viewer ----------------
@@ -477,8 +489,15 @@ async def file_slots(tok: str, block_id: str, date_from: str, date_to: str = Non
     v = await live_pages(ctx, f)
     b = _block(v["pages"], block_id, "scheduler")
     st = await get_type(ctx, b["session_type_id"])
-    a = aware(date_from)
-    return [s.isoformat() for s in await find_slots(ctx, st, a, aware(date_to) if date_to else a + timedelta(days=7))]
+    a, b = _slot_range(date_from, date_to)
+    return [s.isoformat() for s in await find_slots(ctx, st, a, b)]
+
+
+def _slot_range(date_from, date_to):
+    """Public slot lookups: never before now, never more than 31 days at a time (it's an unauthenticated endpoint)."""
+    a = max(aware(date_from), now() - timedelta(days=1))
+    b = aware(date_to) if date_to else a + timedelta(days=7)
+    return a, max(a, min(b, a + timedelta(days=31)))
 
 
 @router.post("/f/{tok}/book")

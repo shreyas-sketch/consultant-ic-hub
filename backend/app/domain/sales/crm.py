@@ -7,7 +7,7 @@ from app.domain import perm
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.core import limits
 from app.core.events import audit, emit, log
-from app.core.util import AppError, aware, clean, new_id, not_found, now
+from app.core.util import AppError, aware, clean, due_time, new_id, not_found, now
 
 # ---------------- contacts ----------------
 
@@ -47,9 +47,17 @@ async def upsert_contact(ctx, c: dict):
     if existing:
         upd = {k: v for k, v in {"email": email, "phone": phone, "company": c.get("company"), "role": c.get("role")}.items()
                if v and not existing.get(k)}
-        if upd:
-            await ctx.data.contacts.update({"_id": existing["_id"]}, upd)
+        given = (c.get("name") or "").strip()[:120]
+        raw = {}
+        if given and given.lower() != (existing.get("name") or "").lower():
+            # Same number or email, different name. Don't rename the contact (anyone can type a number into a
+            # public form), but keep the name they gave so it can be shown and fixed by hand.
+            raw = {"$addToSet": {"other_names": given}}
+        if upd or raw:
+            await ctx.data.contacts.update({"_id": existing["_id"]}, upd, raw=raw)
             existing.update(upd)
+        if raw:
+            existing["name_given"] = given   # not saved: tells the caller the names differ
         return existing, False
     doc = {"name": (c.get("name") or email or phone).strip()[:120], "first_name": first_name(c.get("name")), "phone": phone,
            "email": email, "company": (c.get("company") or "").strip(), "role": (c.get("role") or "").strip(),
@@ -286,7 +294,8 @@ async def projects_get(ctx, p: IdIn):
     out["stage"] = clean(await ctx.data.stages.get(pr["stage_id"]))
     out["activity"] = clean(await ctx.data.activity.find({"project_id": pr["_id"]}, sort=[("at", -1)], limit=150))
     out["files"] = [{"id": f["id"], "title": f.get("title"), "status": f.get("status"), "version": f.get("version"),
-                     "sent_at": f.get("sent_at"), "token": f.get("token"), "kind": f.get("kind", "file")}
+                     "sent_at": f.get("sent_at"), "token": f.get("token"), "kind": f.get("kind", "file"),
+                     "awaiting_countersign": f.get("awaiting_countersign") or {}}
                     for f in clean(await ctx.data.client_files.find({"project_id": pr["_id"]}, sort=[("created_at", -1)]))]
     out["tasks"] = clean(await ctx.data.tasks.find({"project_id": pr["_id"]}, sort=[("done", 1), ("due_at", 1)]))
     out["notes"] = clean(await ctx.data.notes.find({"project_id": pr["_id"]}, sort=[("created_at", -1)]))
@@ -394,6 +403,13 @@ async def archive(ctx, pr, reason):
     runs = await ctx.data.automation_runs.find({"project_id": pr["_id"], "status": {"$in": ["running", "waiting", "waiting_approval"]}})
     for r in runs:
         await ctx.data.automation_runs.update({"_id": r["_id"]}, {"status": "cancelled", "ended_reason": "Project archived"})
+    # Nothing should go out for an archived project: clear what is waiting for an OK...
+    await ctx.data.approvals.update_many({"project_id": pr["_id"], "status": "pending"},
+                                         {"status": "expired", "error": "Project archived", "decided_at": now()})
+    # ...and free upcoming sessions (the client is told), so the slot opens again and nobody waits on a dead call.
+    from app.domain.engagement.scheduling import cancel_session
+    for s in await ctx.data.sessions.find({"project_id": pr["_id"], "status": {"$in": ["booked", "held"]}, "start": {"$gt": now()}}):
+        await cancel_session(ctx, s)
     await log(ctx, pr["_id"], "archived", f"Archived{(': ' + reason) if reason else ''}")
     await emit(ctx, "project.archived", {"reason": reason}, pr["_id"])
 
@@ -511,7 +527,7 @@ class TaskIn(P):
 
 async def create_task(ctx, title, project_id=None, assignee_id=None, due_at=None, estimate_minutes=None, service_id=None):
     t = await ctx.data.tasks.insert({"title": title.strip()[:200], "project_id": project_id,
-                                     "assignee_id": assignee_id or ctx.user_id, "due_at": aware(due_at) if due_at else None,
+                                     "assignee_id": assignee_id or ctx.user_id, "due_at": due_time(due_at) if due_at else None,
                                      "done": False, "created_by": ctx.actor, "reminded": False, "audience": "team",
                                      "estimate_minutes": estimate_minutes, "service_id": service_id})
     await log(ctx, project_id, "task", f"Task added: {t['title']}", ref=t["_id"])
@@ -638,6 +654,9 @@ async def create_lead(ctx, d: dict):
     src = d.get("source")
     how = f"from {src}" if src else via_text.get(d.get("via"), f"via {d.get('via')}" if d.get("via") else "added")
     await log(ctx, pr["_id"], "lead", f"New lead {how}", meta={"via": d.get("via")})
+    if c.get("name_given"):
+        await log(ctx, pr["_id"], "lead", f"They gave the name \"{c['name_given']}\", but this {'mobile number' if d.get('phone') else 'email'} "
+                                          f"is already saved as {c['name']}, so the lead was added to {c['name']}. Edit the contact if that's wrong.")
     if d.get("via") in ("form", "screenshot", "inbox"):
         await emit(ctx, "lead_form.submitted", {"form_id": d.get("form_id"), "via": d.get("via"), "contact_id": c["_id"],
                                                 "answers": d.get("answers") or {}, "message": d.get("message", "")}, pr["_id"])
@@ -647,7 +666,7 @@ async def create_lead(ctx, d: dict):
 @action("leads.create", "internal", LeadIn, roles=STAFF, desc="Create a lead: contact plus a new project in the first stage.")
 async def leads_create(ctx, p: LeadIn):
     c, pr = await create_lead(ctx, p.model_dump())
-    return {"contact": clean(c), "project": clean(pr)}
+    return {"contact": clean(c), "project": clean(pr), "matched_existing": c.get("name") if c.get("name_given") else None}
 
 
 @action("leads.suggested", "read", desc="Leads the inbox lead finder or screenshot reader found, waiting to be accepted.")

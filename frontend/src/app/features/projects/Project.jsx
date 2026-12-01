@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Archive, Bot, Copy, ExternalLink, FileText, Mail, MessageCircle, Plus, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
@@ -28,7 +28,6 @@ export default function Project() {
     try { await act("projects.move_stage", { id, stage_id: sid }); reload(); } catch (e) { toast(e.message, "error"); }
   }
   const openTasks = p.tasks.filter((t) => !t.done && t.audience !== "client");
-  const nextSession = p.sessions.find((s) => s.status === "booked" && new Date(s.start) > new Date());
   const due = p.invoices.filter((i) => ["sent", "partially_paid"].includes(i.status)).reduce((a, i) => a + (i.totals?.due || 0), 0);
   const running = p.runs.filter((r) => ["running", "waiting", "waiting_approval"].includes(r.status));
 
@@ -67,6 +66,7 @@ export default function Project() {
             <>
               {openTasks.length > 0 && <details className="mb-3 rounded-card border border-hairline bg-panel p-3 lg:hidden"><summary className="font-bold">{plural(openTasks.length, "open task")}</summary>
                 <TaskList tasks={openTasks} onChange={reload} /></details>}
+              <div className="mb-3 lg:hidden"><SessionsCard p={p} onChange={reload} /></div>
               <Composer p={p} onSent={reload} />
               <Activity items={p.activity} />
             </>
@@ -81,9 +81,7 @@ export default function Project() {
         </div>
         <aside className="mt-6 hidden space-y-4 lg:mt-0 lg:block">
           <Card><Kicker>Open tasks</Kicker>{openTasks.length ? <TaskList tasks={openTasks} onChange={reload} /> : <p className="mt-2 text-[14px] text-ivory-70">None.</p>}</Card>
-          <Card><Kicker>Next session</Kicker>{nextSession ? <div className="mt-2"><b>{nextSession.title}</b><div className="text-[14px] text-ivory-70">{dt(nextSession.start)}</div>
-            {nextSession.meet_link && <a className="mt-1 inline-flex items-center gap-1 text-[14px] font-bold text-gold" href={nextSession.meet_link} target="_blank" rel="noreferrer"><Video size={14} /> Join link</a>}</div>
-            : <p className="mt-2 text-[14px] text-ivory-70">Nothing booked.</p>}</Card>
+          <SessionsCard p={p} onChange={reload} />
           <Card><Kicker>Payments</Kicker><div className="mt-2 text-[14px] text-ivory-70">Due: <b className="text-gold">{inr(due)}</b></div></Card>
           {p.budget && <Card><Kicker>Budget</Kicker><div className="mt-2"><BudgetBar b={p.budget} /></div>
             <button className="mt-2 text-[13px] font-bold text-gold" onClick={() => setSp({ tab: "budget" })}>Details</button></Card>}
@@ -223,7 +221,8 @@ function FilesTab({ p, onChange }) {
         <Card key={f.id} className="flex items-center gap-3">
           <FileText size={18} className="text-gold" />
           <button className="min-w-0 flex-1 text-left" onClick={() => nav(`/files/${f.id}`)}><b className="block truncate">{f.title}</b>
-            <span className="text-[13px] text-ivory-70">{titleCase(f.status)}{f.version ? ` · version ${f.version}` : ""}{f.sent_at ? ` · sent ${date(f.sent_at)}` : ""}</span></button>
+            <span className="text-[13px] text-ivory-70">{titleCase(f.status)}{f.version ? ` · version ${f.version}` : ""}{f.sent_at ? ` · sent ${date(f.sent_at)}` : ""}</span>
+            {Object.values(f.awaiting_countersign || {}).some(Boolean) && <span className="block text-[13px] font-bold text-gold">Client signed: waiting for your countersignature</span>}</button>
           <StatusChip s={f.status} />
           {f.status === "completed"
             ? <Button size="sm" onClick={async () => { try { await act("files.reopen", { id: f.id }); toast("Reopened. The client can change their answers."); onChange(); } catch (e) { toast(e.message, "error"); } }}>Reopen</Button>
@@ -431,6 +430,7 @@ function PaymentsTab({ p, onChange }) {
 export function InvoiceCard({ id, onChange }) {
   const q = useAct("invoices.get", { id });
   const [confirm, setConfirm] = useState(null);
+  const [sheet, setSheet] = useState(null);
   const [ai, setAi] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   if (!q.data) return <SkeletonList rows={1} />;
@@ -459,7 +459,7 @@ export function InvoiceCard({ id, onChange }) {
               {s.state !== "paid" && inv.status !== "draft" && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant={s.state === "processing" ? "primary" : "secondary"} onClick={() => setConfirm(s)}>Mark as paid</Button>
-                  {cl && cl.status === "pending" && <Button size="sm" variant="quiet" onClick={() => { const r = prompt("Tell the client why", "We couldn't find this payment yet."); r && run("payments.reject_claim", { claim_id: cl.id, reason: r }, "Client told"); }}>Not received</Button>}
+                  {cl && cl.status === "pending" && <Button size="sm" variant="quiet" onClick={() => setSheet({ kind: "reject", claim: cl })}>Not received</Button>}
                   <Button size="sm" variant="quiet" onClick={() => run("invoices.remind", { id: inv.id, item_id: s.id }, "Reminder sent")}>Remind</Button>
                   {s.due?.type === "milestone" && !s.milestone_reached_at && <Button size="sm" variant="quiet" onClick={() => run("invoices.milestone_reached", { id: inv.id, item_id: s.id })}>Milestone reached</Button>}
                 </div>
@@ -476,8 +476,69 @@ export function InvoiceCard({ id, onChange }) {
         </div>
       )}
       {inv.status === "draft" && inv.lines.length > 0 && !inv.file_id && <Button className="mt-3" size="sm" variant="primary" onClick={() => run("invoices.send", { id: inv.id, channel: "both" }, "Invoice sent")}>Send invoice</Button>}
+      <InvoiceMore inv={inv} open={setSheet} />
       <ConfirmSheet s={confirm} inv={inv} onClose={() => setConfirm(null)} onDone={() => { q.refetch(); onChange && onChange(); }} />
+      <InvoiceActionSheet sheet={sheet} inv={inv} onClose={() => setSheet(null)} onDone={() => { setSheet(null); q.refetch(); onChange && onChange(); }} />
     </Card>
+  );
+}
+
+/** PDF, credit notes, refunds and void for a sent invoice. */
+function InvoiceMore({ inv, open }) {
+  if (inv.status === "draft") return null;
+  const paid = (inv.ledger || []).filter((l) => l.type === "payment").reduce((a, l) => a + l.amount_paise, 0);
+  const refunded = (inv.ledger || []).filter((l) => l.type === "refund").reduce((a, l) => a + l.amount_paise, 0);
+  const credited = (inv.credit_notes || []).reduce((a, c) => a + c.amount_paise, 0);
+  return (
+    <div className="mt-3 border-t border-hairline pt-3">
+      {(inv.credit_notes || []).map((c) => <div key={c.id} className="text-[13px] text-ivory-70">Credit note {c.number}: {inr(c.amount_paise)} · {c.reason}</div>)}
+      {refunded > 0 && <div className="text-[13px] text-ivory-70">Refunded: {inr(refunded)}</div>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {inv.token && inv.number && <a className="inline-flex h-9 items-center rounded-full border border-hairline px-3 text-[13px] font-bold hover:border-gold" href={`/api/public/i/${inv.token}/invoice.pdf`} target="_blank" rel="noreferrer">Download PDF</a>}
+        {inv.status !== "void" && credited < inv.totals.total && <Button size="sm" variant="quiet" onClick={() => open({ kind: "credit", left: inv.totals.total - credited })}>Credit note</Button>}
+        {paid - refunded > 0 && <Button size="sm" variant="quiet" onClick={() => open({ kind: "refund", left: paid - refunded, key: Math.random().toString(36).slice(2) })}>Record a refund</Button>}
+        {inv.status !== "void" && paid === 0 && <Button size="sm" variant="quiet" onClick={() => open({ kind: "void" })}>Void</Button>}
+      </div>
+    </div>
+  );
+}
+
+function InvoiceActionSheet({ sheet, inv, onClose, onDone }) {
+  const [amt, setAmt] = useState(null);
+  const [text, setText] = useState("");
+  const [timeTo, setTimeTo] = useState("unbilled");
+  const [busy, setBusy] = useState(false);
+  if (!sheet) return null;
+  const k = sheet.kind;
+  const titles = { credit: "Issue a credit note", refund: "Record a refund", void: "Void this invoice", reject: "Payment not received" };
+  async function go() {
+    setBusy(true);
+    try {
+      if (k === "credit") await act("invoices.credit_note", { id: inv.id, amount_paise: amt, reason: text, time_to: timeTo });
+      if (k === "refund") await act("payments.refund", { invoice_id: inv.id, amount_paise: amt, note: text, request_key: sheet.key });
+      if (k === "void") await act("invoices.void", { id: inv.id, time_to: timeTo });
+      if (k === "reject") await act("payments.reject_claim", { claim_id: sheet.claim.id, reason: text || "We couldn't find this payment yet." });
+      toast({ credit: "Credit note issued", refund: "Refund recorded", void: "Invoice voided", reject: "Client told" }[k]);
+      setAmt(null); setText(""); onDone();
+    } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
+  const needsAmount = k === "credit" || k === "refund";
+  return (
+    <Sheet open onClose={onClose} title={titles[k]}>
+      <div className="space-y-3">
+        {k === "void" && <p className="text-[14px] text-ivory-70">{inv.number} will be cancelled and the client's pay link stops working. This can't be undone; issue a new invoice if you need one.</p>}
+        {k === "refund" && <p className="text-[14px] text-ivory-70">Only record money you have already sent back. Up to {inr(sheet.left)}.</p>}
+        {k === "credit" && <p className="text-[14px] text-ivory-70">Reduces what the client owes on {inv.number}. Up to {inr(sheet.left)}.</p>}
+        {needsAmount && <Field label="Amount"><MoneyInput paise={amt} onChange={setAmt} /></Field>}
+        {k !== "void" && <Field label={k === "reject" ? "Tell the client why" : k === "refund" ? "Note (optional)" : "Reason"}>
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={k === "reject" ? "We couldn't find this payment yet." : ""} /></Field>}
+        {(k === "void" || (k === "credit" && amt === sheet.left)) && inv.lines.some((l) => l.kind === "time") && (
+          <Field label="Its logged time"><Segmented value={timeTo} onChange={setTimeTo} options={[{ value: "unbilled", label: "Back to unbilled" }, { value: "non_billable", label: "Non-billable" }]} /></Field>)}
+        <Button variant={k === "void" ? "danger" : "primary"} className="w-full" busy={busy}
+          disabled={(needsAmount && !(amt > 0 && amt <= sheet.left)) || (k === "credit" && !text.trim())} onClick={go}>
+          {{ credit: "Issue credit note", refund: "Record refund", void: "Void invoice", reject: "Tell the client" }[k]}</Button>
+      </div>
+    </Sheet>
   );
 }
 
@@ -651,9 +712,77 @@ function ArchiveSheet({ open, onClose, p, reasons, onDone }) {
   const [reason, setReason] = useState("");
   return (
     <Sheet open={open} onClose={onClose} title="Archive this project">
-      <p className="text-ivory-70">Archiving stops any automations running on it.{!p.booked ? " Why was this lead lost?" : ""}</p>
+      <p className="text-ivory-70">Archiving stops its automations, clears anything waiting for your OK and cancels upcoming sessions (the client is told).{!p.booked ? " Why was this lead lost?" : ""}</p>
       {!p.booked && <div className="mt-3 grid grid-cols-2 gap-2">{reasons.map((r) => <button key={r} onClick={() => setReason(r)} className={cx("h-12 rounded-input border px-3 font-bold", reason === r ? "border-gold text-gold" : "border-hairline")}>{r}</button>)}</div>}
       <Button className="mt-4 w-full" variant="danger" onClick={async () => { try { await act("projects.archive", { id: p.id, reason: reason || null }); onDone(); onClose(); } catch (e) { toast(e.message, "error"); } }}>Archive</Button>
+    </Sheet>
+  );
+}
+
+/** Upcoming sessions (reschedule, cancel) and past ones still to mark (done, no-show). */
+function SessionsCard({ p, onChange }) {
+  const t = Date.now();
+  const upcoming = p.sessions.filter((s) => s.status === "booked" && new Date(s.start).getTime() > t);
+  const toMark = p.sessions.filter((s) => s.status === "booked" && new Date(s.start).getTime() <= t).slice(-3);
+  const [asking, setAsking] = useState(null);
+  const [moving, setMoving] = useState(null);
+  const run = async (name, body, msg) => {
+    try { await act(name, body); toast(msg); setAsking(null); onChange(); } catch (e) { toast(e.message, "error"); }
+  };
+  return (
+    <Card>
+      <Kicker>Sessions</Kicker>
+      {!upcoming.length && !toMark.length && <p className="mt-2 text-[14px] text-ivory-70">Nothing booked.</p>}
+      {upcoming.map((s) => (
+        <div key={s.id} className="mt-2 border-t border-hairline pt-2 first-of-type:border-0">
+          <b>{s.title}</b><div className="text-[14px] text-ivory-70">{dt(s.start)}</div>
+          {s.meet_link && <a className="mt-1 inline-flex items-center gap-1 text-[14px] font-bold text-gold" href={s.meet_link} target="_blank" rel="noreferrer"><Video size={14} /> Join link</a>}
+          {asking === s.id ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]"><span>Cancel it and tell the client?</span>
+              <Button size="sm" variant="danger" onClick={() => run("sessions.cancel", { id: s.id }, "Session cancelled")}>Yes, cancel</Button>
+              <Button size="sm" variant="quiet" onClick={() => setAsking(null)}>Keep it</Button></div>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => setMoving(s)}>Reschedule</Button>
+              <Button size="sm" variant="quiet" onClick={() => setAsking(s.id)}>Cancel</Button>
+            </div>
+          )}
+        </div>
+      ))}
+      {toMark.map((s) => (
+        <div key={s.id} className="mt-2 border-t border-hairline pt-2">
+          <b>{s.title}</b><div className="text-[14px] text-ivory-70">{dt(s.start)} · how did it go?</div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => run("sessions.mark", { id: s.id, status: "completed" }, "Marked as done")}>Done</Button>
+            <Button size="sm" variant="quiet" onClick={() => run("sessions.mark", { id: s.id, status: "no_show" }, "Marked as a no-show")}>No-show</Button>
+          </div>
+        </div>
+      ))}
+      <RescheduleSheet s={moving} onClose={() => setMoving(null)} onDone={onChange} />
+    </Card>
+  );
+}
+
+function RescheduleSheet({ s, onClose, onDone }) {
+  const [slot, setSlot] = useState("");
+  const [busy, setBusy] = useState(false);
+  const from = useMemo(() => new Date().toISOString(), [s]);
+  const to = useMemo(() => new Date(Date.now() + 14 * 864e5).toISOString(), [s]);
+  const slots = useAct("availability.find_slots", { session_type_id: s?.type_id, date_from: from, date_to: to }, { enabled: !!s?.type_id });
+  return (
+    <Sheet open={!!s} onClose={onClose} title="Move this session">
+      {s && <p className="text-[14px] text-ivory-70">Now: {dt(s.start)}. Pick a new time; the client gets the new confirmation.</p>}
+      <div className="mt-3 flex max-h-64 flex-wrap gap-2 overflow-y-auto">
+        {slots.isLoading && <span className="text-[13px] text-ivory-35">Finding open times…</span>}
+        {(slots.data || []).slice(0, 60).map((x) => (
+          <button key={x.start} onClick={() => setSlot(x.start)} className={cx("h-10 rounded-full border px-3 text-[13px]", slot === x.start ? "border-gold text-gold" : "border-hairline")}>{x.label}</button>))}
+        {slots.data && !slots.data.length && <span className="text-[13px] text-ivory-35">No open times in the next two weeks.</span>}
+      </div>
+      <Button className="mt-4 w-full" variant="primary" busy={busy} disabled={!slot} onClick={async () => {
+        setBusy(true);
+        try { await act("sessions.reschedule", { id: s.id, start: slot }); toast("Session moved"); setSlot(""); onDone(); onClose(); }
+        catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+      }}>Move it</Button>
     </Sheet>
   );
 }

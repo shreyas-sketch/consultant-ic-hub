@@ -27,6 +27,7 @@ class AgentDef:
     after: Optional[Callable] = None
     why_text: str = ""
     wakes_on: str = ""
+    uses_model: bool = True   # False: the plan is the whole job (no AI call, no AI spend)
 
     def why(self, trigger):
         t = (trigger or {})
@@ -398,10 +399,26 @@ async def collections_plan(ctx, pack, trigger, instruction, project_id, chat):
 # ---------------- Daily brief ----------------
 
 async def brief_plan(ctx, pack, trigger, instruction, project_id, chat):
-    return [], "Daily brief ready."
+    """The brief is worked out from the account directly (no AI call, so no AI spend): the
+    summary is its top lines, and brief_after saves the whole thing."""
+    data = await brief_data(ctx)
+    top = [i["text"] for i in data["items"][:3]]
+    summary = ("Today: " + "; ".join(top) + ".") if top else "Nothing needs you today."
+    if data["money_due_week_paise"]:
+        summary += f" Money due this week: {inr(data['money_due_week_paise'])}."
+    return [], summary, data
 
 
 async def brief_after(ctx, run, plan):
+    data = plan[2] if len(plan) > 2 else await brief_data(ctx)
+    await ctx.data.daily_briefs.insert(dict(data, agent_run_id=run["_id"]))
+
+
+def _n(n, one, many=None):
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+async def brief_data(ctx):
     from app.domain.billing.money import item_state
     today = now().astimezone(IST)
     t0 = today.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -460,17 +477,21 @@ async def brief_after(ctx, run, plan):
     except Exception:
         pass
     changes = []
-    for kind, label in (("payment", "payments confirmed"), ("signature", "contracts signed"), ("lead", "new leads")):
-        n = await ctx.data.activity.count({"kind": kind, "at": {"$gte": y0}})
+    # Count what really happened: confirmed payments (not a client saying they paid), signatures, new leads.
+    n_paid = await ctx.data.payments.count({"created_at": {"$gte": y0}})
+    n_signed = await ctx.data.activity.count({"kind": "signature", "at": {"$gte": y0}})
+    n_leads = await ctx.data.projects.count({"created_at": {"$gte": y0}})
+    for n, one, many in ((n_paid, "payment confirmed", "payments confirmed"), (n_signed, "signature collected", "signatures collected"),
+                         (n_leads, "new lead", "new leads")):
         if n:
-            changes.append(f"{n} {label}")
+            changes.append(_n(n, one, many))
     trends = None
     if today.weekday() == 0:
         this_w = await ctx.data.projects.count({"created_at": {"$gte": t0 - timedelta(days=7)}})
         last_w = await ctx.data.projects.count({"created_at": {"$gte": t0 - timedelta(days=14), "$lt": t0 - timedelta(days=7)}})
         trends = f"Leads this week: {this_w} (last week {last_w})."
-    await ctx.data.daily_briefs.insert({"date": today.date().isoformat(), "items": items[:3], "all_items": items, "money_due_week_paise": due_week,
-                                        "changes": changes, "trends": trends, "insight": insight, "unbilled_paise": ub, "agent_run_id": run["_id"]})
+    return {"date": today.date().isoformat(), "items": items[:3], "all_items": items, "money_due_week_paise": due_week,
+            "changes": changes, "trends": trends, "insight": insight, "unbilled_paise": ub}
 
 
 # ---------------- Automation builder ----------------
@@ -495,6 +516,35 @@ def spec_from_text(text):
             "steps": [{"type": "wait", "wait": {"kind": "time", "minutes": days * 1440}},
                       {"type": "condition", "cond": {"kind": "session_scheduled"}, "yes": [],
                        "no": [{"type": "action", "action": "create_task", "title": "Call this lead", "due_minutes": 120}]}]}
+
+
+def _builder_prompt():
+    from app.automations.engine import ACTIONS as STEP_ACTIONS, CONDITIONS, TRIGGERS
+    return (
+        "Turn the consultant's plain-language request into ONE automation and save it with automations.create_from_spec. "
+        "It is saved switched off, so the consultant can check it before switching it on.\n"
+        "The 'Trigger' line in the message only says how THIS run was started (for example by hand). It is never the "
+        "automation's trigger: pick the automation's trigger from the list below.\n"
+        "spec = {\"name\": short name, \"trigger\": {\"type\": one of the trigger types}, \"steps\": [step, ...]}\n"
+        "Trigger types: " + ", ".join(f"{k} ({v})" for k, v in TRIGGERS.items()) + ".\n"
+        "Optional trigger fields: offset_minutes (session.starts, project.start_date, project.end_date; negative = before), "
+        "stage_key (project.stage_changed), tag (tag.added), pct (budget.threshold_reached, retainer.usage_threshold).\n"
+        "Step kinds:\n"
+        "- wait: {\"type\": \"wait\", \"wait\": {\"kind\": \"time\", \"minutes\": N}} (1 minute to 12 months; 1 day = 1440) "
+        "or {\"type\": \"wait\", \"wait\": {\"kind\": \"event\", \"event\": trigger type, \"limit_minutes\": how long to wait at most}}\n"
+        "- condition: {\"type\": \"condition\", \"cond\": {\"kind\": one of " + ", ".join(CONDITIONS) + "}, "
+        "\"yes\": [steps], \"no\": [steps]}\n"
+        "- action: {\"type\": \"action\", \"action\": one of " + ", ".join(STEP_ACTIONS) + ", ...fields}. Fields: "
+        "create_task {title, due_minutes}; send_email {template_id, approve}; send_file {file_template_id, approve}; "
+        "create_draft {template_id}; send_whatsapp {wa_template, wa_params, approve}; add_tags/remove_tags {tags: [..]}; "
+        "move_stage {stage_key}; run_agent {agent, instruction}; archive {reason} (must be the last step).\n"
+        "Use templates.list to find template ids for email or file steps. Client sends should have approve: true unless the "
+        "consultant asked for them to go by themselves. If the save returns an error, fix the spec and try again. "
+        "Finish with one short sentence saying what you drafted."
+    )
+
+
+BUILDER_PROMPT = _builder_prompt()
 
 
 async def builder_plan(ctx, pack, trigger, instruction, project_id, chat):
@@ -664,10 +714,9 @@ AGENTS = {
                             ["payments.list_due", "invoices.get", "messages.send", "time.unbilled", "invoices.add_unbilled_time", "invoices.send"],
                             plan=collections_plan, why_text="Overdue payment", wakes_on="Payment overdue, and daily"),
     "daily_brief": AgentDef("daily_brief", "Daily brief", "Write today's three priorities, money due this week and what changed.",
-                            ["approvals.list"], "read_only", plan=brief_plan, after=brief_after, wakes_on="Every morning"),
-    "automation_builder": AgentDef("automation_builder", "Automation builder",
-                                   "Turn a plain-language request into an automation spec (trigger, steps, waits, conditions) using "
-                                   "automations.create_from_spec. It is saved switched off.", ["automations.create_from_spec", "templates.list"],
+                            [], "read_only", plan=brief_plan, after=brief_after, wakes_on="Every morning", uses_model=False),
+    "automation_builder": AgentDef("automation_builder", "Automation builder", BUILDER_PROMPT,
+                                   ["automations.create_from_spec", "templates.list"],
                                    plan=builder_plan, wakes_on="In the automations screen"),
     "chat": AgentDef("chat", "Ask or tell",
                      "You answer questions about this practice's account and carry out requests with the tools you have. Keep answers short.",

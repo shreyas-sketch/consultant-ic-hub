@@ -52,7 +52,7 @@ class AutoIn(P):
 
 async def save(ctx, d):
     if (d.get("trigger") or {}).get("type") not in TRIGGERS:
-        raise AppError("invalid", "Choose a trigger.", 400)
+        raise AppError("invalid", "Choose a trigger. Valid trigger types: " + ", ".join(TRIGGERS) + ".", 400)
     steps = copy.deepcopy(d["steps"])
     validate_steps(steps)
     doc = {"name": d["name"].strip()[:80] or "Automation", "trigger": d["trigger"], "steps": steps,
@@ -75,13 +75,14 @@ class SpecIn(P):
     spec: dict
 
 
-@action("automations.create_from_spec", "internal", SpecIn, desc="Save an automation drafted from a plain-language request (switched off).")
+@action("automations.create_from_spec", "internal", SpecIn, roles=ADMINS | {"manager"}, desc="Save an automation drafted from a plain-language request (switched off).")
 async def autos_from_spec(ctx, p: SpecIn):
     d = dict(p.spec, active=False, id=None)
     d.setdefault("name", "Drafted automation")
     a = await save(ctx, d)
     await ctx.data.automations.update({"_id": a["_id"]}, {"drafted_by": ctx.actor})
-    return clean(await ctx.data.automations.get(a["_id"]))
+    # Short on purpose: agent tool results are cut to a few hundred characters, and the screen reads the id from it.
+    return {"id": a["_id"], "name": a["name"], "active": False, "trigger": a["trigger"].get("type"), "steps": len(a["steps"])}
 
 
 class ToggleIn(P):
@@ -120,6 +121,8 @@ async def autos_runs(ctx, p: RunsIn):
     if p.project_id:
         await perm.project(ctx, p.project_id)
         f["project_id"] = p.project_id
+    elif ctx.role in ("member", "collaborator"):
+        f["project_id"] = {"$in": [x["_id"] for x in await ctx.data.projects.find(perm.visible_filter(ctx), projection={"_id": 1})]}
     return clean(await ctx.data.automation_runs.find(f, sort=[("created_at", -1)], limit=min(p.limit, 200)))
 
 

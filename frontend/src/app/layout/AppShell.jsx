@@ -216,7 +216,7 @@ export function NewLead({ onDone }) {
   const s = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function save() {
     setBusy(true); setErr(null);
-    try { const r = await act("leads.create", { ...f, via: "manual" }); toast("Lead added"); onDone(r.project.id); }
+    try { const r = await act("leads.create", { ...f, via: "manual" }); toast(r.matched_existing ? `This number is already saved as ${r.matched_existing}, so the lead was added to them.` : "Lead added"); onDone(r.project.id); }
     catch (e) { setErr(e); } finally { setBusy(false); }
   }
   const st = ws.data?.settings || {};

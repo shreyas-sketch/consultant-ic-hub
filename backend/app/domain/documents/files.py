@@ -370,8 +370,9 @@ async def do_send(ctx, f, p: SendIn):
     vals = await build(ctx, pr, c)
     first_send = version == 1
     if p.channel != "link" and (first_send or p.notify_client):
-        intro = p.message.strip() or (f"Here is {f['title'].lower() if f['title'] else 'your document'} from {vals['practice.name']}."
-                                      if first_send else "I've updated the document. Here's what changed:")
+        what = f"\"{f['title']}\"" if f.get("title") else "your document"
+        intro = p.message.strip() or (f"Here is {what} from {vals['practice.name']}." if first_send
+                                      else "I've updated the document. Here's what changed:")
         html = f"<p>Hi {vals['client.first_name']},</p><p>{intro}</p>"
         if not first_send:
             html += "<ul>" + "".join(f"<li>{x}</li>" for x in changes) + "</ul>"
@@ -515,7 +516,18 @@ async def record_signature(ctx, f, blk, signer, name, method, image_key, ip, dev
         "signed_at_ist": fmt_dt(t), "doc_hash": contract_hash(rendered), "method": method, "image_key": image_key, "status": "active"})
     await log(ctx, f["project_id"], "signature", f"Contract signed by {sig['name']} ({signer['role']})", ref=sig["_id"], client_visible=True)
     await emit(ctx, "contract.signed", {"file_id": f["_id"], "block_id": blk["id"], "signer": signer["role"]}, f["project_id"])
-    await check_fully_signed(ctx, f, blk, rendered)
+    full = await check_fully_signed(ctx, f, blk, rendered)
+    if not full and signer["role"] == "client" and any(s["role"] == "consultant" and s.get("required", True) for s in blk.get("signers", [])):
+        # The client has signed; the contract only counts once the consultant countersigns. Say so, loudly.
+        await ctx.data.client_files.update({"_id": f["_id"]}, {f"awaiting_countersign.{blk['id']}": now()})
+        from app.domain.sales.crm import create_task
+        ws = await ctx.ws()
+        await create_task(ctx.child(actor="system", user_id=None), f"Countersign the contract: {f['title']}", f["project_id"],
+                          ws["owner_id"], now().isoformat())
+        from app.core.events import notify
+        await notify(ctx, f"{sig['name']} signed {f['title']}. Countersign it to make it binding.", "signature", link=f"/files/{f['_id']}")
+    elif full:
+        await ctx.data.client_files.update({"_id": f["_id"]}, {f"awaiting_countersign.{blk['id']}": None})
     return sig
 
 
@@ -641,6 +653,11 @@ async def templates_save(ctx, p: TplSave):
         validate_pages(p.body.get("pages", []))
     doc = {"kind": p.kind, "name": p.name.strip()[:80] or "Untitled", "body": p.body}
     if p.id:
+        cur = await ctx.data.templates.get(p.id)
+        if not cur:
+            raise not_found("That template")
+        if cur["kind"] != p.kind:
+            raise AppError("invalid", "A template can't change kind. Save it as a new template instead.", 400)
         await ctx.data.templates.update({"_id": p.id}, doc)
         return clean(await ctx.data.templates.get(p.id))
     return clean(await ctx.data.templates.insert(doc))

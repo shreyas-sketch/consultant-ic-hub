@@ -51,6 +51,13 @@ function Thread({ pid }) {
       setText(""); setDrafted(false); refresh("threads", "inbox");
     } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
   }
+  async function retry(id) {
+    try {
+      const r = await act("messages.retry", { id });
+      if (r.status !== "failed") toast("Sent");
+      refresh("threads", "inbox");
+    } catch (e) { toast(e.message, "error"); }
+  }
   async function draft() {
     try { const r = await act("messages.draft", { project_id: pid, channel: q.data?.whatsapp_window_open ? "whatsapp" : "email" }); setText(r.body.replace(/<[^>]+>/g, (m) => (m === "</p>" ? "\n\n" : m.startsWith("<br") ? "\n" : "")).trim()); setDrafted(true); }
     catch (e) { toast(e.message, "error"); }
@@ -72,7 +79,13 @@ function Thread({ pid }) {
                   · {dt(m.created_at)}{m.direction === "out" && <span className={m.status === "failed" || m.status === "bounced" ? "text-alert" : ""}>· {m.status}</span>}
                 </div>
                 {m.subject && <b className="block">{m.subject}</b>}
-                {m.body_html ? <div className="prose-dark text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(m.body_html) }} /> : <p className="whitespace-pre-wrap text-[14px]">{m.body_text || (m.wa_template ? `Template: ${m.wa_template}` : "")}</p>}
+                {m.body_html ? <div className="prose-dark text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(m.body_html) }} /> : <p className="whitespace-pre-wrap text-[14px]">{m.body_text || (m.wa_template ? fillTemplate(d.wa_templates?.[m.wa_template], m.wa_params) || `Template: ${m.wa_template}` : "")}</p>}
+                {m.direction === "out" && m.status === "failed" && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-hairline pt-2">
+                    {m.error && <span className="min-w-0 flex-1 text-[13px] text-alert">{m.error}</span>}
+                    <Button size="sm" onClick={() => retry(m.id)}>Retry</Button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -91,4 +104,10 @@ function Thread({ pid }) {
       )}
     </Loadable>
   );
+}
+
+/** A WhatsApp template's text with its {{1}}, {{2}}… filled in, as the client sees it. */
+function fillTemplate(tpl, params = []) {
+  if (!tpl) return "";
+  return tpl.replace(/\{\{(\d+)\}\}/g, (_, n) => String(params?.[Number(n) - 1] ?? ""));
 }

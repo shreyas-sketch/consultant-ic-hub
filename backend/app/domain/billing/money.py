@@ -315,7 +315,7 @@ def validate_lines(lines):
         raise AppError("invalid", "The invoice total can't be below zero.", 400)
 
 
-@action("invoices.update", "internal", InvoiceUpdate, desc="Edit a draft or unpaid invoice. Paid lines are locked.")
+@action("invoices.update", "internal", InvoiceUpdate, roles=STAFF, desc="Edit a draft or unpaid invoice. Paid lines are locked.")
 async def invoices_update(ctx, p: InvoiceUpdate):
     inv = await get_inv(ctx, p.id, act=True)
     if inv["status"] in ("paid", "void"):
@@ -376,6 +376,17 @@ async def assign_number(ctx, inv):
     return inv
 
 
+async def release_number(ctx, inv):
+    """Give back a number that never reached a saved invoice, if nothing took a later one,
+    so invoice numbers stay consecutive (GST wants no gaps)."""
+    try:
+        seq = int(inv["number"].rsplit("/", 1)[1])
+    except (KeyError, ValueError, IndexError):
+        return
+    await ctx.data.counters.update({"_id": f"inv:{ctx.ws_id}:{inv['fy']}", "seq": seq}, {}, raw={"$inc": {"seq": -1}})
+    inv.pop("number", None), inv.pop("number_key", None)
+
+
 async def issue(ctx, inv):
     """Give the invoice its number and mark it sent (used by files and invoices.send)."""
     if inv["totals"]["total"] <= 0:
@@ -383,14 +394,33 @@ async def issue(ctx, inv):
     ws = await ctx.ws()
     if not (ws["invoice"].get("upi_id") or ws["invoice"].get("bank", {}).get("account_no")):
         raise AppError("no_payout", "Add your UPI ID or bank details in Settings so clients can pay you.", 400)
+    fresh = not inv.get("number")
     await assign_number(ctx, inv)
     if inv["status"] == "draft":
         inv["status"] = "sent"
         inv["sent_at"] = now()
-    await save_invoice(ctx, inv)
+    try:
+        await save_invoice(ctx, inv)
+    except InvoiceChanged:
+        if fresh:
+            await release_number(ctx, inv)
+        raise
     from app.domain.billing.timebill import on_invoice_issued
     await on_invoice_issued(ctx, inv)
+    await sync_project_value(ctx, inv["project_id"])
     return inv
+
+
+async def sync_project_value(ctx, project_id):
+    """A project is worth at least what has been invoiced on it. Without this, work billed without an
+    estimate (time, retainers, ad-hoc invoices) shows a ₹0 project value and drops out of the pipeline."""
+    pr = await ctx.data.projects.get(project_id)
+    if not pr:
+        return
+    billed = sum(i["totals"]["total"] for i in await ctx.data.invoices.find({"project_id": project_id, "status": {"$nin": ["draft", "void"]}}))
+    billed -= sum(c["amount_paise"] for c in await ctx.data.credit_notes.find({"project_id": project_id}))
+    if billed > int(pr.get("value_paise") or 0):
+        await ctx.data.projects.update({"_id": project_id}, {"value_paise": billed})
 
 
 class SendInv(P):
@@ -398,7 +428,7 @@ class SendInv(P):
     channel: str = "email"   # email | whatsapp | both
 
 
-@action("invoices.send", "money", SendInv, desc="Send an invoice to the client with the pay link.")
+@action("invoices.send", "money", SendInv, roles=STAFF, desc="Send an invoice to the client with the pay link.")
 async def invoices_send(ctx, p: SendInv):
     from app.domain.engagement.inbox import contact_for, send_message
     from app.domain.documents.merge import build, client_base
@@ -429,7 +459,7 @@ class RemindIn(P):
     channel: str = "both"
 
 
-@action("invoices.remind", "external", RemindIn, desc="Send a payment reminder for an invoice.")
+@action("invoices.remind", "external", RemindIn, roles=STAFF, desc="Send a payment reminder for an invoice.")
 async def invoices_remind(ctx, p: RemindIn):
     from app.domain.engagement.inbox import contact_for, send_message
     from app.domain.documents.merge import build, client_base
@@ -487,7 +517,7 @@ class AiEdit(P):
     instruction: str
 
 
-@action("invoices.ai_edit", "internal", AiEdit, desc="Edit a draft invoice by instruction, e.g. 'add a 10% discount'. Can be undone.")
+@action("invoices.ai_edit", "internal", AiEdit, roles=STAFF, desc="Edit a draft invoice by instruction, e.g. 'add a 10% discount'. Can be undone.")
 async def invoices_ai_edit(ctx, p: AiEdit):
     from app.agents.writer import edit_invoice
     inv = await get_inv(ctx, p.id, act=True)
@@ -504,7 +534,7 @@ async def invoices_ai_edit(ctx, p: AiEdit):
     return out
 
 
-@action("invoices.undo_ai_edit", "internal", IdIn, desc="Undo the last AI edit on an invoice.")
+@action("invoices.undo_ai_edit", "internal", IdIn, roles=STAFF, desc="Undo the last AI edit on an invoice.")
 async def invoices_undo(ctx, p: IdIn):
     inv = await get_inv(ctx, p.id, act=True)
     prev = inv.get("ai_previous")
@@ -521,7 +551,7 @@ class MilestoneIn(P):
     item_id: str
 
 
-@action("invoices.milestone_reached", "internal", MilestoneIn, desc="Mark a milestone reached so its payment becomes due.")
+@action("invoices.milestone_reached", "internal", MilestoneIn, roles=STAFF, desc="Mark a milestone reached so its payment becomes due.")
 async def invoices_milestone(ctx, p: MilestoneIn):
     inv = await get_inv(ctx, p.id, act=True)
     for s in inv["schedule"]:
@@ -541,8 +571,12 @@ class CreditIn(P):
 @action("invoices.credit_note", "money", CreditIn, roles=ADMINS, desc="Issue a credit note against an invoice.")
 async def invoices_credit(ctx, p: CreditIn):
     inv = await get_inv(ctx, p.id, act=True)
-    if p.amount_paise <= 0 or p.amount_paise > inv["totals"]["total"]:
-        raise AppError("invalid", "The credit amount must be more than zero and not more than the invoice total.", 400)
+    if inv["status"] in ("draft", "void"):
+        raise AppError("invalid", "Only a sent invoice can have a credit note. Edit or void a draft instead.", 400)
+    credited = sum(c["amount_paise"] for c in await ctx.data.credit_notes.find({"invoice_id": inv["_id"]}))
+    left = inv["totals"]["total"] - credited
+    if p.amount_paise <= 0 or p.amount_paise > left:
+        raise AppError("invalid", f"The credit must be more than zero and at most {inr(left)} (what's left after earlier credit notes).", 400)
     fy = fy_of(now())
     seq = await next_seq(ctx, f"cn:{ctx.ws_id}:{fy}")
     cn = await ctx.data.credit_notes.insert({"invoice_id": inv["_id"], "project_id": inv["project_id"], "number": f"CN/{fy}/{seq:04d}",
@@ -550,7 +584,9 @@ async def invoices_credit(ctx, p: CreditIn):
     await ledger(ctx, f"cn:{cn['_id']}", "credit_note", p.amount_paise, inv, ref=cn["_id"])
     await audit(ctx, "invoice.credit_note", inv["_id"], {"amount_paise": p.amount_paise})
     out = clean(cn)
-    if p.amount_paise == inv["totals"]["total"]:
+    await log(ctx, inv["project_id"], "invoice", f"Credit note {cn['number']} for {inr(p.amount_paise)} on {inv.get('number')}: {p.reason[:120]}",
+              ref=inv["_id"])
+    if credited + p.amount_paise == inv["totals"]["total"]:
         from app.domain.billing.timebill import release_invoice_time
         out["time_released"] = await release_invoice_time(ctx, inv, p.time_to)
     return out
@@ -677,7 +713,7 @@ async def confirm_payment(ctx, inv, item_id, received=None, tds=0, method="upi",
     return {"ok": True, "paid_in_full": all_paid}
 
 
-@action("payments.confirm", "money", ConfirmIn, desc="Mark a payment as received (the only way an invoice becomes paid).")
+@action("payments.confirm", "money", ConfirmIn, roles=STAFF, desc="Mark a payment as received (the only way an invoice becomes paid).")
 async def payments_confirm(ctx, p: ConfirmIn):
     inv = await get_inv(ctx, p.invoice_id, act=True)
     return await confirm_payment(ctx, inv, p.item_id, p.amount_received_paise, p.tds_paise, p.method, p.reference)
@@ -688,7 +724,7 @@ class RejectIn(P):
     reason: str = "We couldn't find this payment yet."
 
 
-@action("payments.reject_claim", "money", RejectIn, desc="Reject a client's 'I've paid' claim; the payment returns to due and the client is told.")
+@action("payments.reject_claim", "money", RejectIn, roles=STAFF, desc="Reject a client's 'I've paid' claim; the payment returns to due and the client is told.")
 async def payments_reject(ctx, p: RejectIn):
     from app.domain.engagement.inbox import contact_for, send_message
     cl = await ctx.data.payment_claims.get(p.claim_id)
@@ -718,6 +754,7 @@ class RefundIn(P):
     invoice_id: str
     amount_paise: int
     note: str = ""
+    request_key: Optional[str] = None   # one per refund form, so a double click records one refund
 
 
 @action("payments.refund", "money", RefundIn, roles=ADMINS, desc="Record a refund you have sent back to the client.")
@@ -727,7 +764,7 @@ async def payments_refund(ctx, p: RefundIn):
     refunded = sum(r["amount_paise"] for r in await ctx.data.ledger.find({"invoice_id": inv["_id"], "type": "refund"}))
     if p.amount_paise <= 0 or p.amount_paise > paid - refunded:
         raise AppError("invalid", f"You can refund up to {inr(paid - refunded)} on this invoice.", 400)
-    key = f"refund:{ctx.idem_key or ctx.request_id}"
+    key = f"refund:{inv['_id']}:{p.request_key}" if p.request_key else f"refund:{ctx.idem_key or ctx.request_id}"
     await ledger(ctx, key, "refund", p.amount_paise, inv, extra={"note": p.note[:200]})
     await log(ctx, inv["project_id"], "payment", f"Refund recorded: {inr(p.amount_paise)}", ref=inv["_id"], client_visible=True)
     await audit(ctx, "payment.refund", inv["_id"], {"amount_paise": p.amount_paise})
@@ -739,7 +776,7 @@ class LateFeeIn(P):
     item_id: str
 
 
-@action("payments.cancel_late_fee", "money", LateFeeIn, desc="Cancel a late fee on a payment.")
+@action("payments.cancel_late_fee", "money", LateFeeIn, roles=STAFF, desc="Cancel a late fee on a payment.")
 async def payments_cancel_late_fee(ctx, p: LateFeeIn):
     inv = await get_inv(ctx, p.invoice_id, act=True)
     for s in inv["schedule"]:
@@ -787,7 +824,7 @@ class RequestIn(P):
     channel: str = "both"
 
 
-@action("payments.request", "money", RequestIn, desc="Send a one-off payment request (a single-line invoice) with a pay link.")
+@action("payments.request", "money", RequestIn, roles=STAFF, desc="Send a one-off payment request (a single-line invoice) with a pay link.")
 async def payments_request(ctx, p: RequestIn):
     pr = await perm.project(ctx, p.project_id, act=True)
     if p.amount_paise <= 0:
@@ -852,7 +889,7 @@ class RecurringIn(P):
     channel: str = "both"
 
 
-@action("recurring.create", "money", RecurringIn, desc="Set up a monthly invoice for a retainer.")
+@action("recurring.create", "money", RecurringIn, roles=STAFF, desc="Set up a monthly invoice for a retainer.")
 async def recurring_create(ctx, p: RecurringIn):
     pr = await perm.project(ctx, p.project_id, act=True)
     validate_lines(p.lines)
@@ -867,10 +904,16 @@ async def recurring_create(ctx, p: RecurringIn):
 
 @action("recurring.list", "read", desc="Recurring invoices.")
 async def recurring_list(ctx, p):
-    return clean(await ctx.data.recurring_invoices.find({}))
+    vis = [x["_id"] for x in await ctx.data.projects.find(perm.visible_filter(ctx), projection={"_id": 1})]
+    return clean(await ctx.data.recurring_invoices.find({"project_id": {"$in": vis}}))
 
 
-@action("recurring.cancel", "money", IdIn, desc="Stop a recurring invoice (only the consultant can).")
+@action("recurring.cancel", "money", IdIn, roles=STAFF, desc="Stop a recurring invoice (only the consultant can).")
 async def recurring_cancel(ctx, p: IdIn):
-    await ctx.data.recurring_invoices.update({"_id": p.id}, {"active": False})
+    r = await ctx.data.recurring_invoices.get(p.id)
+    if not r:
+        raise not_found("That monthly invoice")
+    await perm.project(ctx, r["project_id"], act=True)
+    await ctx.data.recurring_invoices.update({"_id": r["_id"]}, {"active": False})
+    await log(ctx, r["project_id"], "invoice", "Monthly invoice stopped", ref=r["_id"])
     return {"ok": True}

@@ -225,8 +225,11 @@ export const toast = (msg, kind = "ok") => toastFn && toastFn({ msg, kind, id: M
 export function Toaster() {
   const [items, setItems] = useState([]);
   useEffect(() => {
-    toastFn = (t) => { setItems((x) => [...x, t]); setTimeout(() => setItems((x) => x.filter((i) => i.id !== t.id)), 3800); };
-    return () => { toastFn = null; };
+    toastFn = (t) => { setItems((x) => [...x, t]); setTimeout(() => setItems((x) => x.filter((i) => i.id !== t.id)), t.kind === "error" ? 8000 : 3800); };
+    const onFailed = (e) => !location.pathname.startsWith("/c/") && (e.detail || []).forEach((f) =>
+      toastFn && toastFn({ kind: "error", id: Math.random(), msg: `${f.channel === "whatsapp" ? "WhatsApp" : "Email"} not sent: ${f.error} Retry it from the Inbox.` }));
+    window.addEventListener("send-failed", onFailed);
+    return () => { toastFn = null; window.removeEventListener("send-failed", onFailed); };
   }, []);
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6">

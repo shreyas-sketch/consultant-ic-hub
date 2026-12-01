@@ -400,16 +400,17 @@ async def home(ctx, p):
                 groups[st] += s["amount_paise"] + s.get("late_fee_paise", 0) - s.get("paid_paise", 0)
     sessions = [dict(clean(s), project=None) for s in await ctx.data.sessions.find(
         {"project_id": {"$in": pids}, "status": "booked", "start": {"$gte": t0, "$lt": t0 + timedelta(days=1)}}, sort=[("start", 1)])]
-    approvals = await ctx.data.approvals.count({"status": "pending"})
+    outsider = ctx.role == "collaborator"   # sees their projects only, not the practice's queue, brief or inbox
+    approvals = 0 if outsider else await ctx.data.approvals.count({"status": "pending"})
     activity = clean(await ctx.data.activity.find({"project_id": {"$in": pids}}, sort=[("at", -1)], limit=12))
     stale = await ctx.data.payment_claims.count({"status": "pending", "created_at": {"$lt": now() - timedelta(days=2)}})
     ws = await ctx.ws()
-    suggested = await ctx.data.suggested_leads.count({"status": "new"})
+    suggested = 0 if outsider else await ctx.data.suggested_leads.count({"status": "new"})
     out = {"greeting_name": (getattr(ctx, "user", {}) or {}).get("name", ""), "approvals": approvals,
            "numbers": {"new_leads": unanswered, "unread": unread, "tasks_due": tasks_due,
                        "received_month_paise": None if ctx.hide_money else groups["paid"]},
            "money": None if ctx.hide_money else groups, "sessions": sessions, "activity": activity, "stale_claims": stale,
-           "brief": await briefs_today(ctx, None), "onboarded": ws.get("onboarded", False), "suggested_leads": suggested,
+           "brief": None if outsider or ctx.hide_money else await briefs_today(ctx, None), "onboarded": ws.get("onboarded", False), "suggested_leads": suggested,
            "budget": await limits.ai_budget(ctx.ws_id), "goal": None}
     from app.domain.billing.timebill import unbilled_summary
     ub = await unbilled_summary(ctx, pids)
