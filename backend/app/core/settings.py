@@ -128,6 +128,8 @@ ZOOM_CLIENT_ID = os.getenv("ZOOM_CLIENT_ID", "")
 ZOOM_CLIENT_SECRET = os.getenv("ZOOM_CLIENT_SECRET", "")
 LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "")
 LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "")
+# Pin LinkedIn's API version (YYYYMM). Empty: a recent month, stepping back if LinkedIn says it isn't active.
+LINKEDIN_VERSION = os.getenv("LINKEDIN_VERSION", "").strip()
 MEETBOT_API_URL = os.getenv("MEETBOT_API_URL", "")
 MEETBOT_API_KEY = os.getenv("MEETBOT_API_KEY", "")
 

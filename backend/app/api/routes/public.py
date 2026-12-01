@@ -898,13 +898,14 @@ async def _outreach_by_token(tok):
 
 
 @router.get("/b/{tok}")
-async def book_open(tok: str):
-    """The book link in a book note: records "opened", then goes to the book."""
+async def book_open(tok: str, request: Request):
+    """The book link in a book note: records "opened" (people only, not mail scanners), then goes to the book.
+    If the book was removed since the note went out, the reader lands on the practice's public page, never an error."""
     from fastapi.responses import RedirectResponse
 
     from app.domain.authority.book import record_open
     row, ctx = await _outreach_by_token(tok)
-    await record_open(ctx, row)
+    await record_open(ctx, row, request.headers.get("user-agent", ""))
     ws = await ctx.ws()
     b = ws.get("book") or {}
     if b.get("link"):
@@ -913,7 +914,7 @@ async def book_open(tok: str):
         up = await ctx.data.uploads.get(b["upload_id"])
         if up and up.get("token"):
             return RedirectResponse(f"/api/public/d/{up['token']}", status_code=302)
-    raise not_found("The book")
+    return RedirectResponse(f"/c/{ws['slug']}/proof", status_code=302)
 
 
 @router.get("/optout/{tok}")

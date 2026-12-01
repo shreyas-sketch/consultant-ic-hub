@@ -243,16 +243,32 @@ async def oauth_exchange(provider, code, redirect_uri):
             "account": j.get("email") or ""}
 
 
+def _reconnect(provider):
+    name = {"linkedin": "LinkedIn", "gmail": "Gmail", "outlook": "Outlook"}.get(provider, provider.title())
+    return AppError("reconnect", f"Your {name} connection has expired. Reconnect it in Settings.", 401)
+
+
 async def access_token(conn):
+    """A usable token, refreshed when it has expired. Some providers (LinkedIn for most apps) give no refresh
+    token: their connection simply lasts about 60 days, then the person reconnects. Never a 500 for that."""
     tok = decrypt(conn["tokens"])
-    if aware(tok["expires_at"]) > now():
+    if tok.get("expires_at") and aware(tok["expires_at"]) > now():
         return tok["access_token"]
+    if not tok.get("refresh_token"):
+        raise _reconnect(conn["provider"])
     o = OAUTH[conn["provider"]]
-    async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(o["token"], data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"],
-                                           "client_id": getattr(settings, o["cid"]),
-                                           "client_secret": getattr(settings, o["sec"])})
-    j = r.json()
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.post(o["token"], data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"],
+                                               "client_id": getattr(settings, o["cid"]),
+                                               "client_secret": getattr(settings, o["sec"])})
+        j = r.json() if r.status_code < 300 else {}
+    except (httpx.HTTPError, ValueError):
+        j = {}
+    if not j.get("access_token"):
+        raise _reconnect(conn["provider"])
+    if j.get("refresh_token"):          # some providers rotate the refresh token
+        tok["refresh_token"] = j["refresh_token"]
     tok["access_token"] = j["access_token"]
     tok["expires_at"] = (now() + timedelta(seconds=int(j.get("expires_in", 3600)) - 60)).isoformat()
     await get_db().connections.update_one({"_id": conn["_id"]}, {"$set": {"tokens": encrypt(tok)}})
@@ -274,20 +290,58 @@ async def linkedin_post(ws_id, conn, text):
         d = await _log("linkedin", ws_id, text=text[:3000])
         return {"status": "posted", "post_id": d["_id"], "url": f"https://www.linkedin.com/feed/update/urn:li:share:{d['_id']}/"}
     tok = await access_token(conn)
-    async with httpx.AsyncClient(timeout=20) as c:
-        me = await c.get("https://api.linkedin.com/v2/userinfo", headers={"Authorization": f"Bearer {tok}"})
-        if me.status_code >= 300:
-            raise AppError("vendor_failed", "LinkedIn didn't accept the connection. Reconnect it in Settings.", 502)
-        author = f"urn:li:person:{me.json().get('sub')}"
-        r = await c.post("https://api.linkedin.com/rest/posts",
-                         headers={"Authorization": f"Bearer {tok}", "LinkedIn-Version": "202405", "X-Restli-Protocol-Version": "2.0.0"},
-                         json={"author": author, "commentary": text[:3000], "visibility": "PUBLIC",
-                               "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
-                               "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False})
+    failed = AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            me = await c.get("https://api.linkedin.com/v2/userinfo", headers={"Authorization": f"Bearer {tok}"})
+            if me.status_code in (401, 403):
+                raise _reconnect("linkedin")
+            if me.status_code >= 300 or not (me.json() or {}).get("sub"):
+                raise failed
+            body = {"author": f"urn:li:person:{me.json()['sub']}", "commentary": little_text(text)[:3000], "visibility": "PUBLIC",
+                    "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
+                    "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False}
+            # LinkedIn versions live about a year. Ask for a recent one; if LinkedIn says that month isn't active
+            # (426), step back a month, so the app keeps posting without anyone editing a version string.
+            for ver in linkedin_versions():
+                r = await c.post("https://api.linkedin.com/rest/posts", json=body,
+                                 headers={"Authorization": f"Bearer {tok}", "LinkedIn-Version": ver,
+                                          "X-Restli-Protocol-Version": "2.0.0", "Content-Type": "application/json"})
+                if r.status_code != 426:
+                    break
+    except httpx.HTTPError:
+        raise AppError("vendor_failed", "LinkedIn couldn't be reached. Copy the post and share it yourself, then mark it posted.", 502)
+    if r.status_code in (401, 403):
+        raise _reconnect("linkedin")
     if r.status_code >= 300:
-        raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
+        log.warning("linkedin post refused", extra={"status": r.status_code, "reply": r.text[:300]})
+        raise failed
     pid = r.headers.get("x-restli-id") or r.headers.get("x-linkedin-id") or ""
     return {"status": "posted", "post_id": pid, "url": f"https://www.linkedin.com/feed/update/{pid}/" if pid else None}
+
+
+_LITTLE_RESERVED = set("\\|{}@[]()<>#*_~")
+
+
+def little_text(s: str) -> str:
+    """LinkedIn's commentary is "little text": these characters are markup unless escaped with a backslash.
+    Unescaped, "(see notes)" or "#growth" could be dropped or mangled; escaped, they show as typed."""
+    return "".join("\\" + ch if ch in _LITTLE_RESERVED else ch for ch in (s or ""))
+
+
+def linkedin_versions():
+    """LINKEDIN_VERSION (YYYYMM) when set; otherwise the month two months ago, then the two before it."""
+    if settings.LINKEDIN_VERSION:
+        return [settings.LINKEDIN_VERSION]
+    t = now()
+    y, m = t.year, t.month
+    out = []
+    for back in (2, 3, 4):
+        mm, yy = m - back, y
+        while mm <= 0:
+            mm, yy = mm + 12, yy - 1
+        out.append(f"{yy}{mm:02d}")
+    return out
 
 
 # ---------------- Calendar and video ----------------

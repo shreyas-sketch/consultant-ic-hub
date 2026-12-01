@@ -336,6 +336,8 @@ async def outreach_send(ctx, p: SendBatch):
         raise AppError("no_inbox", "Connect your Gmail or Outlook first. Book notes only go from your own inbox.", 400)
     ws = await ctx.ws()
     book = book_of(ws)
+    if not (book.get("link") or book.get("upload_id")):
+        raise AppError("no_book", "Add your book's link or file on the Book page first: every note links to it.", 400)
     mk = p.month or month_key()
     cap = await limits.get(ctx, "book_outreach_per_month") or 0
     sent = failed = 0
@@ -405,8 +407,23 @@ async def outreach_mark_replied(ctx, p: RepliedIn):
     return {"ok": True, "project_id": pid}
 
 
-async def record_open(ctx, o):
-    if o["status"] == "sent":
+# Mail security scanners and link previews fetch every link in a message as it arrives (Outlook Safe Links,
+# Gmail, Proofpoint, Mimecast, chat previews). Their visits are not a person reading the book.
+_BOT_UA = re.compile(r"bot|crawl|spider|preview|scan|safelinks|proofpoint|mimecast|barracuda|fireeye|symantec|"
+                      r"facebookexternalhit|whatsapp|slack|telegram|skype|discord|python|curl|wget|httpx|"
+                      r"go-http|java/|okhttp|headless|microsoft office|outlook|googleimageproxy", re.I)
+SCANNER_WINDOW_SECONDS = 60   # scanners run as the note lands; a person rarely clicks within the first minute
+
+
+def looks_automated(user_agent: str, sent_at) -> bool:
+    if not user_agent or _BOT_UA.search(user_agent):
+        return True
+    return bool(sent_at) and (now() - aware(sent_at)).total_seconds() < SCANNER_WINDOW_SECONDS
+
+
+async def record_open(ctx, o, user_agent=""):
+    """Counts the first click by a person (a link click, not a pixel). Scanner and preview visits don't count."""
+    if o["status"] == "sent" and not looks_automated(user_agent, o.get("sent_at")):
         await ctx.data.outreach.update({"_id": o["_id"], "status": "sent"}, {"status": "opened", "opened_at": now()})
 
 

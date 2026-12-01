@@ -172,7 +172,10 @@ async def findings_review(ctx, p: ReviewIn):
     pr = await perm.project(ctx, doc["project_id"], act=True)
     items = doc["items"]
     for k, v in (p.decisions or {}).items():
-        i = int(k)
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
         if 0 <= i < len(items) and v in ("accepted", "dismissed", "open"):
             items[i]["status"] = v
     await ctx.data.findings.update({"_id": doc["_id"]}, {"items": items, "status": "reviewed", "reviewed_at": now(), "reviewed_by": ctx.user_id})

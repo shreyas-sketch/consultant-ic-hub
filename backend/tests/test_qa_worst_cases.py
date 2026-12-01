@@ -191,3 +191,31 @@ async def test_form_has_a_per_form_cap_that_rotating_ips_cannot_dodge(monkeypatc
                            json={"contact": {"name": f"Spam {i}", "phone": f"98200111{i:02d}"}, "answers": {q: f"hello {i}"}})
         codes.append(r.status_code)
     assert codes.count(200) == 5 and codes.count(429) == 3, codes
+
+
+async def test_book_link_opens_ignore_scanners_and_a_removed_book_never_shows_an_error():
+    from datetime import timedelta
+    from app.core.util import now
+    from app.domain.authority.book import looks_automated
+    chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+    old = now() - timedelta(hours=2)
+    for ua in ("", "Mozilla/5.0 (compatible; Microsoft Office SafeLinks)", "WhatsApp/2.23", "Slackbot-LinkExpanding 1.0",
+               "python-httpx/0.27", "Mozilla/5.0 (Windows NT 10.0) Proofpoint URL Defense", "Googlebot/2.1"):
+        assert looks_automated(ua, old), ua
+    assert not looks_automated(chrome, old)
+    assert looks_automated(chrome, now() - timedelta(seconds=20))   # a click while the note is still landing
+    assert not looks_automated(chrome, None)
+
+
+async def test_delivery_question_index_and_findings_review_keys_are_checked():
+    c, ws = await setup_owner()
+    pr = await act(c, "projects.create", {"name": "Deliv", "contact": {"name": "Ravi", "phone": "9811100033", "email": "r@x.in"}})
+    await act(c, "notes.add", {"project_id": pr["id"], "text": "Growth stalled two years. Margins 8%. Collections take 75 days."})
+    d = await act(c, "delivery.draft", {"project_id": pr["id"]})
+    doc = next(x for x in d["docs"] if x.get("gaps"))
+    for idx in (-1, len(doc["gaps"])):
+        r = await c.post("/api/a/delivery.ask_client", json={"id": doc["id"], "index": idx})
+        assert r.status_code == 404, (idx, r.text)
+    f = await act(c, "findings.find", {"project_id": pr["id"]})
+    r = await c.post("/api/a/findings.review", json={"id": f["id"], "decisions": {"abc": "accepted", "0": "hacked"}})
+    assert r.status_code == 200, r.text
