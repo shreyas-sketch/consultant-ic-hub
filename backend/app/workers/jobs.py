@@ -303,14 +303,28 @@ async def j_journey():
     return await _each_ws(lambda ws_id: sweep(system_ctx(ws_id)))
 
 
+async def _once(ws_id, key):
+    """Claim a periodic job for one practice and one period. The job runs on more than one day (so a worker
+    restart on the day doesn't skip the week or month), and this makes sure it does its work once."""
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await system_ctx(ws_id).data.alerts.insert({"key": f"{ws_id}:job:{key}", "kind": "job_run", "text": key, "at": now(),
+                                                    "seen": True, "silent": True})
+        return True
+    except DuplicateKeyError:
+        return False
+
+
 async def j_weekly_updates():
-    """Fridays: the Reporting Analyst drafts each client-in-delivery's weekly update."""
+    """Fridays (Saturday as a catch-up): the Reporting Analyst drafts each client-in-delivery's weekly update."""
     from app.agents.runtime import AgentOff, run_agent
     from app.domain.success.updates import projects_in_delivery, week_key
 
     async def one(ws_id):
         ctx = system_ctx(ws_id)
         n = 0
+        if not await _once(ws_id, f"updates:{week_key()}"):
+            return 0
         for pr in await projects_in_delivery(ctx):
             try:
                 await run_agent(ws_id, "reporting", trigger={"kind": "schedule", "week": week_key()}, project_id=pr["_id"],
@@ -323,13 +337,28 @@ async def j_weekly_updates():
 
 
 async def j_content_weekly():
-    return await _agent_all("content_strategist")
+    """Mondays (to Wednesday as a catch-up): the Content Strategist drafts the week's piece, once a week."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.domain.authority.content import week_of
+
+    async def one(ws_id):
+        if not await _once(ws_id, f"content:{week_of()}"):
+            return 0
+        try:
+            await run_agent(ws_id, "content_strategist", trigger={"kind": "schedule"})
+            return 1
+        except AgentOff:
+            return 0
+    return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
 
 
 async def j_book_monthly():
+    """The 1st of the month (to the 7th as a catch-up): the Book and PR Manager prepares the month's batch, once a month."""
     from app.agents.runtime import AgentOff, run_agent
 
     async def one(ws_id):
+        if not await _once(ws_id, f"book:{month_key()}"):
+            return 0
         try:
             await run_agent(ws_id, "book_pr", trigger={"kind": "monthly"}, instruction="Prepare this month's book batch.",
                             idem_prefix=f"book:{month_key()}")
@@ -471,8 +500,8 @@ JOBS = {
     "recurring": (j_recurring, "daily 09:05 IST", "Monthly retainer invoices"),
     "project_dates": (j_project_dates, "daily 07:30 IST", "Project start/end date automations"),
     "daily_brief": (j_daily_brief, "daily 07:45 IST", "Daily brief for every practice"),
-    "followup": (j_followup, "daily 08:00 IST", "Follow-up agent"),
-    "collections": (j_collections, "daily 10:00 IST", "Collections agent"),
+    "followup": (j_followup, "daily 08:00 IST", "Follow-up Executive"),
+    "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
     "inbox_finder": (j_inbox_finder, "every 15 min", "Inbox lead finder"),
     "housekeeping": (j_housekeeping, "hourly", "Expire approvals, clean codes"),
     "budgets": (j_budgets, "hourly", "Budget cycles, resets and alerts"),
@@ -481,9 +510,9 @@ JOBS = {
     "client_tasks": (j_client_tasks, "hourly", "Client task reminders and overdue"),
     "exports": (j_exports, "every 1 min", "Build invoice ZIPs"),
     "journey": (j_journey, "every 15 min", "Client journey moves and once-only alerts"),
-    "weekly_updates": (j_weekly_updates, "Fridays 16:00 IST", "Reporting Analyst: weekly client updates"),
-    "content_weekly": (j_content_weekly, "Mondays 09:30 IST", "Content Strategist: this week's piece"),
-    "book_monthly": (j_book_monthly, "1st of the month 10:30 IST", "Book and PR Manager: the monthly book batch"),
+    "weekly_updates": (j_weekly_updates, "Fridays 16:00 IST (Saturday catch-up), once a week", "Reporting Analyst: weekly client updates"),
+    "content_weekly": (j_content_weekly, "Mondays 09:30 IST (to Wednesday as catch-up), once a week", "Content Strategist: this week's piece"),
+    "book_monthly": (j_book_monthly, "1st of the month 10:30 IST (to the 7th as catch-up), once a month", "Book and PR Manager: the monthly book batch"),
     "revive_quarterly": (j_revive_quarterly, "daily 09:40 IST (acts in a quarter's first week)", "Follow-up Executive: bring back lost leads"),
 }
 
@@ -530,8 +559,8 @@ def start_scheduler():
             "inbox_finder": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
-            "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri", hour=16, minute=0),
-            "content_weekly": CronTrigger(day_of_week="mon", hour=9, minute=30), "book_monthly": CronTrigger(day=1, hour=10, minute=30),
+            "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),
+            "content_weekly": CronTrigger(day_of_week="mon-wed", hour=9, minute=30), "book_monthly": CronTrigger(day="1-7", hour=10, minute=30),
             "revive_quarterly": CronTrigger(hour=9, minute=40)}
     for name, t in trig.items():
         s.add_job(run_job, t, args=[name], id=name, max_instances=1, coalesce=True)

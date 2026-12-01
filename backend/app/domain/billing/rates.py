@@ -497,7 +497,7 @@ async def team_rates(ctx, p):
 # ---------------- setup and migration ----------------
 
 async def setup_from_interview(ctx, offers, rates_text):
-    """Setup agent: the first service library and default rate card from the interview."""
+    """Setup: the first service library and default rate card from the interview."""
     import re
     ws = await ctx.ws()
     made = 0

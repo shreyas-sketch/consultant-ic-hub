@@ -18,9 +18,9 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 |---|---|---|---|---|---|
 | `agents.list` | office | read | everyone | — | Your employees: on/off, autonomy, instructions, cost cap, recent runs, cost this month. |
 | `agents.run` | office | internal | admin, manager, member, owner | `agent`: string, `project_id`?: string, `instruction`?: string | Ask an employee to do their job now. |
-| `agents.run_get` | office | read | everyone | `id`: string | One agent run. |
+| `agents.run_get` | office | read | everyone | `id`: string | One employee run. |
 | `agents.runs` | office | read | everyone | `agent`?: string, `project_id`?: string, `limit`?: integer | Employee runs with every step, cost and result. |
-| `agents.update` | office | internal | admin, owner | `agent`: string, `autonomy`?: string, `enabled`?: boolean, `instructions`?: string, `max_cost_paise`?: integer | Change an agent's autonomy, on/off or standing instructions. |
+| `agents.update` | office | internal | admin, owner | `agent`: string, `autonomy`?: string, `enabled`?: boolean, `instructions`?: string, `max_cost_paise`?: integer | Change an employee's mode, on/off, standing instructions or per-run cost cap. |
 | `alerts.list` | office | read | everyone | `days`?: integer, `project_id`?: string | Alerts the Office sent you: steps ready, waits, stuck steps, promises due. |
 | `approvals.approve` | office | internal | everyone | `id`: string, `edits`?: object | Approve and run a prepared action (optionally after editing it). |
 | `approvals.list` | office | read | everyone | `status`?: string, `project_id`?: string | Things waiting for your OK. |
@@ -40,7 +40,7 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `automations.toggle` | office | internal | admin, manager, owner | `id`: string, `active`: boolean | Switch an automation on or off. |
 | `automations.why` | office | read | everyone | `automation_id`: string, `project_id`: string | "Why didn't this run?" for one automation on one project, in plain words. |
 | `availability.find_slots` | success | read | everyone | `session_type_id`: string, `date_from`: string, `date_to`?: string | Open times for a session type between two dates. |
-| `book.get` | authority | read | everyone | — | The consultant's book: title, link, a line about it, and how outreach is going. |
+| `book.get` | authority | read | admin, manager, member, owner | — | The consultant's book: title, link, a line about it, and how outreach is going. |
 | `book.save` | authority | internal | admin, manager, owner | `title`?: string, `link`?: string, `blurb`?: string, `upload_id`?: string | Save the book's title, link and a line about it. |
 | `briefs.today` | office | read | everyone | — | Today's brief: three priorities, money due this week, what changed. |
 | `budgets.at_risk` | success | read | everyone | — | Projects at or over 80% of their budget. |
@@ -51,7 +51,7 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `budgets.update` | success | internal | admin, manager, owner | `project_id`: string, `type`?: string, `amount_paise`?: integer, `amount_hours`?: number, `amount_days`?: number, `counts`?: string, `reset`?: string, `thresholds`?: array, `start_date`?: string | Change a project's budget. |
 | `calendar.list` | success | read | everyone | `date_from`: string, `date_to`: string, `show`?: array | Calendar items between two dates: sessions, project dates, payment dues, tasks. |
 | `case_studies.draft` | authority | internal | admin, manager, member, owner | `project_id`: string | Draft an anonymised case study from a project: the problem, what was done, the result in the client's numbers. |
-| `case_studies.list` | authority | read | everyone | — | Case studies: drafts, published and what each still needs. |
+| `case_studies.list` | authority | read | admin, manager, member, owner | — | Case studies: drafts, published and what each still needs. |
 | `case_studies.publish` | authority | external | admin, manager, member, owner | `id`: string | Publish a case study on the practice's public proof page (anonymised unless the client gave permission). |
 | `case_studies.request_permission` | authority | external | admin, manager, member, owner | `id`: string | Ask the client, as a client task, for permission to name them in the case study. |
 | `case_studies.set_named` | authority | internal | admin, manager, member, owner | `id`: string, `named`: boolean | Show the client's name on the case study (only after they gave permission) or keep it anonymised. |
@@ -69,9 +69,9 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `contacts.import_csv` | revenue | internal | admin, manager, owner | `rows`: array, `create_projects`?: boolean, `source`?: string | Import contacts from CSV rows (name, phone, email, company). |
 | `contacts.search` | revenue | read | everyone | `q`?: string, `tag`?: string, `limit`?: integer, `skip`?: integer | Search contacts by name, phone, email or company. |
 | `contacts.update` | revenue | internal | admin, manager, member, owner | `id`: string, `name`?: string, `phone`?: string, `email`?: string, `company`?: string, `role`?: string, `source`?: string, `tags`?: array, `notes`?: string | Update a contact's details. |
-| `content.context` | authority | read | everyone | — | What the Content Strategist writes from: positioning, the book and anonymised lessons from client work. |
+| `content.context` | authority | read | admin, manager, member, owner | — | What the Content Strategist writes from: positioning, the book and anonymised lessons from client work. |
 | `content.draft` | authority | internal | admin, manager, member, owner | `week`?: string, `title`?: string, `body`?: string | Draft the week's piece (from positioning, the book and anonymised lessons). One piece per week; nothing is posted. |
-| `content.list` | authority | read | everyone | `weeks`?: integer | The content calendar: one piece a week, with its status and what was posted. |
+| `content.list` | authority | read | admin, manager, member, owner | `weeks`?: integer | The content calendar: one piece a week, with its status and what was posted. |
 | `content.mark_posted` | authority | internal | admin, manager, member, owner | `id`: string, `url`?: string | Record that you posted a piece yourself (copy and post), with its link if you have it. |
 | `content.publish` | authority | external | admin, manager, member, owner | `id`: string | Publish an approved piece: post it to LinkedIn if connected, otherwise mark it ready to copy and post. |
 | `content.update` | authority | internal | admin, manager, member, owner | `id`: string, `title`?: string, `body`?: string, `planned_for`?: string, `skip`?: boolean | Edit, reschedule or skip a content piece. |
@@ -82,9 +82,9 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `delivery.draft` | success | internal | admin, manager, member, owner | `project_id`: string, `stage`?: string | Draft the problem-solving stages for a project in delivery (all six, or one). Internal drafts: nothing is sent. |
 | `delivery.list` | success | read | everyone | `project_id`: string, `stage`?: string | The problem-solving drafts on a project, in order. |
 | `delivery.save` | success | internal | admin, manager, member, owner | `id`: string, `fields`: object | Edit a problem-solving draft. |
-| `engines.get` | office | read | everyone | `engine`: string | One engine: its five outcomes with a status, its employees, their recent work and its headline number. |
-| `engines.summary` | office | read | everyone | — | The three engines at a glance: headline number and status. |
-| `enquiries.monthly` | authority | read | everyone | `months`?: integer | Enquiries per month by source, against your monthly target. |
+| `engines.get` | office | read | admin, manager, member, owner | `engine`: string | One engine: its five outcomes with a status, its employees, their recent work and its headline number. |
+| `engines.summary` | office | read | admin, manager, member, owner | — | The three engines at a glance: headline number and status. |
+| `enquiries.monthly` | authority | read | admin, manager, member, owner | `months`?: integer | Enquiries per month by source, against your monthly target. |
 | `enquiries.set_target` | authority | internal | admin, owner | `target`: integer | Set your monthly enquiry target. |
 | `estimates.convert` | revenue | internal | admin, manager, member, owner | `id`: string | Mark an estimate accepted by hand: the project gets its budget, tasks and (from a quote) the payment schedule. |
 | `estimates.create` | revenue | internal | admin, manager, member, owner | `project_id`?: string, `project_name`?: string, `name`?: string, `phases`?: array, `contingency_pct`?: number, `discount_paise`?: integer, `assumptions`?: string, `valid_days`?: integer | Start an internal estimate: phases and lines (service or role, quantity, unit), rates from the client's rate card. |
@@ -116,14 +116,14 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `findings.list` | success | read | everyone | `project_id`?: string, `status`?: string | Further problems found, by project and round. |
 | `findings.review` | success | internal | admin, manager, member, owner | `id`: string, `decisions`?: object | Review further problems: keep or dismiss each. |
 | `findings.save` | success | internal | admin, manager, member, owner | `project_id`: string, `round`?: string, `items`: array | Save further problems found on a project. Each item: problem, evidence (a quote), source {kind, id}, level. |
-| `first_reply.stats` | revenue | read | everyone | — | How fast new enquiries get their first reply (typical time, last 90 days), and how many are waiting. |
+| `first_reply.stats` | revenue | read | admin, manager, member, owner | — | How fast new enquiries get their first reply (typical time, last 90 days), and how many are waiting. |
 | `forecast.by_quarter` | revenue | read | everyone | `quarters`?: integer | Income by quarter (Indian financial year): confirmed and pipeline kept apart, with what's already been received this quarter. |
 | `forecast.get` | revenue | read | everyone | `months`?: integer | Money expected over the next 6 or 12 months: confirmed (agreed invoices, retainers) and pipeline (weighted estimate), kept apart. |
 | `growth.clear` | revenue | internal | admin, manager, member, owner | `project_id`: string | Clear the 'next level due' flag (for example after you've talked to the client). |
 | `growth.context` | revenue | read | everyone | `project_id`: string | A client's level, the practice's levels, results, further problems and why now might be the moment. |
 | `growth.flag` | revenue | internal | admin, manager, member, owner | `project_id`: string, `reason`: string, `note`?: string | Flag a client as 'next level due', with the reason and a short note on how to raise it. |
 | `growth.list` | revenue | read | everyone | — | Clients by level, who is due for the next level, and the seat targets. |
-| `growth.stats` | revenue | read | everyone | — | How many clients entered, moved up and stayed in the last 12 months. |
+| `growth.stats` | revenue | read | admin, manager, member, owner | — | How many clients entered, moved up and stayed in the last 12 months. |
 | `home.get` | office | read | everyone | — | Everything the Home screen shows. |
 | `inbox.list` | office | read | everyone | `filter`?: string, `channel`?: string | All conversations, unread first. |
 | `invoices.add_expenses` | revenue | internal | admin, manager, member, owner | `project_id`: string, `invoice_id`?: string, `expense_ids`?: array | Put a project's billable expenses (with markup and receipts) on a draft invoice. |
@@ -154,7 +154,7 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `leads.decide_suggested` | revenue | internal | admin, manager, member, owner | `id`: string, `accept`: boolean | Accept or dismiss a suggested lead. |
 | `leads.from_screenshot` | revenue | internal | admin, manager, member, owner | `image`: string, `note`?: string | Upload a screenshot of a WhatsApp, LinkedIn or Instagram message; the Lead Manager creates the lead. |
 | `leads.revive` | revenue | external | admin, manager, member, owner | `project_id`: string, `channel`?: string, `subject`?: string, `body`?: string | Bring back a lost lead with one fresh message: reopens the lead and sends the message. |
-| `leads.suggested` | revenue | read | everyone | — | Leads the inbox lead finder or screenshot reader found, waiting to be accepted. |
+| `leads.suggested` | revenue | read | admin, manager, member, owner | — | Leads the inbox lead finder or screenshot reader found, waiting to be accepted. |
 | `levels.get` | revenue | read | everyone | — | The practice's three levels, the seat targets, and how many clients are at each level. |
 | `levels.save` | revenue | internal | admin, owner | `levels`: array, `targets`?: object | Save the three levels (name, what the client gets, fee) and seat targets. |
 | `mcp.connected_apps` | office | read | everyone | — | Assistants that signed in to this practice (OAuth), with what they may do. |
@@ -176,15 +176,15 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `notifications.read_all` | office | internal | everyone | — | Mark my notifications read. |
 | `onboarding.finish` | office | internal | admin, owner | `answers`: object | Build the account from the interview answers. |
 | `onboarding.preview` | office | read | everyone | `answers`: object | Live preview of what the interview will build. |
-| `onboarding.questions` | office | read | everyone | — | The Setup agent's interview questions. |
+| `onboarding.questions` | office | read | everyone | — | The setup interview's questions. |
 | `onboarding.test_proposal` | office | external | admin, owner | — | Send yourself a test proposal to see the client side. |
 | `opportunities.draft_pitch` | authority | internal | admin, manager, member, owner | `id`: string | Draft a pitch for one opportunity on the list. Nothing is sent. |
 | `opportunities.edit_pitch` | authority | internal | admin, manager, member, owner | `id`: string, `subject`: string, `body`: string | Edit a drafted pitch. |
-| `opportunities.list` | authority | read | everyone | `status`?: string | Your speaking and writing list with each pitch's status. |
+| `opportunities.list` | authority | read | admin, manager, member, owner | `status`?: string | Your speaking and writing list with each pitch's status. |
 | `opportunities.save` | authority | internal | admin, manager, member, owner | `id`?: string, `kind`?: string, `name`: string, `organiser`?: string, `contact_name`?: string, `contact_email`?: string, `url`?: string, `audience`?: string, `date`?: string, `notes`?: string | Add or edit an event, podcast or publication on your speaking and writing list. |
 | `opportunities.send_pitch` | authority | external | admin, manager, member, owner | `id`: string | Send a drafted pitch by email from your own connected inbox. |
 | `opportunities.set_status` | authority | internal | admin, manager, member, owner | `id`: string, `status`: string | Record what happened: accepted, declined or done. |
-| `outreach.list` | authority | read | everyone | `month`?: string | Book notes for a month: draft, sent, opened, replied or skipped. |
+| `outreach.list` | authority | read | admin, manager, member, owner | `month`?: string | Book notes for a month: draft, sent, opened, replied or skipped. |
 | `outreach.mark_replied` | authority | internal | admin, manager, member, owner | `id`: string, `text`?: string | Record that someone replied to their book note (for replies that came to your own inbox). The reply becomes a lead. |
 | `outreach.prepare_batch` | authority | internal | admin, manager, member, owner | `notes`?: array | Prepare this month's book notes for eligible targets (within the monthly cap). Nothing is sent. |
 | `outreach.send_batch` | authority | external | admin, manager, member, owner | `month`?: string | Send this month's approved book notes from your own connected inbox (email only). |
@@ -216,7 +216,7 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `promises.list` | success | read | everyone | `project_id`?: string, `side`?: string | Every open promise on both sides, with due dates: what you promised and what the client promised. |
 | `promo.list` | revenue | read | everyone | — | Promo codes. |
 | `promo.save` | revenue | internal | admin, owner | `code`: string, `kind`?: string, `value`: integer, `active`?: boolean | Create or update a promo code. |
-| `proof.overview` | authority | read | everyone | — | What's on the public proof page and its link. |
+| `proof.overview` | authority | read | admin, manager, member, owner | — | What's on the public proof page and its link. |
 | `proof.settings` | authority | internal | admin, owner | `form_id`?: string, `headline`?: string | The public proof page: its headline and which enquiry form it shows. |
 | `proposals.next_level` | revenue | internal | admin, manager, member, owner | `project_id`: string, `note`?: string | Create the next-level proposal for a client (the level above their current one), with what was achieved. Nothing is sent. |
 | `proposals.three_levels` | revenue | internal | admin, manager, member, owner | `project_id`: string, `intro`?: string, `weeks`?: integer | Create a proposal that presents all three levels (name, what the client gets, fee). Nothing is sent. |
@@ -273,7 +273,7 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `tags.remove` | revenue | internal | everyone | `project_id`: string, `tag`: string | Remove a tag from a project. |
 | `targets.add` | authority | internal | admin, manager, member, owner | `name`: string, `email`: string, `company`?: string, `role`?: string, `why`?: string | Add a decision-maker to the book target list (needs an email). |
 | `targets.import_csv` | authority | internal | admin, manager, owner | `rows`: array | Import target decision-makers from CSV rows (name, email, company, role, why). |
-| `targets.list` | authority | read | everyone | `q`?: string, `limit`?: integer | The book target list, with the last note each person got. |
+| `targets.list` | authority | read | admin, manager, member, owner | `q`?: string, `limit`?: integer | The book target list, with the last note each person got. |
 | `targets.update` | authority | internal | admin, manager, member, owner | `id`: string, `is_target`?: boolean, `opt_out`?: boolean, `why`?: string | Take someone off the target list, record an opt-out, or note why they're a target. |
 | `task_templates.apply` | success | internal | admin, manager, member, owner | `template_id`: string, `project_id`: string, `start_date`?: string | Add a saved checklist to a project. |
 | `task_templates.create` | success | internal | admin, manager, owner | `id`?: string, `name`: string, `items`: array | Save a checklist of tasks (titles, estimates, due days, who). |
@@ -298,7 +298,7 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `templates.list` | revenue | read | everyone | `kind`?: string | My templates (client files, contracts, emails, questionnaires, invoices). |
 | `templates.save` | revenue | internal | admin, manager, member, owner | `id`?: string, `kind`: string, `name`: string, `body`: object | Create or update a template. |
 | `testimonials.add` | authority | internal | admin, manager, member, owner | `quote`: string, `name`: string, `role`?: string, `project_id`?: string, `show`?: boolean | Add a testimonial a client sent you (for example, their reply to the testimonial request). |
-| `testimonials.list` | authority | read | everyone | — | Testimonials from clients. |
+| `testimonials.list` | authority | read | admin, manager, member, owner | — | Testimonials from clients. |
 | `testimonials.set_show` | authority | internal | admin, manager, member, owner | `id`: string, `show`: boolean | Show or hide a testimonial on the proof page. |
 | `threads.get` | success | read | everyone | `project_id`: string | All messages on a project, oldest first. |
 | `time.delete` | office | destructive | everyone | `id`: string | Delete a time entry. Billed or locked time can't be deleted. |

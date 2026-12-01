@@ -276,13 +276,15 @@ async def do_action(ctx, run, step, dry):
         return "done", "Project archived"
     if a == "run_agent":
         if dry:
-            return "done", f"Would ask the {step.get('agent')} agent: {step.get('instruction')}"
+            from app.core.engines import employee_name
+            return "done", f"Would ask your {employee_name(step.get('agent'))}: {step.get('instruction')}"
         from app.agents.runtime import AgentOff, run_agent
         try:
             r = await run_agent(run["workspace_id"], step["agent"], trigger={"kind": "automation", "automation": run["name"],
                                                                              "payload": run.get("trigger_payload")},
                                 project_id=pid, instruction=step.get("instruction", ""), idem_prefix=key)
-            return "done", f"{step['agent'].replace('_', ' ').title()} agent: {r.get('summary', 'done')}"
+            from app.core.engines import employee_name
+            return "done", f"{employee_name(step['agent'])}: {r.get('summary', 'done')}"
         except AgentOff as e:
             if step.get("fallback_template_id"):
                 t = await ctx.data.templates.get(step["fallback_template_id"])

@@ -7,7 +7,7 @@ the real account data, so every screen and approval works without an AI key.
 import re
 from datetime import timedelta
 
-from app.core.util import IST, count, inr, now
+from app.core.util import IST, count, fmt_date, inr, now
 
 
 def _r(res, name):
@@ -225,11 +225,18 @@ async def reporting_plan(ctx, pack, trigger, instruction, project_id, chat):
 async def rich_preview(ctx, name, args):
     """What the consultant sees in Approvals, read from the thing itself."""
     from app.domain.success.updates import update_html
+    import html
     a = args or {}
     if name == "content.publish":
         c = await ctx.data.content_pieces.get(a.get("id") or "")
         if c:
-            return {"channel": "linkedin", "subject": f"Post on LinkedIn: {c['title']}", "body": c["body"].replace("\n", "<br>")}
+            return {"channel": "linkedin", "subject": f"Post on LinkedIn: {c['title']}", "body": html.escape(c["body"]).replace("\n", "<br>")}
+    if name == "client_tasks.remind":
+        t = await ctx.data.tasks.get(a.get("id") or "")
+        if t:
+            due = f"It was due {fmt_date(t['due_at'])}." if t.get("due_at") else ""
+            return {"channel": t.get("channel") or "email", "subject": f"Remind the client: {t['title']}",
+                    "body": f"A short, friendly reminder about what you asked for. {due}".strip()}
     if name == "outreach.send_batch":
         rows = await ctx.data.outreach.find({"month": a.get("month"), "status": "draft"}, sort=[("created_at", 1)])
         if rows:

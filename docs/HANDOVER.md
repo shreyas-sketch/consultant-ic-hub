@@ -41,7 +41,7 @@ Full list in `docs/FEATURES.md` section 34.
 - **10-step client journey** on every project, with "Mark step complete", prospects added after a meeting, delivery problem-solving drafts and once-only alerts (app, brief, WhatsApp).
 - **New dashboard**: yearly number, engines, journey board, client health, what needs you, employee feed.
 - **AI budget default** raised from ₹400 to ₹1,000 a month (estimate in `docs/FEATURES_AND_LIMITS.md`).
-- **Counts now:** 307 actions, 13 employees plus 3 helpers, 57 limit keys, 28 consultant screens (15 settings sections), 10 client page types, 197 tests.
+- **Counts now:** 307 actions, 13 employees plus 3 helpers, 57 limit keys, 28 consultant screens (15 settings sections), 10 client page types, 216 tests. Full QA pass done: see `docs/QA_REPORT.md`.
 
 Before launch, for the office:
 

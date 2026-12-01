@@ -33,7 +33,11 @@ PREFIX_COLL = {"projects": "projects", "invoices": "invoices", "files": "client_
                "client_tasks": "tasks", "messages": "messages", "quotes": "client_files", "payments": "invoices",
                "templates": "templates", "lead_forms": "lead_forms", "session_types": "session_types", "promo_codes": "promo_codes",
                "recurring": "recurring_invoices", "rate_cards": "rate_cards", "services": "services", "uploads": "uploads",
-               "stages": "stages", "views": "views", "task_templates": "task_templates", "mcp": "mcp_tokens"}
+               "stages": "stages", "views": "views", "task_templates": "task_templates", "mcp": "mcp_tokens",
+               # the Consultant's Office
+               "plans": "plans", "measures": "measures", "updates": "updates", "findings": "findings", "case_studies": "case_studies",
+               "testimonials": "testimonials", "opportunities": "opportunities", "content": "content_pieces", "outreach": "outreach",
+               "delivery": "delivery_docs", "targets": "contacts"}
 
 SKIP = {"workspace.delete"}  # irreversible for the rest of the run
 

@@ -204,7 +204,9 @@ async def panel(ctx, pr):
                                            "$or": [{"actor": {"$regex": "^(agent:|automation:|system)"}}, {"kind": "journey"}]},
                                           sort=[("at", -1)], limit=10):
         from app.core.engines import who
-        done.append({"text": a["text"], "who": who(a.get("actor")), "at": clean(a)["at"], "kind": a["kind"]})
+        w = who(a.get("actor"))
+        # "Email sent by Reporting Analyst: …" already says who: don't say it twice.
+        done.append({"text": a["text"], "who": None if w and w in a["text"] else w, "at": clean(a)["at"], "kind": a["kind"]})
     waiting = []
     for a in await ctx.data.approvals.find({"project_id": pr["_id"], "status": "pending"}, sort=[("created_at", 1)]):
         from app.core.engines import employee_name
@@ -325,8 +327,8 @@ async def prospects_add(ctx, p: AfterMeetingIn):
     except AgentOff:
         pass
     pr = await ctx.data.projects.get(pr["_id"])
-    await ctx.data.projects.update({"_id": pr["_id"]}, {"journey.step": "first_meeting"})
-    await advance(ctx, pr, "proposal", "you added them after a first meeting")
+    if idx(current(pr)) < idx("proposal"):
+        await advance(ctx, pr, "proposal", "you added them after a first meeting")
     return {"contact": clean(c), "project": clean(await ctx.data.projects.get(pr["_id"]))}
 
 

@@ -30,7 +30,7 @@ cd backend && pip install -r requirements-dev.txt && python ../scripts/qa_server
 ## Tests
 
 ```bash
-cd backend && python -m pytest -q          # 197 tests, about 40 seconds
+cd backend && python -m pytest -q          # 216 tests, about 45 seconds
 ```
 
 ```bash

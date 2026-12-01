@@ -49,7 +49,7 @@ async def build_update(ctx, pr):
 
 
 def update_text(pr, u, first_name="") -> str:
-    parts = [f"Hi {first_name}," if first_name else "Hi,", f"Here is this week's update on {pr['name']}."]
+    parts = [f"Hi {first_name}," if first_name else "Hi,", "Here is this week's update on our work together."]
     if u["done"]:
         parts.append("Done this week: " + "; ".join(u["done"]) + ".")
     if u["next"]:
@@ -64,7 +64,8 @@ def update_text(pr, u, first_name="") -> str:
 
 
 def update_html(text) -> str:
-    return "".join(f"<p>{line}</p>" for line in text.split("\n"))
+    import html
+    return "".join(f"<p>{html.escape(line)}</p>" for line in text.split("\n") if line.strip())
 
 
 class PidIn(P):
@@ -108,6 +109,11 @@ async def updates_send(ctx, p: SendIn):
     pr = await perm.project(ctx, u["project_id"], act=True)
     if u["status"] == "sent":
         return clean(u)
+    # A send that failed can go again: each attempt gets its own key, so a retry is never swallowed as a duplicate.
+    attempt = int(u.get("attempts") or 0)
+    idem = f"upd:{u['_id']}" + (f":{attempt}" if attempt else "")
+    if attempt and ctx.idem_key:
+        idem = f"{ctx.idem_key}:{attempt}"
     import re as _re
     edited = _re.sub(r"<br\s*/?>|</p>", "\n", p.body or "") if p.body else None
     text = (p.text or (_re.sub(r"<[^>]+>", "", edited).strip() if edited else None) or u["text"]).strip()
@@ -119,15 +125,15 @@ async def updates_send(ctx, p: SendIn):
         ch = "whatsapp"
     subject = f"Weekly update: {pr['name']}"
     if ch == "email":
-        m = await send_message(ctx, pr["_id"], c, "email", subject, update_html(text), idem_key=ctx.idem_key or f"upd:{u['_id']}",
-                               kind="update")
+        m = await send_message(ctx, pr["_id"], c, "email", subject, update_html(text), idem_key=idem if attempt else (ctx.idem_key or idem), kind="update")
     else:
         m = await send_message(ctx, pr["_id"], c, "whatsapp", wa_template="general_update",
                                wa_params=[c.get("first_name") or c["name"], text.split("\n", 1)[-1][:900]],
-                               idem_key=ctx.idem_key or f"upd:{u['_id']}", kind="update")
+                               idem_key=idem if attempt else (ctx.idem_key or idem), kind="update")
     ok = (m or {}).get("status") != "failed"
     await ctx.data.updates.update({"_id": u["_id"]}, {"status": "sent" if ok else "failed", "text": text, "channel": ch,
-                                                      "sent_at": now() if ok else None, "client_visible": ok, "message_id": (m or {}).get("_id")})
+                                                      "sent_at": now() if ok else None, "client_visible": ok, "message_id": (m or {}).get("_id"),
+                                                      "attempts": attempt + (0 if ok else 1)})
     if ok:
         await log(ctx, pr["_id"], "update", f"Weekly update sent by {'email' if ch == 'email' else 'WhatsApp'}", ref=u["_id"], client_visible=True)
         await emit(ctx, "update.sent", {"update_id": u["_id"]}, pr["_id"])

@@ -10,6 +10,7 @@
   nobody is written to twice within the gap (limit, default 90 days).
 - Tracked: sent, opened (they opened the book link), replied. A reply becomes a lead.
 """
+import html
 import re
 from datetime import timedelta
 from typing import Optional
@@ -42,7 +43,7 @@ class BookIn(P):
     upload_id: Optional[str] = None
 
 
-@action("book.get", "read", desc="The consultant's book: title, link, a line about it, and how outreach is going.")
+@action("book.get", "read", roles=STAFF, desc="The consultant's book: title, link, a line about it, and how outreach is going.")
 async def book_get(ctx, p):
     ws = await ctx.ws()
     b = book_of(ws)
@@ -151,7 +152,7 @@ class TargetList(P):
     limit: int = 200
 
 
-@action("targets.list", "read", TargetList, desc="The book target list, with the last note each person got.")
+@action("targets.list", "read", TargetList, roles=STAFF, desc="The book target list, with the last note each person got.")
 async def targets_list(ctx, p: TargetList):
     f = {"is_target": True}
     if p.q:
@@ -199,11 +200,14 @@ async def targets_update(ctx, p: TargetSet):
 # ---------------- the monthly batch ----------------
 
 def note_for(ws, book, c, custom=None):
-    first = (c.get("name") or "").split(" ")[0] or "there"
-    who = ws.get("profile", {}).get("consultant_name") or ws["name"]
-    niche = (ws.get("setup") or {}).get("ideal_client") or "businesses like yours"
-    subject = (custom or {}).get("subject") or f"A book for you, {first}"
-    why = c.get("target_why")
+    e = html.escape
+    first_raw = (c.get("name") or "").split(" ")[0] or "there"
+    first = e(first_raw)
+    who = e(ws.get("profile", {}).get("consultant_name") or ws["name"])
+    niche = e((ws.get("setup") or {}).get("ideal_client") or "businesses like yours")
+    subject = (custom or {}).get("subject") or f"A book for you, {first_raw}"
+    why = e(c.get("target_why") or "")
+    book = dict(book, title=e(book.get("title") or ""), blurb=e(book.get("blurb") or ""))
     body = (custom or {}).get("body") or (
         f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:] if niche else 'business owners'}"
         + (f", and {why[0].lower() + why[1:].rstrip('.')}" if why else "") + ".</p>"
@@ -256,11 +260,16 @@ async def outreach_prepare(ctx, p: BatchIn):
     for c in await eligible_targets(ctx, room):
         subject, body = note_for(ws, book, c, custom.get(c["_id"]))
         try:
-            made.append(await ctx.data.outreach.insert({"contact_id": c["_id"], "name": c["name"], "email": c["email"], "company": c.get("company"),
-                                                        "month": mk, "key": f"{ctx.ws_id}:{c['_id']}:{mk}", "status": "draft",
-                                                        "subject": subject, "body": body, "token": token(18), "drafted_by": ctx.actor}))
+            doc = await ctx.data.outreach.insert({"contact_id": c["_id"], "name": c["name"], "email": c["email"], "company": c.get("company"),
+                                                  "month": mk, "key": f"{ctx.ws_id}:{c['_id']}:{mk}", "status": "draft",
+                                                  "subject": subject, "body": body, "token": token(18), "drafted_by": ctx.actor})
         except DuplicateKeyError:
             continue
+        # Two batches prepared at the same moment must not go past the monthly cap together.
+        if await ctx.data.outreach.count({"month": mk, "status": {"$nin": ["skipped"]}}) > cap:
+            await ctx.data.outreach.hard_delete({"_id": doc["_id"]})
+            break
+        made.append(doc)
     batch = await ctx.data.outreach.find({"month": mk, "status": "draft"}, sort=[("created_at", 1)])
     return {"month": mk, "made": len(made), "batch": len(batch), "cap": cap, "used": used + len(made),
             "summary": (f"Prepared {len(made)} book note{'s' if len(made) != 1 else ''} for {mk}." if made
@@ -268,7 +277,7 @@ async def outreach_prepare(ctx, p: BatchIn):
 
 
 @action("outreach.list", "read", type("OutList", (P,), {"__annotations__": {"month": Optional[str]}, "month": None}),
-        desc="Book notes for a month: draft, sent, opened, replied or skipped.")
+        roles=STAFF, desc="Book notes for a month: draft, sent, opened, replied or skipped.")
 async def outreach_list(ctx, p):
     mk = p.month or month_key()
     rows = await ctx.data.outreach.find({"month": mk}, sort=[("created_at", 1)], limit=1000)
@@ -287,7 +296,7 @@ async def outreach_update(ctx, p: NoteEdit):
     o = await ctx.data.outreach.get(p.id)
     if not o:
         raise not_found("That note")
-    if o["status"] not in ("draft", "approved"):
+    if o["status"] not in ("draft", "approved", "failed"):
         raise AppError("locked", "This note has already gone out.", 409)
     ch = {}
     if p.subject is not None:
@@ -312,7 +321,7 @@ def _with_links(ws, o, book):
     if "{{book.link}}" in body:
         body = body.replace("{{book.link}}", open_link)
     else:
-        body += f'<p><a href="{open_link}">Read {book.get("title") or "the book"}</a></p>'
+        body += f'<p><a href="{open_link}">Read {html.escape(book.get("title") or "the book")}</a></p>'
     body += f'<p style="font-size:12px;color:#888">Don\'t want notes like this? <a href="{opt}">Tell me and I won\'t write again</a>.</p>'
     return body
 
@@ -330,15 +339,17 @@ async def outreach_send(ctx, p: SendBatch):
     mk = p.month or month_key()
     cap = await limits.get(ctx, "book_outreach_per_month") or 0
     sent = failed = 0
-    for o in await ctx.data.outreach.find({"month": mk, "status": {"$in": ["draft", "approved"]}}, sort=[("created_at", 1)]):
+    # Notes that failed last time go again; a note stuck "sending" (the worker stopped mid-send) is retried after 10 minutes.
+    stale = now() - timedelta(minutes=10)
+    ready = {"month": mk, "$or": [{"status": {"$in": ["draft", "approved", "failed"]}}, {"status": "sending", "sending_at": {"$lt": stale}}]}
+    for o in await ctx.data.outreach.find(ready, sort=[("created_at", 1)]):
         if await ctx.data.outreach.count({"month": mk, "status": {"$in": ["sent", "opened", "replied"]}}) >= cap:
             break
         c = await ctx.data.contacts.get(o["contact_id"])
         if not c or c.get("opt_out") or not c.get("is_target"):
             await ctx.data.outreach.update({"_id": o["_id"]}, {"status": "skipped", "skip_reason": "Opted out" if (c or {}).get("opt_out") else "Not a target"})
             continue
-        claim = await ctx.data.outreach.find_one_and_update({"_id": o["_id"], "status": {"$in": ["draft", "approved"]}},
-                                                            {"$set": {"status": "sending"}})
+        claim = await ctx.data.outreach.find_one_and_update(dict(ready, _id=o["_id"]), {"$set": {"status": "sending", "sending_at": now()}})
         if not claim:
             continue
         try:
@@ -348,11 +359,15 @@ async def outreach_send(ctx, p: SendBatch):
             ok = r.get("status") == "sent"
         except AppError as e:
             ok, r = False, {"error": e.message}
+        except Exception:      # a network error on one note must not stop the batch or leave the note stuck
+            ok, r = False, {"error": "The inbox didn't accept the note. It will go again when you retry."}
         await ctx.data.outreach.update({"_id": o["_id"]}, {"status": "sent" if ok else "failed", "sent_at": now() if ok else None,
                                                            "error": None if ok else r.get("error") or "Not sent"})
         sent += ok
         failed += (not ok)
     await audit(ctx, "outreach.batch_sent", mk, {"sent": sent, "failed": failed})
+    if failed and not sent:
+        raise AppError("vendor_failed", f"None of the {failed} book note{'s' if failed != 1 else ''} went. Check your inbox connection, then try again.", 502)
     return {"sent": sent, "failed": failed, "summary": f"Sent {sent} book note{'s' if sent != 1 else ''}" + (f"; {failed} didn't go" if failed else "") + "."}
 
 

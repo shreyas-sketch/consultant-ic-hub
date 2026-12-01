@@ -1220,6 +1220,18 @@ Every project has a journey, shown as a panel on the project and as a board on t
 - 10 questions. New: your three levels with fees, and your yearly number. Payment terms and UPI are one question.
 - Builds the levels, services, starter proposals and the revenue goal.
 
+### Who sees what
+
+- Owners, Admins and Managers see the whole office: engines, the morning brief, practice-wide approvals and alerts.
+- Members see the engines and the book and speaking lists, but only their own clients on the dashboard, in approvals and in alerts.
+- Collaborators (outside people) see only the projects shared with them. No engines, no employees, no book, content, proof or speaking screens.
+
+### When something fails
+
+- Book notes, pitches and weekly updates that didn't send can be sent again. Nothing is ever sent twice.
+- A LinkedIn post that can't go becomes "ready to copy and post".
+- Weekly and monthly work (content, book batch, weekly updates) catches up over the next days if the worker was down, once per period.
+
 ### Rules kept everywhere
 
 - Money always waits for a person, whatever the mode.

@@ -26,7 +26,7 @@ export default function Content() {
         {(d) => (
           <div className="space-y-4">
             <Card className="flex flex-wrap items-center gap-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-full md:basis-0">
                 <Kicker>LinkedIn</Kicker>
                 <p className="mt-1 text-[14px] text-ivory-70">{d.linkedin.direct ? "Connected: approved pieces are posted for you." :
                   d.linkedin.connected ? "Connected, but direct posting is off right now: approved pieces are ready for you to copy and post." :
@@ -40,10 +40,12 @@ export default function Content() {
               <div className="space-y-2">
                 {d.items.map((c) => (
                   <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                    <span className="w-20 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : c.week.replace("-W", " · wk ")}</span>
+                    <span className="w-20 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : `Week ${Number(c.week.slice(6))}`}</span>
                       <span className="block text-[13px] text-ivory-70">{date(c.planned_for)}</span></span>
-                    <span className="min-w-0 flex-1"><b className="block">{c.title}</b><span className="line-clamp-2 block text-[14px] text-ivory-70">{c.body}</span></span>
-                    <Chip tone={(LABEL[c.status] || ["", "muted"])[1]}>{(LABEL[c.status] || [c.status])[0]}</Chip>
+                    <span className="min-w-0 flex-1">
+                      <span className="mb-1 block md:hidden"><Chip tone={(LABEL[c.status] || ["", "muted"])[1]}>{(LABEL[c.status] || [c.status])[0]}</Chip></span>
+                      <b className="block">{c.title}</b><span className="line-clamp-2 text-[14px] text-ivory-70">{c.body}</span></span>
+                    <span className="hidden shrink-0 md:block"><Chip tone={(LABEL[c.status] || ["", "muted"])[1]}>{(LABEL[c.status] || [c.status])[0]}</Chip></span>
                   </button>
                 ))}
               </div>

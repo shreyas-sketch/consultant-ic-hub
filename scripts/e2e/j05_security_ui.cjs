@@ -2,7 +2,9 @@ const { execSync } = require("child_process");
 // Talks to the QA server's MongoDB (the server must run with QA_DB=mongo).
 const CONTAINER = process.env.E2E_MONGO_CONTAINER || "qa-mongo";
 const DB = process.env.E2E_DB || "pos_e2e";
-const mongo = (js) => execSync(`docker exec ${CONTAINER} mongosh ${DB} --quiet --eval '${js.replace(/'/g, "'\\''")}'`).toString().trim();
+// E2E_MONGO_URL (e.g. mongodb://localhost:27017) uses a local mongosh instead of the Docker container.
+const SHELL = process.env.E2E_MONGO_URL ? `mongosh "${process.env.E2E_MONGO_URL.replace(/\/?(\?|$)/, `/${DB}$1`)}"` : `docker exec ${CONTAINER} mongosh ${DB}`;
+const mongo = (js) => execSync(`${SHELL} --quiet --eval '${js.replace(/'/g, "'\\''")}'`).toString().trim();
 
 const EVIL = `<p>Hello <b>bold</b> <a href="https://example.com">link</a></p>`
   + `<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>`

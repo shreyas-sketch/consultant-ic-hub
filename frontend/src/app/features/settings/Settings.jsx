@@ -20,7 +20,7 @@ export default function Settings() {
       <PageHeader kicker="Settings" title="Your practice," accent="your way" />
       <div className="md:grid md:grid-cols-[220px_1fr] md:gap-6">
         <nav className="scroll-x mb-4 flex gap-1 md:flex-col">
-          {SECTIONS.map(([k, l]) => <button key={k} onClick={() => nav(`/settings/${k}`)} className={cx("h-11 whitespace-nowrap rounded-input px-3 text-left text-[14px] font-bold", section === k ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel")}>{l}</button>)}
+          {SECTIONS.map(([k, l]) => <button key={k} onClick={() => nav(`/settings/${k}`)} className={cx("h-11 shrink-0 whitespace-nowrap rounded-input px-3 text-left text-[14px] font-bold", section === k ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel")}>{l}</button>)}
         </nav>
         <Loadable q={ws}>
           {(w) => (

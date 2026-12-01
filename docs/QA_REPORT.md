@@ -1,5 +1,67 @@
 # QA report
 
+## Consultant's Office — full QA pass, 1 Dec 2026
+
+Scope: everything on `feature/consultants-office` (PR #9), after the first build. Every bug below is fixed, and most have a test in `backend/tests/test_office_qa.py` that fails on the old code (12 of its 19 tests do).
+
+How it was tested:
+
+- Backend suite: 216 tests, all pass on the in-memory database (about 45 s) and on a real MongoDB 8.3 replica set (about 3.5 min).
+- Races: the same request fired 8 times at once, on real MongoDB.
+- Authorization fuzzer: now also covers the office's records (book notes, plans, measures, updates, findings, case studies, testimonials, speaking list, content, delivery drafts). 0 leaks after fixes.
+- A probe of every new screen as a member and as a collaborator, looking for clients they can't see.
+- Browser journeys: 30 of 30 pass, 10 of them new for the office (`scripts/e2e/j07_office.cjs`).
+- Screen crawl: 165 screenshots at 390 px and 1280 px, clean. New screens checked by eye at both widths.
+- A scan of the demo practice for words a viewer must not see ("agent", "test", "failed", "None"): clean.
+
+Access and safety:
+
+1. "First reply without approval" could be steered: a plan built from the enquiry could send to another client, or schedule a send, with no approval. Now it covers only that enquiry's own contact, sent straight away.
+2. A member could show or hide a testimonial from a client they don't work on (found by the fuzzer).
+3. Members saw the whole practice's morning brief on the dashboard, naming clients they don't work on. Now only Owners, Admins and Managers get the brief; others get their own top three.
+4. Members' dashboard counts included approvals and payment claims from other clients.
+5. Collaborators (outside people) could read the book target list, book notes, the speaking list, content drafts, leads found in the inbox and practice-wide alerts, and saw rupee amounts in the forecast summary. Now refused, and their menu has no engines.
+6. Members and collaborators saw practice-wide approvals that only Owners, Admins and Managers can decide.
+
+Double sends and stuck work:
+
+7. Two pitch sends at the same moment both went out. Now one.
+8. Two measure updates at the same moment recorded the result twice.
+9. Two book batches prepared at the same moment could go past the monthly cap.
+10. Book notes that failed were never sent again, and a network error stopped the batch and left notes stuck "sending".
+11. A weekly update that failed could never go again: the retry was treated as a duplicate.
+12. A pitch or a LinkedIn post that hit a network error stayed stuck "sending" or "posting".
+13. If the worker restarted at the scheduled minute, that week's content or that month's book batch was skipped. They now catch up over the next days, once per week or month.
+
+What clients and the public see:
+
+14. Names and form answers went into emails and proposals as raw HTML. Now escaped.
+15. Weekly updates on WhatsApp had line breaks, which WhatsApp templates refuse. Every WhatsApp send now cleans them.
+16. Anonymising changed parts of words ("Ram" inside "programme") and missed measure names, other contacts on the project, and the result lines on the public proof page.
+17. Re-drafting a case study wiped the client's permission to be named.
+18. A Level 3 client's next-level proposal offered Level 3 again as "the next step". It now reads as carrying on together.
+19. The weekly update told Farhan it was an update "on Farhan Ali — Retainer". Now "on our work together".
+
+Screens:
+
+20. The dashboard crashed for members and collaborators.
+21. Tapping "Go to your dashboard" right after setup could bounce back to an empty setup form.
+22. Settings tabs and the employee mode buttons overlapped on phones.
+23. Content, promises and next-level rows squeezed text into one-word columns on phones.
+24. The inbox said "Lead agent", and automation activity said "Collections agent: Drafted 0 payment reminders".
+25. Approvals showed raw data for client-task reminders, and dates like 2026-12-04.
+26. The journey panel said the employee's name twice.
+27. The Book screen had no way to send notes that failed.
+
+Speed:
+
+28. The dashboard took about 0.9 s for a practice with 100 clients (several queries per client). Now about 0.25 s. (Measured on a local MongoDB; on Atlas expect more, untested.)
+
+Not covered:
+
+- Live keys: LinkedIn, Gmail/Outlook book notes, WhatsApp owner alerts.
+- Speed on Atlas from Railway.
+
 ## Consultant's Office — 1 Dec 2026
 
 Scope: everything on `feature/consultants-office`. Run on the in-memory database only. Not yet run on real MongoDB or with live keys.

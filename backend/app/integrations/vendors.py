@@ -51,10 +51,17 @@ def otp_buttons(code: str) -> list:
     return [{"type": "button", "sub_type": "url", "index": 0, "parameters": [{"type": "text", "text": str(code)}]}]
 
 
+def wa_param(v) -> str:
+    """WhatsApp refuses template values with line breaks, tabs or more than four spaces in a row."""
+    import re as _re
+    return _re.sub(r" {4,}", "   ", _re.sub(r"\s*[\r\n\t]+\s*", " ", str(v if v is not None else ""))).strip()
+
+
 async def whatsapp_send(ws_id, to, template=None, params=None, text=None, buttons=None):
     m = mode("whatsapp")
     if m == "off":
         _off("WhatsApp")
+    params = [wa_param(x) for x in (params or [])]
     if m == "fake":
         d = await _log("whatsapp", ws_id, to=to, template=template, params=params or [], text=text, buttons=buttons or [])
         return {"status": "sent", "provider_id": d["_id"]}
@@ -67,7 +74,7 @@ async def whatsapp_send(ws_id, to, template=None, params=None, text=None, button
                                    "text": {"body": text}})
         else:
             body = {"apiKey": settings.AISENSY_API_KEY, "campaignName": settings.aisensy_campaign(template),
-                    "destination": aisensy_number(to), "userName": "client", "templateParams": [str(x) for x in (params or [])]}
+                    "destination": aisensy_number(to), "userName": "client", "templateParams": params}
             if buttons:
                 body["buttons"] = buttons
             r = await c.post("https://backend.aisensy.com/campaign/t1/api/v2", json=body)

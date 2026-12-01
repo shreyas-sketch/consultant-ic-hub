@@ -58,7 +58,7 @@ class ListIn(P):
     status: Optional[str] = None
 
 
-@action("opportunities.list", "read", ListIn, desc="Your speaking and writing list with each pitch's status.")
+@action("opportunities.list", "read", ListIn, roles=STAFF, desc="Your speaking and writing list with each pitch's status.")
 async def opportunities_list(ctx, p: ListIn):
     f = {"status": p.status} if p.status else {}
     rows = await ctx.data.opportunities.find(f, sort=[("created_at", -1)], limit=300)
@@ -67,12 +67,15 @@ async def opportunities_list(ctx, p: ListIn):
 
 
 def pitch_for(ws, o):
-    who = ws.get("profile", {}).get("consultant_name") or ws["name"]
+    import html
+    e = html.escape
+    who = e(ws.get("profile", {}).get("consultant_name") or ws["name"])
     s = ws.get("setup") or {}
-    niche = (s.get("ideal_client") or "business owners").rstrip(".")
-    problem = (s.get("problem") or "").rstrip(".")
-    book = (ws.get("book") or {}).get("title")
-    first = (o.get("contact_name") or "").split(" ")[0] or "there"
+    niche = e((s.get("ideal_client") or "business owners").rstrip("."))
+    problem = e((s.get("problem") or "").rstrip("."))
+    book = e((ws.get("book") or {}).get("title") or "")
+    first = e((o.get("contact_name") or "").split(" ")[0] or "there")
+    o = dict(o, name=e(o.get("name") or ""))
     what = {"event": "speak at", "podcast": "be a guest on", "publication": "write for"}[o["kind"]]
     topic = f"why {problem[0].lower() + problem[1:]} — and what to do about it" if problem else "what I see working for my clients"
     body = (f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:]}"
@@ -81,7 +84,7 @@ def pitch_for(ws, o):
             + ("audience" if o["kind"] != "publication" else "readers") + " can use the same week.</p>"
             "<p>Happy to share an outline or a short bio. Would this be a fit?</p>"
             f"<p>Warmly,<br>{who}</p>")
-    return {"subject": f"{'Speaker' if o['kind'] == 'event' else 'Guest' if o['kind'] == 'podcast' else 'Article'} idea for {o['name']}",
+    return {"subject": f"{'Speaker' if o['kind'] == 'event' else 'Guest' if o['kind'] == 'podcast' else 'Article'} idea for {html.unescape(o['name'])}",
             "body": body}
 
 
@@ -134,8 +137,12 @@ async def opportunities_send(ctx, p: IdIn):
     conn = await connected_inbox(ctx)
     if not conn:
         raise AppError("no_inbox", "Connect your Gmail or Outlook first. Pitches go from your own inbox.", 400)
-    claim = await ctx.data.opportunities.find_one_and_update({"_id": o["_id"], "status": {"$nin": ["pitched", "accepted", "done"]}},
-                                                             {"$set": {"status": "sending"}})
+    # A pitch stuck "sending" (the worker stopped mid-send) can go again after 10 minutes.
+    from datetime import timedelta
+    claim = await ctx.data.opportunities.find_one_and_update(
+        {"_id": o["_id"], "$or": [{"status": {"$nin": ["pitched", "accepted", "done", "sending"]}},
+                                  {"status": "sending", "sending_at": {"$lt": now() - timedelta(minutes=10)}}]},
+        {"$set": {"status": "sending", "sending_at": now()}})
     if not claim:
         return clean(await ctx.data.opportunities.get(o["_id"]))
     ws = await ctx.ws()
@@ -143,7 +150,7 @@ async def opportunities_send(ctx, p: IdIn):
         r = await vendors.email_send(ctx.ws_id, o["contact_email"], o["pitch"]["subject"], o["pitch"]["body"],
                                      reply_to=None, from_name=ws.get("profile", {}).get("consultant_name") or ws["name"], connection=conn)
         ok = r.get("status") == "sent"
-    except AppError:
+    except Exception:          # AppError from the provider, or a network error: the pitch goes back to drafted
         ok = False
     await ctx.data.opportunities.update({"_id": o["_id"]}, {"status": "pitched" if ok else "pitch_drafted", "pitched_at": now() if ok else None},
                                         raw={"$push": {"history": {"at": now(), "what": "Pitch sent" if ok else "Pitch didn't send"}}})

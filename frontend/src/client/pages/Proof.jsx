@@ -13,7 +13,7 @@ export default function ProofPage() {
   const d = s.data;
   const formLink = d.form_slug ? (params.slug ? `/c/${slug}/form/${d.form_slug}` : `/form/${d.form_slug}`) : null;
   return (
-    <div className="min-h-screen"><Header brand={d.brand} right={formLink && <a href={formLink} className="c-btn inline-flex items-center">Talk to us</a>} />
+    <div className="min-h-screen"><Header brand={d.brand} right={formLink && <a href={formLink} className="c-btn inline-flex shrink-0 items-center whitespace-nowrap">Talk to us</a>} />
       <main className="mx-auto max-w-2xl space-y-5 px-5 py-6">
         <div>
           <div className="c-kicker">Proof</div>

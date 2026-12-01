@@ -9,6 +9,7 @@
   and drafts the next-level proposal with a short note on how to raise it.
 """
 import copy
+import html
 import re
 from datetime import timedelta
 from typing import Optional
@@ -210,7 +211,7 @@ async def proposals_three_levels(ctx, p: ThreeIn):
                 b["items"] = _level_items(levels) + addons
                 b["select"] = "single"
             if b["type"] == "text" and "<h1>" in b.get("html", "") and p.intro:
-                b["html"] = b["html"] + f"<p><b>What I heard:</b> {p.intro[:1200]}</p>"
+                b["html"] = b["html"] + f"<p><b>What I heard:</b> {html.escape(p.intro[:1200])}</p>"
     start = (now() + timedelta(days=7)).astimezone(IST).date()
     weeks = p.weeks or 12
     _set_dates(pages, start, start + timedelta(weeks=weeks))
@@ -236,19 +237,24 @@ async def proposals_next_level(ctx, p: NextIn):
         raise AppError("no_levels", "Set your three levels first (Settings › Levels).", 400)
     cur = int(pr.get("level") or await contact_level(ctx, pr.get("contact_ids")) or 1)
     nxt = min(3, cur + 1)
+    again = cur >= 3          # already at the top level: the proposal is to carry on at Level 3
     t = await proposal_template(ctx)
     if not t:
         raise AppError("no_template", "No proposal template found.", 400)
     res = await ctx.data.results.find_one({"project_id": pr["_id"]})
     fnd = await ctx.data.findings.find_one({"project_id": pr["_id"]}, sort=[("created_at", -1)])
     kept = [i for i in (fnd or {}).get("items", []) if i.get("status") != "dismissed"]
+    e = html.escape
     intro = ""
     if res and res.get("lines"):
-        intro += "<p><b>What we achieved:</b> " + " ".join(res["lines"][:3]) + "</p>"
+        intro += "<p><b>What we achieved:</b> " + e(" ".join(res["lines"][:3])) + "</p>"
     if kept:
-        intro += "<p><b>What I see next:</b> " + "; ".join(f"{i['problem']}" for i in kept[:3]) + ".</p>"
+        intro += "<p><b>What I see next:</b> " + e("; ".join(f"{i['problem']}".rstrip(".") for i in kept[:3])) + ".</p>"
     lv = next(x for x in levels if x["n"] == nxt)
-    intro += f"<p>The next step I'd suggest is <b>Level {nxt} · {lv['name']}</b>" + (f": {lv['gets']}" if lv.get("gets") else "") + ".</p>"
+    if again:
+        intro += f"<p>I'd suggest we carry on together at <b>Level {nxt} · {e(lv['name'])}</b>" + (f": {e(lv['gets'])}" if lv.get("gets") else "") + ".</p>"
+    else:
+        intro += f"<p>The next step I'd suggest is <b>Level {nxt} · {e(lv['name'])}</b>" + (f": {e(lv['gets'])}" if lv.get("gets") else "") + ".</p>"
     pages = copy.deepcopy(t["body"]["pages"])
     for pg in pages:
         for b in pg.get("blocks", []):
@@ -256,12 +262,14 @@ async def proposals_next_level(ctx, p: NextIn):
                 b["items"] = _level_items(levels, only=nxt)
                 b["select"] = "single"
             if b["type"] == "text" and "<h1>" in b.get("html", ""):
-                b["html"] = "<h1>The next level</h1><p>Hi {{client.first_name}}, thank you for the work so far.</p>" + intro
+                b["html"] = ("<h1>Carrying on together</h1>" if again else "<h1>The next level</h1>") + \
+                    "<p>Hi {{client.first_name}}, thank you for the work so far.</p>" + intro
     start = (now() + timedelta(days=14)).astimezone(IST).date()
     _set_dates(pages, start, start + timedelta(weeks=12))
-    f = await create_file(ctx, pr, pages, f"Next level: {lv['name']}", template_id=t["_id"])
+    f = await create_file(ctx, pr, pages, f"{'Continue' if again else 'Next level'}: {lv['name']}", template_id=t["_id"])
     await ctx.data.client_files.update({"_id": f["_id"]}, {"next_level": nxt})
-    await log(ctx, pr["_id"], "growth", f"Next-level proposal drafted: Level {nxt} · {lv['name']}", ref=f["_id"])
+    await log(ctx, pr["_id"], "growth", (f"Proposal to carry on at Level {nxt} · {lv['name']} drafted" if again
+                                         else f"Next-level proposal drafted: Level {nxt} · {lv['name']}"), ref=f["_id"])
     return await file_out(ctx, await ctx.data.client_files.get(f["_id"]))
 
 
@@ -332,7 +340,7 @@ async def growth_stats(ctx, days=365):
     return {k: sum(1 for e in ev if e["kind"] == k) for k in ("entered", "moved_up", "stayed")}
 
 
-@action("growth.stats", "read", desc="How many clients entered, moved up and stayed in the last 12 months.")
+@action("growth.stats", "read", roles=STAFF, desc="How many clients entered, moved up and stayed in the last 12 months.")
 async def growth_stats_action(ctx, p):
     return await growth_stats(ctx)
 

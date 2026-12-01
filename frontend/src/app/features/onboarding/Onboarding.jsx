@@ -29,7 +29,8 @@ export default function Onboarding() {
     setAnswers(a); setText("");
     if (i + 1 < qs.length) { setI(i + 1); return; }
     setBusy(true);
-    try { setDone(await act("onboarding.finish", { answers: a })); qc.invalidateQueries(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+    // Wait for "who am I" to know the practice is set up, or the dashboard would send them straight back here.
+    try { const r = await act("onboarding.finish", { answers: a }); await qc.invalidateQueries(); setDone(r); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
   }
   async function test() {
     setBusy(true);
@@ -67,7 +68,7 @@ export default function Onboarding() {
                 <div className="flex items-center gap-2 font-bold text-teal"><Sparkles size={18} /> Your account is ready</div>
                 <p className="text-[14px] text-ivory-70">I made: {done.templates.join(", ")}. {done.services} service package{done.services === 1 ? "" : "s"}. {done.upi_set ? "Your UPI ID is on every invoice." : "Add your UPI ID in Settings so clients can pay you."}</p>
                 <p className="text-[14px]">Last step: send yourself a test proposal, so you see exactly what a client sees before a real one does.</p>
-                <div className="flex flex-wrap gap-2"><Button variant="ai" busy={busy} onClick={test}>Send me a test proposal</Button><Button variant="primary" onClick={() => nav("/")}>Go to your dashboard</Button></div>
+                <div className="flex flex-wrap gap-2"><Button variant="ai" busy={busy} onClick={test}>Send me a test proposal</Button><Button variant="primary" onClick={async () => { await qc.refetchQueries({ queryKey: ["me"] }); nav("/"); }}>Go to your dashboard</Button></div>
               </Card>
             )}
             <div ref={end} />

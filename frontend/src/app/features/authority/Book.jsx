@@ -7,7 +7,7 @@ import { date } from "@/shared/lib/format";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, cx, toast } from "@/app/ui";
 import { sanitize } from "@/shared/lib/safeHtml";
 
-const STATUS_TONE = { draft: "teal", sent: "gold", opened: "gold", replied: "gold", skipped: "muted", failed: "alert" };
+const STATUS_TONE = { draft: "teal", sent: "gold", opened: "gold", replied: "gold", skipped: "muted", failed: "muted" };
 
 export default function Book() {
   const q = useAct("book.get");
@@ -78,6 +78,12 @@ function Batch({ month, onChange }) {
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const waiting = (ap.data || []).find((a) => a.action === "outreach.send_batch");
+  const failed = (q.data || []).filter((n) => n.status === "failed").length;
+  async function resend() {
+    setBusy(true);
+    try { const r = await act("outreach.send_batch", { month }); toast(r.summary); refresh("outreach", "book"); onChange(); }
+    catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
   async function prepare() {
     setBusy(true);
     try { const r = await act("agents.run", { agent: "book_pr", instruction: "Prepare this month's book batch." }); toast(r.summary, "ai"); refresh("outreach", "approvals", "book"); onChange(); }
@@ -88,6 +94,7 @@ function Batch({ month, onChange }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ai" size="sm" busy={busy} onClick={prepare}>Prepare this month's batch</Button>
         {waiting && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Review and approve the batch</Button>}
+        {failed > 0 && !waiting && <Button size="sm" variant="primary" busy={busy} onClick={resend}>Send the {failed} that didn't go</Button>}
       </div>
       <Loadable q={q} empty={<Empty title="No notes this month yet" line="Your Book and PR Manager prepares the batch on the 1st of each month, or now if you ask." />}>
         {(rows) => (
@@ -95,7 +102,7 @@ function Batch({ month, onChange }) {
             {rows.map((n) => (
               <button key={n.id} onClick={() => setOpen(n)} className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3 text-left first:border-0 hover:bg-panel-raised">
                 <span className="min-w-0 flex-1"><b className="block truncate">{n.name}</b><span className="block truncate text-[13px] text-ivory-70">{n.company || n.email}</span></span>
-                <Chip tone={STATUS_TONE[n.status] || "muted"}>{n.status === "draft" ? "Waiting for your OK" : n.status}</Chip>
+                <Chip tone={STATUS_TONE[n.status] || "muted"}>{n.status === "draft" ? "Waiting for your OK" : n.status === "failed" ? "Didn't send" : n.status}</Chip>
               </button>
             ))}
           </Card>
@@ -111,7 +118,7 @@ function NoteSheet({ n, onClose }) {
   const [body, setBody] = useState("");
   const [editing, setEditing] = useState(false);
   if (!n) return null;
-  const draft = n.status === "draft";
+  const draft = n.status === "draft" || n.status === "failed";
   async function save(extra = {}) {
     try { await act("outreach.update_note", { id: n.id, ...(editing ? { subject, body } : {}), ...extra }); toast(extra.skip ? "Skipped" : "Saved"); onClose(); }
     catch (e) { toast(e.message, "error"); }
@@ -127,7 +134,7 @@ function NoteSheet({ n, onClose }) {
       ) : (
         <div><b>{n.subject}</b><div className="prose-dark mt-2 text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(n.body) }} /></div>
       )}
-      <p className="mt-2 text-[13px] text-ivory-35">{n.email}{n.sent_at ? ` · sent ${date(n.sent_at)}` : ""}{n.skip_reason ? ` · ${n.skip_reason}` : ""}</p>
+      <p className="mt-2 text-[13px] text-ivory-35">{n.email}{n.sent_at ? ` · sent ${date(n.sent_at)}` : ""}{n.skip_reason ? ` · ${n.skip_reason}` : ""}{n.status === "failed" && n.error ? ` · ${n.error}` : ""}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {draft && !editing && <Button size="sm" onClick={() => { setSubject(n.subject); setBody(n.body); setEditing(true); }}>Edit</Button>}
         {draft && editing && <Button size="sm" variant="primary" onClick={() => save()}>Save</Button>}

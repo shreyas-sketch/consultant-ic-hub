@@ -47,7 +47,7 @@ def minutes_label(m):
     return f"{h} h {r} min" if r and h < 10 else f"{h} h"
 
 
-@action("first_reply.stats", "read", desc="How fast new enquiries get their first reply (typical time, last 90 days), and how many are waiting.")
+@action("first_reply.stats", "read", roles=STAFF, desc="How fast new enquiries get their first reply (typical time, last 90 days), and how many are waiting.")
 async def first_reply_stats_action(ctx, p):
     s = await first_reply_stats(ctx)
     s["typical_label"] = minutes_label(s["typical_minutes"])
@@ -151,8 +151,9 @@ async def leads_revive(ctx, p: ReviveIn):
 
 async def revive_message(ctx, pr, c):
     ws = await ctx.ws()
-    first = c.get("first_name") or (c.get("name") or "").split(" ")[0]
-    who = ws.get("profile", {}).get("consultant_name") or ws["name"]
+    import html
+    first = html.escape(c.get("first_name") or (c.get("name") or "").split(" ")[0])
+    who = html.escape(ws.get("profile", {}).get("consultant_name") or ws["name"])
     why = "budget was tight" if pr.get("archived_reason") == "No budget" else "the timing wasn't right"
     body = (f"<p>Hi {first},</p><p>When we last spoke, {why}. A new quarter has started, so I wanted to check in once: "
             "is the problem we discussed still on your list?</p><p>If it helps, I can share what's worked for similar businesses "
@@ -227,9 +228,14 @@ async def forecast_by_quarter(ctx, p: QIn):
         r["partial"] = r["month_count"] < 3
     rows = rows[: max(1, min(p.quarters, 5))]
     nxt = next((r for r in rows if not r.get("current")), rows[0] if rows else None)
-    return {"quarters": rows, "next": nxt,
-            "summary": (f"Next quarter ({nxt['label']}, {nxt['months']}): {inr(nxt['confirmed_paise'])} confirmed, "
-                        f"plus an estimated {inr(nxt['pipeline_paise'])} from the pipeline.") if nxt else "No forecast yet."}
+    if not nxt:
+        summary = "No forecast yet."
+    elif ctx.hide_money:
+        summary = f"Next quarter: {nxt['label']}, {nxt['months']}."
+    else:
+        summary = (f"Next quarter ({nxt['label']}, {nxt['months']}): {inr(nxt['confirmed_paise'])} confirmed, "
+                   f"plus an estimated {inr(nxt['pipeline_paise'])} from the pipeline.")
+    return perm.strip_money(ctx, {"quarters": rows, "next": nxt, "summary": summary})
 
 
 _ = (Optional, clean)

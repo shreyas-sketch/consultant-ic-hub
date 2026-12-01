@@ -155,7 +155,7 @@ export function Segmented({ value, onChange, options, ai }) {
         const l = typeof o === "string" ? o : o.label;
         const on = v === value;
         return (
-          <button key={v} onClick={() => onChange(v)} className={cx("h-9 whitespace-nowrap rounded-full px-4 text-[14px] font-bold transition",
+          <button key={v} onClick={() => onChange(v)} className={cx("h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-[14px] font-bold transition md:px-4",
             on ? (ai ? "bg-teal text-teal-ink" : "bg-gold text-ink") : "text-ivory-70 hover:text-ivory")}>{l}</button>
         );
       })}

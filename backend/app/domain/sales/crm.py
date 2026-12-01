@@ -671,7 +671,7 @@ async def leads_create(ctx, p: LeadIn):
     return {"contact": clean(c), "project": clean(pr), "matched_existing": c.get("name") if c.get("name_given") else None}
 
 
-@action("leads.suggested", "read", desc="Leads the inbox lead finder or screenshot reader found, waiting to be accepted.")
+@action("leads.suggested", "read", roles=STAFF, desc="Leads the inbox lead finder or screenshot reader found, waiting to be accepted.")
 async def leads_suggested(ctx, p):
     return clean(await ctx.data.suggested_leads.find({"status": "new"}, sort=[("created_at", -1)]))
 

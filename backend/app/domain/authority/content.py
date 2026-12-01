@@ -35,9 +35,10 @@ def week_monday(wk: str) -> Date:
 
 
 def anonymise(text, names):
+    """Take names out, whole words only ("Ram" must not change "programme")."""
     out = text or ""
-    for n in sorted({x for x in names if x and len(x) > 2}, key=len, reverse=True):
-        out = re.sub(re.escape(n), "the client", out, flags=re.I)
+    for n in sorted({x.strip() for x in names if x and len(x.strip()) > 2}, key=len, reverse=True):
+        out = re.sub(r"(?<!\w)" + re.escape(n) + r"(?:'s)?(?!\w)", "the client", out, flags=re.I)
     return out
 
 
@@ -104,7 +105,7 @@ class DraftIn(P):
     body: Optional[str] = None
 
 
-@action("content.context", "read", desc="What the Content Strategist writes from: positioning, the book and anonymised lessons from client work.")
+@action("content.context", "read", roles=STAFF, desc="What the Content Strategist writes from: positioning, the book and anonymised lessons from client work.")
 async def content_context(ctx, p):
     return await context(ctx)
 
@@ -136,7 +137,7 @@ class ListIn(P):
     weeks: int = 8
 
 
-@action("content.list", "read", ListIn, desc="The content calendar: one piece a week, with its status and what was posted.")
+@action("content.list", "read", ListIn, roles=STAFF, desc="The content calendar: one piece a week, with its status and what was posted.")
 async def content_list(ctx, p: ListIn):
     rows = await ctx.data.content_pieces.find({}, sort=[("week", -1)], limit=min(max(p.weeks, 1), 52))
     conn = await ctx.data.connections.find_one({"provider": "linkedin"})
@@ -202,8 +203,9 @@ async def content_publish(ctx, p: IdIn):
             r = await vendors.linkedin_post(ctx.ws_id, conn, f"{c['title']}\n\n{c['body']}")
             await ctx.data.content_pieces.update({"_id": c["_id"]}, {"status": "posted", "posted_at": now(), "posted_how": "linkedin",
                                                                      "post_url": r.get("url"), "post_id": r.get("post_id")})
-        except AppError as e:
-            await ctx.data.content_pieces.update({"_id": c["_id"]}, {"status": "ready_to_post", "error": e.message, "approved_at": now()})
+        except Exception as e:     # LinkedIn refused or couldn't be reached: copy and post instead, never "posting" forever
+            await ctx.data.content_pieces.update({"_id": c["_id"]}, {"status": "ready_to_post", "approved_at": now(),
+                                                                     "error": getattr(e, "message", None) or "LinkedIn couldn't be reached."})
     else:
         await ctx.data.content_pieces.update({"_id": c["_id"]}, {"status": "ready_to_post", "approved_at": now()})
     await audit(ctx, "content.published", c["_id"])

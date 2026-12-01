@@ -48,7 +48,7 @@ export default function Growth() {
                 <div className="space-y-2">
                   {d.due.map((c) => (
                     <Card key={c.id} className="flex flex-wrap items-start gap-3">
-                      <div className="min-w-0 flex-1"><b>{c.name}</b> <span className="text-[13px] text-ivory-70">· {c.level_label}</span>
+                      <div className="min-w-0 flex-1 basis-full md:basis-0"><b>{c.name}</b> <span className="text-[13px] text-ivory-70">· {c.level_label}</span>
                         <p className="mt-1 text-[14px]">{c.growth.reason_text} <span className="text-ivory-35">· {ago(c.growth.since)}</span></p>
                         {c.growth.note && <p className="mt-1 text-[14px] text-ivory-70">{c.growth.note}</p>}</div>
                       <div className="flex gap-2"><Button size="sm" variant="primary" onClick={() => nav("/approvals")}>See the proposal</Button>

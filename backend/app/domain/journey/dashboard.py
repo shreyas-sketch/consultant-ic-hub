@@ -14,7 +14,7 @@ from app.core import limits
 from app.core.engines import ENGINES, EMPLOYEES, OUTCOMES, UTILITIES, employee_name
 from app.core.util import IST, AppError, aware, clean, fy_of, inr, now
 from app.domain import perm
-from app.domain.registry import P, action
+from app.domain.registry import STAFF, P, action
 
 RUNNING, ATTENTION, NOT_SET_UP = "running", "needs_attention", "not_set_up"
 STATUS_LABEL = {RUNNING: "Running", ATTENTION: "Needs attention", NOT_SET_UP: "Not set up"}
@@ -150,10 +150,12 @@ async def success_outcomes(ctx):
     out = []
     t = now()
     starts = await ctx.data.projects.find({"archived": False, "journey.step": "start"}, projection={"journey": 1, "name": 1})
+    planned = {x["project_id"] for x in await ctx.data.plans.find({"project_id": {"$in": [pr["_id"] for pr in starts]}, "status": "approved"},
+                                                                  projection={"project_id": 1})}
     late = 0
     for pr in starts:
         since = aware((pr["journey"].get("steps") or {}).get("start", {}).get("started_at") or pr["journey"].get("since") or t)
-        if since < t - timedelta(days=7) and not await ctx.data.plans.find_one({"project_id": pr["_id"], "status": "approved"}):
+        if since < t - timedelta(days=7) and pr["_id"] not in planned:
             late += 1
     plans_waiting = await ctx.data.approvals.count({"status": "pending", "action": "plans.publish"})
     if not await employee_on(ctx, "engagement"):
@@ -176,11 +178,9 @@ async def success_outcomes(ctx):
     out.append(_o(13, ATTENTION if over else RUNNING, f"{over} of your promises overdue." if over
                   else f"{pl['you']} open, none overdue.", pl["you"]))
     ms = await ctx.data.measures.count({})
-    delivery = await ctx.data.projects.find({"archived": False, "journey.step": {"$in": ["delivery", "results"]}}, projection={"_id": 1})
-    without = 0
-    for pr in delivery:
-        if not await ctx.data.measures.find_one({"project_id": pr["_id"]}):
-            without += 1
+    delivery = [x["_id"] for x in await ctx.data.projects.find({"archived": False, "journey.step": {"$in": ["delivery", "results"]}}, projection={"_id": 1})]
+    measured = {x["project_id"] for x in await ctx.data.measures.find({"project_id": {"$in": delivery}}, projection={"project_id": 1})}
+    without = sum(1 for pid in delivery if pid not in measured)
     if not ms:
         out.append(_o(14, NOT_SET_UP, "Measures of success are set in each client's plan."))
     else:
@@ -268,7 +268,7 @@ class EngineIn(P):
     engine: str
 
 
-@action("engines.get", "read", EngineIn, desc="One engine: its five outcomes with a status, its employees, their recent work and its headline number.")
+@action("engines.get", "read", EngineIn, roles=STAFF, desc="One engine: its five outcomes with a status, its employees, their recent work and its headline number.")
 async def engines_get(ctx, p: EngineIn):
     if p.engine not in ENGINE_FN:
         raise AppError("not_found", "That engine was not found.", 404)
@@ -286,7 +286,7 @@ async def engines_get(ctx, p: EngineIn):
     return perm.strip_money(ctx, out)
 
 
-@action("engines.summary", "read", desc="The three engines at a glance: headline number and status.")
+@action("engines.summary", "read", roles=STAFF, desc="The three engines at a glance: headline number and status.")
 async def engines_summary(ctx, p):
     rows = []
     for k, fn in ENGINE_FN.items():
@@ -329,31 +329,35 @@ async def goal_progress(ctx):
             "received_pct": pct(received), "confirmed_pct": pct(received + confirmed), "forecast_pct": pct(received + confirmed + forecast)}
 
 
-async def client_health(ctx, rows=None):
-    """on_track | waiting_on_client | at_risk, for every active client (booked, not finished)."""
+async def _open_invoices(ctx, pids):
+    """Sent and part-paid invoices for these projects, by project (one query)."""
+    by = {}
+    for inv in await ctx.data.invoices.find({"project_id": {"$in": list(pids)}, "status": {"$in": ["sent", "partially_paid"]}}):
+        by.setdefault(inv["project_id"], []).append(inv)
+    return by
+
+
+async def client_health(ctx, rows=None, invoices=None):
+    """on_track | waiting_on_client | at_risk, for every active client (booked, not finished).
+    A handful of queries for all clients together, not several per client."""
     from app.domain.billing.money import item_state
     vis = perm.visible_filter(ctx)
     rows = rows if rows is not None else await ctx.data.projects.find(dict(vis, archived=False, booked=True, **{"journey.status": {"$ne": "finished"}}))
+    pids = [pr["_id"] for pr in rows]
+    invoices = invoices if invoices is not None else await _open_invoices(ctx, pids)
+    late_tasks = {t["project_id"] for t in await ctx.data.tasks.find({"project_id": {"$in": pids}, "done": False, "audience": {"$ne": "client"},
+                                                                       "due_at": {"$lt": now() - timedelta(days=2)}}, projection={"project_id": 1})}
+    client_open = {t["project_id"] for t in await ctx.data.tasks.find({"project_id": {"$in": pids}, "done": False, "audience": "client"},
+                                                                        projection={"project_id": 1})}
     out = {}
     for pr in rows:
-        risk = False
-        for inv in await ctx.data.invoices.find({"project_id": pr["_id"], "status": {"$in": ["sent", "partially_paid"]}}):
-            if any(item_state(s, inv) == "overdue" for s in inv["schedule"]):
-                risk = True
-        if float(((pr.get("budget") or {}).get("pct")) or 0) >= 90:
-            risk = True
-        if await ctx.data.tasks.find_one({"project_id": pr["_id"], "done": False, "audience": {"$ne": "client"},
-                                          "due_at": {"$lt": now() - timedelta(days=2)}}):
+        risk = any(item_state(sc, inv) == "overdue" for inv in invoices.get(pr["_id"], []) for sc in inv["schedule"])
+        if float(((pr.get("budget") or {}).get("pct")) or 0) >= 90 or pr["_id"] in late_tasks:
             risk = True
         j = pr.get("journey") or {}
         if j.get("step") == "start" and aware(j.get("since") or pr["created_at"]) < now() - timedelta(days=7):
             risk = True
-        if risk:
-            out[pr["_id"]] = "at_risk"
-        elif await ctx.data.tasks.find_one({"project_id": pr["_id"], "done": False, "audience": "client"}):
-            out[pr["_id"]] = "waiting_on_client"
-        else:
-            out[pr["_id"]] = "on_track"
+        out[pr["_id"]] = "at_risk" if risk else "waiting_on_client" if pr["_id"] in client_open else "on_track"
     return out
 
 
@@ -361,6 +365,8 @@ HEALTH_LABEL = {"on_track": "On track", "waiting_on_client": "Waiting on client"
 
 
 async def active_clients(ctx):
+    from collections import Counter
+
     from app.domain.billing.money import item_state
     from app.domain.journey.journey import INFO
     from app.domain.revenue.levels import level_label
@@ -368,33 +374,45 @@ async def active_clients(ctx):
     vis = perm.visible_filter(ctx)
     rows = await ctx.data.projects.find(dict(vis, archived=False, booked=True, **{"journey.status": {"$ne": "finished"}}),
                                         sort=[("last_activity_at", -1)], limit=60)
-    health = await client_health(ctx, rows)
+    pids = [pr["_id"] for pr in rows]
+    invoices = await _open_invoices(ctx, pids)
+    health = await client_health(ctx, rows, invoices)
+    nxt = {}
+    for se in await ctx.data.sessions.find({"project_id": {"$in": pids}, "status": "booked", "start": {"$gte": now()}}, sort=[("start", 1)],
+                                           projection={"project_id": 1, "start": 1}):
+        nxt.setdefault(se["project_id"], se)
+    open_tasks = Counter(t["project_id"] for t in await ctx.data.tasks.find({"project_id": {"$in": pids}, "done": False}, projection={"project_id": 1}))
+    retainer_of = {}
+    for r in await ctx.data.retainers.find({"project_ids": {"$in": pids}, "status": {"$in": ["active", "paused"]}}):
+        for pid in r.get("project_ids") or []:
+            retainer_of.setdefault(pid, r)
+    periods = {p["retainer_id"]: p for p in await ctx.data.retainer_periods.find(
+        {"retainer_id": {"$in": [r["_id"] for r in retainer_of.values()]}, "status": "open"})}
     out = []
     for pr in rows:
         step = (pr.get("journey") or {}).get("step")
-        nxt = await ctx.data.sessions.find_one({"project_id": pr["_id"], "status": "booked", "start": {"$gte": now()}}, sort=[("start", 1)])
         due = 0
-        for inv in await ctx.data.invoices.find({"project_id": pr["_id"], "status": {"$in": ["sent", "partially_paid"]}}):
-            for s in inv["schedule"]:
-                if item_state(s, inv) in ("overdue", "upcoming", "processing"):
-                    due += s["amount_paise"] + s.get("late_fee_paise", 0) - s.get("paid_paise", 0)
+        for inv in invoices.get(pr["_id"], []):
+            for sc in inv["schedule"]:
+                if item_state(sc, inv) in ("overdue", "upcoming", "processing"):
+                    due += sc["amount_paise"] + sc.get("late_fee_paise", 0) - sc.get("paid_paise", 0)
         used = None
         b = pr.get("budget") or {}
         if b.get("pct") is not None:
             used = {"kind": "budget", "pct": round(float(b["pct"]))}
-        r = await ctx.data.retainers.find_one({"project_ids": pr["_id"], "status": {"$in": ["active", "paused"]}})
-        if r:
-            per = await ctx.data.retainer_periods.find_one({"retainer_id": r["_id"], "status": "open"})
-            if per:
-                from app.domain.billing.retainers import period_numbers
-                nums = await period_numbers(ctx, r, per)
-                if nums.get("available"):
-                    used = {"kind": "retainer", "pct": round(100 * nums["used"] / nums["available"])}
+        r = retainer_of.get(pr["_id"])
+        per = periods.get(r["_id"]) if r else None
+        if per:
+            from app.domain.billing.retainers import period_numbers
+            nums = await period_numbers(ctx, r, per)
+            if nums.get("available"):
+                used = {"kind": "retainer", "pct": round(100 * nums["used"] / nums["available"])}
+        se = nxt.get(pr["_id"])
         out.append({"id": pr["_id"], "name": pr["name"], "level": pr.get("level"), "level_label": level_label(ws, pr.get("level")),
                     "step": step, "step_label": (INFO.get(step) or {}).get("label"), "health": health.get(pr["_id"], "on_track"),
                     "health_label": HEALTH_LABEL[health.get(pr["_id"], "on_track")],
-                    "next_session": aware(nxt["start"]).isoformat() if nxt else None,
-                    "open_tasks": await ctx.data.tasks.count({"project_id": pr["_id"], "done": False}),
+                    "next_session": aware(se["start"]).isoformat() if se else None,
+                    "open_tasks": open_tasks.get(pr["_id"], 0),
                     "money_due_paise": due, "used": used, "next_level_due": bool((pr.get("growth") or {}).get("due"))})
     return out
 
@@ -402,17 +420,25 @@ async def active_clients(ctx):
 async def attention(ctx):
     items = []
     outsider = ctx.role == "collaborator"
+    vis = perm.visible_filter(ctx)
+    pids = [x["_id"] for x in await ctx.data.projects.find(dict(vis, archived=False), projection={"_id": 1})]
+    every = ctx.role in perm.SEE_ALL
     if not outsider:
-        n = await ctx.data.approvals.count({"status": "pending"})
+        # The same rows Approvals shows this person: their projects, plus practice-wide items for roles that see everything.
+        f = {"status": "pending"}
+        if not every:
+            f["project_id"] = {"$in": pids}
+        n = await ctx.data.approvals.count(f)
         if n:
             items.append({"kind": "approvals", "text": f"{n} thing{'s' if n != 1 else ''} waiting for your OK", "count": n, "link": "/approvals"})
     if not ctx.hide_money and not outsider:
-        claims = await ctx.data.payment_claims.count({"status": "pending"})
+        f = {"status": "pending"}
+        if not every:
+            f["project_id"] = {"$in": pids}
+        claims = await ctx.data.payment_claims.count(f)
         if claims:
             items.append({"kind": "payments", "text": f"Confirm {claims} payment{'s' if claims != 1 else ''} clients say they've made", "count": claims,
                           "link": "/payments?tab=processing"})
-    vis = perm.visible_filter(ctx)
-    pids = [x["_id"] for x in await ctx.data.projects.find(dict(vis, archived=False), projection={"_id": 1})]
     cs = [f for f in await ctx.data.client_files.find({"project_id": {"$in": pids}, "awaiting_countersign": {"$exists": True}})
           if any(v for v in (f.get("awaiting_countersign") or {}).values())]
     if cs:
@@ -455,11 +481,18 @@ async def dashboard_get(ctx, p):
     lv = await levels_get(ctx, None)
     goal = None if ctx.hide_money or ctx.role not in ("owner", "admin", "manager") else await goal_progress(ctx)
     from app.domain.journey.journey import journey_board, BoardIn
-    out = {"goal": goal, "levels": lv, "attention": await attention(ctx),
-           "today": {"sessions": sessions, "priorities": (brief or {}).get("items", [])[:3], "brief": brief},
-           "clients": await active_clients(ctx), "engines": await engines_summary(ctx, None),
+    att = await attention(ctx)
+    out = {"goal": goal, "levels": lv, "attention": att,
+           "today": {"sessions": sessions, "brief": brief,
+                     # The brief covers the whole practice; anyone else gets their own top three from "needs your attention".
+                     "priorities": (brief or {}).get("items", [])[:3] if brief else
+                     [{"text": a["text"], "link": a.get("link") or "/", "kind": a["kind"]} for a in att[:3]]},
+           "clients": await active_clients(ctx),
+           # The engines are practice-wide numbers: for the practice's own team, not outside collaborators.
+           "engines": await engines_summary(ctx, None) if ctx.role != "collaborator" else [],
            "feed": await recent_work(ctx, since=t0 - timedelta(days=1), limit=20),
-           "journey": await journey_board(ctx, BoardIn()), "budget": await limits.ai_budget(ctx.ws_id)}
+           "journey": await journey_board(ctx, BoardIn()),
+           "budget": await limits.ai_budget(ctx.ws_id) if ctx.role in ("owner", "admin") else None}
     if not out["feed"]:
         out["feed"] = await recent_work(ctx, limit=10)
     if goal is not None and await limits.value(ctx.ws_id, "forecast_reports"):

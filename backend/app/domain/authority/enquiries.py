@@ -10,7 +10,7 @@ from typing import Optional
 
 from app.core import limits
 from app.core.util import IST, month_key, now
-from app.domain.registry import ADMINS, P, action
+from app.domain.registry import STAFF, ADMINS, P, action
 
 # Every new lead counts as an enquiry, except contacts imported from a CSV.
 
@@ -72,7 +72,7 @@ class MonthlyIn(P):
     months: int = 6
 
 
-@action("enquiries.monthly", "read", MonthlyIn, desc="Enquiries per month by source, against your monthly target.")
+@action("enquiries.monthly", "read", MonthlyIn, roles=STAFF, desc="Enquiries per month by source, against your monthly target.")
 async def enquiries_monthly(ctx, p: MonthlyIn):
     await limits.require(ctx, "enquiry_target")
     n = min(max(p.months, 1), 12)

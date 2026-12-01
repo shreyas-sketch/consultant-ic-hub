@@ -27,13 +27,14 @@ export default function Promises() {
               <Card className="p-0">
                 {d.items.map((r) => (
                   <div key={`${r.kind}:${r.id}`} className="flex items-center gap-3 border-t border-hairline px-4 py-3 first:border-0">
-                    <span className={cx("w-16 shrink-0 text-[12px] font-bold uppercase tracking-[0.1em]", r.side === "you" ? "text-gold" : "text-teal")}>{r.side === "you" ? "You" : "Client"}</span>
+                    <span className={cx("w-12 shrink-0 text-[12px] font-bold uppercase tracking-[0.1em] md:w-16", r.side === "you" ? "text-gold" : "text-teal")}>{r.side === "you" ? "You" : "Client"}</span>
                     <button onClick={() => nav(`/projects/${r.project_id}`)} className="min-w-0 flex-1 text-left">
-                      <b className="block truncate">{r.title}</b>
-                      <span className="block truncate text-[13px] text-ivory-70">{r.project}{r.kind === "milestone" ? " · plan milestone" : ""}{r.due_at ? ` · due ${date(r.due_at)}` : ""}</span>
+                      <span className="mb-1 block md:hidden"><Chip tone={STATE[r.state][1]}>{STATE[r.state][0]}</Chip></span>
+                      <b className="block md:truncate">{r.title}</b>
+                      <span className="block text-[13px] text-ivory-70 md:truncate">{r.project}{r.kind === "milestone" ? " · plan milestone" : ""}{r.due_at ? ` · due ${date(r.due_at)}` : ""}</span>
                     </button>
-                    <Chip tone={STATE[r.state][1]}>{STATE[r.state][0]}</Chip>
-                    {r.kind === "task" && <button className="text-[13px] font-bold text-gold" onClick={async () => { try { await act("tasks.complete", { id: r.id }); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Done</button>}
+                    <span className="hidden shrink-0 md:block"><Chip tone={STATE[r.state][1]}>{STATE[r.state][0]}</Chip></span>
+                    {r.kind === "task" && <button className="h-11 shrink-0 px-1 text-[13px] font-bold text-gold" onClick={async () => { try { await act("tasks.complete", { id: r.id }); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Done</button>}
                   </div>
                 ))}
               </Card>

@@ -63,6 +63,8 @@ async def approvals_list(ctx, p: ListIn):
             pr = await ctx.data.projects.get(r["project_id"])
             if not pr or not perm.can_see(ctx, pr):
                 continue
+        elif ctx.role not in perm.SEE_ALL:
+            continue      # practice-wide items (book batch, content, pitches) are decided by Owners, Admins and Managers
         o = clean(r)
         o["project_name"] = names.get(r.get("project_id"), "")
         out.append(o)

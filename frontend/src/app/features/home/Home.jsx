@@ -4,13 +4,14 @@ import { useNavigate } from "react-router";
 import { AlertTriangle, ChevronRight, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, greeting, inr, plural, time, todayLabel } from "@/shared/lib/format";
-import { useMe } from "@/app/layout/AppShell";
+import { useMe, useRole } from "@/app/layout/AppShell";
 import { ENGINES, HEALTH, STATUS } from "@/app/lib/office";
 import { Button, Card, Chip, ErrorCard, Kicker, Meter, SkeletonList, cx, toast } from "@/app/ui";
 
 export default function Home() {
   const q = useAct("dashboard.get", {}, { refetchInterval: 60_000 });
   const me = useMe();
+  const role = useRole();
   const nav = useNavigate();
   if (q.isLoading) return <SkeletonList rows={8} />;
   if (q.isError) return <ErrorCard error={q.error} retry={() => q.refetch()} />;
@@ -37,8 +38,8 @@ export default function Home() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Feed items={d.feed} nav={nav} />
         <div className="space-y-5">
-          <SuggestedLeads nav={nav} />
-          {d.budget?.state !== "ok" && (
+          {role && role !== "collaborator" && <SuggestedLeads nav={nav} />}
+          {d.budget && d.budget.state !== "ok" && (
             <Card ai><Kicker ai>AI budget</Kicker><p className="my-2 text-[14px] text-ivory-70">{d.budget.state === "reached" ? "This month's AI budget is used up, so your employees are paused." : `You've used ${d.budget.pct}% of this month's AI budget.`}</p>
               <Meter pct={d.budget.pct} ai /></Card>
           )}
@@ -136,7 +137,7 @@ function Today({ today, nav }) {
         </div>
       ))}
       <div className="mt-3 border-t border-hairline pt-3">
-        <div className="mb-2 flex items-center gap-2 text-[13px] font-bold text-teal"><Sparkles size={13} /> From your Chief of Staff</div>
+        <div className="mb-2 flex items-center gap-2 text-[13px] font-bold text-teal"><Sparkles size={13} /> {today.brief ? "From your Chief of Staff" : "Your top three"}</div>
         {!today.priorities.length && <p className="text-[14px] text-ivory-70">All clear. Nothing urgent today.</p>}
         <ol className="space-y-2">
           {today.priorities.map((it, i) => (

@@ -43,7 +43,7 @@ class AgentSet(P):
     max_cost_paise: Optional[int] = None    # the per-run cost cap
 
 
-@action("agents.update", "internal", AgentSet, roles=ADMINS, agent_ok=False, desc="Change an agent's autonomy, on/off or standing instructions.")
+@action("agents.update", "internal", AgentSet, roles=ADMINS, agent_ok=False, desc="Change an employee's mode, on/off, standing instructions or per-run cost cap.")
 async def agents_update(ctx, p: AgentSet):
     if p.agent not in AGENTS:
         raise not_found("That employee")
@@ -91,7 +91,7 @@ async def agents_runs(ctx, p: RunsIn):
     return clean(await ctx.data.agent_runs.find(f, sort=[("created_at", -1)], limit=min(p.limit, 200)))
 
 
-@action("agents.run_get", "read", type("RunId", (P,), {"__annotations__": {"id": str}}), agent_ok=False, desc="One agent run.")
+@action("agents.run_get", "read", type("RunId", (P,), {"__annotations__": {"id": str}}), agent_ok=False, desc="One employee run.")
 async def agents_run_get(ctx, p):
     r = await ctx.data.agent_runs.get(p.id)
     if not r:
@@ -147,7 +147,7 @@ async def chat_send(ctx, p: ChatIn):
 
 # ---------------- onboarding (Setup agent) ----------------
 
-@action("onboarding.questions", "read", agent_ok=False, desc="The Setup agent's interview questions.")
+@action("onboarding.questions", "read", agent_ok=False, desc="The setup interview's questions.")
 async def onboarding_questions(ctx, p):
     from app.agents.setup import QUESTIONS
     ws = await ctx.ws()
@@ -208,7 +208,8 @@ async def onboarding_test(ctx, p):
 
 @action("briefs.today", "read", agent_ok=False, desc="Today's brief: three priorities, money due this week, what changed.")
 async def briefs_today(ctx, p):
-    if ctx.role == "collaborator" or ctx.hide_money:
+    # The brief covers the whole practice, so only roles that see every project get it.
+    if ctx.role not in perm.SEE_ALL or ctx.hide_money:
         return None
     today = now().astimezone(IST).date().isoformat()
     b = await ctx.data.daily_briefs.find_one({"date": today}, sort=[("created_at", -1)])

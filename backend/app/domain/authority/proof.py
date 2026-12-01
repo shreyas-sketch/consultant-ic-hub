@@ -30,7 +30,10 @@ async def build_case_study(ctx, pr):
     from app.domain.success.plans import build_results
     sources = await project_sources(ctx, pr["_id"])
     c = await ctx.data.contacts.get(pr["contact_ids"][0]) if pr.get("contact_ids") else {}
-    names = [x for x in [(c or {}).get("name"), (c or {}).get("company"), (c or {}).get("first_name"), pr["name"].split(" — ")[0]] if x]
+    names = [pr["name"].split(" — ")[0]]
+    for x in await ctx.data.contacts.find({"_id": {"$in": pr.get("contact_ids") or []}}):
+        names += [x.get("name"), x.get("company"), x.get("first_name"), x.get("last_name")]
+    names = [n for n in names if n]
     from app.domain.authority.content import anonymise
     problem = None
     for s in sources:
@@ -51,10 +54,11 @@ async def build_case_study(ctx, pr):
     if not r.get("lines"):
         gaps.append("There are no measured results yet. Add the client's numbers before publishing.")
     title = f"{r['achieved'][0]} reached its target" if r.get("achieved") else "A result in the client's own numbers"
-    return {"title": title,
+    # Everything that can reach the public page is anonymised, measure names included.
+    return {"title": anonymise(title, names),
             "client_label": industry_label(pr, c), "problem": problem, "what_we_did": anonymise(did, names) if did else None,
-            "steps": [anonymise(x, names) for x in done][:6], "result_lines": r.get("lines", []), "headline": r.get("headline"),
-            "gaps": gaps}
+            "steps": [anonymise(x, names) for x in done][:6], "result_lines": [anonymise(x, names) for x in r.get("lines", [])],
+            "headline": anonymise(r.get("headline") or "", names) or None, "gaps": gaps}
 
 
 class PidIn(P):
@@ -72,6 +76,12 @@ async def case_studies_draft(ctx, p: PidIn):
     d = await build_case_study(ctx, pr)
     doc = dict(d, project_id=pr["_id"], status="draft", anonymised=True, named_permission="not_asked", drafted_by=ctx.actor)
     if old:
+        # A fresh draft keeps what the client already said about being named, and any quote added.
+        for k in ("anonymised", "named_permission", "permission_task_id", "permission_at", "quote", "quote_by"):
+            if old.get(k) is not None:
+                doc[k] = old[k]
+        if not doc.get("anonymised", True):
+            doc["client_label"] = old.get("client_label") or doc["client_label"]
         await ctx.data.case_studies.update({"_id": old["_id"]}, doc)
         cs = await ctx.data.case_studies.get(old["_id"])
     else:
@@ -179,7 +189,7 @@ async def on_client_task_done(ctx, task):
         await log(ctx, cs["project_id"], "case_study", "The client gave permission to be named in the case study")
 
 
-@action("case_studies.list", "read", desc="Case studies: drafts, published and what each still needs.")
+@action("case_studies.list", "read", roles=STAFF, desc="Case studies: drafts, published and what each still needs.")
 async def case_studies_list(ctx, p):
     out = []
     for cs in await ctx.data.case_studies.find({}, sort=[("created_at", -1)], limit=200):
@@ -226,13 +236,22 @@ async def testimonials_show(ctx, p: TShow):
     t = await ctx.data.testimonials.get(p.id)
     if not t:
         raise not_found("That testimonial")
+    if t.get("project_id"):
+        await perm.project(ctx, t["project_id"], act=True)
     await ctx.data.testimonials.update({"_id": t["_id"]}, {"show": p.show})
     return clean(await ctx.data.testimonials.get(t["_id"]))
 
 
-@action("testimonials.list", "read", desc="Testimonials from clients.")
+@action("testimonials.list", "read", roles=STAFF, desc="Testimonials from clients.")
 async def testimonials_list(ctx, p):
-    return clean(await ctx.data.testimonials.find({}, sort=[("created_at", -1)], limit=200))
+    out = []
+    for t in await ctx.data.testimonials.find({}, sort=[("created_at", -1)], limit=200):
+        if t.get("project_id") and ctx.role not in perm.SEE_ALL:
+            pr = await ctx.data.projects.get(t["project_id"])
+            if pr and not perm.can_see(ctx, pr):
+                continue
+        out.append(clean(t))
+    return out
 
 
 class ProofSettings(P):
@@ -256,7 +275,7 @@ async def proof_settings(ctx, p: ProofSettings):
     return await proof_overview(ctx, None)
 
 
-@action("proof.overview", "read", desc="What's on the public proof page and its link.")
+@action("proof.overview", "read", roles=STAFF, desc="What's on the public proof page and its link.")
 async def proof_overview(ctx, p):
     from app.domain.documents.merge import client_base
     ws = await ctx.ws()

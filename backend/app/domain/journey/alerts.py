@@ -97,6 +97,8 @@ async def alerts_list(ctx, p: AlertsIn):
     rows = await ctx.data.alerts.find(f, sort=[("at", -1)], limit=200)
     out = []
     for r in rows:
+        if not r.get("project_id") and ctx.role not in perm.SEE_ALL:
+            continue      # practice-wide alerts (enquiries, content, waits) are for the people who run the practice
         if r.get("project_id") and not p.project_id:
             pr = await ctx.data.projects.get(r["project_id"])
             if not pr or not perm.can_see(ctx, pr):

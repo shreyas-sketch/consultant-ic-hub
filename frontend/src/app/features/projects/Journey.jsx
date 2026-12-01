@@ -45,7 +45,7 @@ export function JourneyPanel({ p }) {
           <div className="rounded-input bg-panel-raised p-3">
             <div className="text-[12px] font-medium uppercase tracking-[0.12em] text-teal">What the Office did</div>
             {!j.done.length && <p className="mt-1 text-[14px] text-ivory-70">{j.current_info.prepares}.</p>}
-            {j.done.slice(0, open ? 10 : 3).map((d, i) => <p key={i} className="mt-1 text-[14px]"><b className="text-teal">{d.who}:</b> {d.text} <span className="text-[12px] text-ivory-35">{ago(d.at)}</span></p>)}
+            {j.done.slice(0, open ? 10 : 3).map((d, i) => <p key={i} className="mt-1 text-[14px]">{d.who && <><b className="text-teal">{d.who}:</b> </>}{d.text} <span className="text-[12px] text-ivory-35">{ago(d.at)}</span></p>)}
             {j.done.length > 3 && <button onClick={() => setOpen(!open)} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-teal">{open ? "Less" : `All ${j.done.length}`}<ChevronDown size={13} className={open ? "rotate-180" : ""} /></button>}
           </div>
           <div className="rounded-input bg-panel-raised p-3">

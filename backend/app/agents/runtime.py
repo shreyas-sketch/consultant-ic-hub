@@ -100,7 +100,7 @@ async def first_reply_allowed(ctx, agent, trigger, project_id):
         return None
     if await ctx.data.messages.find_one({"project_id": project_id, "direction": "out", "kind": "message"}):
         return None
-    return {"quiet_hours": bool(st.get("first_reply_quiet_hours"))}
+    return {"quiet_hours": bool(st.get("first_reply_quiet_hours")), "contact_id": (pr.get("contact_ids") or [None])[0]}
 
 
 def gate(level, autonomy, agent_kind, sensitive=False):
@@ -143,7 +143,11 @@ def preview_for(action_name, args, result_hint=None):
     if action_name == "payments.request":
         return {"subject": f"Payment request: {args.get('label', '')}", "amount_paise": args.get("amount_paise")}
     if action_name == "client_tasks.assign":
-        due = str(args.get("due_at") or "")[:10]
+        from app.core.util import fmt_date
+        try:
+            due = fmt_date(args["due_at"]) if args.get("due_at") else ""
+        except Exception:      # a date the agent wrote oddly: show it as written
+            due = str(args.get("due_at") or "")[:10]
         return {"channel": args.get("channel", "both"), "subject": f"Ask the client: {args.get('title', '')}",
                 "body": " · ".join(x for x in [args.get("details") or "", f"Due {due}" if due else ""] if x)}
     if action_name == "tasks.create":
@@ -232,8 +236,12 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
                 if a.name.startswith("approvals.") or a.name.startswith("mcp."):
                     verdict = "refuse"
                 opt_in = False
-                if first_reply and verdict == "approve" and a.name == "messages.send":
-                    verdict, opt_in, first_reply = "run", True, None   # only the one first reply
+                inp = u.get("input") or {}
+                # Only the one first reply, only to this enquiry, only to its own contact, and only as a message now:
+                # client text in the enquiry must not be able to steer an unapproved send anywhere else.
+                if first_reply and verdict == "approve" and a.name == "messages.send" and inp.get("project_id") in (None, project_id) \
+                        and not inp.get("schedule_at") and inp.get("contact_id") in (None, first_reply.get("contact_id")):
+                    verdict, opt_in, first_reply = "run", True, None
                 try:
                     if verdict == "run":
                         cctx = ctx.child(idem_key=f"{idem_prefix or run_id}:{u['id']}")

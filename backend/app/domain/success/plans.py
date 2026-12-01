@@ -425,13 +425,15 @@ async def measures_update(ctx, p: MeasureUpdate):
     await emit(ctx, "measure.updated", {"measure_id": m["_id"], "progress_pct": out["progress_pct"]}, pr["_id"])
     reached = m.get("target") is not None and m.get("baseline") is not None and (
         (m["target"] >= m["baseline"] and val >= m["target"]) or (m["target"] < m["baseline"] and val <= m["target"]))
+    # Claimed with a conditional update, so two updates at the same moment record the result once.
     if reached and not m.get("achieved"):
-        await ctx.data.measures.update({"_id": m["_id"]}, {"achieved": True, "achieved_at": now()})
-        await emit(ctx, "result.recorded", {"measure_id": m["_id"], "name": m["name"]}, pr["_id"])
-        await log(ctx, pr["_id"], "measure", f"Result: {m['name']} reached its target ({out['target_label']})", client_visible=bool(m.get("client_visible")))
+        if (await ctx.data.measures.update({"_id": m["_id"], "achieved": {"$ne": True}}, {"achieved": True, "achieved_at": now()})).modified_count:
+            await emit(ctx, "result.recorded", {"measure_id": m["_id"], "name": m["name"]}, pr["_id"])
+            await log(ctx, pr["_id"], "measure", f"Result: {m['name']} reached its target ({out['target_label']})",
+                      client_visible=bool(m.get("client_visible")))
     elif out["progress_pct"] is not None and out["progress_pct"] >= 50 and not m.get("halfway"):
-        await ctx.data.measures.update({"_id": m["_id"]}, {"halfway": True})
-        await emit(ctx, "result.recorded", {"measure_id": m["_id"], "name": m["name"], "partial": True}, pr["_id"])
+        if (await ctx.data.measures.update({"_id": m["_id"], "halfway": {"$ne": True}}, {"halfway": True})).modified_count:
+            await emit(ctx, "result.recorded", {"measure_id": m["_id"], "name": m["name"], "partial": True}, pr["_id"])
     return out
 
 

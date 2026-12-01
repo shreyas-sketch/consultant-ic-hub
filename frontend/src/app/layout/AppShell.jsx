@@ -11,6 +11,8 @@ import { Button, Chip, Input, Sheet, cx, toast, useDebounced } from "@/app/ui";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get("/api/auth/me"), retry: false, staleTime: 60_000 });
 export const useWs = () => useAct("workspace.get", {}, { staleTime: 60_000 });
+// The signed-in person's role in the current practice.
+export const useRole = () => { const me = useMe(); return (me.data?.workspaces || []).find((w) => w.id === me.data?.current)?.role; };
 
 // The engines, each with the screens that run its outcomes.
 const ENGINE_NAV = [
@@ -57,6 +59,10 @@ export function AppShell({ children }) {
   const wss = me.data?.workspaces || [];
   const readOnly = ws.data?.read_only;
   const pending = appr.data?.length || 0;
+  // A collaborator is an outside person on one or two projects: no engines, no employees, no practice-wide screens.
+  const outsider = (wss.find((w) => w.id === me.data?.current) || {}).role === "collaborator";
+  const engineNav = outsider ? [] : ENGINE_NAV;
+  const navTop = NAV.slice(0, 3).filter(([to]) => !(outsider && to === "/employees"));
 
   async function logout() {
     await post("/api/auth/logout");
@@ -75,9 +81,9 @@ export function AppShell({ children }) {
           </select>
         )}
         <nav className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
-          {NAV.slice(0, 3).map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
-          <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Your engines</div>
-          {ENGINE_NAV.map(([key, subs]) => {
+          {navTop.map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
+          {!outsider && <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Your engines</div>}
+          {engineNav.map(([key, subs]) => {
             const E = ENGINES[key];
             return (
               <div key={key}>
@@ -130,17 +136,17 @@ export function AppShell({ children }) {
       </nav>
 
       <Sheet open={menu} onClose={() => setMenu(false)} title="Menu">
-        <div className="mb-3 grid grid-cols-3 gap-2">
-          {ENGINE_NAV.map(([key]) => { const E = ENGINES[key]; return (
+        {!outsider && <div className="mb-3 grid grid-cols-3 gap-2">
+          {engineNav.map(([key]) => { const E = ENGINES[key]; return (
             <NavLink key={key} to={`/engines/${key}`} className="flex h-16 flex-col items-start justify-center gap-1 rounded-input border border-gold-deep px-3 text-[13px] font-bold"><E.icon size={16} className="text-gold" />{E.short}</NavLink>); })}
-        </div>
+        </div>}
         <div className="mb-3 flex flex-wrap gap-2">
-          {ENGINE_NAV.flatMap(([, subs]) => subs).filter(([to]) => !["/projects", "/payments", "/calendar"].includes(to)).map(([to, l]) => (
+          {engineNav.flatMap(([, subs]) => subs).filter(([to]) => !["/projects", "/payments", "/calendar"].includes(to)).map(([to, l]) => (
             <NavLink key={to} to={to} className="flex h-10 items-center rounded-full border border-hairline px-3 text-[14px] font-bold">{l}</NavLink>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {NAV.filter((n) => !PHONE.find((p) => p[0] === n[0]) && n[0] !== "/promises").map(([to, label, Icon]) => (
+          {NAV.filter((n) => !PHONE.find((p) => p[0] === n[0]) && (n[0] !== "/promises" || outsider) && !(outsider && n[0] === "/employees")).map(([to, label, Icon]) => (
             <NavLink key={to} to={to} className="flex h-14 items-center gap-3 rounded-input border border-hairline px-3 font-bold"><Icon size={18} />{label}
               {to === "/approvals" && pending > 0 && <Chip tone="teal">{pending}</Chip>}</NavLink>
           ))}

@@ -424,7 +424,8 @@ async def collections_plan(ctx, pack, trigger, instruction, project_id, chat):
         else:
             args.update(wa_template="payment_reminder", wa_params=[v["client.first_name"], inr(amount), link])
         calls.append(("messages.send", args))
-    s = f"Drafted {len(calls)} payment reminder{'s' if len(calls) != 1 else ''}" + (f" and flagged {flagged} possible dispute{'s' if flagged != 1 else ''}" if flagged else "") + "."
+    s = (f"Drafted {len(calls)} payment reminder{'s' if len(calls) != 1 else ''}" if calls else "No new reminders: every overdue payment already has one waiting, or nothing is overdue") \
+        + (f" and flagged {flagged} possible dispute{'s' if flagged != 1 else ''}" if flagged else "") + "."
     # Month end: draft invoices for unbilled time (largest first; retainer time is invoiced by the retainer).
     import calendar
     t = now().astimezone(IST)
