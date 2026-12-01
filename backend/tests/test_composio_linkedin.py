@@ -25,6 +25,7 @@ class FakeComposio:
         p, body = req.url.path, json.loads(req.content or b"{}")
         if p.endswith("/tool_router/session"):
             self.user = body["user_id"]
+            assert all(ch.isalnum() or ch == "_" for ch in self.user), self.user
             return httpx.Response(200, json={"session_id": "sess_1"})
         if p.endswith("/tool_router/session/sess_1/link"):
             assert body["toolkit"] == "linkedin" and "state=" in body["callback_url"]

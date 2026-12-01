@@ -36,17 +36,20 @@ async def _call(method, path, body=None):
         data = {}
     if r.status_code >= 300:
         err = (data.get("error") or {}) if isinstance(data, dict) else {}
-        log.warning("composio refused", extra={"path": path.split("?")[0], "status": r.status_code,
-                                               "reply": (err.get("message") if isinstance(err, dict) else str(err)) or r.text[:200]})
+        log.warning("composio refused", extra={"fields": {"path": path.split("?")[0], "status": r.status_code,
+                                                         "reply": ((err.get("message") if isinstance(err, dict) else str(err)) or "")[:300],
+                                                         "body": r.text[:600]}})
         if r.status_code in (401, 403) and path.startswith("/tools/"):
             raise AppError("reconnect", "Your LinkedIn connection needs to be renewed. Reconnect it in Settings.", 401)
-        raise AppError("vendor_failed", "Composio didn't accept the request.", 502)
+        why = ((err.get("message") if isinstance(err, dict) else str(err)) or "").strip()[:200]
+        raise AppError("vendor_failed", f"Composio didn't accept the request ({r.status_code}{': ' + why if why else ''}).", 502)
     return data
 
 
 def user_key(ws_id, user_id):
-    """Composio's user id for one consultant in one practice."""
-    return f"{ws_id}:{user_id}"
+    """Composio's user id for one consultant in one practice. Letters, digits and _ only: Composio
+    rejects ids it considers badly formatted and doesn't document which characters it allows."""
+    return f"ws_{ws_id}_u_{user_id}"
 
 
 async def start_link(user_id: str, toolkit: str, callback_url: str):
@@ -76,7 +79,7 @@ async def execute(slug: str, user_id: str, account_id: str, arguments: dict) -> 
     r = await _call("POST", f"/tools/execute/{slug}", {"user_id": user_id, "connected_account_id": account_id, "arguments": arguments})
     if not r.get("successful", r.get("result_type") == "completed"):
         err = str(r.get("error") or "")
-        log.warning("composio tool failed", extra={"slug": slug, "reply": err[:300]})
+        log.warning("composio tool failed", extra={"fields": {"slug": slug, "reply": err[:300]}})
         if any(w in err.lower() for w in ("401", "unauthorized", "expired", "revoked", "invalid_token", "reauth")):
             raise AppError("reconnect", "Your LinkedIn connection needs to be renewed. Reconnect it in Settings.", 401)
         raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
