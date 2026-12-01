@@ -15,6 +15,10 @@ PERSONAS = {
 SETUP = {"name": "Priya Mehta — Mehta Growth Advisory", "who": "Founders of ₹5–50 Cr family businesses",
          "problem": "Sales depend on the founder and there's no repeatable process",
          "offers": "Business health audit — ₹75,000\nAdvisory retainer — ₹50,000 a month\nTeam sales workshop — ₹60,000",
+         "levels": "Business health audit: a 2-week diagnosis, interviews and a written report — ₹75,000\n"
+                   "Growth programme: 3 months of weekly working sessions to fix sales and the team — ₹3,00,000\n"
+                   "Advisory retainer: a monthly review, decisions support and WhatsApp access — ₹1,00,000 a month",
+         "goal": "₹1.5 crore",
          "rates": "₹6,000 an hour, ₹40,000 a day",
          "how": "Webinars and referrals. A free 30-minute call, then a proposal the same day.",
          "call": "30 minutes, Mon–Fri, 10am–1pm and 3pm–6pm", "payment": "50% advance, rest in 30 days",
@@ -28,7 +32,7 @@ async def seed():
     from app.auth import login_phone
     for role, phone in PERSONAS.items():
         await db.invites.insert_one({"_id": new_id(), "phone": phone, "name": {"owner": "Priya Mehta", "new": "Rahul Verma"}.get(role, ""),
-                                     "note": "QA persona", "invited_by": "seed", "status": "invited", "created_at": now(), "via": "admin"})
+                                     "note": "Demo team", "invited_by": "seed", "status": "invited", "created_at": now(), "via": "admin"})
     for i, (n, note) in enumerate([("Deepa Nair", "Sept batch"), ("Amit Kulkarni", "Sept batch"), ("Rekha Bhat", "Oct webinar")]):
         await db.invites.insert_one({"_id": new_id(), "phone": f"+91980000010{i}", "name": n, "note": note, "invited_by": "seed",
                                      "status": "invited", "created_at": now() - timedelta(days=3 + i), "via": "admin"})
@@ -45,7 +49,8 @@ async def seed():
         "slug": "mehta-growth", "profile.email": "priya@mehtagrowth.in", "profile.website": "https://mehtagrowth.in",
         "profile.address": "Andheri East, Mumbai 400069", "invoice.bank": {"account_name": "Mehta Growth Advisory", "account_no": "50200012345678",
                                                                           "ifsc": "HDFC0001234", "bank_name": "HDFC Bank"},
-        "invoice.late_fee": {"enabled": True, "pct_bp": 200}, "settings.revenue_goal_paise": 30_00_000_00}})
+        "invoice.late_fee": {"enabled": True, "pct_bp": 200}, "settings.revenue_goal_paise": 1_50_00_000_00,
+        "settings.enquiry_target_month": 12, "settings.level_targets": {"1": 6, "2": 4, "3": 3}}})
     ctx._ws = None
     team = {}
     for role, nm in (("admin", "Arjun Rao"), ("manager", "Neha Gupta"), ("member", "Kabir Singh"), ("collaborator", "Sana Khan")):
@@ -195,6 +200,9 @@ async def seed():
     for _ in range(3):
         await dispatch()
         await tick()
+    from app.qa.seed_office import seed_office
+    await seed_office(ctx, owner, team, stages, {"rohit": None, "anita": p2, "vikram": p3, "meera": p4, "farhan": p5, "kavita": p6, "neel": p8},
+                      {"farhan": c5, "kavita": c6})
     from app.agents.runtime import run_agent
     await run_agent(ws_id, "daily_brief", trigger={"kind": "seed"})
     # Invited but not yet joined (the "new" persona goes through onboarding).

@@ -6,6 +6,7 @@ import { Booking, FormPage } from "@/client/pages/Public";
 import { FileViewer, InvoicePage } from "@/client/pages/FileViewer";
 import Portal from "@/client/pages/Portal";
 import TaskPage from "@/client/pages/TaskPage";
+import ProofPage, { OptOut } from "@/client/pages/Proof";
 
 function Download() {
   const { token } = useParams();
@@ -31,6 +32,10 @@ createRoot(document.getElementById("root")).render(
         <Route path="/d/:token" element={<Download />} />
         <Route path="/c/:slug/t/:token" element={<TaskPage />} />
         <Route path="/t/:token" element={<TaskPage />} />
+        <Route path="/c/:slug/proof" element={<ProofPage />} />
+        <Route path="/proof" element={<ProofPage />} />
+        <Route path="/c/:slug/optout/:token" element={<OptOut />} />
+        <Route path="/optout/:token" element={<OptOut />} />
         <Route path="/c/:slug/portal" element={<Portal />} />
         <Route path="/portal" element={<Portal />} />
         <Route path="*" element={<p className="p-8">This page doesn't exist.</p>} />

@@ -87,6 +87,11 @@ def inr(paise: int) -> str:
     return ("-" if neg else "") + out
 
 
+def count(n: int, one: str, many: str = None) -> str:
+    """"1 phase", "3 phases"."""
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
 def fmt_date(dt) -> str:
     d = aware(dt).astimezone(IST)
     return f"{d.day} {d.strftime('%b %Y')}"

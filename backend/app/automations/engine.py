@@ -32,12 +32,22 @@ TRIGGERS = {
     "budget.threshold_reached": "Budget reaches X%", "retainer.usage_threshold": "Retainer usage reaches X%",
     "retainer.period_closed": "Retainer period closed", "retainer.renewal_due": "Retainer renewal due",
     "client_task.completed": "Client task completed", "quote.accepted": "Quote accepted",
+    # Consultant's Office
+    "journey.step_started": "A journey step starts (choose the step)", "plan.approved": "Engagement plan approved",
+    "measure.updated": "A measure of success is updated", "result.recorded": "A result is recorded",
+    "research.findings_ready": "Further problems found", "update.sent": "Weekly update sent",
+    "case_study.published": "Case study published", "growth.next_level_due": "Next level due",
+    "client.level_changed": "Client's level changes", "enquiry.first_replied": "First reply sent to a new enquiry",
+    "outreach.replied": "Someone replied to a book note",
     "manual": "Run by hand",
 }
 ACTIONS = ["send_email", "send_file", "send_whatsapp", "create_draft", "create_task", "add_tags", "remove_tags", "move_stage",
            "archive", "run_agent"]
 CONDITIONS = ["tag_present", "file_viewed", "file_completed", "contract_signed", "questionnaire_submitted", "session_scheduled",
-              "session_no_show", "task_completed", "first_payment", "paid_in_full", "budget_over", "client_task_overdue"]
+              "session_no_show", "task_completed", "first_payment", "paid_in_full", "budget_over", "client_task_overdue",
+              # Consultant's Office
+              "plan_approved", "has_measures", "measure_on_track", "level_at_least", "next_level_due", "journey_step",
+              "case_study_published", "first_reply_sent"]
 SEND_ACTIONS = {"send_email", "send_file", "send_whatsapp"}
 LEASE_SECONDS = 120
 
@@ -136,6 +146,28 @@ async def check(ctx, run, cond):
         return float(((pr or {}).get("budget") or {}).get("pct") or 0) >= float(cond.get("pct", 100))
     if k == "client_task_overdue":
         return bool(await d.tasks.find_one({"project_id": pid, "audience": "client", "done": False, "due_at": {"$lt": now()}}))
+    if k == "plan_approved":
+        return bool(await d.plans.find_one({"project_id": pid, "status": "approved"}))
+    if k == "has_measures":
+        return bool(await d.measures.find_one({"project_id": pid}))
+    if k == "measure_on_track":
+        from app.domain.success.plans import measure_out
+        ms = [measure_out(m) for m in await d.measures.find({"project_id": pid})]
+        return bool(ms) and all((m["progress_pct"] or 0) >= int(cond.get("pct", 50)) for m in ms)
+    if k == "level_at_least":
+        pr = await d.projects.get(pid)
+        return int((pr or {}).get("level") or 0) >= int(cond.get("level", 1))
+    if k == "next_level_due":
+        pr = await d.projects.get(pid)
+        return bool(((pr or {}).get("growth") or {}).get("due"))
+    if k == "journey_step":
+        pr = await d.projects.get(pid)
+        return ((pr or {}).get("journey") or {}).get("step") == cond.get("step")
+    if k == "case_study_published":
+        return bool(await d.case_studies.find_one({"project_id": pid, "status": "published"}))
+    if k == "first_reply_sent":
+        pr = await d.projects.get(pid)
+        return bool((pr or {}).get("first_reply_at"))
     return False
 
 
@@ -244,13 +276,15 @@ async def do_action(ctx, run, step, dry):
         return "done", "Project archived"
     if a == "run_agent":
         if dry:
-            return "done", f"Would ask the {step.get('agent')} agent: {step.get('instruction')}"
+            from app.core.engines import employee_name
+            return "done", f"Would ask your {employee_name(step.get('agent'))}: {step.get('instruction')}"
         from app.agents.runtime import AgentOff, run_agent
         try:
             r = await run_agent(run["workspace_id"], step["agent"], trigger={"kind": "automation", "automation": run["name"],
                                                                              "payload": run.get("trigger_payload")},
                                 project_id=pid, instruction=step.get("instruction", ""), idem_prefix=key)
-            return "done", f"{step['agent'].replace('_', ' ').title()} agent: {r.get('summary', 'done')}"
+            from app.core.engines import employee_name
+            return "done", f"{employee_name(step['agent'])}: {r.get('summary', 'done')}"
         except AgentOff as e:
             if step.get("fallback_template_id"):
                 t = await ctx.data.templates.get(step["fallback_template_id"])
@@ -368,6 +402,8 @@ def trigger_matches(auto, ev, project, stage_key=None):
         return False
     if tr.get("tag") and pl.get("tag") != tr["tag"]:
         return False
+    if tr.get("step") and ev["type"] == "journey.step_started" and pl.get("step") != tr["step"]:
+        return False
     if tr.get("pct") is not None and ev["type"] in ("budget.threshold_reached", "retainer.usage_threshold") \
             and int(pl.get("pct", -1)) != int(tr["pct"]):
         return False
@@ -447,6 +483,8 @@ async def handle_event(ev):
                 await start_run(ctx, auto, pid, ev)
     # Add-ons: checklists on stage entry, accepted estimates and retainer plans, agent drafts.
     await addon_hooks(ctx, ev, project)
+    # Consultant's Office: the client journey, levels, growth moments, proof and speaking requests.
+    await office_hooks(ctx, ev, project)
     # Meeting agent: prep before, notes after.
     if ev["type"] in ("session.starting", "session.ended") and pid:
         from app.agents.runtime import AgentOff, run_agent
@@ -467,8 +505,10 @@ async def addon_hooks(ctx, ev, project):
             from app.domain.billing.retainers import on_stage_entered
             await on_stage_entered(ctx, pid, pl["stage_id"])
             st = await ctx.data.stages.get(pl["stage_id"])
-            if st and st.get("key") == "completed" and project and not await ctx.data.retainers.find_one(
+            from app.domain.revenue.levels import practice_levels
+            if st and st.get("key") == "completed" and project and len(practice_levels(await ctx.ws())) < 3 and not await ctx.data.retainers.find_one(
                     {"contact_id": {"$in": project.get("contact_ids") or []}, "status": {"$in": ["active", "paused"]}}):
+                # (With three levels set, the Client Growth Manager proposes the next level instead.)
                 await run_agent(ev["workspace_id"], "proposal", trigger={"kind": "event", "event": et, "payload": pl}, project_id=pid,
                                 instruction="The project is complete. Propose a monthly retainer to continue the work.", idem_prefix=f"ev:{ev['_id']}")
         if et in ("file.completed", "contract.fully_signed") and pl.get("file_id"):
@@ -486,6 +526,39 @@ async def addon_hooks(ctx, ev, project):
         if draft and pid:
             await run_agent(ev["workspace_id"], "followup", trigger={"kind": "event", "event": et, "payload": pl}, project_id=pid,
                             idem_prefix=f"ev:{ev['_id']}")
+    except AgentOff:
+        pass
+
+
+async def office_hooks(ctx, ev, project):
+    """The Consultant's Office: move the client journey, set levels, catch growth moments, and route requests."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.domain.journey import journey as J
+    from app.domain.revenue.levels import level_from_file, signal
+    et = ev["type"]
+    pl = ev.get("payload") or {}
+    try:
+        if project:
+            await J.on_event(ctx, ev, project)
+            project = await ctx.data.projects.get(project["_id"])
+        if et in ("file.completed", "contract.fully_signed") and pl.get("file_id"):
+            f = await ctx.data.client_files.get(pl["file_id"])
+            if f:
+                await level_from_file(ctx, f)
+        if project and not project.get("archived"):
+            reason = {"retainer.renewal_due": "renewal", "result.recorded": "result", "research.findings_ready": "new_problem"}.get(et)
+            if et == "budget.threshold_reached" and 80 <= int(pl.get("pct", 0)) < 100:
+                reason = "budget_80"
+            if reason:
+                await signal(ctx, project, reason)
+        if et == "client_task.completed" and pl.get("task_id"):
+            from app.domain.authority.proof import on_client_task_done
+            t = await ctx.data.tasks.get(pl["task_id"])
+            if t:
+                await on_client_task_done(ctx, t)
+        if et == "opportunity.received":
+            await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "event", "event": et, "opportunity_id": pl.get("opportunity_id")},
+                            instruction="Draft a reply pitch for the new speaking request.", idem_prefix=f"ev:{ev['_id']}")
     except AgentOff:
         pass
 

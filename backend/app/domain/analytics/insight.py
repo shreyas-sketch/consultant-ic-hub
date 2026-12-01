@@ -353,7 +353,7 @@ async def reports_utilisation(ctx, p: UtilIn):
 
 
 async def effective_rate_for_words(ctx, words):
-    """For the proposal agent: what similar past work really earned per hour."""
+    """For the Proposal Specialist: what similar past work really earned per hour."""
     r = await reports_profitability(ctx, ProfitIn(group="project"))
     w = [x for x in (words or "").lower().split() if len(x) > 3]
     # Only projects with real history count: a few hours on one project isn't an average.

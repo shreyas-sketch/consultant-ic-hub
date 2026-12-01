@@ -20,7 +20,7 @@ from app.domain import perm
 from app.domain.billing import rates
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.core import limits
-from app.core.events import audit, emit, log, notify
+from app.core.events import audit, emit, log
 from app.core.util import IST, AppError, clean, fmt_date, inr, new_id, not_found, now
 
 STATUSES = ("non_billable", "unbilled", "billed")

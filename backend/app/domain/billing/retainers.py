@@ -310,7 +310,7 @@ async def run_due(ctx, r):
                                                                {"$set": {"renewal_notified": True}})
             if got:
                 await emit(ctx, "retainer.renewal_due", {"retainer_id": r["_id"], "end_date": r["end_date"]}, r["project_ids"][0])
-                await notify(ctx, f"{r['name']} ends on {fmt_date(r['end_date'])}. The follow-up agent has drafted a renewal note.",
+                await notify(ctx, f"{r['name']} ends on {fmt_date(r['end_date'])}. Your Follow-up Executive has drafted a renewal note.",
                              "retainer", link=f"/retainers/{r['_id']}")
     return n
 

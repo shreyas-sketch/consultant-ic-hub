@@ -60,7 +60,7 @@ module.exports = { journey, expect, api, get, persona, toast, BASE, results, set
 
 if (require.main === module) {
   (async () => {
-    browser = await chromium.launch();
+    browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
     for (const f of fs.readdirSync(__dirname).filter((f) => /^j\d+.*\.cjs$/.test(f)).sort()) {
       await require("./" + f)(module.exports);
     }

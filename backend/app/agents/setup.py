@@ -17,15 +17,18 @@ QUESTIONS = [
     {"id": "name", "q": "What's your name, and what should we call your practice?", "placeholder": "Priya Mehta — Mehta Growth Advisory"},
     {"id": "who", "q": "Who do you help? Describe your ideal client in one line.", "placeholder": "Founders of ₹5–50 Cr manufacturing businesses"},
     {"id": "problem", "q": "What problem do you solve for them?", "placeholder": "Sales depend on the founder; no repeatable process"},
-    {"id": "offers", "q": "What do you sell? List your offers, one per line, with a price.",
-     "placeholder": "Business audit — ₹75,000\nAdvisory retainer — ₹50,000 a month\nTeam workshop — ₹60,000"},
+    {"id": "levels", "q": "Your three levels: for each, a name, what the client gets, and the fee. One per line, Level 1 first.",
+     "placeholder": "Business health audit: 2-week diagnosis and a written report — ₹75,000\n"
+                    "Growth programme: 3 months of weekly working sessions — ₹3,00,000\n"
+                    "Advisory retainer: monthly reviews and WhatsApp access — ₹1,00,000 a month"},
+    {"id": "goal", "q": "What's your yearly income goal?", "placeholder": "₹1.5 crore"},
     {"id": "rates", "q": "Do you also charge by the hour or the day? What are your rates? (Leave blank if you only charge fixed fees.)",
      "placeholder": "₹6,000 an hour, ₹40,000 a day"},
     {"id": "how", "q": "How do clients usually find you, and how do you sell? (webinar, referrals, LinkedIn, calls…)",
      "placeholder": "Webinars and referrals. A free 30-minute call, then a proposal."},
     {"id": "call", "q": "How long is your first call, and which days and hours suit you?", "placeholder": "30 minutes, Mon–Fri, 10am–1pm and 3pm–6pm"},
-    {"id": "payment", "q": "How do you like to be paid? (e.g. 50% advance, rest on delivery)", "placeholder": "50% advance, 50% after 30 days"},
-    {"id": "upi", "q": "Your UPI ID, so clients can pay you directly (you can add bank details later).", "placeholder": "priya@okhdfcbank"},
+    {"id": "payment", "q": "How do you like to be paid, and what's your UPI ID? (Clients pay you directly; add bank details later.)",
+     "placeholder": "50% advance, 50% after 30 days · priya@okhdfcbank"},
     {"id": "tone", "q": "How should messages sound — warm and casual, or formal?", "placeholder": "Warm, but professional"},
 ]
 
@@ -84,10 +87,52 @@ def parse_payment(text):
             {"label": "Balance", "pct": 100 - adv, "due": {"type": "after_previous", "days": days}}]
 
 
+def parse_goal(text):
+    """'₹1.5 crore' / '150 lakh' / '15000000' -> paise. 0 if it can't be read."""
+    m = re.search(r"([\d,]+(?:\.\d+)?)\s*(crore|cr|lakh|lac|l|k)?", (text or "").lower())
+    if not m:
+        return 0
+    v = float(m.group(1).replace(",", ""))
+    v *= {"crore": 1e7, "cr": 1e7, "lakh": 1e5, "lac": 1e5, "l": 1e5, "k": 1e3}.get(m.group(2) or "", 1)
+    return int(round(v * 100))
+
+
+UPI_RX = re.compile(r"[\w.\-]{1,256}@[a-zA-Z]{2,64}")
+
+
+def upi_from(answers):
+    if (answers.get("upi") or "").strip():
+        return answers["upi"].strip()
+    m = UPI_RX.search(answers.get("payment") or "")
+    return m.group(0) if m else ""
+
+
+def offers_from(answers):
+    """The offers: the old free list if given, otherwise the three levels."""
+    if (answers.get("offers") or "").strip():
+        return parse_offers(answers.get("offers"))
+    from app.domain.revenue.levels import parse_levels
+    return [{"id": new_id()[:10], "name": lv["name"], "desc": lv["gets"] or ("Monthly" if lv["monthly"] else ""), "price_paise": lv["fee_paise"],
+             "qty": 1, "kind": "package", "monthly": lv["monthly"]} for lv in parse_levels(answers.get("levels"))]
+
+
+def levels_from(answers, offers):
+    from app.domain.revenue.levels import parse_levels
+    lv = parse_levels(answers.get("levels"))
+    if len(lv) == 3:
+        return lv
+    if len(offers) >= 3:   # no answer: the three offers, cheapest first, in the consultant's own words
+        top = sorted(offers[:3], key=lambda o: o["price_paise"])
+        return [{"n": i + 1, "name": o["name"], "gets": o.get("desc") or "", "fee_paise": o["price_paise"], "monthly": o["monthly"]}
+                for i, o in enumerate(top)]
+    return lv
+
+
 def preview(answers):
-    offers = parse_offers(answers.get("offers"))
+    offers = offers_from(answers)
     dur, avail = parse_hours(answers.get("call"))
     return {"services": [{"name": o["name"], "price_paise": o["price_paise"], "monthly": o["monthly"]} for o in offers],
+            "levels": levels_from(answers, offers), "goal_paise": parse_goal(answers.get("goal")),
             "pipeline": ["Enquiry", "Call booked", "Proposal sent", "Contract signed", "Advance paid", "In delivery", "Completed"],
             "first_proposal": f"Proposal for {(answers.get('who') or 'your client')[:60]}",
             "discovery_call": {"minutes": dur, "days": len(avail)}, "schedule": parse_payment(answers.get("payment"))}
@@ -101,7 +146,7 @@ async def build_account(ctx, answers):
     person = re.split(r"\s[—\-–]\s|,", name_line)[0].strip() if name_line else ""
     practice = (re.split(r"\s[—\-–]\s|,", name_line) + [""])[1].strip() if name_line else ""
     practice = practice or ws["name"]
-    offers = parse_offers(answers.get("offers"))
+    offers = offers_from(answers)
     who = (answers.get("who") or "business owners").strip().rstrip(".")
     who = who[0].lower() + who[1:] if len(who) > 1 and who[1].islower() else who
     problem = (answers.get("problem") or "").strip().rstrip(".")
@@ -114,13 +159,19 @@ async def build_account(ctx, answers):
                                         f"<client_data>{answers}</client_data>\nReturn JSON with 'intro' (2 sentences for proposals) and "
                                         "'enquiry_reply' (short HTML email with {{client.first_name}}, {{booking.link}}, {{consultant.name}}).", fake)
     await limits.add_ai_cost(ctx.ws_id, ctx.user_id, res["cost_paise"])
-    upi = (answers.get("upi") or "").strip()
+    upi = upi_from(answers)
     ch = {"name": practice, "onboarded": True, "profile.practice_name": practice, "profile.consultant_name": person or ws["profile"].get("consultant_name"),
           "invoice.payee_name": person or practice,
           "setup": {"ideal_client": answers.get("who"), "problem": answers.get("problem"), "offers": [o["name"] for o in offers],
                     "how_they_sell": answers.get("how"), "tone": answers.get("tone"), "answers": answers, "done_at": now()}}
     if upi and re.match(r"^[\w.\-]{1,256}@[a-zA-Z]{2,64}$", upi):
         ch["invoice.upi_id"] = upi
+    levels = levels_from(answers, offers)
+    if len(levels) == 3:
+        ch["levels"] = levels
+    goal = parse_goal(answers.get("goal"))
+    if goal:
+        ch["settings.revenue_goal_paise"] = goal
     await db.workspaces.update_one({"_id": ctx.ws_id}, {"$set": ch})
     ctx._ws = None
     if person:

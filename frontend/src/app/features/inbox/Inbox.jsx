@@ -1,8 +1,9 @@
+import { employeeName } from "@/app/lib/office";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ArrowLeft, Mail, MessageCircle, Sparkles } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
-import { ago, dt, titleCase } from "@/shared/lib/format";
+import { ago, dt } from "@/shared/lib/format";
 import { AgentChip, Button, Card, Chip, Empty, Loadable, PageHeader, Segmented, Textarea, cx, toast } from "@/app/ui";
 import { sanitize } from "@/shared/lib/safeHtml";
 
@@ -75,7 +76,7 @@ function Thread({ pid }) {
               <div key={m.id} className={cx("max-w-[88%] rounded-card border p-3", m.direction === "in" ? "border-hairline bg-panel" : "ml-auto border-hairline bg-panel-raised")}>
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-[12px] text-ivory-35">
                   {m.channel === "whatsapp" ? <MessageCircle size={12} /> : <Mail size={12} />}
-                  {m.direction === "in" ? "Client" : m.actor?.startsWith("agent:") ? <span className="text-teal">{titleCase(m.actor.slice(6))} agent</span> : "You"}
+                  {m.direction === "in" ? "Client" : m.actor?.startsWith("agent:") ? <span className="text-teal">{employeeName(m.actor)}</span> : "You"}
                   · {dt(m.created_at)}{m.direction === "out" && <span className={m.status === "failed" || m.status === "bounced" ? "text-alert" : ""}>· {m.status}</span>}
                 </div>
                 {m.subject && <b className="block">{m.subject}</b>}

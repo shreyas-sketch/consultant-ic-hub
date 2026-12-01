@@ -6,10 +6,8 @@
 Client text (answers, messages, uploads) is stored as data and never treated as
 instructions by any agent.
 """
-import base64
 import hashlib
 import logging
-import random
 import re
 from datetime import timedelta
 
@@ -865,12 +863,77 @@ async def portal_logout(ws_slug: str, response: Response):
     return {"ok": True}
 
 
+# ---------------- Consultant's Office: book notes, opt-outs and the proof page ----------------
+
+async def _outreach_by_token(tok):
+    row = await get_db().outreach.find_one({"token": tok, "deleted_at": None}) if tok else None
+    if not row:
+        raise not_found("That link")
+    return row, system_ctx(row["workspace_id"], actor="client", via="public")
+
+
+@router.get("/b/{tok}")
+async def book_open(tok: str):
+    """The book link in a book note: records "opened", then goes to the book."""
+    from fastapi.responses import RedirectResponse
+
+    from app.domain.authority.book import record_open
+    row, ctx = await _outreach_by_token(tok)
+    await record_open(ctx, row)
+    ws = await ctx.ws()
+    b = ws.get("book") or {}
+    if b.get("link"):
+        return RedirectResponse(b["link"], status_code=302)
+    if b.get("upload_id"):
+        up = await ctx.data.uploads.get(b["upload_id"])
+        if up and up.get("token"):
+            return RedirectResponse(f"/api/public/d/{up['token']}", status_code=302)
+    raise not_found("The book")
+
+
+@router.get("/optout/{tok}")
+async def optout_view(tok: str):
+    row, ctx = await _outreach_by_token(tok)
+    ws = await ctx.ws()
+    c = await ctx.data.contacts.get(row["contact_id"]) or {}
+    return {"name": (c.get("name") or "").split(" ")[0], "practice": ws.get("profile", {}).get("practice_name") or ws["name"],
+            "done": bool(c.get("opt_out")), "brand": await brand_of(ws)}
+
+
+@router.post("/optout/{tok}")
+async def optout(tok: str):
+    """Always honoured: no more book notes, ever, unless the person writes back themselves."""
+    from app.domain.authority.book import record_opt_out
+    row, ctx = await _outreach_by_token(tok)
+    await record_opt_out(ctx, row)
+    return {"ok": True}
+
+
+@router.get("/{ws_slug}/proof")
+async def proof_page(ws_slug: str):
+    from app.domain.authority.proof import public_page
+    ws = await ws_by_slug(ws_slug)
+    if not await limits.value(ws["_id"], "proof_page", ws.get("created_at")):
+        raise not_found("That page")
+    ctx = cctx(ws["_id"])
+    return dict(await public_page(ctx), brand=await brand_of(ws))
+
+
 # ---------------- inbound webhooks ----------------
 
 @hooks.post("/email-inbound")
 async def email_inbound(body: dict):
     """Provider inbound webhook. Replies to t-<thread>@INBOUND_DOMAIN land on the project."""
     to = (body.get("To") or body.get("to") or "")
+    text = body.get("StrippedTextReply") or body.get("TextBody") or body.get("text") or ""
+    o = re.search(r"o-([a-f0-9]{32})@", to)
+    if o:
+        # A reply to a book note (outcome 1) becomes a lead.
+        from app.domain.authority.book import mark_replied
+        row = await get_db().outreach.find_one({"_id": o.group(1), "deleted_at": None})
+        if row:
+            await mark_replied(system_ctx(row["workspace_id"], actor="client", via="public"), row, text[:4000])
+        return {"ok": True}
     m = re.search(r"t-([a-f0-9]{32})@", to)
     if not m:
         return {"ok": True, "ignored": True}
@@ -878,7 +941,6 @@ async def email_inbound(body: dict):
     if not th:
         return {"ok": True, "ignored": True}
     ctx = cctx(th["workspace_id"])
-    text = body.get("StrippedTextReply") or body.get("TextBody") or body.get("text") or ""
     await receive(ctx, th["project_id"], "email", body.get("From") or body.get("from") or "", body.get("Subject") or "", text[:20000])
     return {"ok": True}
 

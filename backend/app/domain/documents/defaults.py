@@ -215,11 +215,10 @@ def starter_automations(tpl):
         {"key": "overdue", "name": "Payment overdue: collections", "trigger": {"type": "payment.overdue"},
          "steps": [_s("action", action="run_agent", agent="collections", instruction="Draft a reminder for this overdue payment.",
                       fallback_template_id=tpl["payment_reminder"])]},
-        {"key": "after_completion", "name": "Testimonial and referral after completion",
+        # The testimonial request is prepared by the Case Study Writer the day the project completes (outcome 3).
+        {"key": "after_completion", "name": "Referral request after completion",
          "trigger": {"type": "project.stage_changed", "stage_key": "completed"},
-         "steps": [_s("wait", wait={"kind": "time", "minutes": 3 * 1440}),
-                   _s("action", action="send_email", template_id=tpl["testimonial"], approve=True),
-                   _s("wait", wait={"kind": "time", "minutes": 7 * 1440}),
+         "steps": [_s("wait", wait={"kind": "time", "minutes": 10 * 1440}),
                    _s("action", action="send_email", template_id=tpl["referral"], approve=True)]},
     ]
 

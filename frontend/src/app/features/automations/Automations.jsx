@@ -4,14 +4,17 @@ import { ArrowLeft, Clock, GitBranch, Play, Plus, Sparkles, Trash2, Zap } from "
 import { act, useAct } from "@/shared/api";
 import { ago, dt, titleCase } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
+import { EMPLOYEES, ENGINES, employeeName } from "@/app/lib/office";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Select, Sheet, Tabs, Textarea, Toggle, cx, toast } from "@/app/ui";
 
 const nid = () => Math.random().toString(36).slice(2, 12);
 const ACTION_LABEL = { send_email: "Send email", send_file: "Send client file", send_whatsapp: "Send WhatsApp", create_draft: "Create email draft", create_task: "Create task",
-  add_tags: "Add tags", remove_tags: "Remove tags", move_stage: "Move to stage", archive: "Archive project", run_agent: "Run agent" };
+  add_tags: "Add tags", remove_tags: "Remove tags", move_stage: "Move to stage", archive: "Archive project", run_agent: "Ask an employee" };
 const COND_LABEL = { tag_present: "Tag present", file_viewed: "File viewed", file_completed: "File completed", contract_signed: "Contract signed",
   questionnaire_submitted: "Questionnaire submitted", session_scheduled: "Session scheduled", session_no_show: "Client didn't show", task_completed: "Task completed",
-  first_payment: "First payment received", paid_in_full: "Paid in full", budget_over: "Budget over X%", client_task_overdue: "Waiting on the client (overdue)" };
+  first_payment: "First payment received", paid_in_full: "Paid in full", budget_over: "Budget over X%", client_task_overdue: "Waiting on the client (overdue)",
+  plan_approved: "Engagement plan approved", has_measures: "Has measures of success", measure_on_track: "Measures on track", level_at_least: "Client at level X or above",
+  next_level_due: "Next level due", journey_step: "At a journey step", case_study_published: "Case study published", first_reply_sent: "First reply sent" };
 
 export default function Automations() {
   const { id } = useParams();
@@ -52,6 +55,7 @@ function List() {
             <Zap size={17} className={a.active ? "text-gold" : "text-ivory-35"} />
             <button className="min-w-0 flex-1 text-left" onClick={() => nav(`/automations/${a.id}`)}><b className="block truncate">{a.name}</b>
               <span className="text-[13px] text-ivory-70">{titleCase((a.trigger?.type || "").replace(".", " "))} · {a.runs_active} running · {a.runs_total} runs{a.last_run ? ` · last ${ago(a.last_run)}` : ""}</span></button>
+            {a.engine && ENGINES[a.engine] && <Chip>{ENGINES[a.engine].short}</Chip>}
             {a.drafted_by && <Chip tone="teal"><Sparkles size={11} /> Drafted</Chip>}
             <Toggle on={a.active} onChange={async (v) => { try { await act("automations.toggle", { id: a.id, active: v }); q.refetch(); } catch (e) { toast(e.message, "error"); } }} />
           </Card>))}</div>}
@@ -182,7 +186,7 @@ function Plus3({ onAdd }) {
 function StepCard({ s, onClick, onRemove }) {
   const ai = s.action === "run_agent";
   const label = s.type === "wait" ? (s.wait.kind === "time" ? `Wait ${fmtMin(s.wait.minutes)}` : `Wait until: ${titleCase(s.wait.event?.replace(".", " "))} (up to ${fmtMin(s.wait.limit_minutes || 4320)})`)
-    : s.type === "condition" ? `If: ${(COND_LABEL[s.cond.kind] || s.cond.kind).replace("X%", `${s.cond.pct ?? 100}%`)}${s.cond.tag ? ` "${s.cond.tag}"` : ""}` : `${ACTION_LABEL[s.action]}${s.title ? `: ${s.title}` : ""}${s.agent ? `: ${titleCase(s.agent)}` : ""}`;
+    : s.type === "condition" ? `If: ${(COND_LABEL[s.cond.kind] || s.cond.kind).replace("X%", `${s.cond.pct ?? 100}%`)}${s.cond.tag ? ` "${s.cond.tag}"` : ""}` : `${ACTION_LABEL[s.action]}${s.title ? `: ${s.title}` : ""}${s.agent ? `: ${employeeName(s.agent)}` : ""}`;
   const Icon = s.type === "wait" ? Clock : s.type === "condition" ? GitBranch : ai ? Sparkles : Zap;
   return (
     <div className={cx("flex items-center gap-3 rounded-card border bg-panel p-3", ai ? "ai border-teal/50" : "border-hairline")}>
@@ -218,8 +222,8 @@ function StepSheet({ f, path, onClose, getList, updateList }) {
           {s.action === "move_stage" && <Select value={s.stage_id || ""} onChange={(e) => setS({ ...s, stage_id: e.target.value, stage_key: undefined })} options={[{ value: "", label: s.stage_key ? titleCase(s.stage_key) : "Stage…" }, ...(ws.data?.stages || []).map((x) => ({ value: x.id, label: x.name }))]} />}
           {s.action === "archive" && <p className="text-[13px] text-ivory-70">Ends the automation, so it must be the last step.</p>}
           {s.action === "run_agent" && <>
-            <Select value={s.agent || "lead"} onChange={(e) => setS({ ...s, agent: e.target.value })} options={["lead", "followup", "proposal", "collections", "meeting"].map((x) => ({ value: x, label: `${titleCase(x)} agent` }))} />
-            <Textarea ai value={s.instruction || ""} onChange={(e) => setS({ ...s, instruction: e.target.value })} placeholder="What should the agent do?" /></>}
+            <Select value={s.agent || "lead"} onChange={(e) => setS({ ...s, agent: e.target.value })} options={Object.entries(EMPLOYEES).filter(([k]) => !["setup", "chat", "automation_builder", "daily_brief"].includes(k)).map(([value, label]) => ({ value, label }))} />
+            <Textarea ai value={s.instruction || ""} onChange={(e) => setS({ ...s, instruction: e.target.value })} placeholder="What should this employee do?" /></>}
           {["send_email", "send_file", "send_whatsapp"].includes(s.action) && <Toggle ai on={!!s.approve} onChange={(v) => setS({ ...s, approve: v })} label="Approve before sending" />}
         </>}
         {s.type === "wait" && <>

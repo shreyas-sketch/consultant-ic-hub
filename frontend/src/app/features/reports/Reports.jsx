@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Download, Upload } from "lucide-react";
 import { act, download, parseCsv, useAct } from "@/shared/api";
 import { date, inr, istDateInput } from "@/shared/lib/format";
@@ -10,7 +11,8 @@ export default function Reports() {
   const ws = useWs();
   const st = ws.data?.settings || {};
   const [f, setF] = useState({ date_from: "", date_to: "", type: "", source: "", tag: "" });
-  const [tab, setTab] = useState("overview");
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useState(sp.get("tab") || "overview");
   const body = Object.fromEntries(Object.entries(f).filter(([, v]) => v).map(([k, v]) => [k, k.startsWith("date") ? new Date(v + "T00:00:00+05:30").toISOString() : v]));
   return (
     <div>

@@ -7,7 +7,7 @@ import { inr } from "@/shared/lib/format";
 import { Wordmark } from "@/app/layout/AppShell";
 import { Button, Card, Kicker, ThinkingDots, toast } from "@/app/ui";
 
-/** The first-run experience is a conversation with the Setup agent, not an empty dashboard. */
+/** The first-run experience is a short setup interview, not an empty dashboard. */
 export default function Onboarding() {
   const q = useAct("onboarding.questions");
   const [answers, setAnswers] = useState({});
@@ -29,7 +29,8 @@ export default function Onboarding() {
     setAnswers(a); setText("");
     if (i + 1 < qs.length) { setI(i + 1); return; }
     setBusy(true);
-    try { setDone(await act("onboarding.finish", { answers: a })); qc.invalidateQueries(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+    // Wait for "who am I" to know the practice is set up, or the dashboard would send them straight back here.
+    try { const r = await act("onboarding.finish", { answers: a }); await qc.invalidateQueries(); setDone(r); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
   }
   async function test() {
     setBusy(true);
@@ -53,9 +54,9 @@ export default function Onboarding() {
             ))}
             {!done && !busy && qs[i] && (
               <form onSubmit={(e) => { e.preventDefault(); next(); }} className="space-y-2">
-                <textarea autoFocus rows={qs[i].id === "offers" ? 4 : 2} className="ai w-full rounded-input border border-hairline bg-panel px-3.5 py-3 font-mono text-[15px] focus:border-teal focus:outline-none"
+                <textarea autoFocus rows={["offers", "levels"].includes(qs[i].id) ? 4 : 2} className="ai w-full rounded-input border border-hairline bg-panel px-3.5 py-3 font-mono text-[15px] focus:border-teal focus:outline-none"
                   placeholder={qs[i].placeholder} value={text} onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && qs[i].id !== "offers") { e.preventDefault(); next(); } }} />
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !["offers", "levels"].includes(qs[i].id)) { e.preventDefault(); next(); } }} />
                 <div className="flex justify-between"><span className="text-[13px] text-ivory-35">{i + 1} of {qs.length}</span>
                   <div className="flex gap-2">{i > 0 && <Button type="button" size="sm" variant="quiet" onClick={() => { setI(i - 1); setText(answers[qs[i - 1].id] || ""); }}>Back</Button>}
                     <Button size="sm" variant="ai">{i + 1 === qs.length ? "Build my account" : "Next"}</Button></div></div>
@@ -67,7 +68,7 @@ export default function Onboarding() {
                 <div className="flex items-center gap-2 font-bold text-teal"><Sparkles size={18} /> Your account is ready</div>
                 <p className="text-[14px] text-ivory-70">I made: {done.templates.join(", ")}. {done.services} service package{done.services === 1 ? "" : "s"}. {done.upi_set ? "Your UPI ID is on every invoice." : "Add your UPI ID in Settings so clients can pay you."}</p>
                 <p className="text-[14px]">Last step: send yourself a test proposal, so you see exactly what a client sees before a real one does.</p>
-                <div className="flex flex-wrap gap-2"><Button variant="ai" busy={busy} onClick={test}>Send me a test proposal</Button><Button variant="primary" onClick={() => nav("/")}>Go to Home</Button></div>
+                <div className="flex flex-wrap gap-2"><Button variant="ai" busy={busy} onClick={test}>Send me a test proposal</Button><Button variant="primary" onClick={async () => { await qc.refetchQueries({ queryKey: ["me"] }); nav("/"); }}>Go to your dashboard</Button></div>
               </Card>
             )}
             <div ref={end} />
@@ -76,6 +77,10 @@ export default function Onboarding() {
         <aside className="lg:sticky lg:top-6 lg:self-start">
           <Kicker className="mb-2">Your account, as it fills in</Kicker>
           <Card className="space-y-4">
+            <div><div className="text-[13px] font-bold text-ivory-70">Your three levels</div>
+              {(preview?.levels || []).map((l) => <div key={l.n} className="flex justify-between gap-2 border-t border-hairline py-1.5 text-[14px] first:border-0"><span className="min-w-0 truncate">Level {l.n} · {l.name}</span><b className="tnum shrink-0 text-gold">{l.fee_paise ? inr(l.fee_paise) : "—"}{l.monthly ? "/mo" : ""}</b></div>)}
+              {!preview?.levels?.length && <p className="text-[14px] text-ivory-35">Your levels appear here.</p>}
+              {preview?.goal_paise > 0 && <p className="mt-1 text-[13px] text-ivory-70">Your yearly number: <b className="text-gold">{inr(preview.goal_paise, { short: true })}</b></p>}</div>
             <div><div className="text-[13px] font-bold text-ivory-70">Services</div>
               {(preview?.services || []).map((s, k) => <div key={k} className="flex justify-between border-t border-hairline py-1.5 text-[14px] first:border-0"><span>{s.name}</span><b className="tnum text-gold">{s.price_paise ? inr(s.price_paise) : "—"}{s.monthly ? "/mo" : ""}</b></div>)}
               {!preview?.services?.length && <p className="text-[14px] text-ivory-35">Your offers appear here.</p>}</div>

@@ -5,12 +5,36 @@ import { act, download, useAct } from "@/shared/api";
 import { hm, inr } from "@/shared/lib/format";
 import { Button, Card, Disclaimer, Empty, Kicker, Loadable, Segmented, Stat, cx, toast } from "@/app/ui";
 
+function Quarters() {
+  const q = useAct("forecast.by_quarter", { quarters: 5 });
+  if (!q.data?.quarters?.length) return null;
+  return (
+    <Card>
+      <Kicker>By quarter (financial year)</Kicker>
+      <div className="scroll-x mt-3 flex gap-2">
+        {q.data.quarters.map((r) => (
+          <div key={r.label} className={`min-w-[150px] flex-1 rounded-input border p-3 ${r.current ? "border-gold-deep" : "border-hairline"}`}>
+            <div className="text-[12px] uppercase tracking-[0.12em] text-ivory-35">{r.label}{r.current ? " · now" : ""}</div>
+            <div className="text-[13px] text-ivory-70">{r.months}{r.partial && !r.current ? " (part)" : ""}</div>
+            {r.current && <div className="tnum mt-1 text-[14px]">Received <b className="text-ivory">{inr(r.received_paise, { short: true })}</b></div>}
+            <div className="tnum mt-1 text-[20px] font-extrabold text-gold">{inr(r.confirmed_paise, { short: true })}</div>
+            <div className="text-[12px] text-ivory-70">confirmed</div>
+            <div className="tnum mt-1 text-[14px]">+ {inr(r.pipeline_paise, { short: true })} <span className="text-ivory-35">estimated</span></div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[13px] text-ivory-70">{q.data.summary}</p>
+    </Card>
+  );
+}
+
 export function ForecastTab() {
   const [months, setMonths] = useState(6);
   const q = useAct("forecast.get", { months });
   const nav = useNavigate();
   return (
     <div className="space-y-4">
+      <Quarters />
       <div className="flex flex-wrap items-center gap-3"><Segmented value={months} onChange={setMonths} options={[{ value: 6, label: "6 months" }, { value: 12, label: "12 months" }]} /></div>
       <Loadable q={q}>
         {(f) => {

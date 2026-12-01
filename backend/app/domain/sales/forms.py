@@ -170,6 +170,12 @@ async def submit(ctx, form, body: dict, ip: str):
                                     "answers": {labels.get(k, k): v for k, v in answers.items()}, "form_id": form["_id"], "via": "form"})
     sub = await ctx.data.form_submissions.insert({"form_id": form["_id"], "answers": answers, "contact_id": c["_id"], "project_id": pr["_id"],
                                                   "utm": utm, "ip": ip, "fp": fp})
+    if form.get("kind") == "speaking_request":
+        # Outcome 4: a speaking request joins the speaking and writing list too.
+        from app.core.events import emit
+        from app.domain.authority.speaking import from_form
+        o = await from_form(ctx, form, {"name": contact.get("name"), "email": contact.get("email"), "company": c.get("company")}, answers, labels)
+        await emit(ctx, "opportunity.received", {"opportunity_id": o["_id"]}, pr["_id"])
     await ctx.data.form_events.insert({"form_id": form["_id"], "kind": "submit", "source": source, "ip": ip, "at": now()})
     out = {"ok": True, "thank_you": form["thank_you"], "project_id": pr["_id"]}
     sched = next((b for b in form["blocks"] if b.get("type") == "scheduler" and b.get("session_type_id")), None)

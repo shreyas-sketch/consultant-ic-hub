@@ -37,7 +37,8 @@ module.exports = async ({ journey, expect, api, persona, BASE }) => {
     const msg = list.find((a) => a.action === "messages.send" && !String(a.id).startsWith("qa-evil"));
     expect(msg, "a pending message draft exists");
     await me.goto(`${BASE}/approvals`);
-    const card = me.locator("div").filter({ has: me.getByRole("button", { name: "Approve" }) }).filter({ hasText: msg.project_name }).last();
+    // The card for this exact draft: its subject (several drafts can wait on one project).
+    const card = me.locator("div").filter({ has: me.getByRole("button", { name: "Approve" }) }).filter({ hasText: msg.preview.subject || msg.project_name }).last();
     await card.getByRole("button", { name: "Approve" }).first().click();
     await me.waitForTimeout(1200);
     const after = (await api(me, "approvals.list", { status: "approved" })).body;
@@ -72,11 +73,12 @@ module.exports = async ({ journey, expect, api, persona, BASE }) => {
     const me = await (await page.request.get(`${BASE}/api/auth/me`)).json();
     if (me.workspaces.every((w) => w.onboarded)) return;   // already set up by an earlier run on this database
     await page.goto(`${BASE}/onboarding`);
+    await page.locator("textarea:visible, input[type=text]:visible").first().waitFor({ timeout: 15000 });   // the first question
     for (let i = 0; i < 14; i++) {
       if (!page.url().includes("/onboarding")) break;
       const box = page.locator("textarea:visible, input[type=text]:visible").first();
       if (await box.count() && (await box.inputValue()) === "") await box.fill(i === 0 ? "Asha Kapoor — Kapoor Advisory" : "Founders of growing businesses in Pune; ₹5,000 an hour");
-      const next = page.getByRole("button", { name: /next|finish|build|done|set up|start|go to home/i }).last();
+      const next = page.getByRole("button", { name: /next|finish|build|done|set up|start|go to home|go to your dashboard/i }).last();
       if (!(await next.count())) break;
       await next.click();
       await page.waitForTimeout(700);

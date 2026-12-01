@@ -10,6 +10,7 @@ Real user journeys through the real UI in Chromium: a consultant on desktop, cli
 | `j04_booking_portal.cjs` | booking page from Mumbai and Dubai time zones (saved instant must match the slot picked); client portal login, invoices, message |
 | `j05_security_ui.cjs` | hostile HTML in an AI draft and in a portal message must never execute |
 | `j06_work.cjs` | log time → invoice it; approve a draft; member/collaborator visibility; onboarding; settings; staff admin limits; chat |
+| `j07_office.cjs` | dashboard and engines; prospect after a meeting; Mark step complete; weekly update approval; book batch; employees; levels and office rules; member and collaborator limits; the proof page |
 
 ## Run
 
@@ -30,6 +31,8 @@ QA_MODE=true QA_DB=mongo MONGO_URL="mongodb://localhost:27017/?replicaSet=rs0&di
 ```bash
 cd scripts/e2e && node journeys.cjs            # all journeys; or: node journeys.cjs money
 ```
+
+Without Docker, run any MongoDB 7+ yourself and set `E2E_MONGO_URL=mongodb://localhost:27017` (and `E2E_DB`) so the security journeys use a local `mongosh` (`npm i -g mongosh`). Set `CHROME_PATH` to use an installed Chrome.
 
 Needs `playwright` resolvable by Node (e.g. `npm i -g playwright`, then `NODE_PATH=$(npm root -g)`).
 Login codes have a 30-second resend cooldown per phone, so wait 30 s before rerunning the same journey.

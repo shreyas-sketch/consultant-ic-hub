@@ -194,7 +194,7 @@ async def public_upload(ctx, t, name, data):
 # ---------------- job: reminders and overdue ----------------
 
 async def run_due(ws_id):
-    """Send the reminder set when it was assigned (before the due date); flag overdue once (the follow-up agent drafts a nudge)."""
+    """Send the reminder set when it was assigned (before the due date); flag overdue once (the Follow-up Executive drafts a nudge)."""
     from app.core.context import system_ctx
     ctx = system_ctx(ws_id)
     n = 0

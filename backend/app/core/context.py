@@ -24,6 +24,8 @@ class Ctx:
     agent_run_id: Optional[str] = None
     idem_key: Optional[str] = None  # set by approvals and automation steps: no double sends
     via: str = "api"               # api | automation | agent | mcp | public
+    first_reply_opt_in: bool = False   # outcome 6: this send is the practice's opted-in first reply
+    first_reply_quiet: bool = False    # ...and it may go out during quiet hours
     _data: Optional[Data] = None
     _ws: Optional[dict] = None
 

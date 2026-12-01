@@ -64,6 +64,7 @@ try {
   const vfile = files.find((f) => f.project_id === vikram.id && f.kind !== "quote");
   const qfile = files.find((f) => f.kind === "quote");
   const iyer = projects.find((x) => x.name.includes("Meera"));
+  const gupta = projects.find((x) => x.name.includes("Gupta Auto"));
   const rets = await api(p, "retainers.list", {});
   const ests = await api(p, "estimates.list", {});
   const ctasks = await api(p, "client_tasks.list", { status: "open" });
@@ -76,13 +77,19 @@ try {
   for (const [path, label] of [["/", "home"], ["/projects", "projects"], [`/projects/${vikram.id}`, "project"], [`/projects/${farhan.id}?tab=payments`, "project-payments"],
     [`/projects/${vikram.id}?tab=details`, "project-details"], ["/contacts", "contacts"], [`/contacts/${contacts[0].id}`, "contact"], ["/inbox", "inbox"], [`/inbox/${vikram.id}`, "inbox-thread"],
     ["/calendar", "calendar"], ["/files", "files"], [`/files/${vfile.id}`, "builder"], ["/automations", "automations"], [`/automations/${autos[0].id}`, "automation-flow"],
-    ["/payments", "payments"], ["/reports", "reports"], ["/agents", "agents"], ["/approvals", "approvals"], ["/tasks", "tasks"], ["/settings", "settings"],
+    ["/payments", "payments"], ["/reports", "reports"], ["/approvals", "approvals"], ["/tasks", "tasks"], ["/settings", "settings"],
     ["/settings/branding", "settings-branding"], ["/settings/invoice", "settings-invoice"], ["/settings/team", "settings-team"], ["/settings/forms", "settings-forms"],
     ["/settings/connector", "settings-connector"],
     ["/time", "time"], ["/time?tab=list", "time-entries"], ["/time?tab=unbilled", "time-unbilled"], ["/retainers", "retainers"], [`/retainers/${rets[0].id}`, "retainer"],
     ["/estimates", "estimates"], [`/estimates/${ests[0].id}`, "estimate"], [`/estimates/${ests[ests.length - 1].id}`, "estimate-2"], ["/settings/rates", "settings-rates"],
     ["/settings/checklists", "settings-checklists"], ["/settings/pipeline", "settings-pipeline"], [`/projects/${iyer.id}?tab=budget`, "project-budget"],
-    [`/projects/${farhan.id}?tab=time`, "project-time"], [`/projects/${iyer.id}?tab=tasks`, "project-tasks"], ["/tasks?view=client", "tasks-client"]]) {
+    [`/projects/${farhan.id}?tab=time`, "project-time"], [`/projects/${iyer.id}?tab=tasks`, "project-tasks"], ["/tasks?view=client", "tasks-client"],
+    // The Consultant's Office
+    ["/engines/authority", "engine-authority"], ["/engines/revenue", "engine-revenue"], ["/engines/success", "engine-success"], ["/employees", "employees"],
+    ["/book", "book"], ["/content", "content"], ["/proof", "proof"], ["/speaking", "speaking"], ["/growth", "growth"], ["/promises", "promises"],
+    ["/settings/office", "settings-office"], ["/settings/levels", "settings-levels"], ["/projects?journey=delivery", "projects-by-step"],
+    [`/projects/${farhan.id}?tab=plan`, "project-plan"], [`/projects/${farhan.id}?tab=delivery`, "project-delivery"], [`/projects/${farhan.id}?tab=updates`, "project-updates"],
+    [`/projects/${gupta.id}?tab=research`, "project-research"], [`/projects/${gupta.id}?tab=results`, "project-results"], [`/projects/${gupta.id}`, "project-journey"]]) {
     await visit(ctx, path, label);
   }
   for (const [tab, label] of [["Forecast", "reports-forecast"], ["Profit", "reports-profit"], ["Utilisation", "reports-util"]]) {
@@ -117,8 +124,18 @@ try {
   await pp.close();
   await visit(pctx, `/c/${slug}/portal`, "client-portal-plan", { action: async (pg) => {
     const card = pg.getByText("Neel Shah").first(); if (await card.count()) { await card.click(); await pg.waitForTimeout(500); }
-    const tab = pg.getByRole("button", { name: "Your plan" }); if (await tab.count()) { await tab.click(); await pg.waitForTimeout(400); } } });
+    const tab = pg.getByRole("button", { name: "Your retainer" }); if (await tab.count()) { await tab.click(); await pg.waitForTimeout(400); } } });
   await visit(ctx, `/c/${slug}/preview/${vfile.id}`, "client-preview", { widths: [390] });
+  await visit(cctx, `/c/${slug}/proof`, "client-proof");
+  const fctx = await browser.newContext();
+  const fp = await fctx.newPage();
+  await fp.goto(BASE + `/c/${slug}/portal`);
+  await fp.evaluate(async (slug) => { await fetch(`/api/public/${slug}/portal/code`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: "9867055566" }) });
+    await fetch(`/api/public/${slug}/portal/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: "9867055566", code: "000000" }) }); }, slug);
+  await fp.close();
+  await visit(fctx, `/c/${slug}/portal`, "client-portal-progress", { action: async (pg) => {
+    const card = pg.getByText("Farhan Ali").first(); if (await card.count()) { await card.click(); await pg.waitForTimeout(500); }
+    const tab = pg.getByRole("button", { name: "Plan and progress" }); if (await tab.count()) { await tab.click(); await pg.waitForTimeout(400); } } });
 
   // Roles
   for (const persona of ["member", "collaborator"]) {

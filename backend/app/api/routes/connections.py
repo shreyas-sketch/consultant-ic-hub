@@ -47,6 +47,6 @@ async def connect_callback(provider: str, code: str = "", state: str = ""):
         return RedirectResponse("/settings?connect=failed")
     await db.connections.delete_many({"workspace_id": st["ws"], "user_id": st["user"], "provider": provider})
     await db.connections.insert_one({"_id": new_id(), "workspace_id": st["ws"], "user_id": st["user"], "provider": provider,
-                                     "account": tok.get("account"), "tokens": vendors.encrypt(tok), "lead_finder": provider != "zoom",
+                                     "account": tok.get("account"), "tokens": vendors.encrypt(tok), "lead_finder": provider in ("gmail", "outlook"),
                                      "created_at": now(), "deleted_at": None})
     return RedirectResponse(f"/settings?connected={provider}")

@@ -12,7 +12,10 @@ from app.core.util import AppError, clean, new_id, not_found, now
 
 @action("automations.meta", "read", agent_ok=False, desc="Triggers, actions and conditions the builder offers.")
 async def meta(ctx, p):
+    from app.agents.defs import AGENTS
+    from app.core.engines import UTILITIES, employee_name
     return {"triggers": TRIGGERS, "actions": STEP_ACTIONS, "conditions": CONDITIONS,
+            "employees": [{"key": k, "name": employee_name(k), "engine": d.engine} for k, d in AGENTS.items() if k not in UTILITIES],
             "note": "If a later condition is met early, earlier steps still run to their end or time limit."}
 
 
@@ -25,6 +28,8 @@ async def autos_list(ctx, p):
         o["runs_active"] = await ctx.data.automation_runs.count({"automation_id": a["_id"], "status": {"$in": ["running", "waiting", "waiting_approval"]}})
         last = await ctx.data.automation_runs.find_one({"automation_id": a["_id"]}, sort=[("created_at", -1)])
         o["last_run"] = clean(last)["created_at"] if last else None
+        from app.core.engines import automation_engine
+        o["engine"] = automation_engine(a)
         out.append(o)
     return out
 

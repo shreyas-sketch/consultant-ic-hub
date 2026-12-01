@@ -15,10 +15,20 @@ EXPIRE_DAYS = 7
 
 
 async def create_approval(ctx, action_name, args, preview, why, project_id=None, source="agent", agent=None,
-                          automation_id=None, run_id=None, step_id=None, idem=None, agent_run_id=None):
+                          automation_id=None, run_id=None, step_id=None, idem=None, agent_run_id=None, engine=None):
+    from app.core.engines import automation_engine, employee_engine, employee_name
     key = idem or f"{ctx.agent_run_id or new_id()}:{action_name}:{new_id()[:6]}"
+    agent = agent or (ctx.actor.split(":", 1)[1] if ctx.actor.startswith("agent:") else None)
+    if not engine:
+        if agent and employee_engine(agent) != "office":
+            engine = employee_engine(agent)
+        elif automation_id:
+            auto = await ctx.data.automations.get(automation_id)
+            engine = automation_engine(auto) if auto else ACTIONS[action_name].engine
+        else:
+            engine = ACTIONS[action_name].engine
     doc = {"action": action_name, "args": args, "preview": preview, "why": why, "project_id": project_id, "source": source,
-           "agent": agent or (ctx.actor.split(":", 1)[1] if ctx.actor.startswith("agent:") else None),
+           "agent": agent, "employee": employee_name(agent) if agent else None, "engine": engine,
            "actor": ctx.actor, "automation_id": automation_id, "run_id": run_id, "step_id": step_id,
            "agent_run_id": agent_run_id or ctx.agent_run_id, "idempotency_key": key, "status": "pending",
            "level": ACTIONS[action_name].level, "expires_at": now() + timedelta(days=EXPIRE_DAYS)}
@@ -26,8 +36,9 @@ async def create_approval(ctx, action_name, args, preview, why, project_id=None,
         a = await ctx.data.approvals.insert(doc)
     except DuplicateKeyError:
         return await ctx.data.approvals.find_one({"idempotency_key": key})
-    who = doc["agent"].replace("_", " ").title() + " agent" if doc["agent"] else "Automation"
-    await log(ctx, project_id, "approval", f"{who} prepared: {preview.get('subject') or preview.get('summary') or action_name} — waiting for your OK",
+    who = employee_name(agent) if agent else "An automation"
+    what = preview.get('subject') or preview.get('summary') or action_name
+    await log(ctx, project_id, "approval", (f"Prepared: {what} — waiting for your OK" if agent or automation_id else f"{who} prepared: {what} — waiting for your OK"),
               ref=a["_id"])
     await notify(ctx, f"Needs your OK: {preview.get('subject') or preview.get('summary') or action_name}", "approval", link="/approvals")
     return a
@@ -52,6 +63,8 @@ async def approvals_list(ctx, p: ListIn):
             pr = await ctx.data.projects.get(r["project_id"])
             if not pr or not perm.can_see(ctx, pr):
                 continue
+        elif ctx.role not in perm.SEE_ALL:
+            continue      # practice-wide items (book batch, content, pitches) are decided by Owners, Admins and Managers
         o = clean(r)
         o["project_name"] = names.get(r.get("project_id"), "")
         out.append(o)

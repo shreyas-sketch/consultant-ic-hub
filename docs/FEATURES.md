@@ -1,39 +1,40 @@
-# Practice OS: every feature
+# Consultant's Office: every feature
 
-The complete list of what Practice OS offers, area by area. Every item listed here is built and reachable from a screen, a client page, an automation, an agent or the AI connector.
+The complete list of what Consultant's Office offers, area by area. Every item listed here is built and reachable from a screen, a client page, an automation, an employee or the AI connector.
+
+The product was called Practice OS. Users now only ever see **Consultant's Office**. The code and repo keep the old name.
 
 **What this covers** (as of 1 Dec 2026):
 
 - `main` (commit `54b31a9`): what is live now.
-- **Pending fixes:** PR #7 (`fix/money-job-whatsapp-routing-agent-perms`, open) and the uncommitted work on `fix/live-test-issues`, which builds on it. Items from these are marked **(new)**. [Section 33](#33-whats-new-in-the-pending-fixes) lists them all in one place.
+- **Pending fixes:** PR #7 (`fix/money-job-whatsapp-routing-agent-perms`, open) and `fix/live-test-issues`, which builds on it. Items from these are marked **(new)**. [Section 33](#33-whats-new-in-the-pending-fixes) lists them all.
+- **Consultant's Office:** `feature/consultants-office`, built on `fix/live-test-issues`. [Section 34](#34-consultants-office-engines-employees-outcomes-and-the-client-journey) covers it: three engines, 15 outcomes, 13 employees, the client journey and the new dashboard.
 
-Practice OS is an invite-only app that runs an Indian consultant's practice in one place:
+Consultant's Office is an invite-only app that runs an Indian consultant's practice in one place. It is organised as three engines:
 
-- leads
-- proposals and contracts
-- invoices
-- booking
-- inbox
-- time, rates, budgets, retainers and estimates
-- reports
-- automations and AI agents
+- **Authority, "Be seen":** book outreach, weekly content, published proof, speaking and writing, monthly enquiries
+- **Revenue, "Be chosen":** enquiries, follow-up, three-level proposals, next-level growth, fees and forecast
+- **Client Success, "Be trusted":** engagement plans, weekly progress, promises, proven results, the next problem
+- **Office:** settings, team, approvals, inbox, calendar, tasks, files
 
-Clients pay the consultant directly by UPI or bank transfer. Agents draft, and the consultant approves.
+Clients pay the consultant directly by UPI or bank transfer. Employees draft, and the consultant approves.
 
 **At a glance**
 
 | | Count |
 |---|---|
-| Business actions (each one usable from screens, automations, agents and the AI connector) | 225 on `main`, 227 with the pending fixes |
-| AI agents | 9 |
-| Consultant screens | 21, plus 13 settings sections |
+| Business actions (each one usable from screens, automations, employees and the AI connector) | 307 (authority 41, revenue 114, client success 59, office 93) |
+| Employees | 13, plus 3 helpers (Setup, Automation builder, Ask or tell) |
+| Outcomes the engines deliver | 15 |
+| Client journey steps | 10 |
+| Consultant screens | 28, plus 15 settings sections |
 | Admin (staff) pages | 10 |
-| Client-facing page types | 8 |
+| Client-facing page types | 10 (adds the proof page and the opt-out page) |
 | Client-file block types | 15 |
-| Automation triggers / actions / conditions | 23 / 10 / 12 |
+| Automation triggers / actions / conditions | 34 / 10 / 20 |
 | Starter automations | 7 |
 | Starter templates in the gallery | 17 |
-| Limit keys (changeable without a deploy) | 31 |
+| Limit keys (changeable without a deploy) | 57 |
 
 ---
 
@@ -59,7 +60,7 @@ Clients pay the consultant directly by UPI or bank transfer. Agents draft, and t
 18. [Expenses and the money view](#18-expenses-and-the-money-view)
 19. [Reports, forecast and insight](#19-reports-forecast-and-insight)
 20. [Automations](#20-automations)
-21. [AI agents](#21-ai-agents)
+21. [Employees (AI)](#21-employees-ai)
 22. [Approvals](#22-approvals)
 23. [Client portal](#23-client-portal)
 24. [Client-facing pages](#24-client-facing-pages)
@@ -72,6 +73,7 @@ Clients pay the consultant directly by UPI or bank transfer. Agents draft, and t
 31. [Platform: security, reliability and quality](#31-platform-security-reliability-and-quality)
 32. [Status notes](#32-status-notes)
 33. [What's new in the pending fixes](#33-whats-new-in-the-pending-fixes)
+34. [Consultant's Office: engines, employees, outcomes and the client journey](#34-consultants-office-engines-employees-outcomes-and-the-client-journey)
 
 ---
 
@@ -805,49 +807,64 @@ Events for automations: `retainer.usage_threshold`, `retainer.period_closed`, `r
 
 ---
 
-## 21. AI agents
+## 21. Employees (AI)
 
-| Agent | Wakes on | Default mode | What it does |
+Users see AI agents as **employees** with role names. Each one belongs to an engine.
+
+| Employee | Engine | Wakes on | What it does |
 |---|---|---|---|
-| Setup | First login | Draft | Interviews the consultant and builds the account |
-| Lead | New lead or inbound email | Draft | Scores fit 0–100 with reasons; drafts a warm reply with 2–3 call times and the booking link; reads lead screenshots |
-| Follow-up | Every morning, 08:00 IST | Draft | Finds leads that went quiet, proposals not opened and contracts not signed; writes one short nudge each; checks budgets and retainers |
-| Meeting | 1 hour before and right after each session | Internal work runs, sends wait | Prep brief before; summary, decisions and to-dos after; to-dos become tasks; what the client promised becomes client tasks |
-| Proposal | After a discovery call, or on request | Draft | Picks the template, writes the intro from the call, sets dates, can build an estimate and quote, then prepares the send |
-| Collections | Payment overdue, and daily at 10:00 IST | Draft | Picks the tone by how late and how large; drafts the reminder; flags possible disputes instead of chasing; at month end drafts invoices for unbilled time |
-| Daily brief | Every morning, 07:45 IST | Read only | Three priorities, money due this week, what changed. **(new)** Worked out from the account data with no AI call, so no AI spend |
-| Automation builder | In the Automations screen | Draft | Turns a plain-language request into an automation (saved switched off) |
-| Ask or tell (chat) | Any time | By level | Answers questions and carries out requests with the user's own permissions |
+| Content Strategist **(office)** | Authority | Every Monday, 9:30 IST | Drafts this week's piece from anonymised lessons in your notes and results |
+| Book and PR Manager **(office)** | Authority | 1st of each month, and when a speaking request arrives | Prepares the month's book notes as one batch; drafts speaking and writing pitches |
+| Case Study Writer **(office)** | Authority | When a project is completed | Drafts the case study from the client's own numbers; asks for a testimonial |
+| Lead Manager | Revenue | New lead or inbound email | Scores fit 0–100 with reasons; drafts a warm reply with 2–3 call times and the booking link; reads lead screenshots |
+| Follow-up Executive | Revenue | Every morning, 08:00 IST | Nudges quiet leads, unopened proposals and unsigned contracts; **(office)** revives old leads |
+| Proposal Specialist | Revenue | After a first meeting, or on request | **(office)** Prepares the proposal at three levels the same day, then prepares the send |
+| Client Growth Manager **(office)** | Revenue | Work nearly done, a result, budget at 80%, a renewal, or a new problem found | Drafts the next-level proposal at the right moment |
+| Accounts Manager | Revenue | Payment overdue, and daily at 10:00 IST | Picks the tone by how late and how large; drafts the reminder; flags disputes; drafts month-end invoices for unbilled time |
+| Engagement Manager **(office)** | Client Success | When the advance is paid, and when delivery starts | Drafts the engagement plan and measures of success; drafts the six problem-solving stages |
+| Research Analyst **(office)** | Client Success | Midway through the work, and before it ends | Finds further problems in the notes and answers, each with a quote and its source |
+| Project Coordinator | Client Success | 1 hour before and right after each session | Prep brief before; summary, decisions and to-dos after; client promises become client tasks |
+| Reporting Analyst **(office)** | Client Success | Every Friday, 4 pm IST | Drafts each client's weekly update; writes the results summary |
+| Chief of Staff | Office | Every morning, 07:45 IST | The daily brief: three priorities, money due, what changed. No AI call, so no AI spend |
 
-**Autonomy** (per agent, per practice): Off · Suggest · Draft for approval (default) · Auto.
+Helpers, not shown as employees: Setup, Automation builder, Ask or tell.
 
-| Kind of action | What the agent does with it |
+**Each employee has:**
+- an on/off switch
+- 4 modes: Off · Suggest · Draft for approval (default) · Auto
+- standing instructions in the consultant's own words
+- a per-run cost cap
+- run history
+- a feature switch in Admin › Limits ("Employee: …")
+- demo playback without an AI key
+
+| Kind of action | What the employee does with it |
 |---|---|
 | Reading and internal work (notes, tasks, tags, drafts) | Runs straight away |
-| Sends (email, WhatsApp, files) | Goes to Approvals, unless the agent is on Auto |
+| Sends (email, WhatsApp, files) | Goes to Approvals, unless the employee is on Auto |
 | Money | Always waits for a person, even on Auto |
-| Destructive (delete, void, disconnect) | Never done by an agent |
-| **(new)** Sensitive: practice settings including UPI and bank details, adding a team member, changing a role | Always goes to Approvals, whatever the autonomy, with a clear preview ("Add Ravi to the team as admin") |
+| Destructive (delete, void, disconnect) | Never done by an employee |
+| **(new)** Sensitive: practice settings including UPI and bank details, adding a team member, changing a role | Always goes to Approvals, whatever the mode |
 
-**Standing instructions**: per agent, in the consultant's own words.
+**(office)** One exception, off by default: the practice can let the Lead Manager send the **first reply** to a new enquiry without waiting, inside chosen hours (Settings › Office rules). Only that one message.
 
 **Guardrails**
 - Client text is wrapped as data and never followed as instructions.
-- **(new)** Tool results are wrapped as data too, because they can contain client emails, messages and form answers. A prompt hidden in a client's email can't make an agent change who gets paid or who has access.
-- An agent can only use the tools it is given.
+- **(new)** Tool results are wrapped as data too, so a prompt hidden in a client's email can't change who gets paid or who has access.
+- An employee can only use the tools it is given.
 - It never invents facts, prices or dates.
 - It writes the way an Indian consultant writes: ₹ and Indian number formats.
 
 **Costs and limits**
-- 8 model turns and ₹25 per run.
-- A monthly AI budget per practice: ₹400 by default, changeable in Admin. There is a warning at 80%, and at 100% agents stop cleanly.
-- A per-agent switch for each account, plus a global kill switch in Admin.
+- 8 model turns and ₹25 per run, or less if the practice sets a lower cap.
+- A monthly AI budget per practice: **₹1,000 by default (was ₹400)**, changeable in Admin. Warning at 80%; at 100% employees stop cleanly. The estimate behind it is in `FEATURES_AND_LIMITS.md`.
+- A per-employee switch for each account, plus a global kill switch in Admin.
 
-**Run history**: every run is saved with every tool call, its verdict (run, approve, suggest or refuse), tokens and cost in paise. Agent work shows on the project's Activity.
+**Run history**: every run is saved with every tool call, its verdict (run, approve, suggest or refuse), tokens and cost in paise. The work shows on the project's Activity under the employee's name.
 
-**Agents screen**: each agent's mode, on/off, instructions, recent runs and cost this month. "Run now" on a project with an instruction.
+**Employees screen** (`/employees`): grouped by engine. Each employee's mode, on/off, instructions, recent runs and cost this month. "Run now" on a project with an instruction.
 
-**Demo mode**: without an AI key, each agent plays realistic tool calls from the real account data, so every screen works.
+**Demo mode**: without an AI key, each employee plays realistic tool calls from the real account data, so every screen works.
 
 ---
 
@@ -863,6 +880,7 @@ Events for automations: `retainer.usage_threshold`, `retainer.period_closed`, `r
 - **(new)** If an item was approved but the provider refused the message, it says "Approved, but the message didn't send. Retry it from the Inbox." The screen no longer claims it was sent.
 - **(new)** Clearer previews for client requests ("Ask the client: …", with details and due date) and to-dos ("Add a to-do: …").
 - **(new)** The agent badge shows only on items an agent prepared.
+- **(office)** Each item shows the employee's name and its engine. Activity reads "Prepared: … — waiting for your OK".
 - Items expire after 7 days.
 - An approval can also run a chosen action on skip (for example, "absorb the overage").
 
@@ -1126,3 +1144,111 @@ Everything marked **(new)** above, in one table.
 | Tasks | Date-only due dates mean 6 pm IST | Local |
 | Estimates | Effective-rate hint needs real history and is weighted by hours; understands "two consulting days a week" | Local |
 | Platform | Screen actions accept JSON only | Local |
+
+---
+
+## 34. Consultant's Office: engines, employees, outcomes and the client journey
+
+Built on `feature/consultants-office`. Everything here is a business action, tagged with its engine, usable from screens, automations, employees and the AI connector.
+
+### Engines
+
+- Each engine has its own page: `/engines/authority`, `/engines/revenue`, `/engines/success`.
+- Each page shows its 5 outcomes with a status (Running, Needs attention, Not set up), its employees and recent work.
+- Every action, employee, automation, approval and activity line carries an engine: authority, revenue, success or office.
+- The menu groups screens by engine. On a phone: Home, Projects, Approvals, Inbox and a menu.
+
+### The 15 outcomes
+
+Authority, "Be seen":
+
+1. **Your book reaches new decision-makers every month** (`/book`). Add your book and a list of people (by hand or CSV). The Book and PR Manager prepares a short personal note for each; you approve the month's batch once. Sent from your connected Gmail or Outlook. Caps: notes per month (`book_outreach_per_month`), nobody twice within 90 days (`book_outreach_gap_days`), opt-outs never written to again. Opens are counted from clicks on the book link. Replies are matched and become enquiries.
+2. **Decision-makers see your thinking every week** (`/content`). Every Monday the Content Strategist drafts a piece from anonymised lessons in your notes and results. Approve it, then it posts to LinkedIn (if connected) or you copy and post with a reminder on the day.
+3. **Every result becomes published proof** (`/proof`). When a project completes, the Case Study Writer drafts a case study from the client's own numbers. Anonymised by default; named only with the client's permission. Testimonials can be shown or hidden. Public page: `/c/<practice>/proof`.
+4. **You are invited to speak and write** (`/speaking`). A "speaking request" lead form creates an opportunity. The Book and PR Manager drafts pitches for your list; you approve each send. Statuses: idea, inbound, pitch drafted, pitched, accepted, declined, done.
+5. **Enquiries come every month** (Authority page). A monthly target, this month's count and pace. CSV imports and test leads don't count. An alert when the month is behind pace.
+
+Revenue, "Be chosen":
+
+6. **Every enquiry answered within the hour** (Settings › Office rules). The Lead Manager drafts the first reply. An alert if a reply has waited 30 minutes. Optional: let the first reply go without waiting, inside chosen hours (off by default). First-reply times are tracked.
+7. **Every old lead followed up to a yes or a no**. The Follow-up Executive nudges and revives old leads. After the set number of nudges, the practice rule closes the lead as "no reply".
+8. **Every proposal goes out the same day, at three levels** (Settings › Levels). Your three levels (name, what they get, fee, monthly or not) come from the setup interview. After a first meeting the Proposal Specialist prepares one file with all three. An alert at 6 pm IST if a call has no proposal yet.
+9. **Every client taken to the next level at the right moment** (`/growth`). Signals: work nearly done, a result recorded, budget at 80%, a renewal, a new problem found. Once per client per reason per month, only from delivery onward. The Client Growth Manager drafts the next-level proposal. Each client's level history is kept (entered, moved up, stayed, moved down).
+10. **Fees arrive on time, and you know next quarter's income** (Reports › Forecast). Forecast by Indian financial-year quarters: received, confirmed (signed and retainers) and likely (open proposals by stage).
+
+Client Success, "Be trusted":
+
+11. **A plan and a measure of success in week one**. When the advance is paid, the Engagement Manager drafts the plan (phases, milestones, dates) and measures of success (baseline, target, by when). You approve; the client sees it under "Plan and progress" in their portal. An alert if a client in Start has no plan after 7 days.
+12. **Progress every week without asking**. Every Friday the Reporting Analyst drafts each client's update: done, next, waiting on the client, measures. You can edit it before you approve. One update per client per week.
+13. **Nothing you promised is missed** (`/promises`). Promises from meeting summaries and notes ("I'll send…") become tracked tasks. An alert before each one is due.
+14. **Every result proven in the client's own numbers**. Measures are updated as the work goes on (money in paise, shown in ₹). The results summary compares baseline, now and target, with the source of each number.
+15. **The next problem found before the work ends**. Midway and before the end, the Research Analyst reads the notes, answers and files and lists further problems. Each one has a quote and its source; anything it can't point to is dropped. You review them; they can feed the next-level proposal.
+
+### Client journey (10 steps)
+
+Every project has a journey, shown as a panel on the project and as a board on the dashboard.
+
+1. Enquiry: a lead arrives by any route
+2. First meeting: a call is booked, or you add a prospect after a meeting
+3. Proposal: the first meeting is done
+4. Agreement: the proposal is sent
+5. Start: the advance is confirmed
+6. Delivery: the plan is approved
+7. Results: the work nears its end
+8. Next level: a result, or a moment to grow (only from Results)
+9. Proof: the project is completed
+10. Retained: a retainer is active
+
+- The journey moves forward on its own from real events. It never moves back.
+- **Mark step complete** moves it by hand, with who and when.
+- **Add a prospect after a meeting** (the + button): name, contact and your notes. It starts at Proposal, and the Proposal Specialist drafts from your notes.
+- **Delivery problem-solving drafts**: the Engagement Manager drafts six internal stages (define the problem, objectives, framework, options, prioritise, implementation charter) from the client's notes and answers, with questions where the notes don't say. You edit them; you can send a question to the client as a client task.
+- Each step starts its own work (for example Start runs the Engagement Manager; Proof runs the Case Study Writer, and the referral request automation follows).
+- **Alerts**: in the app, in the morning brief and on WhatsApp to the owner. Each alert is sent once (unique key). WhatsApp alerts are capped per month (`whatsapp_alerts_per_month`, 300). Kinds: step ready, stuck on a step, waiting on you, plan missing, first reply waiting, proposal not sent by evening, promise due, today's post, enquiries behind pace.
+
+### Dashboard (rebuilt)
+
+- Your yearly number: received, confirmed and forecast against the goal from setup, with Indian formats.
+- The three engines, each with a one-line headline and status.
+- The journey board: how many clients at each step.
+- Active clients with their step, level and health (on track, waiting on client, at risk).
+- What needs you: approvals, payments to confirm, findings to review, promises overdue, items due soon.
+- Recent work: a feed of what each employee did.
+
+### Setup interview
+
+- 10 questions. New: your three levels with fees, and your yearly number. Payment terms and UPI are one question.
+- Builds the levels, services, starter proposals and the revenue goal.
+
+### Who sees what
+
+- Owners, Admins and Managers see the whole office: engines, the morning brief, practice-wide approvals and alerts.
+- Members see the engines and the book and speaking lists, but only their own clients on the dashboard, in approvals and in alerts.
+- Collaborators (outside people) see only the projects shared with them. No engines, no employees, no book, content, proof or speaking screens.
+
+### When something fails
+
+- Book notes, pitches and weekly updates that didn't send can be sent again. Nothing is ever sent twice.
+- A LinkedIn post that can't go becomes "ready to copy and post".
+- Weekly and monthly work (content, book batch, weekly updates) catches up over the next days if the worker was down, once per period.
+
+### Rules kept everywhere
+
+- Money always waits for a person, whatever the mode.
+- Client text is data, never instructions.
+- Every read and write is scoped to the practice.
+- Unique keys stop double sends: alerts, book notes, weekly updates, content pieces, findings.
+- Money in paise, times in IST, Indian number formats.
+- Every new feature has a switch in Admin › Limits.
+
+### Not built, or untested
+
+- LinkedIn posting is built for live mode but untested against the real API. Fake mode logs the post.
+- Book note opens are counted from clicks on the book link, not an email open pixel.
+- In fake mode, delivery drafts and research findings come from rules over the notes, not a model.
+
+### Demo practice
+
+- Run in QA mode. Log in with the `owner` persona (+91 90000 00001, code 000000).
+- "Mehta Growth Advisory" has a client at every journey step, all three engines filled, and a busy employee feed.
+- The "view as" bar switches personas. "Run background work" plays the scheduled jobs.

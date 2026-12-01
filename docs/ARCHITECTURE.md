@@ -46,11 +46,16 @@ backend/app/
     workspace/       workspace & team, approvals, connected accounts
     automation/      automations, agent actions
     analytics/       reports, insight (forecast, profit, utilisation)
-  agents/            agent runtime (tool loop over the registry) and definitions
+    authority/       book outreach, weekly content, proof (case studies, testimonials), speaking, monthly enquiries
+    revenue/         three levels and next-level growth, first reply, lead revival, quarterly forecast
+    success/         engagement plans and measures, weekly updates, promises, research findings, delivery drafts
+    journey/         the 10-step client journey, once-only alerts, engines and the dashboard
+  agents/            employee runtime (tool loop over the registry), definitions, plans for the new employees
   automations/       engine: event dispatch, runs, waits, branches
   integrations/      vendors (WhatsApp, SMS, email, calendar, video, notetaker), storage, llm
   services/          pdf (rendered off the event loop), uploads, domains
-  core/              settings, context (Ctx), events, limits, logging, security, util
+  core/              settings, context (Ctx), events, limits, logging, security, util,
+                     engines (the three engines, 15 outcomes, employee names: defined once)
   db/                client (pool), collections, indexes, tenant (ctx.data), locks, migrations
   workers/           jobs registry + scheduler, worker entry point, worker health port
   qa/                demo seed (QA mode only)
@@ -82,9 +87,9 @@ So roles, read-only access, limits and the money/cost filter are enforced in exa
 
 ## Data model and multi-tenancy
 
-- **Tenant = workspace (a practice).** 62 tenant collections carry `workspace_id`; 20 global collections don't (users, sessions, OAuth, limits, job bookkeeping). The list lives in `app/db/collections.py`.
+- **Tenant = workspace (a practice).** 75 tenant collections carry `workspace_id`; 21 global collections don't (users, sessions, OAuth, limits, job bookkeeping). The list lives in `app/db/collections.py`.
 - **Isolation by construction.** Domain code never touches the raw database: `ctx.data.<collection>` adds `workspace_id` to every filter and insert and hides soft-deleted rows. A test fails if a domain module calls `get_db()` on a tenant collection.
-- **No transactions needed.** Money and sends are made idempotent with unique keys (`ledger.key`, `approvals.idempotency_key`, `outbound_queue.idempotency_key`, `automation_runs.run_key`, `invoices.number_key`, ...). Races resolve to "one insert wins, the other gets already-done". The same code runs on the in-memory test database and on a real cluster.
+- **No transactions needed.** Money and sends are made idempotent with unique keys (`ledger.key`, `approvals.idempotency_key`, `outbound_queue.idempotency_key`, `automation_runs.run_key`, `invoices.number_key`, and for the office `alerts.key`, `outreach.key`, `updates.key`, `content_pieces.key`, `findings.key`, ...). Races resolve to "one insert wins, the other gets already-done". The same code runs on the in-memory test database and on a real cluster.
 - **Money** is integer paise end to end. Invoice numbers have no gaps per Indian financial year.
 - **Invoices carry a revision (`rev`).** A whole-invoice save only lands on the revision it was read at; an out-of-date copy is refused (`InvoiceChanged`) instead of undoing someone else's change. Money paths re-read and retry (`mutate_invoice`); the money job claims each schedule-item change with a targeted update.
 
@@ -117,8 +122,9 @@ What is in place now:
 | Queues | outbound messages, scheduled file sends, held slots, invoice ZIPs | drain in batches every 10–60 s; each item claimed by a conditional update |
 | Sweeps | money (overdue, late fees, reminders), session reminders, recurring invoices, project-date automations | stream all matching documents; per-item tags (`reminded`, `last_month`) make reruns harmless |
 | Per-workspace | budgets, retainers, repeating tasks, client tasks | `for_each_workspace` with bounded concurrency |
-| Agents | daily brief, follow-up, collections | per workspace, lower concurrency (AI calls), per-workspace AI budget |
-| Events | stage rules, automation triggers, waits | outbox in `events`, dispatched every 10 s with a lease per event |
+| Employees | daily brief, follow-up, collections, weekly updates (Fri), content (Mon), book batch (1st), lead revival (quarterly) | per workspace, lower concurrency (AI calls), per-workspace AI budget |
+| Client journey | time-based moves and once-only alerts, every 15 min | each alert claimed by a unique key, so it is sent once in the app, the brief and WhatsApp |
+| Events | stage rules, automation triggers, waits, employee triggers, journey moves | outbox in `events`, dispatched every 10 s with a lease per event. Each event carries its engine |
 
 ## Files
 
@@ -148,6 +154,6 @@ Static assets are content-hashed and served with `Cache-Control: immutable` for 
 
 ## Testing
 
-- `backend/tests`: 141 tests, run on the in-memory database and on real MongoDB, including the platform guarantees above (layering, indexes, TTLs, migrations, storage confinement, upload sniffing, rate limits, headers, PDF escaping, config refusal, lease behaviour).
+- `backend/tests`: 216 tests (46 for Consultant's Office, including the 8-step check story and the races in `test_office_qa.py`), run on the in-memory database and on real MongoDB, including the platform guarantees above (layering, indexes, TTLs, migrations, storage confinement, upload sniffing, rate limits, headers, PDF escaping, config refusal, lease behaviour).
 - `scripts/crawl.mjs`: opens every screen at 390 px and 1280 px and fails on 5xx, page errors, sideways scroll, `NaN`/`undefined` or raw ISO dates.
 - CI (`.github/workflows/ci.yml`): backend tests, frontend lint + build, Docker image build.

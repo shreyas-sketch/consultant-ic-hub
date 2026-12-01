@@ -64,19 +64,43 @@ async def context_pack(ctx, project_id=None):
 
 
 async def agent_enabled(ws_id, agent):
+    from app.agents.defs import AGENTS
+    from app.core.engines import employee_name
     db = get_db()
+    name = employee_name(agent)
     kill = await db.admin_settings.find_one({"_id": "agents"}) or {}
     if agent in kill.get("off", []):
-        raise AgentOff(f"The {agent.replace('_', ' ')} agent is switched off right now.")
+        raise AgentOff(f"{name} is switched off right now.")
     if not await limits.value(ws_id, f"agent_{agent}"):
-        raise AgentOff(f"The {agent.replace('_', ' ')} agent is not available on this account.")
-    s = await db.agent_settings.find_one({"workspace_id": ws_id, "agent": agent}) or {"autonomy": "draft", "enabled": True}
+        raise AgentOff(f"{name} is not available on this account.")
+    d = AGENTS.get(agent)
+    s = await db.agent_settings.find_one({"workspace_id": ws_id, "agent": agent}) or {"autonomy": d.default_mode if d else "draft",
+                                                                                       "enabled": True}
     if not s.get("enabled", True) or s.get("autonomy") == "off":
-        raise AgentOff(f"The {agent.replace('_', ' ')} agent is off.")
+        raise AgentOff(f"{name} is off.")
     b = await limits.ai_budget(ws_id)
     if b["state"] == "reached":
-        raise AgentOff("This month's AI budget is used up, so agents are paused until next month.")
+        raise AgentOff("This month's AI budget is used up, so your employees are paused until next month.")
     return s
+
+
+async def first_reply_allowed(ctx, agent, trigger, project_id):
+    """Outcome 6 opt-in. True only for the Lead Manager's first reply to a brand-new enquiry, when the
+    practice has switched 'first reply without approval' on (off by default) and the account allows it."""
+    if agent != "lead" or not project_id:
+        return None
+    ws = await ctx.ws()
+    st = ws.get("settings") or {}
+    if not st.get("first_reply_auto"):
+        return None
+    if not await limits.value(ctx.ws_id, "first_reply_auto"):
+        return None
+    pr = await ctx.data.projects.get(project_id)
+    if not pr or pr.get("first_reply_at") or pr.get("archived"):
+        return None
+    if await ctx.data.messages.find_one({"project_id": project_id, "direction": "out", "kind": "message"}):
+        return None
+    return {"quiet_hours": bool(st.get("first_reply_quiet_hours")), "contact_id": (pr.get("contact_ids") or [None])[0]}
 
 
 def gate(level, autonomy, agent_kind, sensitive=False):
@@ -119,7 +143,11 @@ def preview_for(action_name, args, result_hint=None):
     if action_name == "payments.request":
         return {"subject": f"Payment request: {args.get('label', '')}", "amount_paise": args.get("amount_paise")}
     if action_name == "client_tasks.assign":
-        due = str(args.get("due_at") or "")[:10]
+        from app.core.util import fmt_date
+        try:
+            due = fmt_date(args["due_at"]) if args.get("due_at") else ""
+        except Exception:      # a date the agent wrote oddly: show it as written
+            due = str(args.get("due_at") or "")[:10]
         return {"channel": args.get("channel", "both"), "subject": f"Ask the client: {args.get('title', '')}",
                 "body": " · ".join(x for x in [args.get("details") or "", f"Due {due}" if due else ""] if x)}
     if action_name == "tasks.create":
@@ -135,6 +163,7 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
     settings = await agent_enabled(ws_id, agent)
     autonomy = settings.get("autonomy", d.default_mode)
     run_id = new_id()
+    cap_run = int(settings.get("max_cost_paise") or MAX_COST_PER_RUN)
     ctx = system_ctx(ws_id, actor=f"agent:{agent}", via="agent")
     if user_ctx is not None:  # chat acts with the user's permissions
         ctx = user_ctx.child(actor=f"agent:{agent}", via="agent")
@@ -170,6 +199,9 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
         return [{"type": "text", "text": s}]
 
     size = d.model_size
+    # Outcome 6: the practice may let the first reply to a new enquiry go without approval (off by default).
+    first_reply = await first_reply_allowed(ctx, agent, trigger, project_id)
+    first_reply_quiet = bool(first_reply and first_reply.get("quiet_hours"))
     if not d.uses_model:
         step = MAX_STEPS   # worked out without the model: go straight to saving the run
     while step < MAX_STEPS:
@@ -182,7 +214,7 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
         cost += res["cost_paise"]
         tokens["in"] += res["usage"].get("input_tokens", 0)
         tokens["out"] += res["usage"].get("output_tokens", 0)
-        if budget["spent_paise"] + cost >= budget["cap_paise"] or cost > MAX_COST_PER_RUN:
+        if budget["spent_paise"] + cost >= budget["cap_paise"] or cost > cap_run:
             status = "stopped"
             summary = "Stopped: this month's AI budget is used up." if budget["spent_paise"] + cost >= budget["cap_paise"] else \
                 "Stopped: this task was getting too long. Please try a smaller request."
@@ -203,11 +235,24 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
                 verdict = gate(a.level, autonomy, d.kind, a.sensitive)
                 if a.name.startswith("approvals.") or a.name.startswith("mcp."):
                     verdict = "refuse"
+                opt_in = False
+                inp = u.get("input") or {}
+                # Only the one first reply, only to this enquiry, only to its own contact, and only as a message now:
+                # client text in the enquiry must not be able to steer an unapproved send anywhere else.
+                if first_reply and verdict == "approve" and a.name == "messages.send" and inp.get("project_id") in (None, project_id) \
+                        and not inp.get("schedule_at") and inp.get("contact_id") in (None, first_reply.get("contact_id")):
+                    verdict, opt_in, first_reply = "run", True, None
                 try:
                     if verdict == "run":
-                        out = await call(ctx.child(idem_key=f"{idem_prefix or run_id}:{u['id']}"), a.name, u.get("input") or {})
+                        cctx = ctx.child(idem_key=f"{idem_prefix or run_id}:{u['id']}")
+                        if opt_in:
+                            cctx.first_reply_quiet = first_reply_quiet
+                            cctx.first_reply_opt_in = True
+                        out = await call(cctx, a.name, u.get("input") or {})
                     elif verdict == "approve":
-                        ap = await create_approval(ctx, a.name, u.get("input") or {}, preview_for(a.name, u.get("input") or {}),
+                        from app.agents.employees import rich_preview
+                        pv = await rich_preview(ctx, a.name, u.get("input") or {}) or preview_for(a.name, u.get("input") or {})
+                        ap = await create_approval(ctx, a.name, u.get("input") or {}, pv,
                                                    d.why(trigger), project_id=(u.get("input") or {}).get("project_id") or project_id,
                                                    idem=f"{idem_prefix or run_id}:{u['id']}")
                         approvals.append(ap["_id"])
@@ -232,7 +277,8 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
         await notify(ctx, f"You've used {after['pct']}% of this month's AI budget.", "ai_budget")
     if not summary:
         summary = plan[1](results_by_tool) if callable(plan[1]) else plan[1]
-    run = {"_id": run_id, "agent": agent, "trigger": trigger, "project_id": project_id, "instruction": instruction,
+    from app.core.engines import employee_engine
+    run = {"_id": run_id, "agent": agent, "engine": employee_engine(agent), "trigger": trigger, "project_id": project_id, "instruction": instruction,
            "tool_calls": calls, "summary": summary, "tokens_in": tokens["in"], "tokens_out": tokens["out"],
            "cost_paise": cost, "status": status, "autonomy": autonomy, "approvals": approvals, "suggestions": suggestions,
            "user_id": ctx.user_id, "model_size": size}
