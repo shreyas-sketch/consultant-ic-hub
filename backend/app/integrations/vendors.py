@@ -316,7 +316,7 @@ async def linkedin_post(ws_id, conn, text):
     if r.status_code in (401, 403):
         raise _reconnect("linkedin")
     if r.status_code >= 300:
-        log.warning("linkedin post refused", extra={"status": r.status_code, "reply": r.text[:300]})
+        log.warning("linkedin post refused", extra={"fields": {"status": r.status_code, "reply": r.text[:300]}})
         raise failed
     pid = r.headers.get("x-restli-id") or r.headers.get("x-linkedin-id") or ""
     return {"status": "posted", "post_id": pid, "url": f"https://www.linkedin.com/feed/update/{pid}/" if pid else None}
@@ -333,7 +333,7 @@ async def _linkedin_post_composio(conn, text):
     if pid and pid.startswith("urn:li:person:"):
         pid = pid.split(":")[-1]
     if not pid:
-        log.warning("composio linkedin: no person id in GET_MY_INFO", extra={"keys": list(me)[:20] if isinstance(me, dict) else type(me).__name__})
+        log.warning("composio linkedin: no person id in GET_MY_INFO", extra={"fields": {"keys": list(me)[:20] if isinstance(me, dict) else type(me).__name__}})
         raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
     body = {"author": f"urn:li:person:{pid}", "commentary": little_text(text)[:3000], "visibility": "PUBLIC", "lifecycleState": "PUBLISHED"}
     out = await composio.execute("LINKEDIN_CREATE_LINKED_IN_POST", uid, aid, body)
