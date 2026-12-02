@@ -59,6 +59,8 @@ def specs():
         Ix("invites", ["phone"], unique=True),
         Ix("invites", ["status", "via"]),
         Ix("signup_attempts", ["at"], ttl=DAY),
+        Ix("akshat_asks", ["at"], ttl=DAY),
+        Ix("akshat_asks", ["ip", "at"]),
         Ix("workspaces", ["slug"], unique=True),
         Ix("workspaces", ["owner_id"]),
         Ix("domains", ["host"], unique=True),

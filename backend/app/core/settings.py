@@ -167,6 +167,10 @@ OTP_PER_IP_PER_HOUR = _i("OTP_PER_IP_PER_HOUR", 30 if not QA_MODE else 1000)
 # the whole product in an hour, so a script can't run up the WhatsApp bill.
 SIGNUP_OPEN = _b("SIGNUP_OPEN", "true")
 SIGNUP_CODES_PER_HOUR = _i("SIGNUP_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
+# Akshat AI on the sales page (no login): questions per visitor IP per hour, and across the site per day,
+# so the open chat can't run up the AI bill.
+AKSHAT_PER_IP_PER_HOUR = _i("AKSHAT_PER_IP_PER_HOUR", 15 if not QA_MODE else 1000)
+AKSHAT_PER_DAY = _i("AKSHAT_PER_DAY", 2000 if not QA_MODE else 100000)
 
 # Tests only: Client ID Metadata Documents served without the network (QA mode, *.test hosts).
 QA_CIMD = {}

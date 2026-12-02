@@ -370,3 +370,94 @@ if (wa) {
   }
   bind();
 }
+
+/* ---------- Akshat AI: ask a question, get Akshat's approach ---------- */
+const ak = $("[data-ak]");
+if (ak) {
+  const log = $("[data-ak-log]", ak);
+  const form = $("[data-ak-form]", ak);
+  const input = $("[data-ak-input]", ak);
+  const send = $("[data-ak-send]", ak);
+  const starters = $("[data-ak-starters]", ak);
+  const history = [];
+  let busy = false;
+
+  // The answer is shown as text: paragraphs, "- " or "1. " lists and **bold**. No HTML from the model is ever used.
+  const inline = (parent, text) => {
+    text.split(/(\*\*[^*]+\*\*)/g).forEach((part) => {
+      if (!part) return;
+      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+        const b = document.createElement("strong"); b.textContent = part.slice(2, -2); parent.appendChild(b);
+      } else parent.appendChild(document.createTextNode(part));
+    });
+  };
+  const render = (li, text) => {
+    let list = null;
+    text.split("\n").forEach((raw) => {
+      const line = raw.trim();
+      if (!line) { list = null; return; }
+      const item = line.match(/^(?:[-•*]|\d+[.)])\s+(.*)$/);
+      if (item) {
+        const ordered = /^\d/.test(line);
+        if (!list || (list.tagName === "OL") !== ordered) { list = document.createElement(ordered ? "ol" : "ul"); li.appendChild(list); }
+        const i = document.createElement("li"); inline(i, item[1]); list.appendChild(i);
+      } else {
+        list = null;
+        const p = document.createElement("p"); inline(p, line); li.appendChild(p);
+      }
+    });
+  };
+  const bubble = (who, text) => {
+    const li = document.createElement("li");
+    li.className = `ak-msg ak-${who}`;
+    if (who === "in") render(li, text);
+    else { const p = document.createElement("p"); p.textContent = text; li.appendChild(p); }
+    log.appendChild(li);
+    log.scrollTo({ top: log.scrollHeight, behavior: reduced ? "auto" : "smooth" });
+    return li;
+  };
+  const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; };
+
+  async function ask(question) {
+    question = question.trim();
+    if (!question || busy) return;
+    busy = true; send.disabled = true;
+    starters.hidden = true;
+    bubble("out", question);
+    history.push({ role: "user", content: question });
+    input.value = ""; grow();
+    const thinking = bubble("in", "");
+    thinking.classList.add("ak-thinking");
+    thinking.setAttribute("aria-label", "Akshat AI is thinking");
+    thinking.innerHTML = "<i></i><i></i><i></i>";
+    try {
+      const r = await fetch("/api/public/akshat/ask", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: history.slice(-8) }),
+      });
+      const j = await r.json().catch(() => ({}));
+      thinking.remove();
+      if (!r.ok) {
+        history.pop();
+        const msg = (j.error && j.error.message) || "Akshat AI could not answer right now. Please try again.";
+        bubble("in", msg).classList.add("ak-error");
+      } else {
+        history.push({ role: "assistant", content: j.answer });
+        bubble("in", j.answer);
+      }
+    } catch {
+      thinking.remove();
+      history.pop();
+      bubble("in", "Couldn't reach Akshat AI. Check your connection and try again.").classList.add("ak-error");
+    } finally {
+      busy = false; send.disabled = false;
+    }
+  }
+
+  form.addEventListener("submit", (e) => { e.preventDefault(); ask(input.value); });
+  input.addEventListener("input", grow);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(input.value); }
+  });
+  $$("[data-ak-q]", ak).forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
+}
