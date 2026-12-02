@@ -799,3 +799,64 @@ svg { display: block; }
   .plate { font-size: 14px; padding: 9px 10px; }
   .board-top { align-items: flex-start; }
 }
+
+
+/* ================= the 13 AI employees, through the page ================= */
+.lwho { display: block; font-family: var(--sans); font-size: 15px; font-weight: 800; color: var(--teal-deep); margin-bottom: 2px; }
+.ledger-foot { margin-top: 18px; font-weight: 700; color: var(--ink-2); }
+
+/* hiring vs your AI team */
+.compare { border-top: 2px solid var(--ink); }
+.chead, .crow { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr); gap: 12px 40px; align-items: center; }
+.chead { padding: 22px 0; border-bottom: 1px solid var(--line); align-items: end; }
+.chead p { font-family: var(--display); font-weight: 600; font-size: 1.6rem; line-height: 1.15; margin-bottom: 12px; }
+.chead-hire p { color: var(--ink-2); }
+.chead-ai p { color: var(--teal-deep); }
+.crowd { display: flex; flex-wrap: wrap; gap: 4px; }
+.crowd > .lucide { width: 26px; height: 26px; color: #b6b8be; stroke-width: 1.6; }
+.ci { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: var(--night); }
+.ci .lucide { width: 16px; height: 16px; }
+.ci.ag-office { background: var(--night); color: var(--ivory); }
+@media (prefers-reduced-motion: no-preference) {
+  .js .compare .ci { opacity: 0; transform: scale(0.6); transition: opacity 0.3s, transform 0.4s var(--enter); }
+  .js .compare.in .ci { opacity: 1; transform: none; }
+  .js .compare.in .ci:nth-child(1) { transition-delay: 0.08s; }
+  .js .compare.in .ci:nth-child(2) { transition-delay: 0.16s; }
+  .js .compare.in .ci:nth-child(3) { transition-delay: 0.24s; }
+  .js .compare.in .ci:nth-child(4) { transition-delay: 0.32s; }
+  .js .compare.in .ci:nth-child(5) { transition-delay: 0.40s; }
+  .js .compare.in .ci:nth-child(6) { transition-delay: 0.48s; }
+  .js .compare.in .ci:nth-child(7) { transition-delay: 0.56s; }
+  .js .compare.in .ci:nth-child(8) { transition-delay: 0.64s; }
+  .js .compare.in .ci:nth-child(9) { transition-delay: 0.72s; }
+  .js .compare.in .ci:nth-child(10) { transition-delay: 0.80s; }
+  .js .compare.in .ci:nth-child(11) { transition-delay: 0.88s; }
+  .js .compare.in .ci:nth-child(12) { transition-delay: 0.96s; }
+  .js .compare.in .ci:nth-child(13) { transition-delay: 1.04s; }
+}
+.crow { padding: 20px 0; border-bottom: 1px solid var(--line); }
+.caspect { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 18px; }
+.caspect .lucide { width: 26px; height: 26px; color: var(--ink-2); stroke-width: 1.7; }
+.chire { font-size: 19px; color: var(--ink-2); }
+.cai { font-family: var(--display); font-weight: 600; font-size: clamp(1.25rem, 1.05rem + 0.6vw, 1.6rem); line-height: 1.25; color: var(--ink); padding-left: 16px; border-left: 3px solid var(--teal); }
+@media (max-width: 820px) {
+  .chead { grid-template-columns: 1fr 1fr; }
+  .chead > span:first-child { display: none; }
+  .crow { grid-template-columns: 1fr 1fr; gap: 8px 18px; }
+  .caspect { grid-column: 1 / -1; }
+  .chead p { font-size: 1.25rem; }
+}
+
+/* departments list their employees */
+.eng-staff-list { display: grid; gap: 12px; }
+.eng-staff-list li { display: grid; font-size: 16px; line-height: 1.4; color: var(--ivory-80); padding-left: 14px; border-left: 2px solid var(--c); }
+.eng-staff-list strong { font-size: 17px; color: var(--ivory); }
+
+/* employee table */
+.frole { display: block; font-family: var(--display); font-weight: 600; font-size: 1.3rem; line-height: 1.2; margin-bottom: 2px; }
+.frow dt > span { font-weight: 600; font-size: 17px; color: var(--ink-2); }
+.feat-office { --c: var(--night); --d: var(--night); --w: var(--tint); }
+
+/* how it works: who handles the step */
+.stop-who { font-size: 15px; font-weight: 800; color: var(--teal-deep); margin-top: -6px; }
+@media (max-width: 900px) { .stop-who { grid-column: 2; margin-top: 0; } .stop-help { grid-column: 2; } .stop-icon { grid-row: 1 / span 3; } }

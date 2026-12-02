@@ -6,7 +6,7 @@ import {
   HeartHandshake, Sun, Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck,
   BellRing, Search, PenLine, BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2,
   ArrowRight, Coffee, Star, MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
-  Clock, ThumbsUp, Mic,
+  Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User,
 } from "lucide";
 
 createIcons({
@@ -14,7 +14,7 @@ createIcons({
     Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake, HeartHandshake, Sun,
     Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck, BellRing, Search, PenLine,
     BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2, ArrowRight, Coffee, Star,
-    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic,
+    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User,
   },
   attrs: { "aria-hidden": "true" },
 });
@@ -154,6 +154,22 @@ if (hero && board) {
   show(0);
   schedule();
 }
+/* ---------- Hiring vs AI team: the 13 AI employees, one icon each, light up in turn ---------- */
+const crowd = $("[data-crowd]");
+if (crowd) {
+  AGENTS.forEach((ag) => {
+    const span = document.createElement("span");
+    span.className = `ci ag-${ag.engine}`;
+    span.title = ag.role;
+    const svg = createElement(ag.icon);
+    svg.setAttribute("aria-hidden", "true");
+    span.appendChild(svg);
+    crowd.appendChild(span);
+  });
+  const cmp = $("[data-compare]");
+  onView(cmp, () => cmp.classList.add("in"), 0.25);
+}
+
 const closing = $(".close");
 onView(closing, () => closing.classList.add("in"), 0.3);
 
