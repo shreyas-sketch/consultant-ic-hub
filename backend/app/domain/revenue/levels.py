@@ -214,6 +214,8 @@ async def proposals_three_levels(ctx, p: ThreeIn):
                 b["html"] = b["html"] + f"<p><b>What I heard:</b> {html.escape(p.intro[:1200])}</p>"
     start = (now() + timedelta(days=7)).astimezone(IST).date()
     weeks = p.weeks or 12
+    if not 1 <= weeks <= 260:
+        raise AppError("invalid", "The engagement length is between 1 and 260 weeks.", 400)
     _set_dates(pages, start, start + timedelta(weeks=weeks))
     f = await create_file(ctx, pr, pages, "Proposal: three ways to work together", template_id=t["_id"])
     await log(ctx, pr["_id"], "file", "Proposal drafted with all three levels", ref=f["_id"])

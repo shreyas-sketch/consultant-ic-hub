@@ -257,6 +257,22 @@ Updated 13 Nov 2026 (add-ons). All in QA mode (in-memory database, fake vendors,
 | Add-ons: tabs and the QA bar squashed together on phones | Tabs no longer shrink; they scroll |
 | Add-ons: estimate builder cramped on phones; price bar under the chat button | Line layout and padding fixed |
 
+## QA of PRs #9-#11 (2 Dec 2026)
+
+| Found | Fixed |
+|---|---|
+| Employees screen showed members and collaborators the daily brief's run summaries: other clients' names, promises and "Money due this week" | Runs are filtered to projects the person can see; practice-wide runs are for Owners, Admins and Managers |
+| Amounts written into text ("Payment reminder: ₹50,000") reached roles with money hidden | Masked as "₹ —" on display-only screens (approvals, home, dashboard, brief, forecast, alerts, notifications, threads, journey, employees). A masked draft can be approved or skipped as it is, not edited (Edit is hidden; the server refuses) |
+| Collaborators could read the setup answers (prices) and the practice's payment details, levels with fees, book, connections and AI budget | `onboarding.questions` and `.preview` are Owner/Admin only; `workspace.get` for a collaborator keeps the look, settings, stages and level names only |
+| `findings.save`, `plans.save`, `recurring.create` crashed on lists of plain text; `proposals.three_levels` on a huge week count | Clear 400s. `validate_lines` checks shapes for every caller |
+| Client payment-plan choice crashed on a junk month count and "saved" on a void invoice | 400 and 409. (Choosing the plan after signing is the normal order on the client page, so it isn't locked.) |
+| Editing a published case study changed the public page at once; an "anonymous" one could carry the client's name typed into the label, quote or text | An edit takes it off the page until it's published again; Publish refuses an anonymous case study that names the client, their company or contacts |
+| LinkedIn via Composio: our own auth config went in a field the link request doesn't have; an account still "INITIATED" on return failed at once; tool output sent as JSON text hid the person id | The auth config goes with the session (`auth_configs`); the callback looks again for up to ~4 s; JSON text output is read |
+| Alerts (and WhatsApp messages) sent at the same moment could pass the monthly cap; a failed alert used up its place | `limits.take` claims the place under the cap in one database step; a failed alert gives it back |
+| "Bring back a lead" clicked twice at once sent the message twice | Reopening and claiming the quarter's revival is one step; the second gets `already` |
+| Deleting something that doesn't exist said "ok" | 404 when it never existed in this practice; a second click on something just deleted is still fine |
+| The Approvals e2e journey clicked the wrong card when two drafts shared a subject (a rerun on the same data) | Cards carry `data-approval-id`; the journey uses it |
+
 ## Found, not fixed
 
 - Live vendor adapters have never run against the real services.

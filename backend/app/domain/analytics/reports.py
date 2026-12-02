@@ -264,6 +264,8 @@ async def expenses_list(ctx, p: Filters):
 @action("expenses.delete", "destructive", type("ExpId", (P,), {"__annotations__": {"id": str}}), roles=ADMINS, agent_ok=False,
         desc="Delete an expense.")
 async def expenses_delete(ctx, p):
+    if not await ctx.data.expenses.get(p.id, include_deleted=True):
+        raise not_found("That expense")
     await ctx.data.expenses.soft_delete({"_id": p.id})
     return {"ok": True}
 

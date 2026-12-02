@@ -136,8 +136,12 @@ async def leads_revive(ctx, p: ReviveIn):
         return {"ok": True, "already": True}
     if not p.body.strip():
         raise AppError("invalid", "The message is empty.", 400)
-    await ctx.data.projects.update({"_id": pr["_id"]}, {"archived": False, "archived_reason": None, "revived_quarter": q, "revived_at": now(),
-                                                        "nudges": 0, "last_activity_at": now()})
+    # Reopen and claim this quarter's revival in one step: two clicks (or two approvals) at once send one message.
+    got = await ctx.data.projects.update({"_id": pr["_id"], "$or": [{"revived_quarter": {"$ne": q}}, {"archived": True}]},
+                                         {"archived": False, "archived_reason": None, "revived_quarter": q, "revived_at": now(),
+                                          "nudges": 0, "last_activity_at": now()})
+    if not got.modified_count:
+        return {"ok": True, "already": True}
     await log(ctx, pr["_id"], "lead", f"Lead brought back ({pr.get('archived_reason') or 'lost'} last time)")
     args = {"project_id": pr["_id"], "channel": p.channel}
     if p.channel == "email":

@@ -111,6 +111,37 @@ def strip_money(ctx, obj):
     return obj
 
 
+# Read-only screens whose text can carry amounts ("Payment reminder: ₹50,000", "Money due this week: ₹1,92,500").
+# For roles with money hidden, amounts written into their text are masked too. Only display results are listed:
+# a screen someone edits and saves back (templates, settings) must never get masked text.
+MASK_TEXT = {"approvals.list", "home.get", "dashboard.get", "briefs.today", "forecast.get", "alerts.list", "agents.list",
+             "threads.get", "journey.get", "notifications.list"}
+MONEY_TEXT = _re.compile(r"(₹|Rs\.?|INR)\s?-?\d[\d,]*(\.\d+)?(\s?(L|Cr|K|lakhs?|crores?)\b)?", _re.I)
+MASKED = "₹ —"
+
+
+def has_money_text(obj) -> bool:
+    if isinstance(obj, str):
+        return bool(MONEY_TEXT.search(obj))
+    if isinstance(obj, dict):
+        return any(has_money_text(v) for v in obj.values())
+    if isinstance(obj, list):
+        return any(has_money_text(v) for v in obj)
+    return False
+
+
+def mask_money_text(ctx, obj):
+    if not ctx.hide_money or obj is None:
+        return obj
+    if isinstance(obj, str):
+        return MONEY_TEXT.sub(MASKED, obj)
+    if isinstance(obj, list):
+        return [mask_money_text(ctx, o) for o in obj]
+    if isinstance(obj, dict):
+        return {k: mask_money_text(ctx, v) for k, v in obj.items()}
+    return obj
+
+
 # Dicts whose numbers are all money (invoice totals, estimate totals, budget figures).
 MONEY_GROUPS = {"totals", "money", "amounts"}
 

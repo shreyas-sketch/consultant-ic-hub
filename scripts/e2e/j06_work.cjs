@@ -37,8 +37,8 @@ module.exports = async ({ journey, expect, api, persona, BASE }) => {
     const msg = list.find((a) => a.action === "messages.send" && !String(a.id).startsWith("qa-evil"));
     expect(msg, "a pending message draft exists");
     await me.goto(`${BASE}/approvals`);
-    // The card for this exact draft: its subject (several drafts can wait on one project).
-    const card = me.locator("div").filter({ has: me.getByRole("button", { name: "Approve" }) }).filter({ hasText: msg.preview.subject || msg.project_name }).last();
+    // The card for this exact draft (several drafts can share a subject, e.g. after an earlier run on the same data).
+    const card = me.locator(`[data-approval-id="${msg.id}"]`);
     await card.getByRole("button", { name: "Approve" }).first().click();
     await me.waitForTimeout(1200);
     const after = (await api(me, "approvals.list", { status: "approved" })).body;

@@ -438,9 +438,15 @@ async def file_plan(tok: str, body: dict):
         raise not_found("That invoice")
     if not (inv.get("client_choice") or {}).get("allowed"):
         raise AppError("invalid", "This invoice can't be split.", 400)
+    if inv.get("status") in ("void", "paid"):
+        raise AppError("locked", "This invoice can't be changed any more.", 409)
     if M.has_payments(inv) or any(s["status"] == "processing" for s in inv["schedule"]):
         raise AppError("locked", "The plan can't change after a payment.", 409)
-    n = 1 if body.get("plan") == "full" else max(2, min(int(body.get("months", 3)), int(inv["client_choice"].get("months", 3))))
+    try:
+        months = int(body.get("months", 3))
+    except (TypeError, ValueError):
+        raise AppError("invalid", "Please choose how many months.", 400)
+    n = 1 if body.get("plan") == "full" else max(2, min(months, int(inv["client_choice"].get("months", 3))))
     base = 100 // n
     inv["schedule"] = [{"id": new_id()[:8], "label": "Full payment" if n == 1 else f"Payment {i + 1} of {n}",
                         "pct": base + (100 - base * n if i == n - 1 else 0),

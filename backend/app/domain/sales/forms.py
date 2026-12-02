@@ -100,6 +100,8 @@ async def forms_get(ctx, p: IdIn):
 
 @action("lead_forms.delete", "destructive", IdIn, roles=ADMINS, agent_ok=False, desc="Delete a lead form.")
 async def forms_delete(ctx, p: IdIn):
+    if not await ctx.data.lead_forms.get(p.id, include_deleted=True):
+        raise not_found("That form")
     await ctx.data.lead_forms.soft_delete({"_id": p.id})
     return {"ok": True}
 

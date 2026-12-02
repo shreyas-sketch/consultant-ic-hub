@@ -26,14 +26,32 @@ def industry_label(pr, contact):
     return "A client" + (f" on {kind}" if kind else "")
 
 
+async def client_names(ctx, pr):
+    """Everything that would name this client: the project's name and its contacts' names and companies."""
+    names = [pr["name"].split(" — ")[0]]
+    for x in await ctx.data.contacts.find({"_id": {"$in": pr.get("contact_ids") or []}}):
+        names += [x.get("name"), x.get("company"), x.get("first_name"), x.get("last_name")]
+    return [n for n in names if n]
+
+
+PUBLIC_FIELDS = ("title", "client_label", "problem", "what_we_did", "steps", "result_lines", "headline", "quote", "quote_by")
+
+
+def names_found(cs, names):
+    """The client names that appear in the case study's public text (whole words, as anonymise() matches them)."""
+    from app.domain.authority.content import anonymise
+    texts = []
+    for k in PUBLIC_FIELDS:
+        v = cs.get(k)
+        texts += [str(x) for x in v] if isinstance(v, list) else [str(v)] if v else []
+    return sorted({n.strip() for n in names if n and len(n.strip()) > 2 and any(anonymise(t, [n]) != t for t in texts)})
+
+
 async def build_case_study(ctx, pr):
     from app.domain.success.plans import build_results
     sources = await project_sources(ctx, pr["_id"])
     c = await ctx.data.contacts.get(pr["contact_ids"][0]) if pr.get("contact_ids") else {}
-    names = [pr["name"].split(" — ")[0]]
-    for x in await ctx.data.contacts.find({"_id": {"$in": pr.get("contact_ids") or []}}):
-        names += [x.get("name"), x.get("company"), x.get("first_name"), x.get("last_name")]
-    names = [n for n in names if n]
+    names = await client_names(ctx, pr)
     from app.domain.authority.content import anonymise
     problem = None
     for s in sources:
@@ -111,6 +129,11 @@ async def case_studies_update(ctx, p: CsEdit):
     ch = {k: v for k, v in p.model_dump(exclude={"id"}).items() if v is not None}
     if "result_lines" in ch:
         ch["result_lines"] = [str(x)[:300] for x in ch["result_lines"][:10]]
+    if ch and cs.get("status") == "published":
+        # An edit never goes straight onto the public page: it comes off and goes back through Publish (and its checks).
+        ch.update({"status": "draft", "published_at": None})
+        await log(ctx, cs["project_id"], "case_study", "Case study taken off your proof page while it's edited. Publish it again when it's ready.",
+                  ref=cs["_id"])
     await ctx.data.case_studies.update({"_id": cs["_id"]}, ch)
     return clean(await ctx.data.case_studies.get(cs["_id"]))
 
@@ -131,6 +154,11 @@ async def case_studies_publish(ctx, p: IdIn):
         raise AppError("no_result", "Add at least one result in the client's numbers before publishing.", 400)
     if not cs.get("anonymised", True) and cs.get("named_permission") != "granted":
         raise AppError("no_permission", "The client hasn't given permission to be named. Keep it anonymised or ask them first.", 400)
+    if cs.get("anonymised", True):
+        found = names_found(cs, await client_names(ctx, pr))
+        if found:
+            raise AppError("names_client", f"This case study is anonymous but still names the client ({', '.join(found[:3])}). "
+                                           "Take the name out, or ask the client for permission to be named.", 400)
     r = await ctx.data.case_studies.update({"_id": cs["_id"], "status": {"$ne": "published"}}, {"status": "published", "published_at": now()})
     if r.modified_count:
         await log(ctx, pr["_id"], "case_study", "Case study published on your proof page", ref=cs["_id"])
@@ -289,7 +317,7 @@ async def proof_overview(ctx, p):
 async def public_page(ctx):
     """The proof page data for clients: published case studies and shown testimonials only."""
     ws = await ctx.ws()
-    cs = [{"title": c.get("title"), "client": c.get("client_label") if c.get("anonymised", True) else c.get("client_label"),
+    cs = [{"title": c.get("title"), "client": c.get("client_label"),
            "problem": c.get("problem"), "what_we_did": c.get("what_we_did"), "results": c.get("result_lines", []),
            "quote": c.get("quote"), "quote_by": c.get("quote_by")}
           for c in await ctx.data.case_studies.find({"status": "published"}, sort=[("published_at", -1)], limit=50)]

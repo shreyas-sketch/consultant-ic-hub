@@ -3,6 +3,7 @@
 The state value is single-use, bound to the user and workspace, and expires
 after 10 minutes (stored in `oauth_states`, cleaned up by a TTL index).
 """
+import asyncio
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends
@@ -16,6 +17,7 @@ from app.integrations import vendors
 
 router = APIRouter(prefix="/api/connect", tags=["connections"])
 STATE_TTL = timedelta(minutes=10)
+ACTIVE_WAIT_TRIES, ACTIVE_WAIT_S = 4, 1.0     # up to ~4 s for a just-made Composio account to turn ACTIVE
 
 
 def _redirect_uri(provider):
@@ -74,6 +76,12 @@ async def _composio_finish(st, status, account_id):
         return RedirectResponse("/settings?connect=failed")
     try:
         status_now, owner = await composio.account(account_id)
+        # Composio can send the person back a moment before the account turns ACTIVE: look again briefly.
+        for _ in range(ACTIVE_WAIT_TRIES):
+            if status_now not in ("INITIATED", "INITIALIZING"):
+                break
+            await asyncio.sleep(ACTIVE_WAIT_S)
+            status_now, owner = await composio.account(account_id)
         if status_now != "ACTIVE" or (owner and owner != st["composio_user"]) or (not expected and not owner):
             return RedirectResponse("/settings?connect=failed")
         name = None

@@ -302,7 +302,15 @@ class InvoiceUpdate(P):
 
 
 def validate_lines(lines):
+    """Every caller (invoices, recurring invoices, edits) gets the same checks; bad shapes are 400s, never crashes."""
+    if not isinstance(lines, list) or not all(isinstance(l, dict) for l in lines):
+        raise AppError("invalid", "Each line needs a name, a quantity and a price.", 400)
     for l in lines:
+        q = l.get("qty", 1)
+        if not isinstance(l.get("name", ""), str) or (q is not None and (isinstance(q, bool) or not isinstance(q, (int, float)))):
+            raise AppError("invalid", "Each line needs a name, a quantity and a price.", 400)
+        if l.get("minutes") is not None and not isinstance(l["minutes"], (int, float)):
+            raise AppError("invalid", "Minutes must be a number.", 400)
         if l.get("minutes") is not None and l.get("qty") is not None and abs(float(l["qty"]) * 60 - int(l["minutes"])) >= 1:
             # The hours on a time line were edited by hand: the hours now decide the amount.
             l["minutes"] = int(round(float(l["qty"]) * 60))

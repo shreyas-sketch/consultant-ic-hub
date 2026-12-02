@@ -62,15 +62,16 @@ async def _whatsapp(ctx, ws, a):
     if not phone:
         return "no_phone"
     cap = await limits.get(ctx, "whatsapp_alerts_per_month")
-    used = (await limits.usage(ctx.ws_id)).get("whatsapp_alerts", 0)
-    if cap is not None and used >= cap:
+    # Claim the alert's place under the cap before sending (alerts raised at the same moment can't all slip under it);
+    # give it back if the send fails.
+    if not await limits.take(ctx.ws_id, "whatsapp_alerts", cap):
         status = "over_cap"
     else:
         try:
             await vendors.whatsapp_send(ctx.ws_id, phone, template="consultant_alert", params=[a["text"][:900]])
-            await limits._inc(ctx.ws_id, {"whatsapp_alerts": 1})
             status = "sent"
         except Exception as e:  # an alert that can't go on WhatsApp still shows in the app and the brief
+            await limits._inc(ctx.ws_id, {"whatsapp_alerts": -1})
             status = f"failed: {getattr(e, 'message', None) or 'not sent'}"
     await ctx.data.alerts.update({"_id": a["_id"]}, {"whatsapp": status})
     return status
