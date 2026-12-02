@@ -184,7 +184,9 @@ async def services_delete(ctx, p: IdIn):
 
 @action("services.restore", "internal", IdIn, roles=ADMINS, desc="Bring an archived service back.")
 async def services_restore(ctx, p: IdIn):
-    await ctx.data.services.update({"_id": p.id}, {"archived": False})
+    r = await ctx.data.services.update({"_id": p.id}, {"archived": False})
+    if not r.matched_count:
+        raise not_found("That service")
     return {"ok": True}
 
 

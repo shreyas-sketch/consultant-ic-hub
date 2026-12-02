@@ -281,7 +281,11 @@ async def plans_save(ctx, p: PlanSave):
             ch[k] = parse_day(v).isoformat() if v else None
     if p.phases is not None:
         phases = []
+        if not all(isinstance(ph, dict) for ph in p.phases):
+            raise AppError("invalid", "Each phase needs a name and its milestones.", 400)
         for ph in p.phases[:12]:
+            if not isinstance(ph.get("milestones") or [], list) or not all(isinstance(m, dict) for m in ph.get("milestones") or []):
+                raise AppError("invalid", "Each milestone needs a title (and a date if it has one).", 400)
             name = str(ph.get("name") or "").strip()[:80]
             if not name:
                 raise AppError("invalid", "Every phase needs a name.", 400)

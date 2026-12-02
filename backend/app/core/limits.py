@@ -143,14 +143,29 @@ async def usage(ws_id, mk=None) -> dict:
     return (doc or {}).get("counts", {})
 
 
+async def take(ws_id, key, lim, amount=1) -> bool:
+    """Count `amount` against a monthly meter only if it stays within `lim`, in one database step:
+    two sends at the same moment can't both slip under the cap. False when it would go over."""
+    if lim is None:
+        await _inc(ws_id, {key: amount})
+        return True
+    if amount > lim:
+        return False
+    uid = _usage_id(ws_id)
+    await get_db().usage.update_one({"_id": uid}, {"$setOnInsert": {"workspace_id": ws_id, "month": month_key(), "counts": {}}}, upsert=True)
+    got = await get_db().usage.update_one(
+        {"_id": uid, "$or": [{f"counts.{key}": {"$exists": False}}, {f"counts.{key}": {"$lte": lim - amount}}]},
+        {"$inc": {f"counts.{key}": amount}})
+    return bool(got.modified_count)
+
+
 async def consume(ctx, key, amount=1):
     """Monthly meters (WhatsApp messages, bot hours). Over the limit -> 402 'limit'."""
     lim = await get(ctx, key)
-    used = (await usage(ctx.ws_id)).get(key, 0)
-    if lim is not None and used + amount > lim:
+    if not await take(ctx.ws_id, key, lim, amount):
+        used = (await usage(ctx.ws_id)).get(key, 0)
         raise AppError("limit", f"You've used {used} of {lim} {REGISTRY[key][3]} this month.", 402,
                        {"key": key, "limit": lim, "used": used})
-    await _inc(ctx.ws_id, {key: amount})
 
 
 async def refund(ctx, key, amount=1):

@@ -107,9 +107,16 @@ async def ws_get(ctx, p):
     if ctx.role not in ("owner",):
         out.get("invoice", {}).pop("bank", None)
     out["role"] = ctx.role
-    out["ai_budget"] = await limits.ai_budget(ctx.ws_id)
     out["limits"] = await limits.all_values_for(ctx.ws_id)
     out["stages"] = clean(await ctx.data.stages.find({}, sort=[("order", 1)]))
+    if ctx.role == "collaborator":
+        # Someone from outside the practice, shared on a project or two: the look of the app and the pipeline,
+        # not how the practice is paid, what it charges, its setup answers, its book, its connections or its budget.
+        for k in ("invoice", "setup", "book", "connections", "domains", "storage_bytes"):
+            out.pop(k, None)
+        out["levels"] = [{"n": lv.get("n"), "name": lv.get("name")} for lv in out.get("levels") or []]
+        return out
+    out["ai_budget"] = await limits.ai_budget(ctx.ws_id)
     return out
 
 
@@ -324,6 +331,8 @@ class IdOnly(P):
 
 @action("views.delete", "internal", IdOnly, roles=STAFF, desc="Delete a saved view.")
 async def views_delete(ctx, p: IdOnly):
+    if not await ctx.data.views.get(p.id, include_deleted=True):
+        raise not_found("That view")
     await ctx.data.views.hard_delete({"_id": p.id})
     return await views_list(ctx, None)
 
@@ -370,6 +379,8 @@ async def mcp_list(ctx, p):
 
 @action("mcp.revoke_token", "destructive", IdOnly, roles=ADMINS, agent_ok=False, desc="Revoke a connector token.")
 async def mcp_revoke(ctx, p: IdOnly):
+    if not await ctx.data.mcp_tokens.get(p.id, include_deleted=True):
+        raise not_found("That token")
     await ctx.data.mcp_tokens.hard_delete({"_id": p.id})
     return {"ok": True}
 

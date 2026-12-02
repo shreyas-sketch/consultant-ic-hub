@@ -13,6 +13,19 @@ from app.core.util import IST, AppError, clean, not_found, now
 MODES = ["off", "suggest", "draft", "auto", "internal_auto", "read_only", "per_level"]
 
 
+async def _visible_runs(ctx, agent, n=5):
+    """An employee's recent runs, as this person may see them. Run summaries name clients and money
+    ("Money due this week", promises to a client), so someone who can't see every client only sees runs
+    about projects they can see; practice-wide runs (the daily brief, the book batch) are for those who can."""
+    if ctx.role in perm.SEE_ALL:
+        return await ctx.data.agent_runs.find({"agent": agent}, sort=[("created_at", -1)], limit=n)
+    vis = perm.visible_filter(ctx)
+    mine = {p["_id"] for p in await ctx.data.projects.find(vis, projection={"_id": 1}, limit=5000)}
+    if not mine:
+        return []
+    return await ctx.data.agent_runs.find({"agent": agent, "project_id": {"$in": list(mine)}}, sort=[("created_at", -1)], limit=n)
+
+
 @action("agents.list", "read", agent_ok=False, desc="Your employees: on/off, autonomy, instructions, cost cap, recent runs, cost this month.")
 async def agents_list(ctx, p):
     from app.agents.runtime import MAX_COST_PER_RUN
@@ -22,7 +35,7 @@ async def agents_list(ctx, p):
     order = ["authority", "revenue", "success", "office"]
     for name, d in sorted(AGENTS.items(), key=lambda kv: (kv[0] in UTILITIES, order.index(kv[1].engine))):
         s = await ctx.data.agent_settings.find_one({"agent": name}) or {}
-        runs = await ctx.data.agent_runs.find({"agent": name}, sort=[("created_at", -1)], limit=5)
+        runs = await _visible_runs(ctx, name)
         month = await ctx.data.agent_runs.find({"agent": name, "created_at": {"$gte": month_start}}, projection={"cost_paise": 1})
         out.append({"agent": name, "label": d.label, "role": d.role, "engine": d.engine, "engine_name": ENGINES[d.engine]["name"],
                     "utility": name in UTILITIES, "wakes_on": d.wakes_on, "autonomy": s.get("autonomy", d.default_mode),
@@ -147,7 +160,7 @@ async def chat_send(ctx, p: ChatIn):
 
 # ---------------- onboarding (Setup agent) ----------------
 
-@action("onboarding.questions", "read", agent_ok=False, desc="The setup interview's questions.")
+@action("onboarding.questions", "read", roles=ADMINS, agent_ok=False, desc="The setup interview's questions.")
 async def onboarding_questions(ctx, p):
     from app.agents.setup import QUESTIONS
     ws = await ctx.ws()
@@ -158,7 +171,7 @@ class PreviewIn(P):
     answers: dict
 
 
-@action("onboarding.preview", "read", PreviewIn, agent_ok=False, desc="Live preview of what the interview will build.")
+@action("onboarding.preview", "read", PreviewIn, roles=ADMINS, agent_ok=False, desc="Live preview of what the interview will build.")
 async def onboarding_preview(ctx, p: PreviewIn):
     from app.agents.setup import preview
     return preview(p.answers)

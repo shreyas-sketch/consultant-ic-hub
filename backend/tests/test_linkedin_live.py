@@ -5,7 +5,6 @@ import httpx
 import pytest
 
 from app.core import settings
-from app.core.util import now
 from app.integrations import vendors
 from app.integrations.vendors import little_text, linkedin_versions
 
@@ -53,7 +52,8 @@ def live(monkeypatch):
 
 def conn(expired=False, refresh=None):
     from datetime import timedelta
-    tok = {"access_token": "tok", "expires_at": (now() + timedelta(days=-1 if expired else 30)).isoformat()}
+    # The same clock the code checks expiry with (the fixture pins vendors.now to a fixed day for the version list).
+    tok = {"access_token": "tok", "expires_at": (vendors.now() + timedelta(days=-1 if expired else 30)).isoformat()}
     if refresh:
         tok["refresh_token"] = refresh
     return {"_id": "c1", "provider": "linkedin", "tokens": vendors.encrypt(tok)}

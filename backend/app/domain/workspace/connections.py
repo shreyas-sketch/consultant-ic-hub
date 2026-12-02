@@ -2,6 +2,7 @@
 
 The OAuth dance itself is HTTP-shaped and lives in app/api/routes/connections.py.
 """
+from app.core.util import not_found
 from app.domain.registry import P, action
 
 
@@ -18,11 +19,15 @@ class ConnIn(P):
 
 @action("connections.update", "internal", ConnIn, agent_ok=False, desc="Turn the inbox lead finder on or off for a connected inbox.")
 async def connections_update(ctx, p: ConnIn):
-    await ctx.data.connections.update({"_id": p.id, "user_id": ctx.user_id}, {"lead_finder": bool(p.lead_finder)})
+    r = await ctx.data.connections.update({"_id": p.id, "user_id": ctx.user_id}, {"lead_finder": bool(p.lead_finder)})
+    if not r.matched_count:
+        raise not_found("That connection")
     return await connections_list(ctx, None)
 
 
 @action("connections.disconnect", "destructive", ConnIn, agent_ok=False, desc="Disconnect an account.")
 async def connections_disconnect(ctx, p: ConnIn):
+    if not await ctx.data.connections.find_one({"_id": p.id, "user_id": ctx.user_id}, include_deleted=True):
+        raise not_found("That connection")
     await ctx.data.connections.hard_delete({"_id": p.id, "user_id": ctx.user_id})
     return await connections_list(ctx, None)

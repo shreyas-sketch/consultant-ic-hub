@@ -77,7 +77,8 @@ async def call(ctx, name, args=None):
             p = a.model(**(args or {}))
         except ValidationError as e:
             raise AppError("invalid", plain_validation(e), 400)
-    return await perm.redact(ctx, await a.fn(ctx, p))
+    out = await perm.redact(ctx, await a.fn(ctx, p))
+    return perm.mask_money_text(ctx, out) if name in perm.MASK_TEXT else out
 
 
 def by_tool_name(tool):

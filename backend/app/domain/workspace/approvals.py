@@ -91,7 +91,11 @@ class DecideIn(P):
 
 @action("approvals.approve", "internal", DecideIn, agent_ok=False, desc="Approve and run a prepared action (optionally after editing it).")
 async def approvals_approve(ctx, p: DecideIn):
-    await _may_decide(ctx, p.id)
+    pending = await _may_decide(ctx, p.id)
+    if p.edits and ctx.hide_money and perm.has_money_text([pending.get("preview"), pending.get("args")]):
+        # They saw this draft with its amounts masked: an edit would send the mask instead of the amount.
+        raise AppError("forbidden", "Money amounts are hidden for your role, so you can approve or skip this as it is, "
+                                    "but not edit it. Ask the practice owner to edit it.", 403)
     # A failed item can be tried again (usually after editing it).
     a = await ctx.data.approvals.find_one_and_update({"_id": p.id, "status": {"$in": ["pending", "failed"]}},
                                                      {"$set": {"status": "executing", "decided_by": ctx.user_id}})

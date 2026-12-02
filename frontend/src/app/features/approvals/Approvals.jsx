@@ -34,6 +34,8 @@ const ACTION_LABEL = {
 
 function Item({ a, onDone }) {
   const [edit, setEdit] = useState(false);
+  // The server masks amounts ("₹ —") for roles with money hidden; an edit would send the mask, so it can only be approved as it is.
+  const masked = JSON.stringify(a.preview || {}).includes("₹ —");
   const [subject, setSubject] = useState(a.args.subject || "");
   const [body, setBody] = useState(a.args.body || a.preview.body || "");
   const [busy, setBusy] = useState("");
@@ -54,7 +56,7 @@ function Item({ a, onDone }) {
   const pending = a.status === "pending";
   const failed = a.status === "failed";
   return (
-    <Card ai={pending}>
+    <Card ai={pending} data-approval-id={a.id}>
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone="teal"><Sparkles size={11} /> {who}</Chip>
         {engine && a.engine !== "office" && <Chip>{engine.short}</Chip>}
@@ -85,7 +87,8 @@ function Item({ a, onDone }) {
       {(pending || failed) && (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="primary" size="sm" busy={busy === "ok"} onClick={() => decide("ok")}>{edit ? "Save and approve" : failed ? "Try again" : "Approve"}</Button>
-          {!edit && EDITABLE.includes(a.action) && <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}
+          {!edit && EDITABLE.includes(a.action) && !masked && <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}
+          {masked && <span className="self-center text-[13px] text-ivory-35">Amounts are hidden for your role, so this can be approved or skipped as it is.</span>}
           <Button size="sm" variant="quiet" busy={busy === "skip"} onClick={() => decide("skip")}>Skip</Button>
         </div>
       )}

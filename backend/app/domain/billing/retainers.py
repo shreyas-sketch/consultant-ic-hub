@@ -720,6 +720,8 @@ async def tpl_save(ctx, p: TplIn):
 
 @action("task_templates.delete", "destructive", IdIn, roles=ADMINS | {"manager"}, agent_ok=False, desc="Delete a task template.")
 async def tpl_delete(ctx, p: IdIn):
+    if not await ctx.data.task_templates.get(p.id, include_deleted=True):
+        raise not_found("That task template")
     await ctx.data.task_templates.soft_delete({"_id": p.id})
     await ctx.data.stages.update_many({"task_template_id": p.id}, {"task_template_id": None})
     return {"ok": True}

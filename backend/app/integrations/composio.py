@@ -7,6 +7,7 @@ Docs read 2026-12-02: sessions + Connect Link for sign-in, GET connected_account
 POST tools/execute/{slug} to run a tool. Where the docs were vague (field names in tool output),
 the readers below look in several places and fail loudly rather than guess.
 """
+import json
 import logging
 
 import httpx
@@ -54,13 +55,16 @@ def user_key(ws_id, user_id):
 
 async def start_link(user_id: str, toolkit: str, callback_url: str):
     """A sign-in link for the toolkit. Returns (redirect_url, connected_account_id)."""
-    s = await _call("POST", "/tool_router/session", {"user_id": user_id})
+    sess = {"user_id": user_id}
+    if toolkit == "linkedin" and settings.COMPOSIO_LINKEDIN_AUTH_CONFIG:
+        # Our own LinkedIn auth config is chosen when the session starts (documented: auth_configs {toolkit: id});
+        # the link request has no auth-config field.
+        sess["auth_configs"] = {"linkedin": settings.COMPOSIO_LINKEDIN_AUTH_CONFIG}
+    s = await _call("POST", "/tool_router/session", sess)
     sid = s.get("session_id") or s.get("id")
     if not sid:
         raise AppError("vendor_failed", "Composio didn't start a session.", 502)
     body = {"toolkit": toolkit, "callback_url": callback_url}
-    if toolkit == "linkedin" and settings.COMPOSIO_LINKEDIN_AUTH_CONFIG:
-        body["auth_config_id"] = settings.COMPOSIO_LINKEDIN_AUTH_CONFIG
     link = await _call("POST", f"/tool_router/session/{sid}/link", body)
     url = link.get("redirect_url") or link.get("redirectUrl")
     if not url:
@@ -83,7 +87,14 @@ async def execute(slug: str, user_id: str, account_id: str, arguments: dict) -> 
         if any(w in err.lower() for w in ("401", "unauthorized", "expired", "revoked", "invalid_token", "reauth")):
             raise AppError("reconnect", "Your LinkedIn connection needs to be renewed. Reconnect it in Settings.", 401)
         raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
-    return r.get("data") or {}
+    data = r.get("data") or {}
+    if isinstance(data, str):
+        # Some tools return their output as JSON text: read it, so callers find fields in it.
+        try:
+            data = json.loads(data)
+        except ValueError:
+            data = {"text": data}
+    return data
 
 
 def find_value(obj, keys, depth=0):

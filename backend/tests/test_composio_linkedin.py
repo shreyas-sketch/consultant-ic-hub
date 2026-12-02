@@ -24,14 +24,19 @@ class FakeComposio:
         assert req.headers.get("x-api-key") == "test-key"
         p, body = req.url.path, json.loads(req.content or b"{}")
         if p.endswith("/tool_router/session"):
+            self.session_body = body
             self.user = body["user_id"]
             assert all(ch.isalnum() or ch == "_" for ch in self.user), self.user
             return httpx.Response(200, json={"session_id": "sess_1"})
         if p.endswith("/tool_router/session/sess_1/link"):
             assert body["toolkit"] == "linkedin" and "state=" in body["callback_url"]
+            self.link_body = body
             return httpx.Response(200, json={"redirect_url": "https://connect.composio.dev/link/xyz", "connected_account_id": "ca_1"})
         if "/connected_accounts/" in p:
-            return httpx.Response(200, json={"id": "ca_1", "status": self.status, "user_id": self.owner or self.user})
+            st = self.status.pop(0) if isinstance(self.status, list) else self.status
+            if isinstance(self.status, list) and not self.status:
+                self.status = st
+            return httpx.Response(200, json={"id": "ca_1", "status": st, "user_id": self.owner or self.user})
         if p.endswith("/tools/execute/LINKEDIN_GET_MY_INFO"):
             return httpx.Response(200, json={"successful": True, "data": self.me, "error": None})
         if p.endswith("/tools/execute/LINKEDIN_CREATE_LINKED_IN_POST"):
@@ -54,6 +59,8 @@ def fake(monkeypatch):
     monkeypatch.setattr(composio.httpx, "AsyncClient", client)
     monkeypatch.setattr(settings, "COMPOSIO_API_KEY", "test-key")
     monkeypatch.setattr(vendors, "mode", lambda name: "composio" if name == "linkedin" else "fake")
+    from app.api.routes import connections
+    monkeypatch.setattr(connections, "ACTIVE_WAIT_S", 0)
     return f
 
 
@@ -144,3 +151,30 @@ def test_production_config_needs_the_key(monkeypatch):
     out = settings.problems()
     assert any("needs COMPOSIO_API_KEY" in x for x in out)
     assert not any("VENDOR_LINKEDIN must be" in x for x in out)      # composio is a valid LinkedIn mode
+
+
+async def test_an_account_that_turns_active_a_moment_later_still_connects(fake):
+    c, ws = await setup_owner()
+    state = await connect(c, fake)
+    fake.status = ["INITIATED", "INITIATED", "ACTIVE"]
+    r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
+    assert r.headers["location"] == "/settings?connected=linkedin"
+
+
+async def test_our_own_auth_config_goes_with_the_session_not_the_link(fake, monkeypatch):
+    monkeypatch.setattr(settings, "COMPOSIO_LINKEDIN_AUTH_CONFIG", "ac_123")
+    c, ws = await setup_owner()
+    await connect(c, fake)
+    assert fake.session_body["auth_configs"] == {"linkedin": "ac_123"}
+    assert "auth_config_id" not in fake.link_body
+
+
+async def test_profile_returned_as_json_text_still_finds_the_person(fake):
+    import json as _json
+    c, ws = await setup_owner()
+    state = await connect(c, fake)
+    await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1")
+    fake.me = _json.dumps({"sub": "XyZ789", "name": "Priya Mehta"})
+    conn = await get_db().connections.find_one({"provider": "linkedin"})
+    out = await vendors.linkedin_post(ws["id"], conn, "hello")
+    assert out["status"] == "posted" and fake.post_body["arguments"]["author"] == "urn:li:person:XyZ789"

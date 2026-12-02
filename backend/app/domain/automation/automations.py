@@ -108,6 +108,8 @@ async def autos_toggle(ctx, p: ToggleIn):
 
 @action("automations.delete", "destructive", IdIn, roles=ADMINS, agent_ok=False, desc="Delete an automation.")
 async def autos_delete(ctx, p: IdIn):
+    if not await ctx.data.automations.get(p.id, include_deleted=True):
+        raise not_found("That automation")
     await ctx.data.automations.soft_delete({"_id": p.id})
     return {"ok": True}
 

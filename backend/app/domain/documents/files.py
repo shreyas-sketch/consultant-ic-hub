@@ -669,6 +669,8 @@ async def templates_save(ctx, p: TplSave):
 @action("templates.delete", "destructive", IdIn, roles=STAFF, agent_ok=False,
         desc="Delete a template.")
 async def templates_delete(ctx, p):
+    if not await ctx.data.templates.get(p.id, include_deleted=True):
+        raise not_found("That template")
     await ctx.data.templates.soft_delete({"_id": p.id})
     return {"ok": True}
 

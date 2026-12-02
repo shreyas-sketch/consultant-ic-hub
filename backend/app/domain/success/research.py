@@ -76,17 +76,26 @@ async def save_findings(ctx, pr, round_, items):
     if round_ not in ROUNDS:
         raise AppError("invalid", "The round is midway or before_end.", 400)
     clean_items = []
+    if not isinstance(items, list) or not all(isinstance(it, dict) for it in items):
+        # The Research Analyst (an AI) fills this in: a slightly wrong shape is a clear 400, never a crash.
+        raise AppError("invalid", "Each further problem needs a problem, the evidence and where it came from.", 400)
     for it in items[:10]:
-        src = it.get("source") or {}
+        src = it.get("source") if isinstance(it.get("source"), dict) else {}
         if not await source_exists(ctx, pr["_id"], src.get("kind"), src.get("id")):
             raise AppError("no_source", "Every problem must point to the note, meeting, answers or document it came from on this project.", 400)
         problem = str(it.get("problem") or "").strip()[:200]
         evidence = str(it.get("evidence") or "").strip()[:400]
         if not problem or not evidence:
             raise AppError("invalid", "Each item needs the problem and the evidence for it.", 400)
-        lvl = it.get("level")
-        clean_items.append({"problem": problem, "evidence": evidence, "source": {"kind": src["kind"], "id": src["id"], "label": src.get("label", "")},
-                            "level": int(lvl) if lvl else None, "area": it.get("area"), "status": "open"})
+        try:
+            lvl = int(it["level"]) if it.get("level") not in (None, "") else None
+        except (TypeError, ValueError):
+            raise AppError("invalid", "The level is 1, 2 or 3.", 400)
+        if lvl is not None and lvl not in (1, 2, 3):
+            raise AppError("invalid", "The level is 1, 2 or 3.", 400)
+        area = it.get("area")
+        clean_items.append({"problem": problem, "evidence": evidence, "source": {"kind": src["kind"], "id": src["id"], "label": str(src.get("label") or "")[:120]},
+                            "level": lvl, "area": str(area)[:80] if area else None, "status": "open"})
     key = f"{ctx.ws_id}:{pr['_id']}:{round_}"
     try:
         doc = await ctx.data.findings.insert({"project_id": pr["_id"], "round": round_, "key": key, "items": clean_items,
