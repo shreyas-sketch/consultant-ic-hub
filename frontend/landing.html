@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#14151A" />
     <link rel="icon" href="/favicon.svg" />
     <title>Consultant's Office: 13 AI employees for your consulting practice</title>
-    <meta name="description" content="13 AI employees for independent consultants. They reply to enquiries, write proposals, update clients and collect payments, the work you would otherwise hire a team for. You simply check and say yes." />
+    <meta name="description" content="13 AI employees for independent consultants. They reply to enquiries, write proposals, update clients and collect payments, the work you would otherwise hire a team for. They work on their own and only come to you when they need you." />
     <meta property="og:title" content="Consultant's Office" />
     <meta property="og:description" content="More clients, less paperwork. A ready-made back office for independent consultants in India." />
     <meta property="og:type" content="website" />
@@ -33,7 +33,7 @@
       <a href="#team" data-label="Hiring vs AI employees"></a>
       <a href="#engines" data-label="Three departments"></a>
       <a href="#features" data-label="Who does what"></a>
-      <a href="#control" data-label="You're the boss"></a>
+      <a href="#control" data-label="Only when needed"></a>
       <a href="#how" data-label="How they work together"></a>
       <a href="#packages" data-label="Proposal Specialist"></a>
       <a href="#money" data-label="Accounts Manager"></a>
@@ -75,7 +75,7 @@
         <div class="wrap">
           <div class="board" data-board-wrap>
             <div class="board-top">
-              <p class="board-title"><strong>Your office: 13 AI employees.</strong> No hiring, no training, no salaries. They prepare the work; you check and say yes.</p>
+              <p class="board-title"><strong>Your office: 13 AI employees.</strong> They work on their own, and only come to you when they need you.</p>
               <button class="board-pause" type="button" data-pause aria-pressed="false">Pause</button>
             </div>
             <div class="board-groups" data-board role="group" aria-label="Choose an AI employee to see what they do"></div>
@@ -126,19 +126,25 @@
       <section class="band band-brain" id="brain" aria-labelledby="brain-title" data-brain>
         <div class="wrap">
           <div class="head center">
-            <h2 id="brain-title" class="h2 h2-xl">One brain. Thirteen employees.</h2>
-            <p class="sub">Everything you tell Consultant's Office goes into one brain: your services, your clients, your tone, your calendar. Every employee draws on it, so all 13 know your practice the way you do.</p>
+            <h2 id="brain-title" class="h2 h2-xl">One brain. Thirteen employees. Working on their own.</h2>
+            <p class="sub">Everything you tell Consultant's Office goes into one brain. It briefs all 13 employees, they do the work on their own, and only what truly needs the owner comes to you.</p>
           </div>
-          <div class="brain-grid">
-            <div class="brain-stage" data-brain-stage>
-              <canvas data-brain-canvas aria-hidden="true"></canvas>
-              <div class="brain-ring" data-brain-ring role="group" aria-label="Your 13 AI employees"></div>
+          <div class="brain-stage" data-brain-stage>
+            <canvas data-brain-canvas aria-hidden="true"></canvas>
+            <div class="brain-ring" data-brain-ring role="group" aria-label="Your 13 AI employees"></div>
+            <div class="brain-count bc-done"><span class="bc-n" data-brain-done>0</span><span class="bc-l">done on their own</span></div>
+            <div class="brain-count bc-need"><span class="bc-n" data-brain-need>0</span><span class="bc-l">needed you</span></div>
+          </div>
+          <div class="brain-below">
+            <div>
+              <p class="bk-title">Happening now</p>
+              <ul class="brain-feed" data-brain-feed aria-live="polite"></ul>
+              <p class="brain-legend"><span class="lg-brief">The brain briefs an employee</span><span class="lg-done">Work done on its own</span><span class="lg-need">Needs you</span></p>
             </div>
-            <aside class="brain-knows">
+            <div>
               <p class="bk-title">What the brain knows about your practice</p>
-              <ul data-brain-knows></ul>
-              <p class="bk-caption" data-brain-caption aria-live="polite"></p>
-            </aside>
+              <ul class="brain-knows" data-brain-knows></ul>
+            </div>
           </div>
         </div>
       </section>
@@ -184,8 +190,8 @@
             </div>
             <div class="crow">
               <p class="caspect"><i data-lucide="user-check" aria-hidden="true"></i>Your job</p>
-              <p class="chire"><span class="sr">Hiring 13 people: </span>Managing 13 people</p>
-              <p class="cai"><span class="sr">13 AI employees: </span>Reading their work and saying yes</p>
+              <p class="chire"><span class="sr">Hiring 13 people: </span>Managing 13 people every day</p>
+              <p class="cai"><span class="sr">13 AI employees: </span>Stepping in only when they need you</p>
             </div>
           </div>
         </div>
@@ -302,38 +308,39 @@
       <section class="band band-tint" id="control" aria-labelledby="control-title">
         <div class="wrap split">
           <div>
-            <h2 id="control-title" class="h2">You're the boss. They ask before they act.</h2>
-            <p class="sub">Like good staff, your AI employees bring you their work to approve. It takes a few minutes each morning, on your phone or computer.</p>
+            <h2 id="control-title" class="h2">Fully automatic. They only come to you when it matters.</h2>
+            <p class="sub">Your employees do their work on their own, every day. They message you only for what needs the owner: money, a decision, or something unusual. A few taps, and they carry on.</p>
             <ul class="promises">
               <li><i data-lucide="shield-check" aria-hidden="true"></i>Anything about money always waits for you</li>
-              <li><i data-lucide="pen-line" aria-hidden="true"></i>Change any word before it goes</li>
+              <li><i data-lucide="sliders-horizontal" aria-hidden="true"></i>You choose which employees work fully on their own</li>
               <li><i data-lucide="check-circle-2" aria-hidden="true"></i>Nothing is ever sent twice</li>
             </ul>
             <p class="try"><i data-lucide="arrow-right" aria-hidden="true"></i>Try it: tap the buttons on the phone.</p>
           </div>
 
           <div class="phone phone-light" data-queue>
-            <div class="phone-top"><span class="phone-name">Waiting for your OK</span><span class="count" data-queue-count>3</span></div>
+            <div class="phone-top"><span class="phone-name">Needs you today</span><span class="count" data-queue-count>3</span></div>
+            <p class="handled"><i data-lucide="check-circle-2" aria-hidden="true"></i>46 things handled on their own today</p>
             <ul class="queue-list">
-              <li class="q-item" data-done-text="Sent to Ananya Rao.">
-                <p class="q-who"><i data-lucide="inbox" aria-hidden="true"></i><span><span class="q-from">Lead Manager asks</span><span class="q-ask">Send this reply?</span></span></p>
-                <p class="q-what">"Thank you for writing to us, Ananya. I have two times free on Thursday for a short call…"</p>
-                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, send it</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
+              <li class="q-item" data-done-text="Done. Lead Manager replied that your fees are fixed.">
+                <p class="q-who"><i data-lucide="inbox" aria-hidden="true"></i><span><span class="q-from">Lead Manager needs you</span><span class="q-ask">Rao Pharma is asking for a discount</span></span></p>
+                <p class="q-what">Everything else about this enquiry is handled. Only the price needs your call.</p>
+                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Keep my fee</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
               </li>
               <li class="q-item" data-done-text="Confirmed. A receipt went to Verma Retail.">
-                <p class="q-who"><i data-lucide="indian-rupee" aria-hidden="true"></i><span><span class="q-from">Accounts Manager asks</span><span class="q-ask">Has this payment arrived?</span></span></p>
-                <p class="q-what">Verma Retail says they paid ₹2,25,000 by UPI. Please check your bank and confirm.</p>
+                <p class="q-who"><i data-lucide="indian-rupee" aria-hidden="true"></i><span><span class="q-from">Accounts Manager needs you</span><span class="q-ask">Has this payment arrived?</span></span></p>
+                <p class="q-what">Verma Retail says they paid ₹2,25,000 by UPI. Money always waits for you.</p>
                 <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, I got it</button><button class="btn btn-later" type="button" data-skip>Not yet</button></div>
               </li>
-              <li class="q-item" data-done-text="Approved. Six updates go out at 5 pm.">
-                <p class="q-who"><i data-lucide="send" aria-hidden="true"></i><span><span class="q-from">Reporting Analyst asks</span><span class="q-ask">Send the Friday updates?</span></span></p>
-                <p class="q-what">Weekly updates for your 6 clients are ready to read.</p>
-                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, send all 6</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
+              <li class="q-item" data-done-text="Sent to Mr Iyer.">
+                <p class="q-who"><i data-lucide="trending-up" aria-hidden="true"></i><span><span class="q-from">Client Growth Manager needs you</span><span class="q-ask">Offer Premium to Iyer Textiles?</span></span></p>
+                <p class="q-what">They hit their target this month. The offer is ready: ₹1,20,000 a month.</p>
+                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, send it</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
               </li>
             </ul>
             <div class="queue-empty" data-queue-empty hidden>
               <i data-lucide="coffee" aria-hidden="true"></i>
-              <p>All done. Enjoy your tea.</p>
+              <p>That's all they needed from you today. Enjoy your tea.</p>
               <button class="btn btn-later" type="button" data-queue-reset>Show it again</button>
             </div>
           </div>
@@ -442,19 +449,19 @@
           <div class="faq-list">
             <details>
               <summary>Can AI employees really do the work of real staff?</summary>
-              <p>They do the routine work a back office does: replying to enquiries, writing proposals, sending invoices and reminders, client updates, posts and records. You stay in charge of decisions and client conversations, and nothing goes out without your yes.</p>
+              <p>They do the routine work a back office does: replying to enquiries, writing proposals, sending invoices and reminders, client updates, posts and records. You stay in charge of decisions and client conversations, and anything to do with money always waits for you.</p>
             </details>
             <details>
               <summary>Do I need to manage them?</summary>
-              <p>No. Each one has one job and does it every day. You read what they prepare and tap "Yes", usually in a few minutes each morning.</p>
+              <p>No. Each one has one job and does it every day on its own. They message you only when something needs the owner, and a tap or two settles it.</p>
             </details>
             <details>
               <summary>I'm not good with technology. Can I still use it?</summary>
-              <p>Yes. It's made for busy consultants, not technical people. If you can use WhatsApp, you can use Consultant's Office. Most of the time you just read and tap "Yes".</p>
+              <p>Yes. It's made for busy consultants, not technical people. If you can use WhatsApp, you can use Consultant's Office. Most days your employees work on their own, and you only answer the few things they bring you.</p>
             </details>
             <details>
-              <summary>Will it send things to my clients without asking me?</summary>
-              <p>No. Your AI employees prepare everything, and you approve it first. Anything to do with money always waits for you.</p>
+              <summary>Do they really work without asking me?</summary>
+              <p>Yes, if you want them to. You choose for each employee: work fully on its own, or bring you a draft first. Anything to do with money, and changes to your bank details or team, always wait for you.</p>
             </details>
             <details>
               <summary>Do you handle my clients' money?</summary>

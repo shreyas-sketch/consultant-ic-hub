@@ -7,7 +7,7 @@ import {
   HeartHandshake, Sun, Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck,
   BellRing, Search, PenLine, BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2,
   ArrowRight, Coffee, Star, MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
-  Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User,
+  Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User, SlidersHorizontal,
 } from "lucide";
 
 createIcons({
@@ -15,7 +15,7 @@ createIcons({
     Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake, HeartHandshake, Sun,
     Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck, BellRing, Search, PenLine,
     BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2, ArrowRight, Coffee, Star,
-    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User,
+    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User, SlidersHorizontal,
   },
   attrs: { "aria-hidden": "true" },
 });
@@ -117,10 +117,13 @@ if (hero && board) {
     const middle = c.quote
       ? bubble("in quote", `\u201c${c.quote}\u201d`)
       : bubble("in card-bubble", c.card.map((t) => { const r = document.createElement("span"); r.className = "row"; r.append(icon(CheckCircle2), t); return r; }));
-    const msg = bubble("in", c.msg), reply = bubble("out", c.reply), done = bubble("in done", [icon(CheckCircle2), c.done]);
+    const msg = bubble("in", c.msg), done = bubble("in done", [icon(CheckCircle2), c.done]);
+    // most work is done on its own; only some messages wait for the owner's answer
+    const reply = c.reply ? bubble("out", c.reply) : null;
     if (reduced) {
-      [msg, middle, reply, done].forEach((li) => li.classList.add("shown"));
-      chatList.replaceChildren(msg, middle, reply, done);
+      const all = [msg, middle, reply, done].filter(Boolean);
+      all.forEach((li) => li.classList.add("shown"));
+      chatList.replaceChildren(...all);
       return;
     }
     const dots = typing();
@@ -129,8 +132,8 @@ if (hero && board) {
     at(60, () => dots.classList.add("shown"));
     at(900, () => { dots.replaceWith(msg); requestAnimationFrame(() => msg.classList.add("shown")); });
     at(1500, () => { chatList.appendChild(middle); requestAnimationFrame(() => middle.classList.add("shown")); });
-    at(2700, () => { chatList.appendChild(reply); requestAnimationFrame(() => reply.classList.add("shown")); });
-    at(3500, () => { chatList.appendChild(done); requestAnimationFrame(() => done.classList.add("shown")); });
+    if (reply) at(2700, () => { chatList.appendChild(reply); requestAnimationFrame(() => reply.classList.add("shown")); });
+    at(reply ? 3500 : 2600, () => { chatList.appendChild(done); requestAnimationFrame(() => done.classList.add("shown")); });
   }
 
   // Moves to the next assistant every 6.5 seconds; choosing one holds it twice as long.

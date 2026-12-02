@@ -20,10 +20,9 @@ export const AGENTS = [
     line: "No more starting the day unsure of what matters.",
     sub: "Sends you a short plan every morning at 7:45.",
     chat: {
-      msg: "Good morning! Here's what needs you today.",
-      card: ["Approve 2 replies to new enquiries", "Confirm ₹2,25,000 from Verma Retail", "11:00 am call with Kapoor Foods"],
-      reply: "Thank you. Let's go.",
-      done: "Have a good day.",
+      msg: "Good morning! Your team is already at work. Just 2 things need you today.",
+      card: ["Confirm ₹2,25,000 from Verma Retail", "11:00 am call with Kapoor Foods"],
+      done: "Everything else is handled.",
     },
   },
   {
@@ -31,10 +30,9 @@ export const AGENTS = [
     line: "No more blank page for your weekly post.",
     sub: "Writes a weekly post in your name, from your own work.",
     chat: {
-      msg: "This week's post is ready for LinkedIn.",
+      msg: "This week's post is live on LinkedIn.",
       quote: "Most delays don't start in the warehouse. They start at the order desk.",
-      reply: "Post it on Monday.",
-      done: "Set for Monday, 9 am.",
+      done: "Posted on its own, Monday 9 am.",
     },
   },
   {
@@ -42,10 +40,9 @@ export const AGENTS = [
     line: "No more waiting for the right people to find you.",
     sub: "Sends your book to decision-makers, with a personal note.",
     chat: {
-      msg: "5 notes are ready for this month's book outreach.",
-      card: ["To: heads of operations at mid-size manufacturers"],
-      reply: "Approve all 5.",
-      done: "Sent from your email.",
+      msg: "This month's book notes have gone out.",
+      card: ["5 notes to heads of operations at mid-size manufacturers"],
+      done: "Sent on its own from your email.",
     },
   },
   {
@@ -53,10 +50,9 @@ export const AGENTS = [
     line: "No more great results that nobody hears about.",
     sub: "Turns each finished project into a success story.",
     chat: {
-      msg: "A success story is ready from Iyer Textiles' results.",
+      msg: "A new success story is on your proof page.",
       card: ["Dispatch time cut from 9 days to 4", "Client name hidden until they agree"],
-      reply: "Publish it.",
-      done: "Added to your proof page.",
+      done: "Published on its own.",
     },
   },
   {
@@ -64,10 +60,9 @@ export const AGENTS = [
     line: "No more enquiries waiting days for a reply.",
     sub: "Replies to every new enquiry within the hour, in your tone.",
     chat: {
-      msg: "New enquiry from Ananya Rao, Rao Pharma. I've written your reply.",
+      msg: "New enquiry from Ananya Rao, Rao Pharma. I replied in your tone.",
       quote: "Thank you for writing, Ananya. I have two times free on Thursday for a short call…",
-      reply: "Yes, send it.",
-      done: "Sent at 9:38 am.",
+      done: "Sent on its own, 14 minutes after she wrote.",
     },
   },
   {
@@ -75,10 +70,9 @@ export const AGENTS = [
     line: "No more leads that quietly go cold.",
     sub: "Follows up politely until each lead says yes or no.",
     chat: {
-      msg: "Kapoor Foods hasn't replied in 6 days. Shall I send a gentle reminder?",
+      msg: "Kapoor Foods went quiet for 6 days, so I sent a gentle reminder.",
       quote: "Hello Mr Kapoor, I wanted to check whether you had a chance to look at the proposal…",
-      reply: "Yes, please.",
-      done: "Sent. I'll check again on Monday.",
+      done: "They replied: \u201cLet's talk on Thursday.\u201d",
     },
   },
   {
@@ -86,10 +80,9 @@ export const AGENTS = [
     line: "No more week-long proposal writing.",
     sub: "Turns your call notes into a proposal with 3 packages, the same day.",
     chat: {
-      msg: "The proposal for Sharma Logistics is ready.",
+      msg: "After your call with Sharma Logistics, I sent the proposal.",
       card: ["Basic: ₹1,50,000", "Standard: ₹4,50,000", "Premium: ₹1,20,000 a month"],
-      reply: "Looks good. Send it.",
-      done: "Sent at 4:10 pm.",
+      done: "Sent on its own at 4:10 pm.",
     },
   },
   {
@@ -97,10 +90,10 @@ export const AGENTS = [
     line: "No more awkward chasing for payments.",
     sub: "Sends invoices and polite reminders, and keeps track of every payment.",
     chat: {
-      msg: "Kapoor Foods' invoice of ₹75,000 is due on Friday. Send a reminder?",
-      card: ["A polite reminder, with your UPI and bank details"],
-      reply: "Yes.",
-      done: "Reminder sent.",
+      msg: "Verma Retail says they paid ₹2,25,000 by UPI. Money always waits for you: did it arrive?",
+      card: ["Kapoor Foods' invoice was sent on its own"],
+      reply: "Yes, it arrived.",
+      done: "Receipt sent, and the work can start.",
     },
   },
   {
@@ -108,7 +101,7 @@ export const AGENTS = [
     line: "No more missing the moment to offer more.",
     sub: "Spots when a client is ready for the next level, and drafts the offer.",
     chat: {
-      msg: "Iyer Textiles just reached their target. A good time to offer ongoing support?",
+      msg: "Iyer Textiles reached their target. I've prepared a next-level offer. Shall I send it?",
       card: ["Offer drafted: Premium, ₹1,20,000 a month"],
       reply: "Yes, send it.",
       done: "Sent to Mr Iyer.",
@@ -119,10 +112,9 @@ export const AGENTS = [
     line: "No more vague starts to a new project.",
     sub: "Makes a clear plan and success measures in the first week.",
     chat: {
-      msg: "Verma Retail's plan is ready: 3 phases and 6 milestones.",
+      msg: "Verma Retail's plan is ready, and shared with them.",
       card: ["Goal: dispatch time from 9 days to 4", "First review: 15 January"],
-      reply: "Approved.",
-      done: "Shared on their client page.",
+      done: "Shared on its own on their client page.",
     },
   },
   {
@@ -130,10 +122,9 @@ export const AGENTS = [
     line: "No more “what's the status?” calls.",
     sub: "Sends each client a progress update every Friday.",
     chat: {
-      msg: "Friday updates for your 6 clients are ready.",
+      msg: "Friday updates went out to your 6 clients.",
       card: ["What was done this week", "What's next", "What's waiting on them"],
-      reply: "Send all 6.",
-      done: "All sent.",
+      done: "Sent on its own at 5 pm.",
     },
   },
   {
@@ -142,9 +133,8 @@ export const AGENTS = [
     sub: "Notes every promise from your meetings and reminds you in time.",
     chat: {
       msg: "From today's call, you promised Sharma Logistics the cost sheet by Thursday.",
-      card: ["Reminder set for Wednesday, 10 am"],
-      reply: "Thank you.",
-      done: "I'll remind you.",
+      card: ["I'll remind you on Wednesday at 10 am"],
+      done: "Tracked. You'll only hear from me if it's still open.",
     },
   },
   {
@@ -152,10 +142,9 @@ export const AGENTS = [
     line: "No more running out of work with a good client.",
     sub: "Finds the next problem you can solve, before the current work ends.",
     chat: {
-      msg: "I found 2 more problems in Verma Retail's meeting notes.",
+      msg: "I found 2 more problems in Verma Retail's notes and added them to the next proposal.",
       card: ["Stock is counted by hand every week", "Orders are re-typed into two systems"],
-      reply: "Add them to the next proposal.",
-      done: "Added.",
+      done: "Done on its own.",
     },
   },
 ];
