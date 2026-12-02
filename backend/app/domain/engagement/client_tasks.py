@@ -6,6 +6,7 @@ upload a file (it lands in the project's Files) or reply. Replying "done" on
 WhatsApp completes their one open task.
 """
 from datetime import timedelta
+from html import escape as e
 from typing import Optional
 
 from app.domain import perm
@@ -38,8 +39,8 @@ async def _send(ctx, t, pr, reminder=False, idem=None):
     ch = t.get("channel") or "both"
     if ch in ("email", "both") and c.get("email"):
         await send_message(ctx, pr["_id"], c, "email", ("Reminder: " if reminder else "") + t["title"],
-                           f"<p>Hi {v['client.first_name']},</p><p>{who} needs something from you: <b>{t['title']}</b>.</p>"
-                           + (f"<p>{t['details']}</p>" if t.get("details") else "") + f"<p>Due: {due}.</p>",
+                           f"<p>Hi {e(v['client.first_name'])},</p><p>{e(who)} needs something from you: <b>{e(t['title'])}</b>.</p>"
+                           + (f"<p>{e(t['details'])}</p>" if t.get("details") else "") + f"<p>Due: {due}.</p>",
                            button=("Open", link), kind="client_task", idem_key=f"{idem}:email" if idem else None)
         sent += 1
     if ch in ("whatsapp", "both") and c.get("phone"):

@@ -17,11 +17,16 @@ from app.core.util import new_id, now, reset_clock  # noqa: E402
 
 
 def pin_clock():
-    """Tests run on a Wednesday at 11:00 IST, whatever the real time is."""
+    """Tests run on a Wednesday at 11:00 IST, whatever the real time is.
+
+    Always forward to that moment, never back: the in-memory database expires TTL rows by the real clock,
+    so a clock moved into the past (a Wednesday afternoon) made sessions and OAuth states vanish mid-test."""
     from datetime import timedelta
     from app.core.util import IST, advance_clock
     t = now().astimezone(IST)
     target = t.replace(hour=11, minute=0, second=0, microsecond=0) + timedelta(days=(2 - t.weekday()) % 7)
+    if target < t:
+        target += timedelta(days=7)
     advance_clock(seconds=(target - t).total_seconds())
 
 

@@ -14,7 +14,7 @@ Updated 19 Nov 2026: restructured for production on Railway (section "Restructur
 
 All steps of the main playbook, plus all seven add-on phases.
 
-- **Login and accounts.** Invite-only WhatsApp code login with SMS backup. Owner, Admin, Manager, Member, Collaborator. Admin can add team. Removed access goes read-only; client links keep working.
+- **Login and accounts.** WhatsApp code login with SMS backup. Invited numbers log in at /login; anyone can create an account at /signup (name + mobile, same code) unless `SIGNUP_OPEN=false`. Self sign-ups show in Admin › Invites as "self sign-up" and land on the dashboard. Owner, Admin, Manager, Member, Collaborator. Admin can add team. Removed access goes read-only; client links keep working.
 - **Projects and contacts.** Board and table, custom stages, saved views, bulk edit, CSV import, tags, notes, tasks.
 - **Lead capture.** Lead forms, booking page, screenshot to lead, leads found in the inbox, referral source.
 - **Client files.** Proposal, contract, invoice, questionnaire, booking, quick quote and retainer plan as pages of blocks. Versions with "what changed". OTP signing with a signed PDF and audit page. Reopen a completed file.

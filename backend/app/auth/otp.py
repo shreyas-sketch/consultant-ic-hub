@@ -14,7 +14,9 @@ MAX_TRIES = 5
 
 
 def norm_phone(p: str) -> str:
-    digits = re.sub(r"\D", "", p or "")
+    # Leading zeros are dialling prefixes, never part of the number: "098222 33301" (India's trunk 0)
+    # and "0091 98222 33301" (the international 00) are both +91 98222 33301.
+    digits = re.sub(r"\D", "", p or "").lstrip("0")
     if len(digits) == 10:
         digits = "91" + digits
     if len(digits) < 11 or len(digits) > 15:

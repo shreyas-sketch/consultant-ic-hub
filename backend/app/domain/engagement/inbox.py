@@ -7,6 +7,8 @@ All client-facing sends go through send_message():
 - WhatsApp free-form text only inside 24 hours of the client's last message;
 - every send records its status: queued, scheduled, sent, delivered, opened, bounced, failed.
 """
+import html
+import re
 from contextvars import ContextVar
 from datetime import timedelta
 from typing import Optional
@@ -38,14 +40,21 @@ WA_TEMPLATES = {
 }
 
 
+def _color(v, default):
+    """Theme colours go into a style attribute: only #rgb / #rrggbb, never free text."""
+    v = str(v or "").strip()
+    return v if re.fullmatch(r"#[0-9A-Fa-f]{3}([0-9A-Fa-f]{3})?", v) else default
+
+
 def email_wrap(ws, body_html, button=None):
     th = ws.get("theme", {})
     btn = ""
     if button:
-        btn = (f'<p style="margin:28px 0"><a href="{button[1]}" style="background:{th.get("primary", "#C9A84C")};'
-               f'color:{th.get("button_text", "#14151A")};padding:14px 26px;border-radius:999px;text-decoration:none;'
-               f'font-weight:800;font-family:Manrope,Arial,sans-serif">{button[0]}</a></p>')
-    name = ws.get("profile", {}).get("practice_name") or ws["name"]
+        btn = (f'<p style="margin:28px 0"><a href="{html.escape(str(button[1]), quote=True)}" style="background:{_color(th.get("primary"), "#C9A84C")};'
+               f'color:{_color(th.get("button_text"), "#14151A")};padding:14px 26px;border-radius:999px;text-decoration:none;'
+               f'font-weight:800;font-family:Manrope,Arial,sans-serif">{html.escape(str(button[0]))}</a></p>')
+    # The practice name is typed by whoever signs up: text, never markup.
+    name = html.escape(ws.get("profile", {}).get("practice_name") or ws["name"])
     return (f'<div style="background:#FAF8F3;padding:32px 16px;font-family:Manrope,Arial,sans-serif;color:#14151A">'
             f'<div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #E6E1D6;border-radius:14px;padding:28px">'
             f'<div style="font-weight:700;letter-spacing:.2em;font-size:12px;color:#8F7635;text-transform:uppercase">{name}</div>'

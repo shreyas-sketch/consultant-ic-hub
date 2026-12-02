@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 const PLAIN = "Something went wrong. Please try again.";
-const PUBLIC_PREFIXES = ["/login", "/c/", "/admin/login"];
+const PUBLIC_PREFIXES = ["/login", "/signup", "/c/", "/admin/login"];
 
 function goToLogin() {
   const here = location.pathname + location.search;
