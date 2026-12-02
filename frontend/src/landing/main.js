@@ -1,6 +1,7 @@
 // The public sales page. Plain JS: it must load fast and never pull in the app bundle.
 import "./landing.css";
 import { AGENTS, ENGINES } from "./agents.js";
+import { mountBrain } from "./brain.js";
 import {
   createElement, createIcons, Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake,
   HeartHandshake, Sun, Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck,
@@ -169,6 +170,10 @@ if (crowd) {
   const cmp = $("[data-compare]");
   onView(cmp, () => cmp.classList.add("in"), 0.25);
 }
+
+/* ---------- One brain, thirteen employees ---------- */
+const brainSection = $("[data-brain]");
+if (brainSection) mountBrain(brainSection, reduced);
 
 const closing = $(".close");
 onView(closing, () => closing.classList.add("in"), 0.3);
