@@ -1,11 +1,13 @@
 // The public sales page. Plain JS: it must load fast and never pull in the app bundle.
 import "./landing.css";
+import { AGENTS, ENGINES } from "./agents.js";
+import { mountBrain } from "./brain.js";
 import {
-  createIcons, Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake,
+  createElement, createIcons, Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake,
   HeartHandshake, Sun, Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck,
   BellRing, Search, PenLine, BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2,
   ArrowRight, Coffee, Star, MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
-  Clock, ThumbsUp, Mic,
+  Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User, SlidersHorizontal,
 } from "lucide";
 
 createIcons({
@@ -13,7 +15,7 @@ createIcons({
     Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake, HeartHandshake, Sun,
     Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck, BellRing, Search, PenLine,
     BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2, ArrowRight, Coffee, Star,
-    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic,
+    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User, SlidersHorizontal,
   },
   attrs: { "aria-hidden": "true" },
 });
@@ -30,18 +32,152 @@ const onView = (el, fn, threshold = 0.25) => {
   io.observe(el);
 };
 
-/* ---------- Hero: the morning message arrives, one bubble at a time ---------- */
-const chat = $("[data-chat]");
-if (chat) {
-  const bubbles = $$(".bubble", chat);
-  const stage = chat.closest(".stage");
-  if (reduced) { bubbles.forEach((b) => b.classList.add("shown")); stage?.classList.add("ready"); }
-  else {
-    bubbles.forEach((b, i) => setTimeout(() => b.classList.add("shown"), 400 + i * 650));
-    // The chips float in once the last message has arrived.
-    setTimeout(() => stage?.classList.add("ready"), 400 + bubbles.length * 650);
+/* ---------- Hero: the 13 assistants take turns ---------- */
+const hero = $("[data-hero]");
+const board = $("[data-board]");
+if (hero && board) {
+  const chatList = $("[data-chat]");
+  const boardWrap = $("[data-board-wrap]");
+  const pauseBtn = $("[data-pause]");
+  const textBox = $("[data-agent-text]", hero);
+  const STEP = 6500;
+  let cur = 0, timer = 0, paused = reduced, held = 0, bubbleTimers = [];
+
+  const icon = (node) => { const el = createElement(node); el.setAttribute("aria-hidden", "true"); return el; };
+
+  // The staff board: every assistant by name, grouped by what they look after.
+  const plates = [];
+  ["office", "auth", "rev", "succ"].forEach((eng) => {
+    const group = document.createElement("div");
+    group.className = `bg bg-${eng}`;
+    const label = document.createElement("p");
+    label.className = "bg-name";
+    label.textContent = ENGINES[eng];
+    const list = document.createElement("div");
+    list.className = "bg-list";
+    group.append(label, list);
+    AGENTS.forEach((a, i) => {
+      if (a.engine !== eng) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `plate ag-${a.engine}`;
+      b.setAttribute("aria-label", `${a.role}: ${a.sub}`);
+      const name = document.createElement("span");
+      name.className = "plate-name";
+      name.textContent = a.role;
+      const fill = document.createElement("span");
+      fill.className = "plate-fill";
+      fill.setAttribute("aria-hidden", "true");
+      b.append(icon(a.icon), name, fill);
+      b.addEventListener("click", () => { held = 1; show(i); schedule(); });
+      list.appendChild(b);
+      plates[i] = b;
+    });
+    board.appendChild(group);
+  });
+
+  const bubble = (cls, content) => {
+    const li = document.createElement("li");
+    li.className = `bubble ${cls}`;
+    if (typeof content === "string") li.textContent = content; else li.append(...content);
+    return li;
+  };
+  const typing = () => {
+    const li = bubble("in typing", []);
+    li.setAttribute("aria-label", "Typing");
+    li.innerHTML = "<i></i><i></i><i></i>";
+    return li;
+  };
+
+  function show(i) {
+    cur = (i + AGENTS.length) % AGENTS.length;
+    const a = AGENTS[cur];
+    plates.forEach((b, j) => { b.classList.toggle("on", j === cur); b.setAttribute("aria-pressed", String(j === cur)); });
+    const swap = () => {
+      $("[data-agent-role]", hero).textContent = a.role;
+      $("[data-agent-count]", hero).textContent = `${cur + 1} of ${AGENTS.length}`;
+      $("[data-agent-line]", hero).textContent = a.line;
+      $("[data-agent-sub]", hero).textContent = a.sub;
+      const badge = $("[data-agent-icon]", hero);
+      badge.className = `agent-badge ag-${a.engine}`;
+      badge.replaceChildren(icon(a.icon));
+      textBox.classList.remove("out");
+    };
+    if (reduced) swap(); else { textBox.classList.add("out"); setTimeout(swap, 220); }
+
+    // the phone: the assistant types, then its message, its draft, your yes, and done
+    $("[data-chat-name]").textContent = a.role;
+    $("[data-chat-time]").textContent = a.time;
+    const pb = $("[data-chat-icon]");
+    pb.className = `phone-badge ag-${a.engine}`;
+    pb.replaceChildren(icon(a.icon));
+    bubbleTimers.forEach(clearTimeout);
+    bubbleTimers = [];
+    const c = a.chat;
+    const middle = c.quote
+      ? bubble("in quote", `\u201c${c.quote}\u201d`)
+      : bubble("in card-bubble", c.card.map((t) => { const r = document.createElement("span"); r.className = "row"; r.append(icon(CheckCircle2), t); return r; }));
+    const msg = bubble("in", c.msg), done = bubble("in done", [icon(CheckCircle2), c.done]);
+    // most work is done on its own; only some messages wait for the owner's answer
+    const reply = c.reply ? bubble("out", c.reply) : null;
+    if (reduced) {
+      const all = [msg, middle, reply, done].filter(Boolean);
+      all.forEach((li) => li.classList.add("shown"));
+      chatList.replaceChildren(...all);
+      return;
+    }
+    const dots = typing();
+    chatList.replaceChildren(dots);
+    const at = (ms, fn) => bubbleTimers.push(setTimeout(fn, ms));
+    at(60, () => dots.classList.add("shown"));
+    at(900, () => { dots.replaceWith(msg); requestAnimationFrame(() => msg.classList.add("shown")); });
+    at(1500, () => { chatList.appendChild(middle); requestAnimationFrame(() => middle.classList.add("shown")); });
+    if (reply) at(2700, () => { chatList.appendChild(reply); requestAnimationFrame(() => reply.classList.add("shown")); });
+    at(reply ? 3500 : 2600, () => { chatList.appendChild(done); requestAnimationFrame(() => done.classList.add("shown")); });
   }
+
+  // Moves to the next assistant every 6.5 seconds; choosing one holds it twice as long.
+  function schedule() {
+    clearTimeout(timer);
+    boardWrap.classList.toggle("paused", paused);
+    plates.forEach((b) => { const f = $(".plate-fill", b); f.style.animation = "none"; void f.offsetWidth; f.style.animation = ""; });
+    if (paused || document.hidden) return;
+    const wait = held ? STEP * 2 : STEP;
+    boardWrap.style.setProperty("--step", `${wait}ms`);
+    held = 0;
+    timer = setTimeout(() => { show(cur + 1); schedule(); }, wait);
+  }
+  pauseBtn.addEventListener("click", () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? "Play" : "Pause";
+    pauseBtn.setAttribute("aria-pressed", String(paused));
+    schedule();
+  });
+  if (reduced) { pauseBtn.textContent = "Play"; pauseBtn.setAttribute("aria-pressed", "true"); }
+  document.addEventListener("visibilitychange", schedule);
+  show(0);
+  schedule();
 }
+/* ---------- Hiring vs AI team: the 13 AI employees, one icon each, light up in turn ---------- */
+const crowd = $("[data-crowd]");
+if (crowd) {
+  AGENTS.forEach((ag) => {
+    const span = document.createElement("span");
+    span.className = `ci ag-${ag.engine}`;
+    span.title = ag.role;
+    const svg = createElement(ag.icon);
+    svg.setAttribute("aria-hidden", "true");
+    span.appendChild(svg);
+    crowd.appendChild(span);
+  });
+  const cmp = $("[data-compare]");
+  onView(cmp, () => cmp.classList.add("in"), 0.25);
+}
+
+/* ---------- One brain, thirteen employees ---------- */
+const brainSection = $("[data-brain]");
+if (brainSection) mountBrain(brainSection, reduced);
+
 const closing = $(".close");
 onView(closing, () => closing.classList.add("in"), 0.3);
 
