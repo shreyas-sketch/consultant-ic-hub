@@ -424,8 +424,6 @@ if (ak) {
   $$("[data-ak-q]", ak).forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
 }
 
-/* ---------- Sound familiar? The fixes arrive; first 90 days: the track runs ---------- */
+/* ---------- Sound familiar? The fixes arrive ---------- */
 const walls = $("[data-walls]");
 onView(walls, () => walls.classList.add("in"), 0.2);
-const ninety = $("[data-ninety]");
-onView(ninety, () => ninety.classList.add("in"), 0.35);
