@@ -1311,6 +1311,6 @@ svg { display: block; }
 @media (max-width: 960px) { .bento { grid-template-areas: "wa wa" "upi lakh" "brand lock"; } }
 @media (max-width: 600px) { .bento { grid-template-areas: "wa" "upi" "lakh" "brand" "lock"; } }
 
-/* The closing call to action now sits just before the dark proposal section: a hairline keeps them apart */
-.band-prop { border-top: 1px solid rgba(242, 238, 230, 0.08); }
+/* The closing call to action follows the dark getting-started section: a hairline keeps them apart */
+.close { border-top: 1px solid rgba(242, 238, 230, 0.08); }
 @media (max-width: 380px) { .ak-path li { font-size: 0.9rem; } .ak-path li + li::before { width: 10px; margin: 0 5px; } }
