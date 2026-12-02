@@ -310,10 +310,23 @@ svg { display: block; }
 .close .center { gap: 24px; }
 .close-title { font-size: clamp(2.4rem, 1.2rem + 4vw, 4.6rem); max-width: 16ch; }
 .close .lede { max-width: 44ch; }
-.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; padding: 28px var(--gutter); background: var(--night); color: var(--ivory-80); font-size: 16px; border-top: 1px solid #2a2d36; }
-.foot nav { display: flex; flex-wrap: wrap; gap: 22px; }
+.foot { background: var(--night); color: var(--ivory-80); border-top: 1px solid rgba(242, 238, 230, 0.1); font-size: 16px; }
+.foot-wrap { max-width: calc(var(--max) + 2 * var(--gutter)); margin: 0 auto; padding: clamp(48px, 6vw, 72px) var(--gutter) 28px; }
+.foot-top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr); gap: 40px 72px; padding-bottom: 40px; border-bottom: 1px solid rgba(242, 238, 230, 0.12); }
+.foot-brand { display: grid; justify-items: start; align-content: start; gap: 16px; }
+.foot .wordmark { color: var(--ivory); }
+.foot .wordmark span { display: inline; }
+.foot-line { max-width: 36ch; font-size: 16px; line-height: 1.55; }
+.foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+.foot-head { margin-bottom: 14px; font-size: 15px; font-weight: 800; color: var(--ivory); }
+.foot-col ul { display: grid; gap: 10px; }
 .foot a { text-decoration: none; }
-.foot a:hover { color: var(--ivory); text-decoration: underline; }
+.foot-col a, .foot-top-link { color: var(--ivory-80); font-size: 15.5px; transition: color 0.15s; }
+.foot-col a:hover, .foot-top-link:hover { color: var(--ivory); text-decoration: underline; text-underline-offset: 3px; }
+.foot-bottom { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 24px; padding-top: 24px; font-size: 14px; color: rgba(242, 238, 230, 0.6); }
+.foot-bottom .foot-top-link { font-size: 14px; }
+@media (max-width: 900px) { .foot-top { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .foot-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 28px; } }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
