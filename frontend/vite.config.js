@@ -5,15 +5,16 @@ import { fileURLToPath } from "url";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
-// Two bundles: the consultant app (index.html) and the small client bundle
-// (client.html) for lead forms, booking pages, client files and the portal.
+// Three bundles: the consultant app (index.html), the small client bundle
+// (client.html) for lead forms, booking pages, client files and the portal, and
+// the public sales page (landing.html) shown at / to visitors who aren't signed in.
 // Both are served by the backend from the same origin, so cookies just work.
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": resolve(root, "src") } },
   build: {
     rollupOptions: {
-      input: { app: resolve(root, "index.html"), client: resolve(root, "client.html") },
+      input: { app: resolve(root, "index.html"), client: resolve(root, "client.html"), landing: resolve(root, "landing.html") },
       output: {
         // Long-lived vendor chunks: a deploy that only changes app code keeps these cached.
         manualChunks(id) {
