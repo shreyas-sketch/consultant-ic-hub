@@ -45,40 +45,35 @@
       <!-- 1. WELCOME ------------------------------------------------------ -->
       <section class="band band-dark hero" id="welcome" aria-labelledby="hero-title">
         <div class="wrap hero-grid">
-          <div class="hero-copy">
-            <h1 id="hero-title" class="display">More clients.<br />Less paperwork.</h1>
-            <p class="lede">Consultant's Office gives you a team of <strong>13 digital assistants</strong>. They reply to enquiries, write proposals, update clients and remind them to pay.</p>
-            <p class="lede"><strong>You simply check, and say yes.</strong></p>
+          <div class="hero-copy" data-hero>
+            <h1 id="hero-title" class="sr">Consultant's Office: a team of 13 digital assistants for independent consultants</h1>
+            <p class="agent-meet"><span class="agent-badge" data-agent-icon><i data-lucide="sun" aria-hidden="true"></i></span><span>Meet your <strong data-agent-role>Chief of Staff</strong></span></p>
+            <div class="hero-swap" data-agent-text>
+              <p class="display hero-line" data-agent-line>No more starting the day unsure of what matters.</p>
+              <p class="lede" data-agent-sub>Sends you a short plan every morning at 7:45.</p>
+            </div>
+
+            <div class="roster">
+              <p class="roster-top"><span><strong>13 assistants</strong> work for you. You simply check, and say yes.</span>
+                <button class="roster-pause" type="button" data-pause aria-pressed="false">Pause</button></p>
+              <div class="roster-row" data-roster role="group" aria-label="Choose an assistant to see what it does"></div>
+              <p class="engine-line"><a href="#engines" class="el el-auth">Authority Engine</a><a href="#engines" class="el el-rev">Revenue Engine</a><a href="#engines" class="el el-succ">Client Success Engine</a></p>
+            </div>
+
             <div class="actions">
               <a class="btn btn-brass btn-lg" href="/signup">Start your office</a>
               <a class="btn btn-ghost btn-lg" href="#problem">See how it helps</a>
             </div>
-            <p class="engine-line"><span class="el-label">Runs on three engines</span>
-              <a href="#engines" class="el el-auth">Authority</a>
-              <a href="#engines" class="el el-rev">Revenue</a>
-              <a href="#engines" class="el el-succ">Client Success</a>
-            </p>
             <p class="small-note"><i data-lucide="smartphone" aria-hidden="true"></i>No technical skills needed. If you can use WhatsApp, you can use this.</p>
           </div>
 
           <div class="stage">
-          <div class="phone" aria-label="Example: your morning message">
-            <div class="phone-top"><span class="phone-name">Your office</span><span class="phone-time">7:45 am</span></div>
-            <ol class="chat" data-chat>
-              <li class="bubble in">Good morning! Here is your day.</li>
-              <li class="bubble in card-bubble">
-                <span class="row"><i data-lucide="inbox" aria-hidden="true"></i>2 new enquiries. Replies are ready for you.</span>
-                <span class="row"><i data-lucide="file-text" aria-hidden="true"></i>Proposal for Sharma Logistics is ready.</span>
-                <span class="row"><i data-lucide="indian-rupee" aria-hidden="true"></i>₹2,25,000 from Verma Retail. Please confirm.</span>
-              </li>
-              <li class="bubble in"><i data-lucide="calendar-check" aria-hidden="true"></i>11:00 am call with Kapoor Foods.</li>
-              <li class="bubble out">Looks good. Send them.</li>
-              <li class="bubble in done"><i data-lucide="check-circle-2" aria-hidden="true"></i>Done. All sent.</li>
-            </ol>
-          </div>
-          <span class="chip chip-a" aria-hidden="true"><i data-lucide="check-circle-2"></i>Enquiry answered in 38 min</span>
-          <span class="chip chip-b" aria-hidden="true"><i data-lucide="bell-ring"></i>Payment reminder sent</span>
-          <span class="chip chip-c" aria-hidden="true"><i data-lucide="send"></i>Friday update sent to 6 clients</span>
+            <div class="phone" aria-label="Example messages from your assistant">
+              <div class="phone-top"><span class="phone-who"><span class="phone-badge" data-chat-icon></span><span><span class="phone-name" data-chat-name>Chief of Staff</span><span class="phone-sub">Your office</span></span></span><span class="phone-time" data-chat-time>7:45 am</span></div>
+              <ol class="chat" data-chat aria-live="off">
+                <li class="bubble in shown">Good morning! Here's what needs you today.</li>
+              </ol>
+            </div>
           </div>
         </div>
       </section>

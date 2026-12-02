@@ -676,3 +676,55 @@ svg { display: block; }
 .faq summary { padding-left: 0; }
 .faq details p { padding-left: 0; }
 .chief { border-radius: 16px; }
+
+
+/* ================= hero: the 13 assistants take turns ================= */
+.hero-copy { gap: 26px; }
+.ag-office { --c: #f2eee6; --d: #f2eee6; }
+.ag-rev { --c: #2ed3b7; --d: var(--teal-deep); }
+.ag-succ { --c: #e3a3b2; --d: var(--rose-deep); }
+.ag-auth { --c: #c9a84c; --d: var(--brass-deep); }
+.agent-meet { display: flex; align-items: center; gap: 12px; font-size: 19px; color: var(--ivory-80); }
+.agent-meet strong { color: var(--ivory); }
+.agent-badge { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--c, var(--ivory)); color: var(--night); transition: background-color 0.4s; }
+.agent-badge .lucide { width: 22px; height: 22px; }
+.hero-swap { display: grid; gap: 16px; transition: opacity 0.22s, transform 0.3s var(--enter); }
+.hero-swap.out { opacity: 0; transform: translateY(8px); }
+.hero-line { font-size: clamp(2.5rem, 1.3rem + 3.6vw, 4.6rem); line-height: 1.04; letter-spacing: -0.02em; max-width: 15ch; min-height: 3.12em; display: flex; align-items: flex-end; }
+.hero-swap .lede { max-width: 40ch; min-height: 2.8em; }
+@media (max-width: 900px) { .hero-line { min-height: 0; } .hero-swap { min-height: 0; } }
+
+.roster { display: grid; gap: 12px; padding: 18px 0 4px; border-top: 1px solid rgba(242, 238, 230, 0.16); }
+.roster-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 16px; color: var(--ivory-80); }
+.roster-top strong { color: var(--ivory); }
+.roster-pause { flex: none; background: none; border: 1px solid rgba(242, 238, 230, 0.35); color: var(--ivory); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 14px; cursor: pointer; }
+.roster-pause:hover { border-color: var(--ivory); }
+.roster-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ag { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--c) 45%, transparent); background: transparent; color: var(--c); cursor: pointer; overflow: hidden; transition: transform 0.25s var(--enter), background-color 0.3s, color 0.3s; }
+.ag .lucide { position: relative; z-index: 1; width: 20px; height: 20px; }
+.ag:hover { transform: translateY(-2px); }
+.ag.on { background: var(--c); color: var(--night); border-color: var(--c); transform: scale(1.12); }
+/* the active assistant's ring fills while it is on screen */
+.ag-fill { position: absolute; inset: auto 0 0 0; height: 0; background: color-mix(in srgb, var(--c) 35%, transparent); }
+.ag.on .ag-fill { height: 0; }
+.ag.on + .ag .ag-fill { height: 0; animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero:not(.paused) .ag.on .ag-fill, .hero-copy:not(.paused) .ag.on .ag-fill { background: rgba(20, 21, 26, 0.25); animation: rise-fill var(--step, 6000ms) linear forwards; }
+}
+.hero-copy.paused .ag.on .ag-fill { animation: none; height: 0; }
+@keyframes rise-fill { from { height: 0; } to { height: 100%; } }
+.roster .engine-line { gap: 8px 20px; font-size: 14px; }
+.roster .el { font-weight: 700; color: var(--ivory-80); }
+.roster .el::before { border-radius: 50%; }
+@media (max-width: 460px) { .ag { width: 38px; height: 38px; } .roster-row { gap: 6px; } }
+
+/* phone header shows who is writing */
+.phone-who { display: flex; align-items: center; gap: 10px; }
+.phone-badge { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--d, var(--night)); color: #fff; flex: none; }
+.ag-office.phone-badge { background: var(--night); }
+.phone-badge .lucide { width: 18px; height: 18px; }
+.phone-name { display: block; font-weight: 800; font-size: 16px; line-height: 1.2; }
+.phone-sub { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.bubble.quote { font-style: italic; font-family: var(--display); font-size: 17px; border-left: 3px solid var(--teal-deep); }
+.card-bubble .row .lucide { color: var(--teal-deep); }
+.chat { min-height: 330px; }

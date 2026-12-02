@@ -1,7 +1,8 @@
 // The public sales page. Plain JS: it must load fast and never pull in the app bundle.
 import "./landing.css";
+import { AGENTS } from "./agents.js";
 import {
-  createIcons, Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake,
+  createElement, createIcons, Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake,
   HeartHandshake, Sun, Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck,
   BellRing, Search, PenLine, BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2,
   ArrowRight, Coffee, Star, MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
@@ -30,17 +31,90 @@ const onView = (el, fn, threshold = 0.25) => {
   io.observe(el);
 };
 
-/* ---------- Hero: the morning message arrives, one bubble at a time ---------- */
-const chat = $("[data-chat]");
-if (chat) {
-  const bubbles = $$(".bubble", chat);
-  const stage = chat.closest(".stage");
-  if (reduced) { bubbles.forEach((b) => b.classList.add("shown")); stage?.classList.add("ready"); }
-  else {
-    bubbles.forEach((b, i) => setTimeout(() => b.classList.add("shown"), 400 + i * 650));
-    // The chips float in once the last message has arrived.
-    setTimeout(() => stage?.classList.add("ready"), 400 + bubbles.length * 650);
+/* ---------- Hero: the 13 assistants take turns ---------- */
+const hero = $("[data-hero]");
+if (hero) {
+  const roster = $("[data-roster]", hero);
+  const chatList = $("[data-chat]");
+  const pauseBtn = $("[data-pause]", hero);
+  const textBox = $("[data-agent-text]", hero);
+  const STEP = 6000;
+  let cur = 0, timer = 0, paused = reduced, held = 0, bubbleTimers = [];
+
+  const icon = (node) => { const el = createElement(node); el.setAttribute("aria-hidden", "true"); return el; };
+  const btns = AGENTS.map((a, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `ag ag-${a.engine}`;
+    b.setAttribute("aria-label", `${a.role}: ${a.sub}`);
+    b.title = a.role;
+    b.appendChild(icon(a.icon));
+    b.innerHTML += '<span class="ag-fill" aria-hidden="true"></span>';
+    b.addEventListener("click", () => { held = 1; show(i); schedule(); });
+    roster.appendChild(b);
+    return b;
+  });
+
+  const bubble = (cls, content) => {
+    const li = document.createElement("li");
+    li.className = `bubble ${cls}`;
+    if (typeof content === "string") li.textContent = content; else li.append(...content);
+    return li;
+  };
+  function show(i) {
+    cur = (i + AGENTS.length) % AGENTS.length;
+    const a = AGENTS[cur];
+    btns.forEach((b, j) => b.classList.toggle("on", j === cur));
+    // text
+    const swap = () => {
+      $("[data-agent-role]", hero).textContent = a.role;
+      $("[data-agent-line]", hero).textContent = a.line;
+      $("[data-agent-sub]", hero).textContent = a.sub;
+      const badge = $("[data-agent-icon]", hero);
+      badge.className = `agent-badge ag-${a.engine}`;
+      badge.replaceChildren(icon(a.icon));
+      textBox.classList.remove("out");
+    };
+    if (reduced) swap(); else { textBox.classList.add("out"); setTimeout(swap, 220); }
+    // phone
+    $("[data-chat-name]").textContent = a.role;
+    $("[data-chat-time]").textContent = a.time;
+    const pb = $("[data-chat-icon]");
+    pb.className = `phone-badge ag-${a.engine}`;
+    pb.replaceChildren(icon(a.icon));
+    bubbleTimers.forEach(clearTimeout);
+    const c = a.chat;
+    const middle = c.quote
+      ? bubble("in quote", `“${c.quote}”`)
+      : bubble("in card-bubble", c.card.map((t) => { const r = document.createElement("span"); r.className = "row"; r.append(icon(CheckCircle2), t); return r; }));
+    const items = [bubble("in", c.msg), middle, bubble("out", c.reply), bubble("in done", [icon(CheckCircle2), c.done])];
+    chatList.replaceChildren(...items);
+    items.forEach((li, k) => {
+      if (reduced) li.classList.add("shown");
+      else bubbleTimers.push(setTimeout(() => li.classList.add("shown"), 250 + k * 900));
+    });
   }
+  // Moves to the next assistant every 6 seconds. Choosing one holds it a little longer.
+  function schedule() {
+    clearTimeout(timer);
+    hero.classList.toggle("paused", paused);
+    btns.forEach((b) => { const f = $(".ag-fill", b); f.style.animation = "none"; void f.offsetWidth; f.style.animation = ""; });
+    if (paused || document.hidden) return;
+    const wait = held ? STEP * 2 : STEP;
+    hero.style.setProperty("--step", `${wait}ms`);
+    held = 0;
+    timer = setTimeout(() => { show(cur + 1); schedule(); }, wait);
+  }
+  pauseBtn.addEventListener("click", () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? "Play" : "Pause";
+    pauseBtn.setAttribute("aria-pressed", String(paused));
+    schedule();
+  });
+  if (reduced) { pauseBtn.textContent = "Play"; pauseBtn.setAttribute("aria-pressed", "true"); }
+  document.addEventListener("visibilitychange", schedule);
+  show(0);
+  schedule();
 }
 const closing = $(".close");
 onView(closing, () => closing.classList.add("in"), 0.3);
