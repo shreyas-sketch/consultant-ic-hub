@@ -4,7 +4,7 @@ Real user journeys through the real UI in Chromium: a consultant on desktop, cli
 
 | File | Journeys |
 |---|---|
-| `j01_login_and_leads.cjs` | WhatsApp-code login through the form, uninvited number, deep link after login, new lead, public lead form |
+| `j01_login_and_leads.cjs` | WhatsApp-code login through the form, a new number offered sign-up and signing up to the dashboard, deep link after login, new lead, public lead form |
 | `j02_money.cjs` | request a payment → client claims on a phone → consultant confirms → receipt and invoice PDFs; numbering, credit note, paid-invoice lock |
 | `j03_client_file.cjs` | client file on a phone: review → choose package → sign with a code → pay → done |
 | `j04_booking_portal.cjs` | booking page from Mumbai and Dubai time zones (saved instant must match the slot picked); client portal login, invoices, message |

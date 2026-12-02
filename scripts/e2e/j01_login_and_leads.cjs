@@ -14,12 +14,22 @@ module.exports = async ({ journey, expect, api, persona, BASE }) => {
     await page.getByText(/Good (morning|afternoon|evening)/).waitFor({ timeout: 8000 });
   });
 
-  await journey("Uninvited number sees one plain line", async (mk) => {
+  await journey("Number without an account is offered sign-up, and signs up to the dashboard", async (mk) => {
     const page = await mk(390);
+    const phone = "91" + String(Date.now()).slice(-8);
     await page.goto(BASE + "/login");
-    await page.getByPlaceholder("Mobile number").fill("9111111111");
+    await page.getByPlaceholder("Mobile number").fill(phone);
     await page.getByRole("button", { name: "Send code on WhatsApp" }).click();
-    await page.getByText("This product is by invitation right now.").waitFor({ timeout: 5000 });
+    await page.getByText("There's no account for").waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: "Create an account" }).click();
+    await page.waitForURL(/\/signup/);
+    expect((await page.getByPlaceholder("Mobile number").inputValue()) === phone, "number carried over");
+    await page.getByPlaceholder("Your name").fill("Asha Rao");
+    await page.getByRole("button", { name: "Send code on WhatsApp" }).click();
+    await page.getByLabel("Code").fill("000000");
+    await page.waitForURL(BASE + "/", { timeout: 10000 });
+    await page.getByText("Set up your office").waitFor({ timeout: 10000 });
+    await page.getByRole("heading", { name: /Asha/ }).waitFor();
   });
 
   await journey("Deep link while logged out returns there after login", async (mk) => {
