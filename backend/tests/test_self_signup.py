@@ -134,3 +134,32 @@ async def test_the_same_code_verified_twice_at_once_makes_one_account():
     assert sorted(r.status_code for r in rs)[0] == 200 and sum(r.status_code == 200 for r in rs) == 1
     assert await get_db().users.count_documents({"phone": PHONE}) == 1
     assert await get_db().workspaces.count_documents({}) == 1
+
+
+async def test_a_number_typed_with_a_leading_zero_is_the_same_number():
+    await signup(client(), phone="098222 33301")
+    advance_clock(seconds=31)
+    await signup(client(), phone="0091 98222 33301")
+    advance_clock(seconds=31)
+    r = await signup(client(), phone="+91 98222 33301")
+    assert r.json()["new"] is False
+    assert [u["phone"] for u in await get_db().users.find({}).to_list(None)] == [PHONE]
+
+
+async def test_a_name_typed_at_sign_up_is_text_in_client_emails():
+    from conftest import run_jobs
+    evil = "<b>Evil</b><img src=x onerror=alert(1)>"
+    c = client()
+    await signup(c, name=evil)
+    await act(c, "workspace.update", {"invoice": {"upi_id": "evil@okaxis"}, "theme": {"primary": '"><img src=y>'}})
+    pr = await act(c, "projects.create", {"name": "Client", "contact": {"name": "Ravi K", "email": "ravi@k.in", "phone": "9811100099"}})
+    await act(c, "payments.request", {"project_id": pr["id"], "amount_paise": 500000, "label": "Advance"})
+    await act(c, "client_tasks.assign", {"project_id": pr["id"], "title": "<i>Send</i> the <script>x</script> deck",
+                                          "details": "<a href=//evil>click</a>", "channel": "email"})
+    await run_jobs()
+    emails = await get_db().vendor_log.find({"kind": "email"}).to_list(None)
+    assert len(emails) >= 2
+    for m in emails:
+        h = m["payload"]["html"]
+        assert "<img src=x" not in h and "<img src=y" not in h and "<script>" not in h and "<a href=//evil>" not in h, h[:400]
+    assert any("&lt;b&gt;Evil&lt;/b&gt;" in m["payload"]["html"] for m in emails)

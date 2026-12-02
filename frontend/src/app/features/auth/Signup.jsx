@@ -47,7 +47,7 @@ export default function Signup() {
       <div className="w-full max-w-sm rise">
         <Wordmark />
         <h1 className="mt-8 text-[32px] font-extrabold leading-tight tracking-[-0.02em]">Create your <span className="text-gold">office.</span></h1>
-        <p className="mt-2 font-light text-ivory-70">Your name and mobile number are all it takes. We'll send a code on WhatsApp to check the number is yours.</p>
+        {open && !blocked && <p className="mt-2 font-light text-ivory-70">Your name and mobile number are all it takes. We'll send a code on WhatsApp to check the number is yours.</p>}
         {!open || blocked ? (
           <p className="mt-10 text-[17px] font-bold">{blocked ? err.message : "This product is by invitation right now."}</p>
         ) : step === "details" ? (
