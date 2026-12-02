@@ -5,7 +5,7 @@ import {
   HeartHandshake, Sun, Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck,
   BellRing, Search, PenLine, BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2,
   ArrowRight, Coffee, Star, MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
-  Clock, ThumbsUp,
+  Clock, ThumbsUp, Mic,
 } from "lucide";
 
 createIcons({
@@ -13,7 +13,7 @@ createIcons({
     Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake, HeartHandshake, Sun,
     Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck, BellRing, Search, PenLine,
     BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2, ArrowRight, Coffee, Star,
-    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp,
+    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic,
   },
   attrs: { "aria-hidden": "true" },
 });
@@ -59,60 +59,44 @@ function countUp(el, to, fmt = (n) => String(Math.round(n)), ms = 1200) {
   };
   requestAnimationFrame(step);
 }
-/* ---------- The three engines: a light travels the wheel, each engine opens in turn ---------- */
-const wheel = $("[data-wheel]");
-if (wheel) {
-  const nodes = $$("[data-node]", wheel);
-  const cards = $$("[data-ec]");
-  const arm = $("[data-arm]", wheel);
-  const narrow = window.matchMedia("(max-width: 900px)");
-  const STEP = 3200;
-  let cur = 0, turns = 0, timer = 0, inView = false, paused = 0;
-
-  const open = (i) => {
-    cur = i;
-    nodes.forEach((n, j) => n.classList.toggle("on", j === i));
-    cards.forEach((c, j) => {
-      const on = j === i;
-      const show = on || narrow.matches;
-      c.classList.toggle("open", show);
-      c.classList.toggle("lit", on);
-      $(".ec-head", c).setAttribute("aria-expanded", String(show));
-    });
-    $$("[data-count]", cards[i]).forEach((b) => countUp(b, +b.dataset.count));
-  };
-  const moveArm = (deg, animate) => {
-    arm.style.transition = animate && !reduced ? `transform ${STEP}ms linear` : "none";
-    arm.style.transform = `rotate(${deg}deg)`;
-  };
-  // Light sits on an engine, then travels to the next one; when it arrives, that engine opens.
-  const step = () => {
-    clearTimeout(timer);
-    if (!inView || document.hidden || reduced) return;
-    timer = setTimeout(() => {
-      turns += 1;
-      moveArm(turns * 120, true);
-      timer = setTimeout(() => { open(turns % 3); step(); }, STEP);
-    }, paused ? 9000 : 400);
-    paused = 0;
-  };
-  const choose = (i) => {
-    clearTimeout(timer);
-    turns = turns - (turns % 3) + i;
-    moveArm(turns * 120, false);
-    open(i);
-    paused = 1;
-    step();
-  };
-  nodes.forEach((n, i) => n.addEventListener("click", () => choose(i)));
-  cards.forEach((c, i) => $(".ec-head", c).addEventListener("click", () => choose(i)));
-  narrow.addEventListener?.("change", () => open(cur));
-  open(0);
-  new IntersectionObserver((e) => { inView = e[0].isIntersecting; step(); }, { threshold: 0.3 }).observe(wheel);
-  document.addEventListener("visibilitychange", step);
-}
 const barsFig = $(".bars");
 onView(barsFig, () => $$("[data-lakh]", barsFig).forEach((el) => countUp(el, +el.dataset.lakh, (n) => `₹${n.toFixed(1)} lakh`, 1100)), 0.4);
+
+/* ---------- The three engines: each one is highlighted in turn ---------- */
+const engRow = $("[data-engines]");
+if (engRow) {
+  const panels = $$("[data-eng]", engRow);
+  const STEP = 3600;
+  let cur = 0, timer = 0, inView = false, hold = false;
+  const light = (i) => {
+    cur = i;
+    panels.forEach((pn, j) => {
+      pn.classList.toggle("on", j === i);
+      const bar = $(".eng-bar i", pn);
+      bar.style.animation = "none";
+      void bar.offsetWidth;
+      bar.style.animation = "";
+    });
+  };
+  const loop = () => {
+    clearTimeout(timer);
+    if (!inView || hold || document.hidden || reduced) return;
+    timer = setTimeout(() => { light((cur + 1) % panels.length); loop(); }, STEP);
+  };
+  // Pointing at or focusing an engine holds it; leaving lets the cycle carry on.
+  panels.forEach((pn, i) => {
+    const take = () => { hold = true; clearTimeout(timer); light(i); engRow.classList.add("held"); };
+    const release = () => { hold = false; engRow.classList.remove("held"); loop(); };
+    pn.addEventListener("mouseenter", take);
+    pn.addEventListener("mouseleave", release);
+    pn.addEventListener("focus", take);
+    pn.addEventListener("blur", release);
+    pn.addEventListener("click", take);
+  });
+  light(0);
+  new IntersectionObserver((e) => { inView = e[0].isIntersecting; loop(); }, { threshold: 0.3 }).observe(engRow);
+  document.addEventListener("visibilitychange", loop);
+}
 
 /* ---------- Team: who is working right now ---------- */
 const ticker = $("[data-ticker]");
