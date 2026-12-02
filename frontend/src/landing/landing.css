@@ -245,49 +245,55 @@ main > .hero { padding-top: clamp(56px, 9vw, 120px); }
   .ledger-text .with::before { background: var(--teal); }
 }
 
-/* ---------- engines ---------- */
-.tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; }
-.tabs [role="tab"] {
-  background: none; border: 0; cursor: pointer; padding: 12px 18px 14px; min-height: 48px;
-  display: grid; justify-items: start; gap: 2px; text-align: left;
-  color: var(--ivory-45); border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: color 0.2s, border-color 0.3s;
+/* ---------- engines: all three side by side ---------- */
+.engines-head { grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 48px; }
+.engines-head .h2, .engines-head .measure { grid-column: 1; }
+.engines-meter { grid-column: 2; grid-row: 1 / span 2; align-self: end; display: flex; align-items: baseline; gap: 10px; color: var(--ivory-70); font-weight: 600; white-space: nowrap; }
+.engines-meter span { font-family: var(--display); font-stretch: 125%; font-weight: 800; font-size: clamp(2.6rem, 2rem + 2vw, 3.6rem); line-height: 1; color: var(--teal); font-variant-numeric: tabular-nums; }
+@media (max-width: 820px) { .engines-head { grid-template-columns: 1fr; } .engines-meter { grid-column: 1; grid-row: auto; } }
+
+.engine-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; position: relative; }
+.engine {
+  position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 20px;
+  background: var(--desk); border: 1px solid var(--rule); border-radius: 22px; padding: 26px 24px 22px;
 }
-.tab-name { font-family: var(--display); font-stretch: 112%; font-weight: 700; font-size: 1.15rem; }
-.tab-tag { font-size: 13px; font-weight: 600; }
-.tabs [role="tab"][aria-selected="true"] .tab-tag { color: var(--brass); }
-.tabs [role="tab"]:hover { color: var(--ivory-70); }
-.tabs [role="tab"][aria-selected="true"] { color: var(--ivory); border-bottom-color: var(--brass); }
-.tab-panel {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "name outcomes" "staff outcomes";
-  gap: 32px 56px; padding-top: 40px; align-items: start;
+/* arrows between engines: each one feeds the next */
+.engine + .engine::before {
+  content: ""; position: absolute; left: -17px; top: 44px; width: 14px; height: 14px;
+  border-top: 2px solid var(--brass); border-right: 2px solid var(--brass); transform: rotate(45deg);
 }
-.tab-panel[hidden] { display: none; }
-.engine-name { grid-area: name; display: grid; gap: 14px; }
-.engine-word { font-size: clamp(2.3rem, 1.2rem + 3.6vw, 4.2rem); color: var(--brass); }
-.engine-tag { font-weight: 700; color: var(--ivory); font-size: 1.05rem; margin-bottom: -6px; }
-.em { color: var(--ivory); font-weight: 700; }
-.outcomes { grid-area: outcomes; list-style: none; counter-reset: o; }
-.outcomes li { position: relative; padding: 18px 0 18px 48px; border-top: 1px solid var(--rule); font-size: 1.06rem; }
-.outcomes li:last-child { border-bottom: 1px solid var(--rule); }
+.engine-tag { font-weight: 700; font-size: 14px; color: var(--brass); }
+.engine-name { font-family: var(--display); font-stretch: 112%; font-weight: 800; font-size: clamp(1.4rem, 1rem + 0.6vw, 1.55rem); line-height: 1.1; margin-top: 4px; }
+.engine-job { margin-top: 10px; color: var(--ivory-70); font-size: 15px; }
+.outcomes { list-style: none; display: grid; align-content: start; }
+.outcomes li {
+  display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start;
+  padding: 11px 0; border-top: 1px solid var(--rule); font-size: 15px; line-height: 1.45; color: var(--ivory-45);
+  transition: color 0.35s;
+}
 .outcomes li::before {
-  content: ""; position: absolute; left: 4px; top: 24px; width: 20px; height: 20px; border-radius: 50%;
-  border: 2px solid var(--teal);
-  background: radial-gradient(circle, var(--teal) 0 4px, transparent 5px);
+  content: ""; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--rule);
+  transition: border-color 0.35s, background-color 0.35s, box-shadow 0.35s;
 }
-.staff { grid-area: staff; list-style: none; display: grid; gap: 14px; }
-.staff li { display: grid; padding-left: 14px; border-left: 2px solid var(--rule); }
-.staff strong { font-weight: 700; }
-.staff span { font-size: 14px; color: var(--ivory-70); }
-@media (prefers-reduced-motion: no-preference) {
-  .tab-panel.shown .outcomes li { animation: rise 0.45s var(--enter) both; }
-  .tab-panel.shown .outcomes li:nth-child(2) { animation-delay: 0.05s; }
-  .tab-panel.shown .outcomes li:nth-child(3) { animation-delay: 0.1s; }
-  .tab-panel.shown .outcomes li:nth-child(4) { animation-delay: 0.15s; }
-  .tab-panel.shown .outcomes li:nth-child(5) { animation-delay: 0.2s; }
-}
-.chief { margin-top: 40px; max-width: 70ch; }
+.outcomes li.on { color: var(--ivory); }
+.outcomes li.on::before { border-color: var(--teal); background: radial-gradient(circle, var(--teal) 0 4px, transparent 5px); }
+.outcomes li.flash::before { box-shadow: 0 0 0 6px rgba(46, 211, 183, 0.18); }
+.engine-staff { font-size: 13px; color: var(--ivory-70); padding-top: 14px; border-top: 1px solid var(--rule); }
+.engine-staff span { display: block; font-weight: 700; color: var(--ivory); margin-bottom: 2px; }
+
+/* the loop back: results from Client Success feed Authority */
+.loop { position: relative; height: 46px; margin: 0 16.5%; border: 2px solid var(--rule); border-top: 0; border-radius: 0 0 22px 22px; }
+.loop::before { content: ""; position: absolute; left: -8px; top: -2px; width: 12px; height: 12px; border-left: 2px solid var(--rule); border-top: 2px solid var(--rule); transform: rotate(45deg); }
+.loop span { position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); background: var(--ink); padding: 0 14px; font-size: 14px; color: var(--ivory-70); white-space: nowrap; }
+.chief { margin-top: 44px; max-width: 70ch; }
 .chief strong { color: var(--ivory); }
-@media (max-width: 820px) { .tab-panel { grid-template-columns: 1fr; grid-template-areas: "name" "outcomes" "staff"; } }
+
+@media (max-width: 900px) {
+  .engine-row { grid-template-columns: 1fr; gap: 26px; }
+  .engine + .engine::before { left: 40px; top: -21px; transform: rotate(135deg); }
+  .loop { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .outcomes li { color: var(--ivory); } }
 
 /* ---------- journey ---------- */
 .rail { position: relative; padding: 8px 0 0; overflow-x: auto; scrollbar-width: thin; }

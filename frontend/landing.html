@@ -128,81 +128,65 @@
 
       <!-- ENGINES ---------------------------------------------------------- -->
       <section class="engines" id="engines" aria-labelledby="engines-title">
-        <div class="section-head">
+        <div class="section-head engines-head">
           <h2 id="engines-title" class="h2">Three engines. Fifteen outcomes you can check.</h2>
-          <p class="muted measure">Your office runs on three engines: the <strong class="em">Authority Engine</strong> gets you seen by the right people, the <strong class="em">Revenue Engine</strong> gets you chosen when they're ready, and the <strong class="em">Client Success Engine</strong> keeps you trusted once they hire you. Each outcome shows whether it's running, needs attention or isn't set up yet.</p>
+          <p class="muted measure">Each engine owns five outcomes and has its own employees. Every outcome shows on your dashboard as running, needing attention or not set up, so you always know which part of the practice needs you.</p>
+          <p class="engines-meter" aria-live="polite"><span data-running>0</span> of 15 outcomes running</p>
         </div>
 
-        <div class="tabs" role="tablist" aria-label="Engines">
-          <button role="tab" id="tab-seen" aria-controls="panel-seen" aria-selected="true" type="button"><span class="tab-name">Authority Engine</span><span class="tab-tag">Be seen</span></button>
-          <button role="tab" id="tab-chosen" aria-controls="panel-chosen" aria-selected="false" tabindex="-1" type="button"><span class="tab-name">Revenue Engine</span><span class="tab-tag">Be chosen</span></button>
-          <button role="tab" id="tab-trusted" aria-controls="panel-trusted" aria-selected="false" tabindex="-1" type="button"><span class="tab-name">Client Success Engine</span><span class="tab-tag">Be trusted</span></button>
+        <div class="engine-row" data-engines>
+          <article class="engine" aria-labelledby="e-auth">
+            <header>
+              <p class="engine-tag">Be seen</p>
+              <h3 id="e-auth" class="engine-name">Authority Engine</h3>
+              <p class="engine-job">The right decision-makers know your name before they need you.</p>
+            </header>
+            <ul class="outcomes">
+              <li>Your book reaches new decision-makers every month</li>
+              <li>Your thinking is in their feed every week</li>
+              <li>Every result becomes published proof</li>
+              <li>You're invited to speak and write</li>
+              <li>Enquiries arrive every month, on pace</li>
+            </ul>
+            <p class="engine-staff"><span>Run by</span> Content Strategist, Book and PR Manager, Case Study Writer</p>
+          </article>
+
+          <article class="engine" aria-labelledby="e-rev">
+            <header>
+              <p class="engine-tag">Be chosen</p>
+              <h3 id="e-rev" class="engine-name">Revenue Engine</h3>
+              <p class="engine-job">Every enquiry gets an answer, a proposal and a decision.</p>
+            </header>
+            <ul class="outcomes">
+              <li>Every enquiry answered within the hour</li>
+              <li>Every old lead followed up to a yes or a no</li>
+              <li>Proposals out the same day, at three levels</li>
+              <li>Clients offered the next level at the right moment</li>
+              <li>Fees on time, and next quarter's income known today</li>
+            </ul>
+            <p class="engine-staff"><span>Run by</span> Lead Manager, Follow-up Executive, Proposal Specialist, Client Growth Manager, Accounts Manager</p>
+          </article>
+
+          <article class="engine" aria-labelledby="e-succ">
+            <header>
+              <p class="engine-tag">Be trusted</p>
+              <h3 id="e-succ" class="engine-name">Client Success Engine</h3>
+              <p class="engine-job">Clients see the plan, the progress and the proof without asking.</p>
+            </header>
+            <ul class="outcomes">
+              <li>A plan and a measure of success in week one</li>
+              <li>Progress every week, without asking</li>
+              <li>Nothing you promised is ever missed</li>
+              <li>Every result proven in the client's own numbers</li>
+              <li>The next problem found before the work ends</li>
+            </ul>
+            <p class="engine-staff"><span>Run by</span> Engagement Manager, Reporting Analyst, Project Coordinator, Research Analyst</p>
+          </article>
         </div>
 
-        <div class="tab-panel" role="tabpanel" id="panel-seen" aria-labelledby="tab-seen" tabindex="0">
-          <div class="engine-name">
-            <p class="engine-tag">Be seen</p>
-            <p class="engine-word display">Authority Engine</p>
-            <p class="muted">Decision-makers in your niche know your name before they need you.</p>
-          </div>
-          <ol class="outcomes">
-            <li>Your book reaches new decision-makers every month, each with a short personal note you approve as one batch.</li>
-            <li>Decision-makers in your niche see your thinking every week. Monday's post is drafted from anonymised lessons in your own work.</li>
-            <li>Every result you produce becomes published proof on your own proof page.</li>
-            <li>You're invited to speak and write. Pitches are drafted for your list; you approve each one.</li>
-            <li>Enquiries come every month, with a target and an alert when the month is behind pace.</li>
-          </ol>
-          <ul class="staff" aria-label="Who works on this">
-            <li><strong>Content Strategist</strong><span>Plans and drafts your weekly content</span></li>
-            <li><strong>Book and PR Manager</strong><span>Gets your book and name to the right people</span></li>
-            <li><strong>Case Study Writer</strong><span>Turns every client result into proof</span></li>
-          </ul>
-        </div>
+        <div class="loop" aria-hidden="true"><span>Every result becomes proof, and proof brings the next enquiry</span></div>
 
-        <div class="tab-panel" role="tabpanel" id="panel-chosen" aria-labelledby="tab-chosen" tabindex="0" hidden>
-          <div class="engine-name">
-            <p class="engine-tag">Be chosen</p>
-            <p class="engine-word display">Revenue Engine</p>
-            <p class="muted">Every enquiry gets an answer, a proposal and a decision.</p>
-          </div>
-          <ol class="outcomes">
-            <li>Every enquiry is answered within the hour.</li>
-            <li>Every old lead is followed up until there is a yes or a no.</li>
-            <li>Every proposal goes out the same day, at three levels. If a call has no proposal by 6 pm, you hear about it.</li>
-            <li>Every client is taken to the next level at the right moment: a result recorded, the budget nearly used, a renewal, a new problem found.</li>
-            <li>Fees arrive on time, and you know next quarter's income today, by Indian financial-year quarter.</li>
-          </ol>
-          <ul class="staff" aria-label="Who works on this">
-            <li><strong>Lead Manager</strong><span>Scores and answers every enquiry</span></li>
-            <li><strong>Follow-up Executive</strong><span>Stays with every lead to a yes or a no</span></li>
-            <li><strong>Proposal Specialist</strong><span>Prepares three-level proposals the same day</span></li>
-            <li><strong>Client Growth Manager</strong><span>Spots the moment to offer the next level</span></li>
-            <li><strong>Accounts Manager</strong><span>Renews retainers and collects fees on time</span></li>
-          </ul>
-        </div>
-
-        <div class="tab-panel" role="tabpanel" id="panel-trusted" aria-labelledby="tab-trusted" tabindex="0" hidden>
-          <div class="engine-name">
-            <p class="engine-tag">Be trusted</p>
-            <p class="engine-word display">Client Success Engine</p>
-            <p class="muted">Clients see the plan, the progress and the proof without asking.</p>
-          </div>
-          <ol class="outcomes">
-            <li>Every client has a plan and a measure of success in week one, visible in their own portal.</li>
-            <li>Every client sees progress every week, without asking.</li>
-            <li>Nothing you promised a client is ever missed.</li>
-            <li>Every result is proven in the client's own numbers: where they started, where they are and the target.</li>
-            <li>The next problem is found before the current work ends, each with a quote and its source.</li>
-          </ol>
-          <ul class="staff" aria-label="Who works on this">
-            <li><strong>Engagement Manager</strong><span>Plans every client's work and keeps it on track</span></li>
-            <li><strong>Reporting Analyst</strong><span>Shows each client their progress every week</span></li>
-            <li><strong>Project Coordinator</strong><span>Tracks every meeting, decision and promise</span></li>
-            <li><strong>Research Analyst</strong><span>Studies the client's situation and finds the next problem</span></li>
-          </ul>
-        </div>
-
-        <p class="chief muted">And a <strong>Chief of Staff</strong> who brings you what needs your decision at 07:45 every morning: three priorities, money due this week, and what changed since yesterday.</p>
+        <p class="chief muted">Above all three sits a <strong>Chief of Staff</strong> who brings you what needs your decision at 07:45 every morning: three priorities, money due this week, and what changed since yesterday.</p>
       </section>
 
       <!-- JOURNEY ---------------------------------------------------------- -->

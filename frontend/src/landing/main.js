@@ -98,28 +98,28 @@ if (day) {
   io.observe(day);
 }
 
-/* ---------------- Engine tabs ---------------- */
-const tabs = $$('[role="tab"]');
-function selectTab(tab, focus) {
-  tabs.forEach((t) => {
-    const on = t === tab;
-    t.setAttribute("aria-selected", String(on));
-    t.tabIndex = on ? 0 : -1;
-    const panel = document.getElementById(t.getAttribute("aria-controls"));
-    panel.hidden = !on;
-    panel.classList.toggle("shown", on);
-  });
-  if (focus) tab.focus();
+/* ---------------- Engines: outcomes switch on one by one ---------------- */
+const engines = $("[data-engines]");
+if (engines) {
+  const items = $$(".outcomes li", engines);
+  const counter = $("[data-running]");
+  // Light outcomes across the three engines in turn, so the eye travels the whole row.
+  const order = [0, 1, 2, 3, 4].flatMap((r) => [0, 1, 2].map((c) => items[c * 5 + r]));
+  const light = (n) => { order.forEach((li, i) => li.classList.toggle("on", i < n)); counter.textContent = n; };
+  if (reduced) light(15);
+  else {
+    const io = new IntersectionObserver((entries) => {
+      if (!entries[0].isIntersecting) return;
+      io.disconnect();
+      order.forEach((li, i) => setTimeout(() => {
+        light(i + 1);
+        li.classList.add("flash");
+        setTimeout(() => li.classList.toggle("flash", false), 400);
+      }, 150 + i * 110));
+    }, { threshold: 0.3 });
+    io.observe(engines);
+  }
 }
-tabs.forEach((t, i) => {
-  t.addEventListener("click", () => selectTab(t));
-  t.addEventListener("keydown", (e) => {
-    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (e.key === "Home") { e.preventDefault(); selectTab(tabs[0], true); }
-    else if (e.key === "End") { e.preventDefault(); selectTab(tabs[tabs.length - 1], true); }
-    else if (d) { e.preventDefault(); selectTab(tabs[(i + d + tabs.length) % tabs.length], true); }
-  });
-});
 
 /* ---------------- Client journey ---------------- */
 const STEPS = [
@@ -154,7 +154,7 @@ if (journey) {
   const rail = journey;
   const count = $("[data-step-count]", detail);
   const toggle = $("[data-step-play]", detail);
-  const STEP_MS = 4000;
+  const STEP_MS = 2000;
   let cur = 0, timer = 0, auto = !reduced, inView = false;
 
   function go(i) {
