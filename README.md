@@ -4,6 +4,8 @@ An employee-run office for Indian consultants, organised as three engines: Autho
 
 Users only see the name Consultant's Office. The code keeps the old name.
 
+The bare domain (`/`) shows the public sales page (`frontend/landing.html`) to visitors who aren't signed in; signed-in consultants get the app. `/welcome` always shows the sales page.
+
 Login is a WhatsApp code (SMS as backup). New consultants sign up at /signup with their mobile number (set `SIGNUP_OPEN=false` for invitation only).
 
 **Stack:** FastAPI + MongoDB (Motor) · React 19 + Vite + TanStack Query + Tailwind · one Docker image, deployed on Railway as a web service and a worker service.
