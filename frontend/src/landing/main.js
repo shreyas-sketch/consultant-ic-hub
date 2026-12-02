@@ -186,18 +186,6 @@ onView(closing, () => closing.classList.add("in"), 0.3);
 /* ---------- One entrance per section ---------- */
 $$(".reveal, .reveal-group").forEach((el) => onView(el, () => el.classList.add("in"), 0.15));
 
-/* ---------- Numbers count up when they come into view ---------- */
-function countUp(el, to, fmt = (n) => String(Math.round(n)), ms = 1200) {
-  if (reduced) { el.textContent = fmt(to); return; }
-  const t0 = performance.now();
-  const step = (now) => {
-    const k = Math.min(1, (now - t0) / ms);
-    el.textContent = fmt(to * (1 - Math.pow(1 - k, 3)));
-    if (k < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
 /* ---------- The three engines: each one is highlighted in turn ---------- */
 const engRow = $("[data-engines]");
 if (engRow) {
@@ -285,28 +273,6 @@ if (guide) {
   }, { rootMargin: "-45% 0px -50% 0px" });
   map.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
 }
-
-/* ---------- Packages: the proposal writes itself, then the client picks ---------- */
-const sheet = $("[data-sheet]");
-if (sheet) {
-  onView(sheet, () => sheet.classList.add("in"), 0.35);
-  const cols = $$("[data-level]", sheet);
-  const result = $("[data-choose-result]");
-  cols.forEach((b) => b.addEventListener("click", () => {
-    cols.forEach((x) => x.setAttribute("aria-checked", String(x === b)));
-    sheet.classList.remove("chosen"); void sheet.offsetWidth; sheet.classList.add("chosen");
-    result.textContent = `Sharma Logistics chose ${b.dataset.level} (${b.dataset.fee}). The agreement and first invoice are sent for you.`;
-  }));
-}
-
-/* ---------- Money: the total counts up, the months rise, the payments arrive ---------- */
-const cash = $("[data-cash]");
-onView(cash, () => {
-  cash.classList.add("in");
-  countUp($("[data-cash-total]", cash), 14, (n) => `₹${n.toFixed(1)}`, 1600);
-}, 0.4);
-const pings = $("[data-pings]");
-onView(pings, () => pings.classList.add("in"), 0.4);
 
 /* ---------- On WhatsApp: tap a reply, the employee answers ---------- */
 const wa = $("[data-wa]");
@@ -457,3 +423,9 @@ if (ak) {
   });
   $$("[data-ak-q]", ak).forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
 }
+
+/* ---------- Sound familiar? The fixes arrive; first 90 days: the track runs ---------- */
+const walls = $("[data-walls]");
+onView(walls, () => walls.classList.add("in"), 0.2);
+const ninety = $("[data-ninety]");
+onView(ninety, () => ninety.classList.add("in"), 0.35);
