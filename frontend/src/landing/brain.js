@@ -81,7 +81,7 @@ export function mountBrain(root, reduced) {
   });
   const you = document.createElement("div");
   you.className = "bn-you";
-  you.innerHTML = '<span class="bn-dot"></span><span class="bn-name">You</span>';
+  you.innerHTML = '<span class="bn-dot"></span><span class="you-text"><span class="bn-name">You</span><span class="you-sub">Only what needs you</span></span>';
   you.firstChild.appendChild(icon(User));
   ring.appendChild(you);
 
@@ -117,12 +117,12 @@ export function mountBrain(root, reduced) {
       pts.forEach((p, j) => { const d = (p.x - cx) * Math.cos(t) + (p.y - cy) * Math.sin(t); if (d > bd) { bd = d; best = j; } });
       spots[i] = { x, y, from: best, t };
     });
-    youAt = { x: cx, y: H - (narrow ? 26 : 34) };
+    youAt = { x: cx, y: H - (narrow ? 34 : 44) };
     you.style.left = `${youAt.x}px`; you.style.top = `${youAt.y}px`;
   }
 
   // ---------- what is moving ----------
-  let fires = [], packets = [], rings = [], t0 = 0, ignited = false, glow = 0;
+  let fires = [], packets = [], rings = [], t0 = 0, ignited = false, glow = 0, youGlow = 0;
   let done = 0, needed = 0, lastSpark = 0, lastBrief = 0, lastNeed = 0, nextNeed = 6;
   const now = () => performance.now() / 1000;
   const rnd = (n) => (Math.random() * n) | 0;
@@ -197,6 +197,7 @@ export function mountBrain(root, reduced) {
     send(sp, youAt, GOLD, 1.3, 5.5, () => {
       needed += 1; bump(needEl, needed);
       you.classList.add("got");
+      youGlow = 1;
       setTimeout(() => you.classList.remove("got"), 1200);
       log(WORK[AGENTS[i].role].needs, "need");
     });
@@ -232,8 +233,13 @@ export function mountBrain(root, reduced) {
     });
     ctx.setLineDash([3, 6]);
     ctx.strokeStyle = "rgba(240,217,138,0.22)";
-    ctx.beginPath(); ctx.moveTo(cx, cy + bh / 2); ctx.lineTo(youAt.x, youAt.y - 22); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy + bh / 2); ctx.lineTo(youAt.x, youAt.y - 34); ctx.stroke();
     ctx.setLineDash([]);
+    // a soft gold spotlight on You, the owner
+    const spot = ctx.createRadialGradient(youAt.x, youAt.y, 0, youAt.x, youAt.y, 140);
+    spot.addColorStop(0, `rgba(240,217,138,${0.16 + youGlow * 0.3})`); spot.addColorStop(1, "rgba(240,217,138,0)");
+    ctx.fillStyle = spot; ctx.beginPath(); ctx.arc(youAt.x, youAt.y, 140, 0, Math.PI * 2); ctx.fill();
+    youGlow *= 0.97;
 
     // the brain, breathing; it starts dark and lights up as it ignites
     const lit = reduced ? 1 : Math.min(1, age / 1.1);
