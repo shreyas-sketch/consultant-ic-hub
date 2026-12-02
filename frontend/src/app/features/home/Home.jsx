@@ -13,6 +13,9 @@ export default function Home() {
   const me = useMe();
   const role = useRole();
   const nav = useNavigate();
+  // Practices made through /signup skip the setup interview; offer it here until it's done.
+  const setup = useAct("onboarding.questions", {}, { enabled: role === "owner", staleTime: 300_000 });
+  const needsSetup = role === "owner" && setup.data && !Object.keys(setup.data.answers || {}).length;
   if (q.isLoading) return <SkeletonList rows={8} />;
   if (q.isError) return <ErrorCard error={q.error} retry={() => q.refetch()} />;
   const d = q.data;
@@ -23,6 +26,14 @@ export default function Home() {
         <Kicker>{todayLabel()}</Kicker>
         <h1 className="mt-1 text-[28px] font-extrabold tracking-[-0.02em]">{greeting()}{name ? "," : ""} <span className="text-gold">{name}</span></h1>
       </div>
+
+      {needsSetup && (
+        <Card ai className="rise">
+          <Kicker ai>Set up your office</Kicker>
+          <p className="mt-2 text-[15px]">Answer 10 quick questions about your practice: who you work with, what you offer and your three levels. Your employees write from these answers.</p>
+          <Button className="mt-3" size="sm" variant="primary" onClick={() => nav("/onboarding")}>Start the setup</Button>
+        </Card>
+      )}
 
       {d.goal && <Progress goal={d.goal} levels={d.levels} quarter={d.quarter} nav={nav} />}
 

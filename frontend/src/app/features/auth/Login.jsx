@@ -13,10 +13,11 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [qa, setQa] = useState(null);
   const [cool, setCool] = useState(0);
+  const [signup, setSignup] = useState(false);
   const nav = useNavigate();
   const qc = useQueryClient();
   const codeRef = useRef(null);
-  useEffect(() => { get("/api/health").then((h) => setQa(h.qa ? {} : null)).catch(() => {}); }, []);
+  useEffect(() => { get("/api/health").then((h) => { setQa(h.qa ? {} : null); setSignup(!!h.signup); }).catch(() => {}); }, []);
   // Already signed in (e.g. opened /login from a bookmark): go straight in instead of asking for a code again.
   useEffect(() => { get("/api/auth/me").then(() => nav(nextUrl(), { replace: true })).catch(() => {}); }, []);
   useEffect(() => { if (cool > 0) { const t = setTimeout(() => setCool(cool - 1), 1000); return () => clearTimeout(t); } }, [cool]);
@@ -46,7 +47,13 @@ export default function Login() {
         <h1 className="mt-8 text-[32px] font-extrabold leading-tight tracking-[-0.02em]">Your practice, <span className="text-gold">in one login.</span></h1>
         <p className="mt-2 font-light text-ivory-70">Enquiries, calls, proposals, contracts, invoices and follow-ups — with AI drafting the routine work for your OK.</p>
         {invited ? (
-          <p className="mt-10 text-[17px] font-bold">{err.message}</p>
+          signup ? (
+            <div className="mt-10 space-y-3">
+              <p className="text-[17px] font-bold">There's no account for {phone} yet.</p>
+              <Link to={`/signup?phone=${encodeURIComponent(phone)}`} className="block"><Button variant="primary" size="lg" className="w-full">Create an account</Button></Link>
+              <button type="button" onClick={() => setErr(null)} className="w-full py-2 text-[14px] text-ivory-70">Try another number</button>
+            </div>
+          ) : <p className="mt-10 text-[17px] font-bold">{err.message}</p>
         ) : step === "phone" ? (
           <form className="mt-8 space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); request(); }}>
             <Input inputMode="tel" autoComplete="tel" placeholder="Mobile number" value={phone} onChange={(e) => setPhone(e.target.value)} />
@@ -65,6 +72,7 @@ export default function Login() {
               {cool > 0 ? `Resend code in ${cool}s` : "Resend code (SMS if WhatsApp fails)"}</button>
           </form>
         )}
+        {signup && step === "phone" && !invited && <Link to="/signup" className="mt-6 block text-center text-[14px] text-ivory-70 hover:text-ivory">New here? Create an account</Link>}
         <Link to="/admin/login" className="mt-8 block text-center text-[13px] text-ivory-35 hover:text-ivory-70">Product team? Sign in with email</Link>
         {qa && (
           <div className="mt-10 border-t border-hairline pt-4">

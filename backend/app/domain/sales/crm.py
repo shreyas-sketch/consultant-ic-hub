@@ -16,7 +16,7 @@ def first_name(name):
 
 
 def norm_phone_soft(p):
-    d = re.sub(r"\D", "", p or "")
+    d = re.sub(r"\D", "", p or "").lstrip("0")      # same rule as login: 0 / 00 are dialling prefixes
     if len(d) == 10:
         d = "91" + d
     return ("+" + d) if len(d) >= 11 else ""

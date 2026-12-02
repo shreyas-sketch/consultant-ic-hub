@@ -5,6 +5,7 @@ import { RequireAuth } from "@/app/components/RequireAuth";
 import { ErrorBoundary } from "@/app/components/ErrorBoundary";
 import Login from "@/app/features/auth/Login";
 import StaffLogin from "@/app/features/auth/StaffLogin";
+import Signup from "@/app/features/auth/Signup";
 
 const f = {
   Home: lazy(() => import("@/app/features/home/Home")),
@@ -80,6 +81,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
       <Route path="/admin/login" element={<StaffLogin />} />
       {ROUTES.map(([path, Screen, bare]) => (
         <Route key={path} path={path} element={<RequireAuth bare={bare}><Screen /></RequireAuth>} />

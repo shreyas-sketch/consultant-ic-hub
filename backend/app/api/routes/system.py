@@ -15,7 +15,7 @@ _started = time.time()
 @router.get("/health")
 async def health():
     """Liveness: the process is up. Never touches the database."""
-    return {"ok": True, "brand": settings.BRAND_NAME, "qa": settings.QA_MODE, "version": __version__,
+    return {"ok": True, "brand": settings.BRAND_NAME, "qa": settings.QA_MODE, "signup": settings.SIGNUP_OPEN, "version": __version__,
             "uptime_s": round(time.time() - _started)}
 
 

@@ -4,7 +4,7 @@ An employee-run office for Indian consultants, organised as three engines: Autho
 
 Users only see the name Consultant's Office. The code keeps the old name.
 
-Invite-only. Login is a WhatsApp code (SMS as backup).
+Login is a WhatsApp code (SMS as backup). New consultants sign up at /signup with their mobile number (set `SIGNUP_OPEN=false` for invitation only).
 
 **Stack:** FastAPI + MongoDB (Motor) · React 19 + Vite + TanStack Query + Tailwind · one Docker image, deployed on Railway as a web service and a worker service.
 

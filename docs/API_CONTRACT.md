@@ -330,6 +330,8 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 |---|---|
 | `POST /api/auth/otp/request` `{phone}` | Send a login code (WhatsApp, SMS fallback). Not invited → 403 "This product is by invitation right now." |
 | `POST /api/auth/otp/verify` `{phone, code}` | Log in; sets the access + refresh cookies. |
+| `POST /api/auth/signup/request` `{phone, name}` | Self sign-up: send the same login code (WhatsApp `otp_login`, SMS fallback) to a new number. 403 `signup_closed` when `SIGNUP_OPEN=false`; 403 `access_removed` for a number whose access was removed; 429 when `SIGNUP_CODES_PER_HOUR` new-number codes went out in the last hour. |
+| `POST /api/auth/signup/verify` `{phone, code, name}` | Check the code, add an invite (`via: "signup"`, shown in Admin › Invites), log in. A new account's practice is marked set up, so it lands on the dashboard; the dashboard offers the setup interview. An existing account just logs in. Returns `{ok, user, new}`. |
 | `GET /api/auth/me` · `POST /api/auth/switch` · `POST /api/auth/logout` · `POST /api/auth/staff` | Session, practice switch, logout, staff login. |
 | `POST /api/upload` `{data, name, kind, project_id?}` | Upload (data URL, max 8 MB). `kind: logo` sets the practice logo. |
 | `GET /api/preview/f/<file_id>` | The working copy of a client file, rendered exactly as the client sees it. |

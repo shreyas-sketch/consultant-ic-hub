@@ -1,4 +1,4 @@
-"""Login routes: invite-only WhatsApp OTP (SMS fallback), workspace switch, staff login."""
+"""Login routes: WhatsApp OTP (SMS fallback) for invited numbers, self sign-up, workspace switch, staff login."""
 from datetime import timedelta
 
 from fastapi import APIRouter, Request, Response
@@ -42,6 +42,85 @@ async def otp_verify(body: OtpVerify, response: Response):
     ws_id = await default_workspace(user)
     await start_session(response, user, ws_id)
     return {"ok": True, "user": public_user(user)}
+
+
+# ---------------- self sign-up (/signup) ----------------
+# The same WhatsApp code as login. A verified new number gets an invite row (via "signup", so it shows in
+# Admin › Invites and access can be removed there), then the normal first login creates the account and practice.
+
+class SignupReq(BaseModel):
+    phone: str
+    name: str = ""
+
+
+class SignupVerify(BaseModel):
+    phone: str
+    code: str
+    name: str = ""
+
+
+ACCESS_REMOVED = "This number's access has been removed. Please contact us if you think that's a mistake."
+
+
+def _name(s):
+    return " ".join((s or "").split())[:80]
+
+
+async def _signup_check(phone):
+    if not settings.SIGNUP_OPEN:
+        raise AppError("signup_closed", NOT_INVITED, 403)
+    db = get_db()
+    inv = await db.invites.find_one({"phone": phone})
+    user = await db.users.find_one({"phone": phone})
+    if (inv and inv.get("status") == "removed") or (user and user.get("access_removed")):
+        raise AppError("access_removed", ACCESS_REMOVED, 403)
+    return inv, user
+
+
+@router.post("/signup/request")
+async def signup_request(body: SignupReq, request: Request):
+    phone = norm_phone(body.phone)
+    _, user = await _signup_check(phone)
+    if not user and not _name(body.name):
+        raise AppError("invalid", "Please tell us your name.", 400)
+    db = get_db()
+    new_number = not await is_invited(phone)
+    if new_number:
+        hour_ago = now() - timedelta(hours=1)
+        if await db.signup_attempts.count_documents({"at": {"$gt": hour_ago}}) >= settings.SIGNUP_CODES_PER_HOUR:
+            raise AppError("rate_limited", "A lot of people are signing up right now. Please try again in a few minutes.", 429)
+    ip = client_ip(request)
+    out = await issue_otp(phone, ip)
+    if new_number:
+        await db.signup_attempts.insert_one({"_id": new_id(), "phone": phone, "ip": ip, "at": now()})
+    return out
+
+
+@router.post("/signup/verify")
+async def signup_verify(body: SignupVerify, response: Response):
+    from pymongo.errors import DuplicateKeyError
+    phone = norm_phone(body.phone)
+    inv, user = await _signup_check(phone)
+    await check_otp(phone, body.code)
+    db = get_db()
+    name = _name(body.name)
+    if not inv:
+        try:
+            await db.invites.insert_one({"_id": new_id(), "phone": phone, "name": name, "note": "Self sign-up", "invited_by": "self sign-up",
+                                         "status": "invited", "created_at": now(), "via": "signup"})
+        except DuplicateKeyError:
+            pass      # the same number verified twice at once: the other request made the invite
+    elif name and not inv.get("name"):
+        await db.invites.update_one({"_id": inv["_id"]}, {"$set": {"name": name}})
+    new_user = user is None
+    user = await login_phone(phone)
+    ws_id = await default_workspace(user)
+    if new_user and ws_id:
+        # A new practice lands on the dashboard; the setup interview stays available from there.
+        await db.workspaces.update_one({"_id": ws_id, "owner_id": user["_id"], "onboarded": False},
+                                       {"$set": {"onboarded": True, "signup": {"via": "self", "at": now()}}})
+    await start_session(response, user, ws_id)
+    return {"ok": True, "user": public_user(user), "new": new_user}
 
 
 @router.get("/me")

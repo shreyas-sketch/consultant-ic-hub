@@ -10,7 +10,7 @@ The product was called Practice OS. Users now only ever see **Consultant's Offic
 - **Pending fixes:** PR #7 (`fix/money-job-whatsapp-routing-agent-perms`, open) and `fix/live-test-issues`, which builds on it. Items from these are marked **(new)**. [Section 33](#33-whats-new-in-the-pending-fixes) lists them all.
 - **Consultant's Office:** `feature/consultants-office`, built on `fix/live-test-issues`. [Section 34](#34-consultants-office-engines-employees-outcomes-and-the-client-journey) covers it: three engines, 15 outcomes, 13 employees, the client journey and the new dashboard.
 
-Consultant's Office is an invite-only app that runs an Indian consultant's practice in one place. It is organised as three engines:
+Consultant's Office is an app that runs an Indian consultant's practice in one place. It is organised as three engines:
 
 - **Authority, "Be seen":** book outreach, weekly content, published proof, speaking and writing, monthly enquiries
 - **Revenue, "Be chosen":** enquiries, follow-up, three-level proposals, next-level growth, fees and forecast
@@ -80,7 +80,7 @@ Clients pay the consultant directly by UPI or bank transfer. Employees draft, an
 ## 1. Sign-in, accounts and team
 
 **Login**
-- Invite-only. A number that hasn't been invited sees one plain line: "This product is by invitation right now."
+- Self sign-up at /signup: name and mobile number, the same WhatsApp code as login, then the dashboard (with a card offering the setup interview). A number without an account that tries /login is offered "Create an account". Sign-ups appear in Admin › Invites, where access can be removed; a removed number can't sign up again. `SIGNUP_OPEN=false` goes back to invitation only ("This product is by invitation right now."), and `SIGNUP_CODES_PER_HOUR` (100) caps codes to new numbers.
 - Login is by phone with a 6-digit code sent on WhatsApp. SMS is the backup when SMS is set up.
 - The WhatsApp code message has a copy-code button.
 - Code rules:

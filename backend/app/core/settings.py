@@ -162,6 +162,11 @@ FORM_SUBMITS_PER_FORM_PER_HOUR = _i("FORM_SUBMITS_PER_FORM_PER_HOUR", 200)
 # A client gets at most one manual payment reminder per invoice in this many hours (Remind / Remind all).
 MANUAL_REMIND_COOLDOWN_HOURS = _i("MANUAL_REMIND_COOLDOWN_HOURS", 12)
 OTP_PER_IP_PER_HOUR = _i("OTP_PER_IP_PER_HOUR", 30 if not QA_MODE else 1000)
+# Self sign-up at /signup: anyone with a mobile number can create a practice (same WhatsApp code as login).
+# SIGNUP_OPEN=false goes back to invitation only. SIGNUP_CODES_PER_HOUR caps codes sent to new numbers across
+# the whole product in an hour, so a script can't run up the WhatsApp bill.
+SIGNUP_OPEN = _b("SIGNUP_OPEN", "true")
+SIGNUP_CODES_PER_HOUR = _i("SIGNUP_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
 
 # Tests only: Client ID Metadata Documents served without the network (QA mode, *.test hosts).
 QA_CIMD = {}
