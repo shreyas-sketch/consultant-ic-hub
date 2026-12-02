@@ -74,7 +74,7 @@ if (day) {
   function play() {
     cancelAnimationFrame(raf);
     if (reduced) { range.value = END; render(END); return; }
-    const t0 = performance.now(), dur = 11000;
+    const t0 = performance.now(), dur = 5000;
     const tick = (now) => {
       const p = Math.min(1, (now - t0) / dur);
       const m = START + (END - START) * p;
@@ -94,33 +94,8 @@ if (day) {
   // Start the day when the desk first comes into view.
   const io = new IntersectionObserver((entries) => {
     if (entries.some((e) => e.isIntersecting)) { io.disconnect(); play(); }
-  }, { threshold: 0.35 });
+  }, { threshold: 0.2 });
   io.observe(day);
-}
-
-/* ---------------- Without / with ---------------- */
-const sw = $(".switch");
-const ledger = $("[data-ledger]");
-if (sw && ledger) {
-  const btns = $$("[data-mode]", sw);
-  const set = (mode) => {
-    ledger.dataset.state = mode;
-    sw.classList.toggle("with", mode === "with");
-    btns.forEach((b) => {
-      const on = b.dataset.mode === mode;
-      b.setAttribute("aria-checked", String(on));
-      b.tabIndex = on ? 0 : -1;
-    });
-  };
-  btns.forEach((b) => b.addEventListener("click", () => set(b.dataset.mode)));
-  sw.addEventListener("keydown", (e) => {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-    e.preventDefault();
-    const next = ledger.dataset.state === "with" ? "without" : "with";
-    set(next);
-    $(`[data-mode="${next}"]`, sw).focus();
-  });
-  set("without");
 }
 
 /* ---------------- Engine tabs ---------------- */
@@ -176,31 +151,65 @@ if (journey) {
     list.appendChild(li);
     return b;
   });
-  let cur = 0;
-  function go(i, scroll = true) {
-    cur = Math.max(0, Math.min(STEPS.length - 1, i));
+  const rail = journey;
+  const count = $("[data-step-count]", detail);
+  const toggle = $("[data-step-play]", detail);
+  const STEP_MS = 4000;
+  let cur = 0, timer = 0, auto = !reduced, inView = false;
+
+  function go(i) {
+    cur = (i + STEPS.length) % STEPS.length;
     const [name, when, what, who] = STEPS[cur];
     btns.forEach((b, j) => {
       b.classList.toggle("past", j < cur);
       if (j === cur) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
     });
     progress.style.width = `${(cur / (STEPS.length - 1)) * 100}%`;
-    $("[data-step-count]", detail).textContent = `Step ${cur + 1} of ${STEPS.length}`;
+    count.innerHTML = `<span></span><span class="step-timer" aria-hidden="true"><i></i></span>`;
+    count.firstChild.textContent = `Step ${cur + 1} of ${STEPS.length}`;
     $("[data-step-name]", detail).textContent = name;
     $("[data-step-when]", detail).textContent = when;
     $("[data-step-what]", detail).textContent = what;
     $("[data-step-who]", detail).textContent = who;
-    $("[data-step-prev]", detail).disabled = cur === 0;
-    $("[data-step-next]", detail).disabled = cur === STEPS.length - 1;
-    if (scroll) btns[cur].scrollIntoView({ block: "nearest", inline: "center", behavior: reduced ? "auto" : "smooth" });
+    // Keep the current step visible in the rail on narrow screens, without moving the page.
+    const b = btns[cur];
+    rail.scrollTo({ left: b.offsetLeft + b.offsetWidth / 2 - rail.clientWidth / 2, behavior: reduced ? "auto" : "smooth" });
+    schedule();
   }
-  $("[data-step-prev]", detail).addEventListener("click", () => go(cur - 1));
-  $("[data-step-next]", detail).addEventListener("click", () => go(cur + 1));
+
+  // Advances every 4 seconds while the section is on screen, looping back to step 1.
+  function schedule() {
+    clearTimeout(timer);
+    const run = auto && inView && !document.hidden;
+    const bar = $(".step-timer", count);
+    if (bar) {
+      bar.classList.toggle("off", !auto);
+      bar.classList.remove("run");
+      if (run) { void bar.offsetWidth; bar.style.setProperty("--step-ms", `${STEP_MS}ms`); bar.classList.add("run"); }
+    }
+    if (run) timer = setTimeout(() => go(cur + 1), STEP_MS);
+  }
+  function setAuto(on) {
+    auto = on;
+    toggle.textContent = on ? "Pause" : "Play";
+    toggle.setAttribute("aria-pressed", String(!on));
+    schedule();
+  }
+  // A person choosing a step takes over from the autoplay.
+  const choose = (i) => { setAuto(false); go(i); };
+  btns.forEach((b, i) => b.addEventListener("click", () => choose(i)));
+  $("[data-step-prev]", detail).addEventListener("click", () => choose(cur - 1));
+  $("[data-step-next]", detail).addEventListener("click", () => choose(cur + 1));
+  toggle.addEventListener("click", () => { setAuto(!auto); if (auto) go(cur + 1); });
   list.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowRight") { e.preventDefault(); go(cur + 1); btns[cur].focus(); }
-    if (e.key === "ArrowLeft") { e.preventDefault(); go(cur - 1); btns[cur].focus(); }
+    if (e.key === "ArrowRight") { e.preventDefault(); choose(cur + 1); btns[cur].focus(); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); choose(cur - 1); btns[cur].focus(); }
   });
-  go(0, false);
+  const section = journey.closest("section");
+  document.addEventListener("visibilitychange", schedule);
+  new IntersectionObserver((entries) => { inView = entries[0].isIntersecting; schedule(); }, { threshold: 0.4 }).observe(section);
+  setAuto(auto);
+  go(0);
 }
 
 /* ---------------- Three levels ---------------- */

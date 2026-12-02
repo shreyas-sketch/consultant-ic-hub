@@ -91,13 +91,10 @@
           <p class="muted measure">None of these are about how good you are at the work. They're about the hours around it, and there's only one of you.</p>
         </div>
 
-        <div class="switch" role="radiogroup" aria-label="Compare">
-          <button type="button" role="radio" aria-checked="true" data-mode="without">Without an office</button>
-          <button type="button" role="radio" aria-checked="false" data-mode="with">With your office</button>
-          <span class="switch-thumb" aria-hidden="true"></span>
+        <div class="ledger-head" aria-hidden="true">
+          <span></span><span class="h-without">Without an office</span><span class="h-with">With Consultant's Office</span>
         </div>
-
-        <ul class="ledger" data-ledger data-state="without">
+        <ul class="ledger" data-ledger>
           <li>
             <span class="ledger-moment">A new enquiry</span>
             <span class="ledger-text"><span class="without">Answered the next evening, after they have spoken to two other consultants.</span><span class="with">Answered within the hour, in your tone. You're alerted if a reply waits 30 minutes.</span></span>
@@ -133,19 +130,20 @@
       <section class="engines" id="engines" aria-labelledby="engines-title">
         <div class="section-head">
           <h2 id="engines-title" class="h2">Three engines. Fifteen outcomes you can check.</h2>
-          <p class="muted measure">Your office is organised around what a practice needs to grow: be seen by the right people, be chosen when they're ready, and be trusted once they hire you. Each outcome shows whether it's running, needs attention or isn't set up yet.</p>
+          <p class="muted measure">Your office runs on three engines: the <strong class="em">Authority Engine</strong> gets you seen by the right people, the <strong class="em">Revenue Engine</strong> gets you chosen when they're ready, and the <strong class="em">Client Success Engine</strong> keeps you trusted once they hire you. Each outcome shows whether it's running, needs attention or isn't set up yet.</p>
         </div>
 
         <div class="tabs" role="tablist" aria-label="Engines">
-          <button role="tab" id="tab-seen" aria-controls="panel-seen" aria-selected="true" type="button">Be seen</button>
-          <button role="tab" id="tab-chosen" aria-controls="panel-chosen" aria-selected="false" tabindex="-1" type="button">Be chosen</button>
-          <button role="tab" id="tab-trusted" aria-controls="panel-trusted" aria-selected="false" tabindex="-1" type="button">Be trusted</button>
+          <button role="tab" id="tab-seen" aria-controls="panel-seen" aria-selected="true" type="button"><span class="tab-name">Authority Engine</span><span class="tab-tag">Be seen</span></button>
+          <button role="tab" id="tab-chosen" aria-controls="panel-chosen" aria-selected="false" tabindex="-1" type="button"><span class="tab-name">Revenue Engine</span><span class="tab-tag">Be chosen</span></button>
+          <button role="tab" id="tab-trusted" aria-controls="panel-trusted" aria-selected="false" tabindex="-1" type="button"><span class="tab-name">Client Success Engine</span><span class="tab-tag">Be trusted</span></button>
         </div>
 
         <div class="tab-panel" role="tabpanel" id="panel-seen" aria-labelledby="tab-seen" tabindex="0">
           <div class="engine-name">
-            <p class="engine-word display">Be seen</p>
-            <p class="muted">Authority engine. Decision-makers in your niche know your name before they need you.</p>
+            <p class="engine-tag">Be seen</p>
+            <p class="engine-word display">Authority Engine</p>
+            <p class="muted">Decision-makers in your niche know your name before they need you.</p>
           </div>
           <ol class="outcomes">
             <li>Your book reaches new decision-makers every month, each with a short personal note you approve as one batch.</li>
@@ -163,8 +161,9 @@
 
         <div class="tab-panel" role="tabpanel" id="panel-chosen" aria-labelledby="tab-chosen" tabindex="0" hidden>
           <div class="engine-name">
-            <p class="engine-word display">Be chosen</p>
-            <p class="muted">Revenue engine. Every enquiry gets an answer, a proposal and a decision.</p>
+            <p class="engine-tag">Be chosen</p>
+            <p class="engine-word display">Revenue Engine</p>
+            <p class="muted">Every enquiry gets an answer, a proposal and a decision.</p>
           </div>
           <ol class="outcomes">
             <li>Every enquiry is answered within the hour.</li>
@@ -184,8 +183,9 @@
 
         <div class="tab-panel" role="tabpanel" id="panel-trusted" aria-labelledby="tab-trusted" tabindex="0" hidden>
           <div class="engine-name">
-            <p class="engine-word display">Be trusted</p>
-            <p class="muted">Client Success engine. Clients see the plan, the progress and the proof without asking.</p>
+            <p class="engine-tag">Be trusted</p>
+            <p class="engine-word display">Client Success Engine</p>
+            <p class="muted">Clients see the plan, the progress and the proof without asking.</p>
           </div>
           <ol class="outcomes">
             <li>Every client has a plan and a measure of success in week one, visible in their own portal.</li>
@@ -226,6 +226,7 @@
             <div><dt>Who</dt><dd data-step-who></dd></div>
           </dl>
           <div class="step-nav">
+            <button class="btn btn-ghost btn-sm" type="button" data-step-play aria-pressed="false">Pause</button>
             <button class="btn btn-ghost btn-sm" type="button" data-step-prev>Previous step</button>
             <button class="btn btn-ghost btn-sm" type="button" data-step-next>Next step</button>
           </div>
