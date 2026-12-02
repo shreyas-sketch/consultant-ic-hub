@@ -33,8 +33,7 @@
       <a href="#team" data-label="Hiring vs AI employees"></a>
       <a href="#engines" data-label="Three departments"></a>
       <a href="#features" data-label="Who does what"></a>
-      <a href="#control" data-label="Only when needed"></a>
-      <a href="#how" data-label="How they work together"></a>
+      <a href="#control" data-label="On WhatsApp"></a>
       <a href="#packages" data-label="Proposal Specialist"></a>
       <a href="#money" data-label="Accounts Manager"></a>
       <a href="#india" data-label="Made for India"></a>
@@ -304,141 +303,176 @@
       </section>
 
 
-      <!-- 5. YOU'RE IN CHARGE --------------------------------------------- -->
-      <section class="band band-tint" id="control" aria-labelledby="control-title">
-        <div class="wrap split">
+      <!-- 5. ON WHATSAPP: YOU ONLY APPROVE --------------------------------- -->
+      <section class="band band-wa" id="control" aria-labelledby="control-title">
+        <div class="wrap split wa-split">
           <div>
-            <h2 id="control-title" class="h2">Fully automatic. They only come to you when it matters.</h2>
-            <p class="sub">Your employees do their work on their own, every day. They message you only for what needs the owner: money, a decision, or something unusual. A few taps, and they carry on.</p>
+            <h2 id="control-title" class="h2">Your whole practice comes to you on WhatsApp. You just approve.</h2>
+            <p class="sub">Your employees do the work on their own. Anything that needs the owner, a price, a payment, a decision, arrives as one WhatsApp message with the answer already drafted. One tap, and they carry on.</p>
             <ul class="promises">
               <li><i data-lucide="shield-check" aria-hidden="true"></i>Anything about money always waits for you</li>
               <li><i data-lucide="sliders-horizontal" aria-hidden="true"></i>You choose which employees work fully on their own</li>
               <li><i data-lucide="check-circle-2" aria-hidden="true"></i>Nothing is ever sent twice</li>
             </ul>
-            <p class="try"><i data-lucide="arrow-right" aria-hidden="true"></i>Try it: tap the buttons on the phone.</p>
+            <p class="try"><i data-lucide="arrow-right" aria-hidden="true"></i>Try it: tap a reply in the chat.</p>
           </div>
 
-          <div class="phone phone-light" data-queue>
-            <div class="phone-top"><span class="phone-name">Needs you today</span><span class="count" data-queue-count>3</span></div>
-            <p class="handled"><i data-lucide="check-circle-2" aria-hidden="true"></i>46 things handled on their own today</p>
-            <ul class="queue-list">
-              <li class="q-item" data-done-text="Done. Lead Manager replied that your fees are fixed.">
-                <p class="q-who"><i data-lucide="inbox" aria-hidden="true"></i><span><span class="q-from">Lead Manager needs you</span><span class="q-ask">Rao Pharma is asking for a discount</span></span></p>
-                <p class="q-what">Everything else about this enquiry is handled. Only the price needs your call.</p>
-                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Keep my fee</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
+          <div class="wa" data-wa role="group" aria-label="Example WhatsApp chat with your office">
+            <div class="wa-top">
+              <i data-lucide="chevron-left" aria-hidden="true"></i>
+              <span class="wa-av" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M18 46V18h16a10 10 0 0 1 0 20H26" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="44" cy="46" r="4" fill="#2ED3B7"/></svg></span>
+              <span class="wa-who"><span class="wa-name">Consultant's Office</span><span class="wa-status">13 employees, online</span></span>
+              <span class="wa-acts" aria-hidden="true"><i data-lucide="video"></i><i data-lucide="phone"></i><i data-lucide="ellipsis-vertical"></i></span>
+            </div>
+            <ol class="wa-chat" data-wa-chat aria-live="polite">
+              <li class="wa-day"><span>Today</span></li>
+              <li class="wa-msg in"><p>Good morning! Your team handled <strong>46 things</strong> on their own since yesterday. Just 3 need you.</p><time>7:45 am</time></li>
+              <li class="wa-msg in wa-ask" data-ask>
+                <span class="wa-from wf-rev">Lead Manager</span>
+                <p>Rao Pharma is asking for a 15% discount. Everything else about this enquiry is handled. Only the price needs you.</p><time>9:14 am</time>
+                <div class="wa-btns"><button type="button" data-reply="Done. I told Rao Pharma your fees are fixed, and sent them your booking link.">Keep my fee</button><button type="button" data-reply="Done. I offered Rao Pharma 5% off if they pay in advance.">Offer 5% off</button></div>
               </li>
-              <li class="q-item" data-done-text="Confirmed. A receipt went to Verma Retail.">
-                <p class="q-who"><i data-lucide="indian-rupee" aria-hidden="true"></i><span><span class="q-from">Accounts Manager needs you</span><span class="q-ask">Has this payment arrived?</span></span></p>
-                <p class="q-what">Verma Retail says they paid ₹2,25,000 by UPI. Money always waits for you.</p>
-                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, I got it</button><button class="btn btn-later" type="button" data-skip>Not yet</button></div>
+              <li class="wa-msg in wa-ask" data-ask>
+                <span class="wa-from wf-rev">Accounts Manager</span>
+                <p>Verma Retail says they paid <strong>₹2,25,000</strong> by UPI. Did it reach your bank?</p><time>10:02 am</time>
+                <div class="wa-btns"><button type="button" data-reply="Receipt sent to Verma Retail. The work can start.">Yes, I got it</button><button type="button" data-reply="Okay. I'll check with Verma Retail tomorrow and let you know.">Not yet</button></div>
               </li>
-              <li class="q-item" data-done-text="Sent to Mr Iyer.">
-                <p class="q-who"><i data-lucide="trending-up" aria-hidden="true"></i><span><span class="q-from">Client Growth Manager needs you</span><span class="q-ask">Offer Premium to Iyer Textiles?</span></span></p>
-                <p class="q-what">They hit their target this month. The offer is ready: ₹1,20,000 a month.</p>
-                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, send it</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
+              <li class="wa-msg in wa-ask" data-ask>
+                <span class="wa-from wf-succ">Client Growth Manager</span>
+                <p>Iyer Textiles hit their target this month. Send them the Premium offer at <strong>₹1,20,000 a month</strong>?</p><time>11:20 am</time>
+                <div class="wa-btns"><button type="button" data-reply="Sent to Mr Iyer. I'll tell you when he replies.">Yes, send it</button><button type="button" data-reply="Okay. I'll ask you again on Monday.">Later</button></div>
               </li>
-            </ul>
-            <div class="queue-empty" data-queue-empty hidden>
-              <i data-lucide="coffee" aria-hidden="true"></i>
-              <p>That's all they needed from you today. Enjoy your tea.</p>
-              <button class="btn btn-later" type="button" data-queue-reset>Show it again</button>
+            </ol>
+            <div class="wa-bar" aria-hidden="true">
+              <span class="wa-input"><i data-lucide="smile"></i><span>Message</span><i data-lucide="paperclip"></i><i data-lucide="camera"></i></span>
+              <span class="wa-mic"><i data-lucide="mic"></i></span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 6. HOW IT WORKS ------------------------------------------------- -->
-      <section class="band" id="how" aria-labelledby="how-title">
-        <div class="wrap">
-          <div class="head">
-            <h2 id="how-title" class="h2">Your employees pass each client along, from enquiry to loyal client</h2>
-            <p class="sub">At every step, the right employee takes over. You only step in for the conversations that matter.</p>
-          </div>
-          <ol class="path" data-path>
-            <li class="stop"><span class="stop-icon"><i data-lucide="mail" aria-hidden="true"></i></span><p class="stop-name">They enquire</p><p class="stop-who">Lead Manager</p><p class="stop-help">A friendly reply within the hour, in your style.</p></li>
-            <li class="stop"><span class="stop-icon"><i data-lucide="phone" aria-hidden="true"></i></span><p class="stop-name">You meet</p><p class="stop-who">Project Coordinator</p><p class="stop-help">The call is booked for you, with reminders.</p></li>
-            <li class="stop"><span class="stop-icon"><i data-lucide="file-signature" aria-hidden="true"></i></span><p class="stop-name">They choose</p><p class="stop-who">Proposal Specialist</p><p class="stop-help">A proposal with 3 packages, sent the same day.</p></li>
-            <li class="stop"><span class="stop-icon"><i data-lucide="clipboard-list" aria-hidden="true"></i></span><p class="stop-name">Work begins</p><p class="stop-who">Engagement Manager</p><p class="stop-help">A clear plan, and an update every Friday.</p></li>
-            <li class="stop"><span class="stop-icon"><i data-lucide="star" aria-hidden="true"></i></span><p class="stop-name">They stay and refer</p><p class="stop-who">Case Study Writer</p><p class="stop-help">A success story, and a polite request for referrals.</p></li>
-          </ol>
-        </div>
-      </section>
-
-      <!-- 7. PACKAGES ----------------------------------------------------- -->
-      <section class="band band-tint" id="packages" aria-labelledby="packages-title">
-        <div class="wrap split">
-          <div>
-            <h2 id="packages-title" class="h2">Your Proposal Specialist ends the bargaining</h2>
-            <p class="sub">Every proposal it writes offers three clear packages, so clients compare packages instead of bargaining over one price.</p>
+      <!-- 6. PACKAGES ----------------------------------------------------- -->
+      <section class="band band-prop" id="packages" aria-labelledby="packages-title">
+        <div class="wrap prop-grid">
+          <div class="prop-copy">
+            <h2 id="packages-title" class="h2 h2-xl">Your call ends at 3:12. The proposal is in their inbox by 4:10.</h2>
+            <p class="sub">Your Proposal Specialist turns your call notes into a proposal with three packages. Clients pick one, instead of bargaining over a single price.</p>
             <p class="try"><i data-lucide="arrow-right" aria-hidden="true"></i>Try it: pick a package as the client.</p>
             <p class="pick-result" data-choose-result aria-live="polite"></p>
           </div>
-          <div class="proposal">
-            <p class="proposal-for">Proposal for Sharma Logistics</p>
-            <div class="levels" role="radiogroup" aria-label="Choose a package">
-              <button type="button" role="radio" aria-checked="false" data-level="Basic" data-fee="₹1,50,000">
-                <span class="level-name">Basic</span><span class="level-fee">₹1,50,000</span><span class="level-what">Find what's going wrong</span>
+
+          <div class="sheet" data-sheet>
+            <div class="sheet-head">
+              <span class="sheet-mark" aria-hidden="true">MC</span>
+              <span><span class="sheet-firm">Mehta Consulting</span><span class="sheet-sent">Sent 4:10 pm, 58 minutes after your call</span></span>
+            </div>
+            <p class="sheet-title">Proposal for Sharma Logistics</p>
+            <p class="sheet-line">From your call: orders take <strong>9 days</strong> to dispatch. The goal is <strong>4</strong>.</p>
+            <div class="sky" role="radiogroup" aria-label="Choose a package">
+              <button type="button" role="radio" aria-checked="false" class="col col-1" data-level="Basic" data-fee="₹1,50,000">
+                <span class="col-name">Basic</span><span class="col-fee">₹1.5<small>lakh</small></span><span class="col-what">Find what's going wrong</span>
               </button>
-              <button type="button" role="radio" aria-checked="false" data-level="Standard" data-fee="₹4,50,000" class="popular">
-                <span class="tag">Recommended</span>
-                <span class="level-name">Standard</span><span class="level-fee">₹4,50,000</span><span class="level-what">Find it and fix it together</span>
+              <button type="button" role="radio" aria-checked="false" class="col col-2" data-level="Standard" data-fee="₹4,50,000">
+                <span class="col-tag">Recommended</span>
+                <span class="col-name">Standard</span><span class="col-fee">₹4.5<small>lakh</small></span><span class="col-what">Find it and fix it together</span>
               </button>
-              <button type="button" role="radio" aria-checked="false" data-level="Premium" data-fee="₹1,20,000 a month">
-                <span class="level-name">Premium</span><span class="level-fee">₹1,20,000<small>a month</small></span><span class="level-what">Ongoing support every month</span>
+              <button type="button" role="radio" aria-checked="false" class="col col-3" data-level="Premium" data-fee="₹1,20,000 a month">
+                <span class="col-name">Premium</span><span class="col-fee">₹1.2<small>lakh a month</small></span><span class="col-what">Ongoing support, every month</span>
               </button>
             </div>
+            <span class="sheet-stamp" aria-hidden="true">Accepted</span>
           </div>
         </div>
       </section>
 
-      <!-- 8. GETTING PAID ------------------------------------------------- -->
-      <section class="band" id="money" aria-labelledby="money-title">
-        <div class="wrap split">
+      <!-- 7. GETTING PAID ------------------------------------------------- -->
+      <section class="band band-money" id="money" aria-labelledby="money-title">
+        <div class="wrap split money-split">
           <div>
-            <h2 id="money-title" class="h2">Your Accounts Manager gets you paid on time</h2>
-            <p class="sub">Clients pay you directly by UPI or bank transfer. Your Accounts Manager sends the invoices and polite reminders, and shows you the next three months at a glance.</p>
-            <p class="reminder"><i data-lucide="bell-ring" aria-hidden="true"></i><span><strong>Accounts Manager sent a reminder</strong> to Kapoor Foods: invoice of ₹75,000 due on Friday.</span></p>
+            <h2 id="money-title" class="h2">Get paid on time, without chasing a single client.</h2>
+            <p class="sub">Clients pay you directly by UPI or bank transfer. Your Accounts Manager sends the invoices and the polite reminders, in your name, and tells you what's coming.</p>
+            <ul class="pings" data-pings>
+              <li class="ping ping-in"><span class="ping-icon"><i data-lucide="badge-indian-rupee" aria-hidden="true"></i></span><span><strong>₹2,25,000 received</strong><span>Verma Retail paid by UPI</span></span><time>10:02 am</time></li>
+              <li class="ping"><span class="ping-icon"><i data-lucide="bell-ring" aria-hidden="true"></i></span><span><strong>Polite reminder sent</strong><span>Kapoor Foods, ₹75,000 due on Friday</span></span><time>9:30 am</time></li>
+              <li class="ping"><span class="ping-icon"><i data-lucide="file-text" aria-hidden="true"></i></span><span><strong>Invoice sent</strong><span>Iyer Textiles, ₹1,20,000 for December</span></span><time>Yesterday</time></li>
+            </ul>
           </div>
-          <figure class="bars" aria-label="Example: money expected in the next three months">
-            <figcaption>Next three months <span>(example)</span></figcaption>
-            <div class="bar-row"><span class="bar-label">January</span><span class="bar"><i class="b-sure" style="--w:78%"></i><i class="b-maybe" style="--w:14%"></i></span><span class="bar-total" data-lakh="5.5">₹5.5 lakh</span></div>
-            <div class="bar-row"><span class="bar-label">February</span><span class="bar"><i class="b-sure" style="--w:52%"></i><i class="b-maybe" style="--w:26%"></i></span><span class="bar-total" data-lakh="4.7">₹4.7 lakh</span></div>
-            <div class="bar-row"><span class="bar-label">March</span><span class="bar"><i class="b-sure" style="--w:34%"></i><i class="b-maybe" style="--w:30%"></i></span><span class="bar-total" data-lakh="3.8">₹3.8 lakh</span></div>
-            <p class="legend"><span><i class="key b-sure"></i>Agreed</span><span><i class="key b-maybe"></i>Likely</span></p>
+          <figure class="cash" data-cash aria-label="Example: ₹14 lakh expected over the next three months">
+            <figcaption>Coming in over the next three months</figcaption>
+            <p class="cash-total"><span data-cash-total>₹14.0</span><small>lakh</small></p>
+            <div class="cash-cols" aria-hidden="true">
+              <div class="cc"><span class="cc-bar"><i class="cc-maybe" style="--h:16%"></i><i class="cc-sure" style="--h:84%"></i></span><span class="cc-amt">₹5.5 lakh</span><span class="cc-m">January</span></div>
+              <div class="cc"><span class="cc-bar" style="--scale:.85"><i class="cc-maybe" style="--h:33%"></i><i class="cc-sure" style="--h:67%"></i></span><span class="cc-amt">₹4.7 lakh</span><span class="cc-m">February</span></div>
+              <div class="cc"><span class="cc-bar" style="--scale:.69"><i class="cc-maybe" style="--h:47%"></i><i class="cc-sure" style="--h:53%"></i></span><span class="cc-amt">₹3.8 lakh</span><span class="cc-m">March</span></div>
+            </div>
+            <p class="cash-key"><span><i class="k-sure"></i>Agreed</span><span><i class="k-maybe"></i>Likely</span><span class="cash-eg">Example figures</span></p>
           </figure>
         </div>
       </section>
 
-      <!-- 9. MADE FOR INDIA ----------------------------------------------- -->
-      <section class="band band-tint" id="india" aria-labelledby="india-title">
+      <!-- 8. MADE FOR INDIA ----------------------------------------------- -->
+      <section class="band band-india" id="india" aria-labelledby="india-title">
         <div class="wrap">
           <div class="head">
             <h2 id="india-title" class="h2">Employees who know how India works</h2>
+            <p class="sub">They live on WhatsApp, take UPI, and count in lakhs. No email chains, no card machines.</p>
           </div>
-          <ul class="tiles reveal-group">
-            <li><i data-lucide="message-circle" aria-hidden="true"></i><p class="t-title">Works with WhatsApp</p><p class="t-text">Log in and get reminders on WhatsApp.</p></li>
-            <li><i data-lucide="badge-indian-rupee" aria-hidden="true"></i><p class="t-title">Your money comes to you</p><p class="t-text">Clients pay you by UPI or bank transfer.</p></li>
-            <li><i data-lucide="smartphone" aria-hidden="true"></i><p class="t-title">Phone or computer</p><p class="t-text">Use it wherever you are.</p></li>
-            <li><i data-lucide="lock" aria-hidden="true"></i><p class="t-title">Private and safe</p><p class="t-text">Your clients' details stay with you.</p></li>
-            <li><i data-lucide="palette" aria-hidden="true"></i><p class="t-title">Your name, your logo</p><p class="t-text">Clients see your brand, not ours.</p></li>
-            <li><i data-lucide="users" aria-hidden="true"></i><p class="t-title">Bring your team</p><p class="t-text">Add colleagues and choose what they see.</p></li>
+          <ul class="bento">
+            <li class="bx bx-wa">
+              <div class="bx-art" aria-hidden="true">
+                <p class="otp"><span class="otp-from">Consultant's Office</span><strong>482 913</strong> is your login code. It works for 10 minutes.<time>9:02 pm</time></p>
+                <p class="otp otp-2"><span class="otp-from">Consultant's Office</span>Good morning! Here is your plan for today. 2 things need you.<time>7:45 am</time></p>
+                <p class="otp otp-3"><span class="otp-from">Consultant's Office</span>Reminder: 11:00 am call with Kapoor Foods.<time>10:30 am</time></p>
+              </div>
+              <p class="bx-title">Log in and get reminders on WhatsApp</p>
+              <p class="bx-text">No passwords to forget. Use it on your phone or your computer.</p>
+            </li>
+            <li class="bx bx-upi">
+              <div class="bx-art upi" aria-hidden="true">
+                <span class="upi-to">Pay Mehta Consulting</span>
+                <span class="upi-amt">₹75,000</span>
+                <span class="upi-id">mehta@okhdfcbank</span>
+                <span class="upi-pay">Pay by UPI</span>
+              </div>
+              <p class="bx-title">Your money comes straight to you</p>
+              <p class="bx-text">Clients pay you by UPI or bank transfer. We never hold it.</p>
+            </li>
+            <li class="bx bx-lakh">
+              <div class="bx-art lakh" aria-hidden="true"><span class="lakh-yes">₹4,50,000</span><span class="lakh-no">450,000</span></div>
+              <p class="bx-title">Fees in lakhs, the way your clients read them</p>
+            </li>
+            <li class="bx bx-brand">
+              <div class="bx-art portal" aria-hidden="true"><span class="portal-mark">MC</span><span class="portal-name">Mehta Consulting</span><span class="portal-line"></span><span class="portal-line short"></span></div>
+              <p class="bx-title">Your name, your logo</p>
+              <p class="bx-text">Clients see your brand, not ours.</p>
+            </li>
+            <li class="bx bx-team">
+              <div class="bx-art faces" aria-hidden="true"><span>RM</span><span>AK</span><span>SP</span><span class="faces-add">+</span></div>
+              <p class="bx-title">Bring your team</p>
+              <p class="bx-text">Add colleagues and choose what each one sees.</p>
+            </li>
+            <li class="bx bx-lock">
+              <div class="bx-art" aria-hidden="true"><i data-lucide="lock"></i></div>
+              <p class="bx-title">Private and safe</p>
+              <p class="bx-text">Your clients' details stay with you.</p>
+            </li>
           </ul>
         </div>
       </section>
 
-      <!-- 10. GETTING STARTED --------------------------------------------- -->
-      <section class="band" id="start" aria-labelledby="start-title">
+      <!-- 9. GETTING STARTED --------------------------------------------- -->
+      <section class="band band-start" id="start" aria-labelledby="start-title">
         <div class="wrap">
           <div class="head">
-            <h2 id="start-title" class="h2">Your team starts in three easy steps</h2>
+            <h2 id="start-title" class="h2 h2-xl">Sign up tonight. Your team starts work at 7:45 tomorrow.</h2>
             <p class="sub">No interviews, no installation and no technical setup.</p>
           </div>
-          <ol class="steps reveal-group">
-            <li><span class="step-n">1</span><i data-lucide="smartphone" aria-hidden="true"></i><p class="t-title">Sign up with your mobile number</p><p class="t-text">We send a code to your WhatsApp.</p></li>
-            <li><span class="step-n">2</span><i data-lucide="message-circle" aria-hidden="true"></i><p class="t-title">Answer 10 simple questions</p><p class="t-text">Your employees learn your work, your clients and your fees.</p></li>
-            <li><span class="step-n">3</span><i data-lucide="rocket" aria-hidden="true"></i><p class="t-title">They start work the next morning</p><p class="t-text">Your Chief of Staff sends your first plan at 7:45 am.</p></li>
+          <ol class="launch" data-launch>
+            <li class="ln"><span class="ln-when">Tonight</span><span class="ln-big">2<small>minutes</small></span><p class="ln-title">Sign up with your mobile number</p><p class="ln-text">We send a code to your WhatsApp.</p></li>
+            <li class="ln"><span class="ln-when">Tonight</span><span class="ln-big">10<small>questions</small></span><p class="ln-title">Answer 10 simple questions</p><p class="ln-text">Your employees learn your work, your clients and your fees.</p></li>
+            <li class="ln ln-dawn"><span class="ln-when">Tomorrow</span><span class="ln-big">7:45<small>am</small></span><p class="ln-title">Your team starts work</p><p class="ln-text">Your Chief of Staff sends your first plan.</p></li>
           </ol>
-          <div class="center"><a class="btn btn-brass btn-lg" href="/signup">Start your office</a></div>
+          <div class="launch-cta"><a class="btn btn-brass btn-lg" href="/signup">Start your office</a></div>
         </div>
       </section>
 

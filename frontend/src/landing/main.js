@@ -8,6 +8,7 @@ import {
   BellRing, Search, PenLine, BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2,
   ArrowRight, Coffee, Star, MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
   Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User, SlidersHorizontal,
+  ChevronLeft, Video, EllipsisVertical, Smile, Paperclip, Camera, CheckCheck,
 } from "lucide";
 
 createIcons({
@@ -16,6 +17,7 @@ createIcons({
     Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck, BellRing, Search, PenLine,
     BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2, ArrowRight, Coffee, Star,
     MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp, Mic, UserX, BadgeCheck, GraduationCap, UserCheck, User, SlidersHorizontal,
+    ChevronLeft, Video, EllipsisVertical, Smile, Paperclip, Camera, CheckCheck,
   },
   attrs: { "aria-hidden": "true" },
 });
@@ -195,8 +197,6 @@ function countUp(el, to, fmt = (n) => String(Math.round(n)), ms = 1200) {
   };
   requestAnimationFrame(step);
 }
-const barsFig = $(".bars");
-onView(barsFig, () => $$("[data-lakh]", barsFig).forEach((el) => countUp(el, +el.dataset.lakh, (n) => `₹${n.toFixed(1)} lakh`, 1100)), 0.4);
 
 /* ---------- The three engines: each one is highlighted in turn ---------- */
 const engRow = $("[data-engines]");
@@ -286,106 +286,87 @@ if (guide) {
   map.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
 }
 
-/* ---------- How it works: the path lights up step by step, then repeats ---------- */
-const path = $("[data-path]");
-if (path) {
-  const stops = $$(".stop", path);
-  const STEP_MS = 2200;
-  let cur = -1, timer = 0, inView = false;
-  const show = (i) => {
-    cur = i;
-    stops.forEach((s, j) => { s.classList.toggle("lit", j <= i); s.classList.toggle("now", j === i); });
-    path.style.setProperty("--progress", `${(Math.max(i, 0) / (stops.length - 1)) * 80}%`);
-  };
-  const tick = () => {
-    clearTimeout(timer);
-    if (!inView || document.hidden) return;
-    // Hold on the last step a little longer before starting again.
-    const next = cur >= stops.length - 1 ? 0 : cur + 1;
-    show(next);
-    timer = setTimeout(tick, next === stops.length - 1 ? STEP_MS * 1.6 : STEP_MS);
-  };
-  if (reduced) show(stops.length - 1);
-  else {
-    new IntersectionObserver((entries) => {
-      const was = inView;
-      inView = entries[0].isIntersecting;
-      if (inView && !was) tick();
-      if (!inView) clearTimeout(timer);
-    }, { threshold: 0.35 }).observe(path);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && inView) tick(); });
-    // Tapping a step jumps straight to it.
-    stops.forEach((s, i) => s.addEventListener("click", () => { show(i); clearTimeout(timer); timer = setTimeout(tick, STEP_MS * 2); }));
-  }
+/* ---------- Packages: the proposal writes itself, then the client picks ---------- */
+const sheet = $("[data-sheet]");
+if (sheet) {
+  onView(sheet, () => sheet.classList.add("in"), 0.35);
+  const cols = $$("[data-level]", sheet);
+  const result = $("[data-choose-result]");
+  cols.forEach((b) => b.addEventListener("click", () => {
+    cols.forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    sheet.classList.remove("chosen"); void sheet.offsetWidth; sheet.classList.add("chosen");
+    result.textContent = `Sharma Logistics chose ${b.dataset.level} (${b.dataset.fee}). The agreement and first invoice are sent for you.`;
+  }));
 }
 
-/* ---------- Packages ---------- */
-const levels = $$("[data-level]");
-const result = $("[data-choose-result]");
-levels.forEach((b) => b.addEventListener("click", () => {
-  levels.forEach((x) => x.setAttribute("aria-checked", String(x === b)));
-  result.textContent = `Sharma Logistics chose ${b.dataset.level} (${b.dataset.fee}). The agreement and first invoice are sent for you.`;
-}));
+/* ---------- Money: the total counts up, the months rise, the payments arrive ---------- */
+const cash = $("[data-cash]");
+onView(cash, () => {
+  cash.classList.add("in");
+  countUp($("[data-cash-total]", cash), 14, (n) => `₹${n.toFixed(1)}`, 1600);
+}, 0.4);
+const pings = $("[data-pings]");
+onView(pings, () => pings.classList.add("in"), 0.4);
 
-/* ---------- Money: bars grow when seen ---------- */
-const bars = $(".bars");
-onView(bars, () => bars.classList.add("in"), 0.4);
+/* ---------- Getting started: tonight to tomorrow morning ---------- */
+const launch = $("[data-launch]");
+onView(launch, () => launch.classList.add("in"), 0.35);
 
-/* ---------- You're in charge: a working approvals list ---------- */
-const queue = $("[data-queue]");
-if (queue) {
-  const items = $$(".q-item", queue);
-  const count = $("[data-queue-count]", queue);
-  const empty = $("[data-queue-empty]", queue);
-  const listEl = $(".queue-list", queue);
-  const originals = items.map((li) => li.innerHTML);
-  const left = () => items.filter((li) => !li.hidden && !li.classList.contains("done")).length;
-  const refresh = () => {
-    const n = left();
-    count.textContent = n;
-    count.classList.toggle("zero", n === 0);
-    if (items.every((li) => li.hidden)) { empty.hidden = false; listEl.hidden = true; }
+/* ---------- On WhatsApp: tap a reply, the employee answers ---------- */
+const wa = $("[data-wa]");
+if (wa) {
+  const chat = $("[data-wa-chat]", wa);
+  const original = chat.innerHTML;
+  const ticks = () => { const s = createElement(CheckCheck); s.setAttribute("aria-hidden", "true"); s.classList.add("wa-ticks"); return s; };
+  const clock = () => new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
+  const bubble = (cls, text, from) => {
+    const li = document.createElement("li");
+    li.className = `wa-msg ${cls} pop`;
+    if (from) li.appendChild(from.cloneNode(true));
+    const p = document.createElement("p"); p.textContent = text; li.appendChild(p);
+    const t = document.createElement("time"); t.textContent = clock(); li.appendChild(t);
+    return li;
   };
-  const retire = (li) => {
-    const hide = () => { li.hidden = true; refresh(); };
-    if (reduced) setTimeout(hide, 1400);
-    else {
-      li.classList.add("leaving");
-      // Only the item's own exit counts; the stamp's animation ends first and bubbles up.
-      const done = (e) => { if (e.target === li) { li.removeEventListener("animationend", done); hide(); } };
-      li.addEventListener("animationend", done);
-    }
+  const toBottom = () => chat.scrollTo({ top: chat.scrollHeight, behavior: reduced ? "auto" : "smooth" });
+  const add = (li) => { chat.appendChild(li); requestAnimationFrame(() => li.classList.add("shown")); toBottom(); };
+  const later = (ms, fn) => (reduced ? fn() : setTimeout(fn, ms));
+  const allDone = () => $$("[data-ask]", chat).every((li) => li.classList.contains("answered"));
+  const finish = () => {
+    const li = bubble("in", "That's everything for today. Enjoy your tea.");
+    const again = document.createElement("div");
+    again.className = "wa-btns";
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = "Show it again";
+    b.addEventListener("click", reset);
+    again.appendChild(b); li.appendChild(again);
+    add(li);
   };
-  const bind = (li) => {
-    $("[data-approve]", li).addEventListener("click", () => {
-      li.classList.add("done");
-      const p = document.createElement("p");
-      p.className = "q-result";
-      p.setAttribute("role", "status");
-      p.textContent = li.dataset.doneText;
-      $(".q-actions", li).replaceWith(p);
-      // A rubber stamp lands on the approved item.
-      const stamp = document.createElement("span");
-      stamp.className = "stamp";
-      stamp.setAttribute("aria-hidden", "true");
-      stamp.textContent = "Approved";
-      li.appendChild(stamp);
-      refresh();
-      retire(li);
-    });
-    $("[data-skip]", li).addEventListener("click", () => { li.hidden = true; refresh(); });
-  };
-  items.forEach(bind);
-  $("[data-queue-reset]", queue).addEventListener("click", () => {
-    items.forEach((li, i) => {
-      li.innerHTML = originals[i];
-      li.className = "q-item";
-      li.hidden = false;
-      bind(li);
-    });
-    empty.hidden = true;
-    listEl.hidden = false;
-    refresh();
-    $("[data-approve]", items[0]).focus();
+  const bind = () => $$("[data-ask]", chat).forEach((ask) => {
+    $$("[data-reply]", ask).forEach((btn) => btn.addEventListener("click", () => {
+      if (ask.classList.contains("answered")) return;
+      ask.classList.add("answered");
+      $$("button", ask).forEach((x) => { x.disabled = true; x.classList.toggle("picked", x === btn); });
+      const out = bubble("out", btn.textContent);
+      $("time", out).appendChild(ticks());
+      add(out);
+      const typing = document.createElement("li");
+      typing.className = "wa-msg in wa-typing pop";
+      typing.setAttribute("aria-label", "Typing");
+      typing.innerHTML = "<i></i><i></i><i></i>";
+      later(500, () => add(typing));
+      later(1500, () => {
+        typing.replaceWith(bubble("in", btn.dataset.reply, $(".wa-from", ask)));
+        const last = chat.lastElementChild;
+        requestAnimationFrame(() => last.classList.add("shown"));
+        toBottom();
+        if (allDone()) later(900, finish);
+      });
+    }));
   });
+  function reset() {
+    chat.innerHTML = original;
+    bind();
+    chat.scrollTo({ top: 0 });
+  }
+  bind();
 }
