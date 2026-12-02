@@ -1246,3 +1246,71 @@ svg { display: block; }
   .ln-big { margin-top: 4px; }
   @media (prefers-reduced-motion: no-preference) { .js .launch::before { transform: scaleY(0); } }
 }
+
+/* ---------- Akshat AI: ask Akshat ---------- */
+.band-akshat { background: var(--white); }
+.ak-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 56px 72px; align-items: center; }
+.ak-who { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; font-size: 14px; color: var(--ink-2); line-height: 1.35; }
+.ak-who strong { display: block; font-size: 17px; color: var(--ink); }
+.ak-mark { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 50%; background: var(--night); color: var(--brass-light); font-family: var(--display); font-weight: 600; font-size: 17px; }
+.band-akshat .sub { margin-top: 20px; }
+.ak-path { display: flex; flex-wrap: nowrap; align-items: center; row-gap: 6px; margin: 30px 0 26px; }
+.ak-path li { display: flex; align-items: center; font-family: var(--display); font-weight: 600; font-size: clamp(1.05rem, 0.85rem + 0.8vw, 1.5rem); line-height: 1.2; white-space: nowrap; }
+.ak-path li + li::before { content: ""; width: clamp(14px, 1vw + 8px, 24px); height: 2px; margin: 0 clamp(7px, 0.5vw + 4px, 12px); background: var(--brass); }
+.ak-path li:first-child { color: var(--teal-deep); }
+.ak-cred { display: flex; flex-wrap: wrap; gap: 14px 32px; font-size: 15px; color: var(--ink-2); line-height: 1.35; }
+.ak-cred strong { display: block; font-family: var(--display); font-weight: 600; font-size: 1.6rem; color: var(--ink); }
+
+.ak-chat {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; height: 620px; overflow: hidden;
+  border-radius: 24px; background: var(--tint); border: 1px solid var(--line);
+  box-shadow: 0 40px 90px rgba(23, 24, 29, 0.16);
+}
+.ak-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; background: var(--night); color: var(--ivory); line-height: 1.35; }
+.ak-head .ak-mark { width: 40px; height: 40px; font-size: 15px; background: rgba(240, 217, 138, 0.14); }
+.ak-name { display: block; font-weight: 800; font-size: 17px; }
+.ak-sub { display: block; font-size: 13px; color: var(--ivory-80); }
+.ak-log { display: flex; flex-direction: column; gap: 12px; padding: 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ak-msg { max-width: 90%; padding: 12px 16px; font-size: 16px; line-height: 1.55; }
+.ak-in { align-self: flex-start; background: var(--white); border: 1px solid var(--line); border-radius: 4px 18px 18px 18px; }
+.ak-out { align-self: flex-end; background: var(--night); color: var(--ivory); border-radius: 18px 4px 18px 18px; font-weight: 600; }
+.ak-msg p + p, .ak-msg p + ul, .ak-msg p + ol, .ak-msg ul + p, .ak-msg ol + p { margin-top: 8px; }
+.ak-msg ul, .ak-msg ol { margin: 6px 0 0; padding-left: 22px; }
+.ak-msg ul { list-style: disc; }
+.ak-msg ol { list-style: decimal; }
+.ak-msg li + li { margin-top: 4px; }
+.ak-in strong { color: var(--teal-deep); }
+.ak-error { background: var(--rose-wash); border-color: rgba(154, 59, 82, 0.25); color: var(--rose-deep); }
+.ak-thinking { display: flex; gap: 5px; padding: 16px 18px; }
+.ak-thinking i { width: 8px; height: 8px; border-radius: 50%; background: var(--teal-deep); animation: wa-dot 1.2s infinite; }
+.ak-thinking i:nth-child(2) { animation-delay: 0.15s; }
+.ak-thinking i:nth-child(3) { animation-delay: 0.3s; }
+.ak-starters { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 14px; }
+.ak-starters button {
+  padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--white); cursor: pointer;
+  font-size: 14px; font-weight: 700; color: var(--ink); text-align: left; transition: border-color 0.15s, color 0.15s;
+}
+.ak-starters button:hover { border-color: var(--teal-deep); color: var(--teal-deep); }
+.ak-form { display: flex; align-items: flex-end; gap: 10px; padding: 12px 14px 14px; background: var(--white); border-top: 1px solid var(--line); }
+.ak-form textarea {
+  flex: 1; min-height: 48px; max-height: 140px; padding: 12px 14px; resize: none; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--white); font: inherit; font-size: 16px; line-height: 1.4; color: var(--ink);
+}
+.ak-form textarea:focus { outline: 2px solid var(--teal-deep); outline-offset: 0; border-color: transparent; }
+.ak-send { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: var(--brass); color: var(--night); cursor: pointer; }
+.ak-send .lucide { width: 20px; height: 20px; }
+.ak-send:hover { background: var(--brass-light); }
+.ak-send:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 900px) { .ak-grid { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .ak-chat { height: 580px; border-radius: 20px; } .ak-log { padding: 16px 14px; } .ak-starters { padding: 0 14px 12px; } }
+
+/* Made for India without "Bring your team": the private-and-safe tile takes its place */
+.bento { grid-template-areas: "wa upi lakh" "wa brand lock"; }
+.bx-lock { grid-template-columns: none; column-gap: 0; align-items: start; padding: 26px; }
+.bx-lock .bx-art { grid-row: auto; margin-bottom: 18px; }
+@media (max-width: 960px) { .bento { grid-template-areas: "wa wa" "upi lakh" "brand lock"; } }
+@media (max-width: 600px) { .bento { grid-template-areas: "wa" "upi" "lakh" "brand" "lock"; } }
+
+/* The closing call to action now sits just before the dark proposal section: a hairline keeps them apart */
+.band-prop { border-top: 1px solid rgba(242, 238, 230, 0.08); }
+@media (max-width: 380px) { .ak-path li { font-size: 0.9rem; } .ak-path li + li::before { width: 10px; margin: 0 5px; } }
