@@ -427,3 +427,6 @@ if (ak) {
 /* ---------- Sound familiar? The fixes arrive ---------- */
 const walls = $("[data-walls]");
 onView(walls, () => walls.classList.add("in"), 0.2);
+
+/* ---------- Footer: this year in the copyright line ---------- */
+$$("[data-year]").forEach((el) => { el.textContent = String(new Date().getFullYear()); });
