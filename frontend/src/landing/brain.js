@@ -92,10 +92,10 @@ export function mountBrain(root, reduced) {
   GRAPH.edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
   const spots = [];   // where each employee sits, and the brain node its line leaves from
   let youAt = { x: 0, y: 0 };
-  // the 13 sit round the brain, leaving a gap at the bottom for You; the Chief of Staff is at the top
+  // the 13 sit round the brain, leaving a gap at the top for You; the Chief of Staff sits next to You
   const ANG = AGENTS.map((_, k) => {
-    const slot = (k + 6) % AGENTS.length;
-    return ((110 + slot * (320 / (AGENTS.length - 1))) * Math.PI) / 180;
+    const slot = (k + 12) % AGENTS.length;
+    return ((300 + slot * (300 / (AGENTS.length - 1))) * Math.PI) / 180;
   });
   function layout() {
     const r = stage.getBoundingClientRect();
@@ -104,7 +104,7 @@ export function mountBrain(root, reduced) {
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
     const narrow = W < 620;
-    cx = W / 2; cy = H * (narrow ? 0.42 : 0.47);
+    cx = W / 2; cy = H * (narrow ? 0.55 : 0.53);
     bw = Math.min(W * (narrow ? 0.56 : 0.4), 470); bh = bw * (IMG.h / IMG.w);
     const rx = W / 2 - (narrow ? 30 : 175), ry = H * (narrow ? 0.35 : 0.4);
     pts.forEach((p) => { p.x = cx - bw / 2 + p.u * bw; p.y = cy - bh / 2 + p.v * bh; });
@@ -112,12 +112,12 @@ export function mountBrain(root, reduced) {
       const t = ANG[i];
       const x = cx + Math.cos(t) * rx, y = cy + Math.sin(t) * ry;
       b.style.left = `${x}px`; b.style.top = `${y}px`;
-      b.dataset.side = Math.sin(t) < -0.95 ? "c" : Math.cos(t) >= 0 ? "r" : "l";
+      b.dataset.side = Math.abs(Math.sin(t)) > 0.95 ? "c" : Math.cos(t) >= 0 ? "r" : "l";
       let best = 0, bd = -1e9;
       pts.forEach((p, j) => { const d = (p.x - cx) * Math.cos(t) + (p.y - cy) * Math.sin(t); if (d > bd) { bd = d; best = j; } });
       spots[i] = { x, y, from: best, t };
     });
-    youAt = { x: cx, y: H - (narrow ? 34 : 44) };
+    youAt = { x: cx, y: narrow ? 34 : 44 };
     you.style.left = `${youAt.x}px`; you.style.top = `${youAt.y}px`;
   }
 
@@ -233,7 +233,7 @@ export function mountBrain(root, reduced) {
     });
     ctx.setLineDash([3, 6]);
     ctx.strokeStyle = "rgba(240,217,138,0.22)";
-    ctx.beginPath(); ctx.moveTo(cx, cy + bh / 2); ctx.lineTo(youAt.x, youAt.y - 34); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - bh / 2); ctx.lineTo(youAt.x, youAt.y + 34); ctx.stroke();
     ctx.setLineDash([]);
     // a soft gold spotlight on You, the owner
     const spot = ctx.createRadialGradient(youAt.x, youAt.y, 0, youAt.x, youAt.y, 140);
