@@ -5,6 +5,7 @@ import {
   HeartHandshake, Sun, Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck,
   BellRing, Search, PenLine, BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2,
   ArrowRight, Coffee, Star, MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
+  Clock, ThumbsUp,
 } from "lucide";
 
 createIcons({
@@ -12,7 +13,7 @@ createIcons({
     Inbox, Hourglass, FileText, MessageCircleQuestion, IndianRupee, Megaphone, Handshake, HeartHandshake, Sun,
     Send, Repeat, FileSignature, Wallet, TrendingUp, ClipboardList, CalendarCheck, BellRing, Search, PenLine,
     BookOpen, Award, Smartphone, ShieldCheck, Phone, Users, Check, CheckCircle2, ArrowRight, Coffee, Star,
-    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail,
+    MessageCircle, BadgeIndianRupee, Lock, Palette, ListChecks, Rocket, Mail, Clock, ThumbsUp,
   },
   attrs: { "aria-hidden": "true" },
 });
@@ -33,12 +34,71 @@ const onView = (el, fn, threshold = 0.25) => {
 const chat = $("[data-chat]");
 if (chat) {
   const bubbles = $$(".bubble", chat);
-  if (reduced) bubbles.forEach((b) => b.classList.add("shown"));
-  else bubbles.forEach((b, i) => setTimeout(() => b.classList.add("shown"), 400 + i * 650));
+  const stage = chat.closest(".stage");
+  if (reduced) { bubbles.forEach((b) => b.classList.add("shown")); stage?.classList.add("ready"); }
+  else {
+    bubbles.forEach((b, i) => setTimeout(() => b.classList.add("shown"), 400 + i * 650));
+    // The chips float in once the last message has arrived.
+    setTimeout(() => stage?.classList.add("ready"), 400 + bubbles.length * 650);
+  }
 }
+const closing = $(".close");
+onView(closing, () => closing.classList.add("in"), 0.3);
 
 /* ---------- One entrance per section ---------- */
 $$(".reveal, .reveal-group").forEach((el) => onView(el, () => el.classList.add("in"), 0.15));
+
+/* ---------- Numbers count up when they come into view ---------- */
+function countUp(el, to, fmt = (n) => String(Math.round(n)), ms = 1200) {
+  if (reduced) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / ms);
+    el.textContent = fmt(to * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const pillars = $(".pillars");
+onView(pillars, () => setTimeout(() => $$("[data-count]", pillars).forEach((b) => countUp(b, +b.dataset.count)), 500), 0.3);
+const barsFig = $(".bars");
+onView(barsFig, () => $$("[data-lakh]", barsFig).forEach((el) => countUp(el, +el.dataset.lakh, (n) => `₹${n.toFixed(1)} lakh`, 1100)), 0.4);
+
+/* ---------- Team: who is working right now ---------- */
+const ticker = $("[data-ticker]");
+if (ticker) {
+  const members = $$("#team .chief, #team .member");
+  const byName = (n) => members.find((m) => $(".who", m).textContent === n);
+  const WORK = [
+    ["Chief of Staff", "Chief of Staff sent your morning plan"],
+    ["Lead Manager", "Lead Manager replied to a new enquiry"],
+    ["Proposal Specialist", "Proposal Specialist finished a proposal"],
+    ["Follow-up Executive", "Follow-up Executive sent a polite reminder"],
+    ["Reporting Analyst", "Reporting Analyst prepared 6 Friday updates"],
+    ["Content Strategist", "Content Strategist drafted this week's post"],
+    ["Project Coordinator", "Project Coordinator noted a promise from your call"],
+    ["Accounts Manager", "Accounts Manager sent an invoice"],
+    ["Case Study Writer", "Case Study Writer wrote a success story"],
+    ["Engagement Manager", "Engagement Manager made a plan for a new client"],
+    ["Client Growth Manager", "Client Growth Manager spotted a client ready for more"],
+    ["Research Analyst", "Research Analyst found the next problem to solve"],
+    ["Book and PR Manager", "Book and PR Manager sent your book to 5 people"],
+  ];
+  let i = 0, timer = 0, inView = false;
+  const show = () => {
+    const [who, text] = WORK[i % WORK.length];
+    members.forEach((m) => m.classList.remove("busy"));
+    byName(who)?.classList.add("busy");
+    ticker.classList.remove("tick");
+    void ticker.offsetWidth;
+    ticker.textContent = `${text}, just now`;
+    ticker.classList.add("tick");
+    i++;
+  };
+  const loop = () => { clearTimeout(timer); if (!inView || document.hidden) return; show(); timer = setTimeout(loop, 2400); };
+  if (reduced) show();
+  else new IntersectionObserver((e) => { inView = e[0].isIntersecting; loop(); }, { threshold: 0.2 }).observe($("#team"));
+}
 
 /* ---------- Section guide: highlight the section on screen ---------- */
 const guide = $("[data-guide]");

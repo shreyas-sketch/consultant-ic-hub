@@ -55,6 +55,7 @@
             <p class="small-note"><i data-lucide="smartphone" aria-hidden="true"></i>No technical skills needed. If you can use WhatsApp, you can use this.</p>
           </div>
 
+          <div class="stage">
           <div class="phone" aria-label="Example: your morning message">
             <div class="phone-top"><span class="phone-name">Your office</span><span class="phone-time">7:45 am</span></div>
             <ol class="chat" data-chat>
@@ -69,6 +70,21 @@
               <li class="bubble in done"><i data-lucide="check-circle-2" aria-hidden="true"></i>Done. All sent.</li>
             </ol>
           </div>
+          <span class="chip chip-a" aria-hidden="true"><i data-lucide="check-circle-2"></i>Enquiry answered in 38 min</span>
+          <span class="chip chip-b" aria-hidden="true"><i data-lucide="bell-ring"></i>Payment reminder sent</span>
+          <span class="chip chip-c" aria-hidden="true"><i data-lucide="send"></i>Friday update sent to 6 clients</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="strip" aria-label="What you can count on">
+        <div class="wrap">
+          <ul class="facts-strip reveal-group">
+            <li><i data-lucide="clock" aria-hidden="true"></i><span class="big">1 hour</span><span class="small">to reply to every enquiry</span></li>
+            <li><i data-lucide="file-signature" aria-hidden="true"></i><span class="big">Same day</span><span class="small">proposal after your call</span></li>
+            <li><i data-lucide="send" aria-hidden="true"></i><span class="big">Every Friday</span><span class="small">an update for each client</span></li>
+            <li><i data-lucide="sun" aria-hidden="true"></i><span class="big">7:45 am</span><span class="small">your plan for the day</span></li>
+          </ul>
         </div>
       </section>
 
@@ -82,22 +98,22 @@
           <ul class="swaps reveal-group">
             <li class="swap">
               <i data-lucide="hourglass" class="swap-icon" aria-hidden="true"></i>
-              <p class="before">Enquiries wait days for a reply.</p>
+              <p class="before"><span class="strike">Enquiries wait days for a reply.</span></p>
               <p class="after"><i data-lucide="check" aria-hidden="true"></i>Every enquiry answered within the hour.</p>
             </li>
             <li class="swap">
               <i data-lucide="file-text" class="swap-icon" aria-hidden="true"></i>
-              <p class="before">Proposals take a week to write.</p>
+              <p class="before"><span class="strike">Proposals take a week to write.</span></p>
               <p class="after"><i data-lucide="check" aria-hidden="true"></i>Proposals ready the same day.</p>
             </li>
             <li class="swap">
               <i data-lucide="message-circle-question" class="swap-icon" aria-hidden="true"></i>
-              <p class="before">Clients keep asking "what's the status?"</p>
+              <p class="before"><span class="strike">Clients keep asking "what's the status?"</span></p>
               <p class="after"><i data-lucide="check" aria-hidden="true"></i>Clients get an update every Friday.</p>
             </li>
             <li class="swap">
               <i data-lucide="wallet" class="swap-icon" aria-hidden="true"></i>
-              <p class="before">Chasing payments feels awkward.</p>
+              <p class="before"><span class="strike">Chasing payments feels awkward.</span></p>
               <p class="after"><i data-lucide="check" aria-hidden="true"></i>Polite reminders go out on time.</p>
             </li>
           </ul>
@@ -116,6 +132,11 @@
               <span class="pillar-icon"><i data-lucide="megaphone" aria-hidden="true"></i></span>
               <h3 class="h3">Get noticed</h3>
               <p class="pillar-promise">The right people hear about you every week.</p>
+              <div class="mini mini-post" aria-hidden="true">
+                <div class="mp-head"><span class="mp-av">You</span><span class="mp-lines"><b></b><i></i></span></div>
+                <p class="mp-text">"Most delays don't start in the warehouse. They start at the order desk."</p>
+                <div class="mp-stats"><span><i data-lucide="thumbs-up"></i><b data-count="48">0</b></span><span><i data-lucide="message-circle"></i><b data-count="12">0</b></span><span class="mp-new"><i data-lucide="inbox"></i>2 new enquiries</span></div>
+              </div>
               <ul class="ticks">
                 <li>A weekly post written in your name</li>
                 <li>Your book sent to decision-makers</li>
@@ -126,6 +147,12 @@
               <span class="pillar-icon"><i data-lucide="handshake" aria-hidden="true"></i></span>
               <h3 class="h3">Win more clients</h3>
               <p class="pillar-promise">Every enquiry gets a quick reply and a clear proposal.</p>
+              <div class="mini mini-pack" aria-hidden="true">
+                <div class="mk"><span style="--h:46%"></span><em>Basic</em></div>
+                <div class="mk pick"><span style="--h:82%"></span><em>Standard</em></div>
+                <div class="mk"><span style="--h:64%"></span><em>Premium</em></div>
+                <p class="mk-badge"><i data-lucide="check-circle-2"></i>Client chose Standard</p>
+              </div>
               <ul class="ticks">
                 <li>Replies within the hour</li>
                 <li>Proposals the same day, with 3 package choices</li>
@@ -136,6 +163,10 @@
               <span class="pillar-icon"><i data-lucide="heart-handshake" aria-hidden="true"></i></span>
               <h3 class="h3">Keep clients happy</h3>
               <p class="pillar-promise">Clients feel looked after, and they come back.</p>
+              <div class="mini mini-chart" aria-hidden="true">
+                <svg viewBox="0 0 240 96" preserveAspectRatio="none"><line class="target" x1="0" y1="24" x2="240" y2="24"/><path class="trend" pathLength="1" d="M8 86 C 50 82, 70 70, 100 62 S 165 36, 226 26"/><circle class="end" cx="226" cy="26" r="7"/></svg>
+                <p class="mc-labels"><span>Week 1</span><span class="hit"><i data-lucide="check-circle-2"></i>Target reached</span></p>
+              </div>
               <ul class="ticks">
                 <li>A clear plan in the first week</li>
                 <li>An update every Friday</li>
@@ -154,6 +185,7 @@
             <h2 id="team-title" class="h2">Meet your new team of 13</h2>
             <p class="sub">A team you don't have to hire or train. Each one has one job, and does it every day.</p>
           </div>
+          <div class="ticker" aria-hidden="true"><span class="pulse"></span><p data-ticker>Your team is at work</p></div>
           <div class="chief reveal">
             <span class="avatar a-chief"><i data-lucide="sun" aria-hidden="true"></i></span>
             <div><p class="who">Chief of Staff</p><p class="does">Sends you a short plan every morning at 7:45</p></div>
@@ -280,9 +312,9 @@
           </div>
           <figure class="bars" aria-label="Example: money expected in the next three months">
             <figcaption>Next three months <span>(example)</span></figcaption>
-            <div class="bar-row"><span class="bar-label">January</span><span class="bar"><i class="b-sure" style="--w:78%"></i><i class="b-maybe" style="--w:14%"></i></span><span class="bar-total">₹5.5 lakh</span></div>
-            <div class="bar-row"><span class="bar-label">February</span><span class="bar"><i class="b-sure" style="--w:52%"></i><i class="b-maybe" style="--w:26%"></i></span><span class="bar-total">₹4.7 lakh</span></div>
-            <div class="bar-row"><span class="bar-label">March</span><span class="bar"><i class="b-sure" style="--w:34%"></i><i class="b-maybe" style="--w:30%"></i></span><span class="bar-total">₹3.8 lakh</span></div>
+            <div class="bar-row"><span class="bar-label">January</span><span class="bar"><i class="b-sure" style="--w:78%"></i><i class="b-maybe" style="--w:14%"></i></span><span class="bar-total" data-lakh="5.5">₹5.5 lakh</span></div>
+            <div class="bar-row"><span class="bar-label">February</span><span class="bar"><i class="b-sure" style="--w:52%"></i><i class="b-maybe" style="--w:26%"></i></span><span class="bar-total" data-lakh="4.7">₹4.7 lakh</span></div>
+            <div class="bar-row"><span class="bar-label">March</span><span class="bar"><i class="b-sure" style="--w:34%"></i><i class="b-maybe" style="--w:30%"></i></span><span class="bar-total" data-lakh="3.8">₹3.8 lakh</span></div>
             <p class="legend"><span><i class="key b-sure"></i>Agreed</span><span><i class="key b-maybe"></i>Likely</span></p>
           </figure>
         </div>
@@ -352,6 +384,7 @@
 
       <!-- 12. CLOSE ------------------------------------------------------- -->
       <section class="band band-dark close" aria-labelledby="close-title">
+        <span class="sunrise" aria-hidden="true"></span>
         <div class="wrap center">
           <h2 id="close-title" class="display close-title">Your office can open tomorrow morning.</h2>
           <p class="lede">Sign up with your mobile number. Your first morning message arrives the next day.</p>
