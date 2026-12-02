@@ -29,7 +29,7 @@
     <nav class="guide" aria-label="Sections" data-guide>
       <a href="#welcome" data-label="Welcome"></a>
       <a href="#problem" data-label="The problem"></a>
-      <a href="#benefits" data-label="What you get"></a>
+      <a href="#engines" data-label="Three engines"></a>
       <a href="#team" data-label="Your new team"></a>
       <a href="#control" data-label="You're in charge"></a>
       <a href="#how" data-label="How it works"></a>
@@ -51,6 +51,12 @@
             <div class="actions">
               <a class="btn btn-brass btn-lg" href="/signup">Start your office</a>
               <a class="btn btn-ghost btn-lg" href="#problem">See how it helps</a>
+            </div>
+            <div class="engine-pills">
+              <span class="ep-label">Runs on three engines</span>
+              <a class="ep ep-auth" href="#engines"><i data-lucide="megaphone" aria-hidden="true"></i>Authority Engine</a>
+              <a class="ep ep-rev" href="#engines"><i data-lucide="handshake" aria-hidden="true"></i>Revenue Engine</a>
+              <a class="ep ep-succ" href="#engines"><i data-lucide="heart-handshake" aria-hidden="true"></i>Client Success Engine</a>
             </div>
             <p class="small-note"><i data-lucide="smartphone" aria-hidden="true"></i>No technical skills needed. If you can use WhatsApp, you can use this.</p>
           </div>
@@ -120,60 +126,96 @@
         </div>
       </section>
 
-      <!-- 3. WHAT YOU GET ------------------------------------------------- -->
-      <section class="band band-tint" id="benefits" aria-labelledby="benefits-title">
+      <!-- 3. THE THREE ENGINES ----------------------------------------- -->
+      <section class="band band-engines" id="engines" aria-labelledby="engines-title">
+        <span class="glow glow-a" aria-hidden="true"></span><span class="glow glow-b" aria-hidden="true"></span>
         <div class="wrap">
-          <div class="head">
-            <h2 id="benefits-title" class="h2">Three things your office does for you</h2>
-            <p class="sub">Together they bring clients in, win them over, and keep them coming back.</p>
+          <div class="head center">
+            <h2 id="engines-title" class="h2 h2-xl">Three engines that grow your practice</h2>
+            <p class="sub">Each engine does one big job for you, every single day. Together they keep new clients coming in.</p>
           </div>
-          <ol class="pillars reveal-group">
-            <li class="pillar p-seen">
-              <span class="pillar-icon"><i data-lucide="megaphone" aria-hidden="true"></i></span>
-              <h3 class="h3">Get noticed</h3>
-              <p class="pillar-promise">The right people hear about you every week.</p>
-              <div class="mini mini-post" aria-hidden="true">
+
+          <div class="engines-grid">
+            <div class="wheel" data-wheel>
+              <svg viewBox="0 0 520 520" aria-hidden="true">
+                <defs>
+                  <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stop-color="#c9a84c"/><stop offset="0.5" stop-color="#2ed3b7"/><stop offset="1" stop-color="#e0879c"/>
+                  </linearGradient>
+                  <radialGradient id="hubglow"><stop offset="0" stop-color="#2ed3b7" stop-opacity="0.28"/><stop offset="1" stop-color="#2ed3b7" stop-opacity="0"/></radialGradient>
+                </defs>
+                <circle cx="260" cy="260" r="150" fill="url(#hubglow)"/>
+                <circle class="orbit" cx="260" cy="260" r="180"/>
+                <circle class="orbit-dash" cx="260" cy="260" r="200"/>
+                <g class="chevrons">
+                  <path d="M418 160 l10 16 l-18 2" /><path d="M260 446 l-16 -8 l14 -12" /><path d="M96 168 l18 -4 l-4 18" />
+                </g>
+                <g class="arm" data-arm><circle class="runner-glow" cx="260" cy="80" r="20"/><circle class="runner" cx="260" cy="80" r="9"/></g>
+              </svg>
+              <div class="hub"><span>Your</span><strong>practice</strong></div>
+              <button class="node node-auth on" type="button" data-node="0"><span class="node-dot"><i data-lucide="megaphone" aria-hidden="true"></i></span><span class="node-name">Authority Engine</span></button>
+              <button class="node node-rev" type="button" data-node="1"><span class="node-dot"><i data-lucide="handshake" aria-hidden="true"></i></span><span class="node-name">Revenue Engine</span></button>
+              <button class="node node-succ" type="button" data-node="2"><span class="node-dot"><i data-lucide="heart-handshake" aria-hidden="true"></i></span><span class="node-name">Client Success Engine</span></button>
+            </div>
+
+            <div class="ec-list" data-ec-list>
+            <article class="ec ec-auth open" data-ec>
+              <button class="ec-head" type="button" aria-expanded="true" aria-controls="ec-body-0">
+                <span class="ec-icon"><i data-lucide="megaphone" aria-hidden="true"></i></span>
+                <span class="ec-titles"><span class="ec-n">Engine 1</span><span class="ec-name">Authority Engine</span><span class="ec-plain">Get noticed by the right people</span></span>
+                <span class="ec-chev" aria-hidden="true"></span>
+              </button>
+              <div class="ec-body" id="ec-body-0">
+                <div class="ec-inner">
+                  <div class="mini mini-post" aria-hidden="true">
                 <div class="mp-head"><span class="mp-av">You</span><span class="mp-lines"><b></b><i></i></span></div>
                 <p class="mp-text">"Most delays don't start in the warehouse. They start at the order desk."</p>
                 <div class="mp-stats"><span><i data-lucide="thumbs-up"></i><b data-count="48">0</b></span><span><i data-lucide="message-circle"></i><b data-count="12">0</b></span><span class="mp-new"><i data-lucide="inbox"></i>2 new enquiries</span></div>
               </div>
-              <ul class="ticks">
-                <li>A weekly post written in your name</li>
-                <li>Your book sent to decision-makers</li>
-                <li>Success stories from your own work</li>
-              </ul>
-            </li>
-            <li class="pillar p-win">
-              <span class="pillar-icon"><i data-lucide="handshake" aria-hidden="true"></i></span>
-              <h3 class="h3">Win more clients</h3>
-              <p class="pillar-promise">Every enquiry gets a quick reply and a clear proposal.</p>
-              <div class="mini mini-pack" aria-hidden="true">
+                  <ul class="ticks"><li>A weekly post written in your name</li><li>Your book sent to decision-makers</li><li>Success stories from your own work</li></ul>
+                  <p class="ec-staff"><span class="sa-stack"><span class="sa"><i data-lucide="pen-line" aria-hidden="true"></i></span><span class="sa"><i data-lucide="book-open" aria-hidden="true"></i></span><span class="sa"><i data-lucide="award" aria-hidden="true"></i></span></span><span>Run by Content Strategist, Book and PR Manager, Case Study Writer</span></p>
+                </div>
+              </div>
+            </article>
+            <article class="ec ec-rev" data-ec>
+              <button class="ec-head" type="button" aria-expanded="false" aria-controls="ec-body-1">
+                <span class="ec-icon"><i data-lucide="handshake" aria-hidden="true"></i></span>
+                <span class="ec-titles"><span class="ec-n">Engine 2</span><span class="ec-name">Revenue Engine</span><span class="ec-plain">Turn enquiries into paying clients</span></span>
+                <span class="ec-chev" aria-hidden="true"></span>
+              </button>
+              <div class="ec-body" id="ec-body-1">
+                <div class="ec-inner">
+                  <div class="mini mini-pack" aria-hidden="true">
                 <div class="mk"><span style="--h:46%"></span><em>Basic</em></div>
                 <div class="mk pick"><span style="--h:82%"></span><em>Standard</em></div>
                 <div class="mk"><span style="--h:64%"></span><em>Premium</em></div>
                 <p class="mk-badge"><i data-lucide="check-circle-2"></i>Client chose Standard</p>
               </div>
-              <ul class="ticks">
-                <li>Replies within the hour</li>
-                <li>Proposals the same day, with 3 package choices</li>
-                <li>Polite follow-ups until they decide</li>
-              </ul>
-            </li>
-            <li class="pillar p-keep">
-              <span class="pillar-icon"><i data-lucide="heart-handshake" aria-hidden="true"></i></span>
-              <h3 class="h3">Keep clients happy</h3>
-              <p class="pillar-promise">Clients feel looked after, and they come back.</p>
-              <div class="mini mini-chart" aria-hidden="true">
+                  <ul class="ticks"><li>Replies within the hour</li><li>Proposals the same day, with 3 packages</li><li>Polite follow-ups until they decide</li></ul>
+                  <p class="ec-staff"><span class="sa-stack"><span class="sa"><i data-lucide="inbox" aria-hidden="true"></i></span><span class="sa"><i data-lucide="bell-ring" aria-hidden="true"></i></span><span class="sa"><i data-lucide="file-signature" aria-hidden="true"></i></span><span class="sa"><i data-lucide="trending-up" aria-hidden="true"></i></span><span class="sa"><i data-lucide="indian-rupee" aria-hidden="true"></i></span></span><span>Run by Lead Manager, Follow-up Executive, Proposal Specialist, Client Growth Manager, Accounts Manager</span></p>
+                </div>
+              </div>
+            </article>
+            <article class="ec ec-succ" data-ec>
+              <button class="ec-head" type="button" aria-expanded="false" aria-controls="ec-body-2">
+                <span class="ec-icon"><i data-lucide="heart-handshake" aria-hidden="true"></i></span>
+                <span class="ec-titles"><span class="ec-n">Engine 3</span><span class="ec-name">Client Success Engine</span><span class="ec-plain">Keep clients happy, so they stay and refer</span></span>
+                <span class="ec-chev" aria-hidden="true"></span>
+              </button>
+              <div class="ec-body" id="ec-body-2">
+                <div class="ec-inner">
+                  <div class="mini mini-chart" aria-hidden="true">
                 <svg viewBox="0 0 240 96" preserveAspectRatio="none"><line class="target" x1="0" y1="24" x2="240" y2="24"/><path class="trend" pathLength="1" d="M8 86 C 50 82, 70 70, 100 62 S 165 36, 226 26"/><circle class="end" cx="226" cy="26" r="7"/></svg>
                 <p class="mc-labels"><span>Week 1</span><span class="hit"><i data-lucide="check-circle-2"></i>Target reached</span></p>
               </div>
-              <ul class="ticks">
-                <li>A clear plan in the first week</li>
-                <li>An update every Friday</li>
-                <li>Results shown in their own numbers</li>
-              </ul>
-            </li>
-          </ol>
+                  <ul class="ticks"><li>A clear plan in the first week</li><li>An update every Friday</li><li>Results shown in their own numbers</li></ul>
+                  <p class="ec-staff"><span class="sa-stack"><span class="sa"><i data-lucide="clipboard-list" aria-hidden="true"></i></span><span class="sa"><i data-lucide="send" aria-hidden="true"></i></span><span class="sa"><i data-lucide="list-checks" aria-hidden="true"></i></span><span class="sa"><i data-lucide="search" aria-hidden="true"></i></span></span><span>Run by Engagement Manager, Reporting Analyst, Project Coordinator, Research Analyst</span></p>
+                </div>
+              </div>
+            </article>
+            </div>
+          </div>
+
           <p class="cycle"><i data-lucide="repeat" aria-hidden="true"></i>Happy clients become success stories, and success stories bring the next client.</p>
         </div>
       </section>
@@ -183,7 +225,7 @@
         <div class="wrap">
           <div class="head">
             <h2 id="team-title" class="h2">Meet your new team of 13</h2>
-            <p class="sub">A team you don't have to hire or train. Each one has one job, and does it every day.</p>
+            <p class="sub">A team you don't have to hire or train. Each engine has its own assistants, and each assistant has one job.</p>
           </div>
           <div class="ticker" aria-hidden="true"><span class="pulse"></span><p data-ticker>Your team is at work</p></div>
           <div class="chief reveal">
@@ -192,13 +234,13 @@
           </div>
           <div class="team reveal-group">
             <div class="team-col">
-              <p class="team-head c-seen"><i data-lucide="megaphone" aria-hidden="true"></i>Get noticed</p>
+              <p class="team-head c-seen"><i data-lucide="megaphone" aria-hidden="true"></i>Authority Engine</p>
               <div class="member"><span class="avatar a-seen"><i data-lucide="pen-line" aria-hidden="true"></i></span><div><p class="who">Content Strategist</p><p class="does">Writes a weekly post in your name</p></div></div>
               <div class="member"><span class="avatar a-seen"><i data-lucide="book-open" aria-hidden="true"></i></span><div><p class="who">Book and PR Manager</p><p class="does">Sends your book to the right people</p></div></div>
               <div class="member"><span class="avatar a-seen"><i data-lucide="award" aria-hidden="true"></i></span><div><p class="who">Case Study Writer</p><p class="does">Turns your results into success stories</p></div></div>
             </div>
             <div class="team-col">
-              <p class="team-head c-win"><i data-lucide="handshake" aria-hidden="true"></i>Win more clients</p>
+              <p class="team-head c-win"><i data-lucide="handshake" aria-hidden="true"></i>Revenue Engine</p>
               <div class="member"><span class="avatar a-win"><i data-lucide="inbox" aria-hidden="true"></i></span><div><p class="who">Lead Manager</p><p class="does">Replies to every new enquiry</p></div></div>
               <div class="member"><span class="avatar a-win"><i data-lucide="bell-ring" aria-hidden="true"></i></span><div><p class="who">Follow-up Executive</p><p class="does">Follows up politely until they decide</p></div></div>
               <div class="member"><span class="avatar a-win"><i data-lucide="file-signature" aria-hidden="true"></i></span><div><p class="who">Proposal Specialist</p><p class="does">Writes your proposals the same day</p></div></div>
@@ -206,7 +248,7 @@
               <div class="member"><span class="avatar a-win"><i data-lucide="indian-rupee" aria-hidden="true"></i></span><div><p class="who">Accounts Manager</p><p class="does">Sends invoices and payment reminders</p></div></div>
             </div>
             <div class="team-col">
-              <p class="team-head c-keep"><i data-lucide="heart-handshake" aria-hidden="true"></i>Keep clients happy</p>
+              <p class="team-head c-keep"><i data-lucide="heart-handshake" aria-hidden="true"></i>Client Success Engine</p>
               <div class="member"><span class="avatar a-keep"><i data-lucide="clipboard-list" aria-hidden="true"></i></span><div><p class="who">Engagement Manager</p><p class="does">Makes a clear plan for every client</p></div></div>
               <div class="member"><span class="avatar a-keep"><i data-lucide="send" aria-hidden="true"></i></span><div><p class="who">Reporting Analyst</p><p class="does">Sends clients a weekly update</p></div></div>
               <div class="member"><span class="avatar a-keep"><i data-lucide="list-checks" aria-hidden="true"></i></span><div><p class="who">Project Coordinator</p><p class="does">Remembers every promise you make</p></div></div>

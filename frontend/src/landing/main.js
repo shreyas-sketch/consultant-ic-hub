@@ -59,8 +59,58 @@ function countUp(el, to, fmt = (n) => String(Math.round(n)), ms = 1200) {
   };
   requestAnimationFrame(step);
 }
-const pillars = $(".pillars");
-onView(pillars, () => setTimeout(() => $$("[data-count]", pillars).forEach((b) => countUp(b, +b.dataset.count)), 500), 0.3);
+/* ---------- The three engines: a light travels the wheel, each engine opens in turn ---------- */
+const wheel = $("[data-wheel]");
+if (wheel) {
+  const nodes = $$("[data-node]", wheel);
+  const cards = $$("[data-ec]");
+  const arm = $("[data-arm]", wheel);
+  const narrow = window.matchMedia("(max-width: 900px)");
+  const STEP = 3200;
+  let cur = 0, turns = 0, timer = 0, inView = false, paused = 0;
+
+  const open = (i) => {
+    cur = i;
+    nodes.forEach((n, j) => n.classList.toggle("on", j === i));
+    cards.forEach((c, j) => {
+      const on = j === i;
+      const show = on || narrow.matches;
+      c.classList.toggle("open", show);
+      c.classList.toggle("lit", on);
+      $(".ec-head", c).setAttribute("aria-expanded", String(show));
+    });
+    $$("[data-count]", cards[i]).forEach((b) => countUp(b, +b.dataset.count));
+  };
+  const moveArm = (deg, animate) => {
+    arm.style.transition = animate && !reduced ? `transform ${STEP}ms linear` : "none";
+    arm.style.transform = `rotate(${deg}deg)`;
+  };
+  // Light sits on an engine, then travels to the next one; when it arrives, that engine opens.
+  const step = () => {
+    clearTimeout(timer);
+    if (!inView || document.hidden || reduced) return;
+    timer = setTimeout(() => {
+      turns += 1;
+      moveArm(turns * 120, true);
+      timer = setTimeout(() => { open(turns % 3); step(); }, STEP);
+    }, paused ? 9000 : 400);
+    paused = 0;
+  };
+  const choose = (i) => {
+    clearTimeout(timer);
+    turns = turns - (turns % 3) + i;
+    moveArm(turns * 120, false);
+    open(i);
+    paused = 1;
+    step();
+  };
+  nodes.forEach((n, i) => n.addEventListener("click", () => choose(i)));
+  cards.forEach((c, i) => $(".ec-head", c).addEventListener("click", () => choose(i)));
+  narrow.addEventListener?.("change", () => open(cur));
+  open(0);
+  new IntersectionObserver((e) => { inView = e[0].isIntersecting; step(); }, { threshold: 0.3 }).observe(wheel);
+  document.addEventListener("visibilitychange", step);
+}
 const barsFig = $(".bars");
 onView(barsFig, () => $$("[data-lakh]", barsFig).forEach((el) => countUp(el, +el.dataset.lakh, (n) => `₹${n.toFixed(1)} lakh`, 1100)), 0.4);
 
