@@ -308,10 +308,6 @@ onView(cash, () => {
 const pings = $("[data-pings]");
 onView(pings, () => pings.classList.add("in"), 0.4);
 
-/* ---------- Getting started: tonight to tomorrow morning ---------- */
-const launch = $("[data-launch]");
-onView(launch, () => launch.classList.add("in"), 0.35);
-
 /* ---------- On WhatsApp: tap a reply, the employee answers ---------- */
 const wa = $("[data-wa]");
 if (wa) {
