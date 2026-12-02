@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#14151A" />
     <link rel="icon" href="/favicon.svg" />
-    <title>Consultant's Office: an office for independent consultants</title>
-    <meta name="description" content="Thirteen AI employees answer enquiries, send same-day proposals at three levels, update clients every week and turn results into case studies. They draft, you approve." />
+    <title>Consultant's Office: more clients, less paperwork</title>
+    <meta name="description" content="A team of 13 digital assistants for independent consultants. They reply to enquiries, write proposals, update clients and remind them to pay. You simply check and say yes." />
     <meta property="og:title" content="Consultant's Office" />
-    <meta property="og:description" content="You do the consulting. Your office handles everything around it." />
+    <meta property="og:description" content="More clients, less paperwork. A ready-made back office for independent consultants in India." />
     <meta property="og:type" content="website" />
   </head>
   <body>
@@ -19,400 +19,350 @@
         <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 46V18h16a10 10 0 0 1 0 20H26" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="44" cy="46" r="4" class="dot"/></svg>
         <span>Consultant's Office</span>
       </a>
-      <nav aria-label="Page sections" class="nav-links">
-        <a href="#day">A day</a>
-        <a href="#engines">Outcomes</a>
-        <a href="#journey">Client journey</a>
-        <a href="#control">Your control</a>
-        <a href="#faq">Questions</a>
-      </nav>
       <div class="nav-cta">
         <a class="link" href="/login">Log in</a>
-        <a class="btn btn-brass" href="/signup">Create your office</a>
+        <a class="btn btn-brass" href="/signup">Start your office</a>
       </div>
     </header>
 
+    <!-- Section guide: lets a presenter jump between sections -->
+    <nav class="guide" aria-label="Sections" data-guide>
+      <a href="#welcome" data-label="Welcome"></a>
+      <a href="#problem" data-label="The problem"></a>
+      <a href="#benefits" data-label="What you get"></a>
+      <a href="#team" data-label="Your new team"></a>
+      <a href="#control" data-label="You're in charge"></a>
+      <a href="#how" data-label="How it works"></a>
+      <a href="#packages" data-label="Packages"></a>
+      <a href="#money" data-label="Getting paid"></a>
+      <a href="#india" data-label="Made for India"></a>
+      <a href="#start" data-label="Getting started"></a>
+      <a href="#faq" data-label="Questions"></a>
+    </nav>
+
     <main id="main">
-      <!-- HERO ------------------------------------------------------------ -->
-      <section class="hero" aria-labelledby="hero-title">
-        <h1 id="hero-title" class="display hero-title">
-          <span class="line">You do the consulting.</span>
-          <span class="line">Your office handles</span>
-          <span class="line">everything around it.</span>
-        </h1>
-        <div class="hero-sub">
-          <p class="lede">
-            Consultant's Office gives an independent consultant thirteen AI employees. They answer every enquiry, send proposals the same day, update clients every Friday and turn your results into case studies. They draft. You approve. Nothing reaches a client without you.
-          </p>
-          <div class="hero-actions">
-            <a class="btn btn-brass btn-lg" href="/signup">Create your office</a>
-            <a class="btn btn-ghost btn-lg" href="#day">Watch a day in the office</a>
-          </div>
-        </div>
-      </section>
-
-      <!-- A DAY (signature) ---------------------------------------------- -->
-      <section class="day" id="day" aria-labelledby="day-title">
-        <div class="day-head">
-          <h2 id="day-title" class="h2">One Tuesday at your office</h2>
-          <p class="muted">Drag the clock. Teal is work your employees finished. Brass is waiting for your OK.</p>
-        </div>
-
-        <div class="desk" data-day>
-          <div class="desk-top">
-            <div class="clock" aria-live="off"><span data-clock>07:00</span><small>IST</small></div>
-            <dl class="tally">
-              <div><dt>Done for you</dt><dd class="teal" data-done>0</dd></div>
-              <div><dt>Waiting for your OK</dt><dd class="brass" data-waiting>0</dd></div>
-            </dl>
-            <button class="btn btn-ghost btn-sm" type="button" data-replay>Replay the day</button>
-          </div>
-
-          <div class="ribbon">
-            <div class="ribbon-track" data-track aria-hidden="true">
-              <div class="ribbon-fill" data-fill></div>
+      <!-- 1. WELCOME ------------------------------------------------------ -->
+      <section class="band band-dark hero" id="welcome" aria-labelledby="hero-title">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <h1 id="hero-title" class="display">More clients.<br />Less paperwork.</h1>
+            <p class="lede">Consultant's Office gives you a team of <strong>13 digital assistants</strong>. They reply to enquiries, write proposals, update clients and remind them to pay.</p>
+            <p class="lede"><strong>You simply check, and say yes.</strong></p>
+            <div class="actions">
+              <a class="btn btn-brass btn-lg" href="/signup">Start your office</a>
+              <a class="btn btn-ghost btn-lg" href="#problem">See how it helps</a>
             </div>
-            <input class="ribbon-input" type="range" min="420" max="1260" step="5" value="420" data-range
-                   aria-label="Time of day" aria-valuetext="07:00" />
-            <div class="ribbon-hours" aria-hidden="true">
-              <span style="left:0%">07:00</span><span style="left:21.43%">10:00</span><span style="left:42.86%">13:00</span><span style="left:64.29%">16:00</span><span style="left:85.71%">19:00</span><span style="left:100%">21:00</span>
-            </div>
+            <p class="small-note"><i data-lucide="smartphone" aria-hidden="true"></i>No technical skills needed. If you can use WhatsApp, you can use this.</p>
           </div>
 
-          <ol class="slips" data-slips aria-live="polite"></ol>
-          <p class="slips-empty muted" data-empty>The office opens at 07:45 with your morning brief.</p>
-        </div>
-      </section>
-
-      <!-- LEAKS ------------------------------------------------------------ -->
-      <section class="leaks" id="leaks" aria-labelledby="leaks-title">
-        <div class="section-head">
-          <h2 id="leaks-title" class="h2">Where a solo practice quietly loses money</h2>
-          <p class="muted measure">None of these are about how good you are at the work. They're about the hours around it, and there's only one of you.</p>
-        </div>
-
-        <div class="ledger-head" aria-hidden="true">
-          <span></span><span class="h-without">Without an office</span><span class="h-with">With Consultant's Office</span>
-        </div>
-        <ul class="ledger" data-ledger>
-          <li>
-            <span class="ledger-moment">A new enquiry</span>
-            <span class="ledger-text"><span class="without">Answered the next evening, after they have spoken to two other consultants.</span><span class="with">Answered within the hour, in your tone. You're alerted if a reply waits 30 minutes.</span></span>
-          </li>
-          <li>
-            <span class="ledger-moment">Old leads</span>
-            <span class="ledger-text"><span class="without">Go quiet after one follow-up, and stay quiet.</span><span class="with">Followed up until there's a clear yes or a no. Old leads are revived when the timing is right.</span></span>
-          </li>
-          <li>
-            <span class="ledger-moment">The proposal</span>
-            <span class="ledger-text"><span class="without">Goes out a week after the call, at one price, and turns into a negotiation.</span><span class="with">Goes out the same day at three levels, so the client chooses a level instead of haggling.</span></span>
-          </li>
-          <li>
-            <span class="ledger-moment">The client mid-project</span>
-            <span class="ledger-text"><span class="without">Messages to ask "where are we on this?"</span><span class="with">Gets a progress update every Friday: done, next, and what's waiting on them.</span></span>
-          </li>
-          <li>
-            <span class="ledger-moment">"I'll send that over"</span>
-            <span class="ledger-text"><span class="without">Said in a meeting, then forgotten.</span><span class="with">Picked up from the meeting notes, tracked as a task and flagged before it's due.</span></span>
-          </li>
-          <li>
-            <span class="ledger-moment">Your best result</span>
-            <span class="ledger-text"><span class="without">Never gets written up, so the next client never hears of it.</span><span class="with">Becomes a case study in the client's own numbers, anonymised unless they agree to be named.</span></span>
-          </li>
-          <li>
-            <span class="ledger-moment">Fees</span>
-            <span class="ledger-text"><span class="without">Chased by hand on WhatsApp, and next quarter is a guess.</span><span class="with">Reminded on time, confirmed by you, and next quarter's income is on your dashboard today.</span></span>
-          </li>
-        </ul>
-      </section>
-
-      <!-- ENGINES ---------------------------------------------------------- -->
-      <section class="engines" id="engines" aria-labelledby="engines-title">
-        <div class="section-head engines-head">
-          <h2 id="engines-title" class="h2">Three engines. Fifteen outcomes you can check.</h2>
-          <p class="muted measure">Each engine owns five outcomes and has its own employees. Every outcome shows on your dashboard as running, needing attention or not set up, so you always know which part of the practice needs you.</p>
-          <p class="engines-meter" aria-live="polite"><span data-running>0</span> of 15 outcomes running</p>
-        </div>
-
-        <div class="engine-row" data-engines>
-          <article class="engine" aria-labelledby="e-auth">
-            <header>
-              <p class="engine-tag">Be seen</p>
-              <h3 id="e-auth" class="engine-name">Authority Engine</h3>
-              <p class="engine-job">The right decision-makers know your name before they need you.</p>
-            </header>
-            <ul class="outcomes">
-              <li>Your book reaches new decision-makers every month</li>
-              <li>Your thinking is in their feed every week</li>
-              <li>Every result becomes published proof</li>
-              <li>You're invited to speak and write</li>
-              <li>Enquiries arrive every month, on pace</li>
-            </ul>
-            <p class="engine-staff"><span>Run by</span> Content Strategist, Book and PR Manager, Case Study Writer</p>
-          </article>
-
-          <article class="engine" aria-labelledby="e-rev">
-            <header>
-              <p class="engine-tag">Be chosen</p>
-              <h3 id="e-rev" class="engine-name">Revenue Engine</h3>
-              <p class="engine-job">Every enquiry gets an answer, a proposal and a decision.</p>
-            </header>
-            <ul class="outcomes">
-              <li>Every enquiry answered within the hour</li>
-              <li>Every old lead followed up to a yes or a no</li>
-              <li>Proposals out the same day, at three levels</li>
-              <li>Clients offered the next level at the right moment</li>
-              <li>Fees on time, and next quarter's income known today</li>
-            </ul>
-            <p class="engine-staff"><span>Run by</span> Lead Manager, Follow-up Executive, Proposal Specialist, Client Growth Manager, Accounts Manager</p>
-          </article>
-
-          <article class="engine" aria-labelledby="e-succ">
-            <header>
-              <p class="engine-tag">Be trusted</p>
-              <h3 id="e-succ" class="engine-name">Client Success Engine</h3>
-              <p class="engine-job">Clients see the plan, the progress and the proof without asking.</p>
-            </header>
-            <ul class="outcomes">
-              <li>A plan and a measure of success in week one</li>
-              <li>Progress every week, without asking</li>
-              <li>Nothing you promised is ever missed</li>
-              <li>Every result proven in the client's own numbers</li>
-              <li>The next problem found before the work ends</li>
-            </ul>
-            <p class="engine-staff"><span>Run by</span> Engagement Manager, Reporting Analyst, Project Coordinator, Research Analyst</p>
-          </article>
-        </div>
-
-        <div class="loop" aria-hidden="true"><span>Every result becomes proof, and proof brings the next enquiry</span></div>
-
-        <p class="chief muted">Above all three sits a <strong>Chief of Staff</strong> who brings you what needs your decision at 07:45 every morning: three priorities, money due this week, and what changed since yesterday.</p>
-      </section>
-
-      <!-- JOURNEY ---------------------------------------------------------- -->
-      <section class="journey" id="journey" aria-labelledby="journey-title">
-        <div class="section-head">
-          <h2 id="journey-title" class="h2">Every client, from first enquiry to retained</h2>
-          <p class="muted measure">Each client moves through ten steps on their own, from real events: a call booked, a contract signed, a payment you've confirmed. Steps never slip backwards, and each one starts the right employee's work.</p>
-        </div>
-
-        <div class="rail" data-journey>
-          <div class="rail-line" aria-hidden="true"><div class="rail-progress" data-rail-progress></div></div>
-          <ol class="rail-steps" role="list"></ol>
-        </div>
-
-        <div class="step-detail" data-step-detail aria-live="polite">
-          <p class="step-count muted" data-step-count></p>
-          <h3 class="h3" data-step-name></h3>
-          <dl>
-            <div><dt>Moves here when</dt><dd data-step-when></dd></div>
-            <div><dt>What your office does</dt><dd data-step-what></dd></div>
-            <div><dt>Who</dt><dd data-step-who></dd></div>
-          </dl>
-          <div class="step-nav">
-            <button class="btn btn-ghost btn-sm" type="button" data-step-play aria-pressed="false">Pause</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-step-prev>Previous step</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-step-next>Next step</button>
+          <div class="phone" aria-label="Example: your morning message">
+            <div class="phone-top"><span class="phone-name">Your office</span><span class="phone-time">7:45 am</span></div>
+            <ol class="chat" data-chat>
+              <li class="bubble in">Good morning! Here is your day.</li>
+              <li class="bubble in card-bubble">
+                <span class="row"><i data-lucide="inbox" aria-hidden="true"></i>2 new enquiries. Replies are ready for you.</span>
+                <span class="row"><i data-lucide="file-text" aria-hidden="true"></i>Proposal for Sharma Logistics is ready.</span>
+                <span class="row"><i data-lucide="indian-rupee" aria-hidden="true"></i>₹2,25,000 from Verma Retail. Please confirm.</span>
+              </li>
+              <li class="bubble in"><i data-lucide="calendar-check" aria-hidden="true"></i>11:00 am call with Kapoor Foods.</li>
+              <li class="bubble out">Looks good. Send them.</li>
+              <li class="bubble in done"><i data-lucide="check-circle-2" aria-hidden="true"></i>Done. All sent.</li>
+            </ol>
           </div>
         </div>
       </section>
 
-      <!-- PROPOSAL --------------------------------------------------------- -->
-      <section class="choose" aria-labelledby="choose-title">
-        <div class="choose-copy">
-          <h2 id="choose-title" class="h2">Clients pick a level instead of negotiating a price</h2>
-          <p class="muted measure">You set your three levels once in the setup interview: what each includes and its fee. After a first meeting, the Proposal Specialist turns your notes into one proposal with all three. Try it as the client.</p>
-          <p class="choose-result" data-choose-result aria-live="polite">Pick a level on the proposal.</p>
-        </div>
-
-        <div class="paper proposal">
-          <p class="paper-meta">Proposal for Sharma Logistics, prepared 14 January</p>
-          <p class="paper-title">Cutting dispatch time across your three warehouses</p>
-          <div class="levels" role="radiogroup" aria-label="Choose a level">
-            <button type="button" role="radio" aria-checked="false" data-level="Diagnose" data-fee="₹1,50,000" data-next="A four-week study. The contract and a 50% advance invoice are on their way.">
-              <span class="level-name">Diagnose</span>
-              <span class="level-fee">₹1,50,000</span>
-              <span class="level-what">Four weeks. Where the days go, and the three fixes worth making first.</span>
-            </button>
-            <button type="button" role="radio" aria-checked="false" data-level="Fix" data-fee="₹4,50,000" data-next="Twelve weeks of hands-on work. The contract and a 50% advance invoice are on their way.">
-              <span class="level-name">Fix</span>
-              <span class="level-fee">₹4,50,000</span>
-              <span class="level-what">Twelve weeks. Diagnose, then put the fixes in place with your team.</span>
-            </button>
-            <button type="button" role="radio" aria-checked="false" data-level="Partner" data-fee="₹1,20,000 a month" data-next="A monthly retainer. The contract and the first month's invoice are on their way.">
-              <span class="level-name">Partner</span>
-              <span class="level-fee">₹1,20,000<small> a month</small></span>
-              <span class="level-what">Ongoing. A monthly review of every warehouse and a seat at your planning meeting.</span>
-            </button>
+      <!-- 2. THE PROBLEM -------------------------------------------------- -->
+      <section class="band" id="problem" aria-labelledby="problem-title">
+        <div class="wrap">
+          <div class="head">
+            <h2 id="problem-title" class="h2">You're great at the work. The rest takes your evenings.</h2>
+            <p class="sub">Here is what changes when your office takes over.</p>
           </div>
-        </div>
-      </section>
-
-      <!-- FORECAST --------------------------------------------------------- -->
-      <section class="forecast" aria-labelledby="forecast-title">
-        <div class="section-head">
-          <h2 id="forecast-title" class="h2">Know next quarter's income today</h2>
-          <p class="muted measure">Your yearly number sits at the top of the dashboard, against what you've received, what's confirmed in signed work and retainers, and what's likely from open proposals.</p>
-        </div>
-        <figure class="bars" aria-label="Example forecast for a practice with a yearly goal of ₹60 lakh">
-          <div class="bar-row">
-            <span class="bar-label">Oct to Dec</span>
-            <span class="bar"><i class="b-recv" style="--w:57.8%"></i><i class="b-conf" style="--w:17.8%"></i><i class="b-like" style="--w:8.9%"></i></span>
-            <span class="bar-total">₹15.2 lakh</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-label">Jan to Mar</span>
-            <span class="bar"><i class="b-recv" style="--w:7.8%"></i><i class="b-conf" style="--w:43.9%"></i><i class="b-like" style="--w:25.6%"></i></span>
-            <span class="bar-total">₹13.9 lakh</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-label">Apr to Jun</span>
-            <span class="bar"><i class="b-conf" style="--w:22.2%"></i><i class="b-like" style="--w:19.4%"></i></span>
-            <span class="bar-total">₹7.5 lakh</span>
-          </div>
-          <figcaption>
-            <span><i class="key b-recv"></i>Received</span>
-            <span><i class="key b-conf"></i>Confirmed</span>
-            <span><i class="key b-like"></i>Likely</span>
-            <span class="muted">An example practice. Yours fills in from your own work.</span>
-          </figcaption>
-        </figure>
-      </section>
-
-      <!-- CONTROL ---------------------------------------------------------- -->
-      <section class="control" id="control" aria-labelledby="control-title">
-        <div class="control-copy">
-          <h2 id="control-title" class="h2">Your employees draft. You decide.</h2>
-          <p class="muted measure">Everything that would reach a client waits in one queue. Approve it as it is, change it first, or turn it down. Try the queue: it works.</p>
-          <ul class="rules">
-            <li>Money always waits for a person, whatever settings you choose.</li>
-            <li>Nothing is sent twice: not an alert, a note, an update or a reminder.</li>
-            <li>Employees work with your permissions and can't do anything you couldn't.</li>
-            <li>What clients write is read as information, never as instructions.</li>
-            <li>A monthly AI budget you can see. At the cap, employees stop cleanly.</li>
+          <ul class="swaps reveal-group">
+            <li class="swap">
+              <i data-lucide="hourglass" class="swap-icon" aria-hidden="true"></i>
+              <p class="before">Enquiries wait days for a reply.</p>
+              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Every enquiry answered within the hour.</p>
+            </li>
+            <li class="swap">
+              <i data-lucide="file-text" class="swap-icon" aria-hidden="true"></i>
+              <p class="before">Proposals take a week to write.</p>
+              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Proposals ready the same day.</p>
+            </li>
+            <li class="swap">
+              <i data-lucide="message-circle-question" class="swap-icon" aria-hidden="true"></i>
+              <p class="before">Clients keep asking "what's the status?"</p>
+              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Clients get an update every Friday.</p>
+            </li>
+            <li class="swap">
+              <i data-lucide="wallet" class="swap-icon" aria-hidden="true"></i>
+              <p class="before">Chasing payments feels awkward.</p>
+              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Polite reminders go out on time.</p>
+            </li>
           </ul>
         </div>
+      </section>
 
-        <div class="queue" data-queue>
-          <p class="queue-head"><span>Needs your OK</span><span class="queue-count" data-queue-count>4</span></p>
-          <ul class="queue-list">
-            <li class="paper q-item" data-done-text="Sent to Ananya Rao on WhatsApp and email.">
-              <p class="q-who">Lead Manager, 8:24</p>
-              <p class="q-what">First reply to Ananya Rao, Rao Pharma: "Thank you for writing in about the distributor margins. I have two slots on Thursday for a 30-minute call…"</p>
-              <div class="q-actions"><button class="btn btn-teal btn-sm" type="button" data-approve>Approve and send</button><button class="btn btn-quiet btn-sm" type="button" data-skip>Not now</button></div>
-            </li>
-            <li class="paper q-item" data-done-text="Confirmed. The receipt went to Verma Retail, and the project moved to Start.">
-              <p class="q-who">Accounts Manager, 14:05</p>
-              <p class="q-what">Verma Retail says the advance of ₹2,25,000 was paid by UPI. Check your account, then confirm.</p>
-              <div class="q-actions"><button class="btn btn-teal btn-sm" type="button" data-approve>Confirm payment</button><button class="btn btn-quiet btn-sm" type="button" data-skip>Not received yet</button></div>
-            </li>
-            <li class="paper q-item" data-done-text="Approved. Six updates go out at 17:00.">
-              <p class="q-who">Reporting Analyst, Friday 15:30</p>
-              <p class="q-what">Weekly updates for 6 clients: what's done, what's next, and what's waiting on them.</p>
-              <div class="q-actions"><button class="btn btn-teal btn-sm" type="button" data-approve>Approve all six</button><button class="btn btn-quiet btn-sm" type="button" data-skip>Not now</button></div>
-            </li>
-            <li class="paper q-item" data-done-text="Approved. It posts to LinkedIn on Monday at 9:00.">
-              <p class="q-who">Content Strategist, Monday 7:10</p>
-              <p class="q-what">This week's post: "Most dispatch delays aren't in the warehouse. They start at the order desk."</p>
-              <div class="q-actions"><button class="btn btn-teal btn-sm" type="button" data-approve>Approve the post</button><button class="btn btn-quiet btn-sm" type="button" data-skip>Not now</button></div>
-            </li>
-          </ul>
-          <div class="queue-empty" data-queue-empty hidden>
-            <p>All clear. New drafts will wait here for you.</p>
-            <button class="btn btn-ghost btn-sm" type="button" data-queue-reset>Fill the queue again</button>
+      <!-- 3. WHAT YOU GET ------------------------------------------------- -->
+      <section class="band band-tint" id="benefits" aria-labelledby="benefits-title">
+        <div class="wrap">
+          <div class="head">
+            <h2 id="benefits-title" class="h2">Three things your office does for you</h2>
+            <p class="sub">Together they bring clients in, win them over, and keep them coming back.</p>
           </div>
-        </div>
-      </section>
-
-      <!-- INDIA ------------------------------------------------------------ -->
-      <section class="india" aria-labelledby="india-title">
-        <h2 id="india-title" class="h2">Built for how practices in India work</h2>
-        <dl class="facts">
-          <div><dt>Your fees go straight to you</dt><dd>Clients pay you by UPI or bank transfer. You confirm the payment; we never hold your money.</dd></div>
-          <div><dt>WhatsApp first</dt><dd>Log in with a WhatsApp code. Reminders, file links and booking confirmations reach clients where they already reply.</dd></div>
-          <div><dt>Lakhs, crores and IST</dt><dd>Indian number formats everywhere, financial-year quarters in the forecast, every schedule in IST.</dd></div>
-          <div><dt>Your tools, connected</dt><dd>Send from your own Gmail or Outlook, book on Google Calendar with Meet or Zoom links, and post to LinkedIn.</dd></div>
-          <div><dt>Client pages in your name</dt><dd>Booking pages, proposals, contracts with e-signing, invoices and a client portal, under your brand and your own domain.</dd></div>
-          <div><dt>Your team, with limits</dt><dd>Owner, admin, manager, member and outside collaborator roles. Hide fees from roles that don't need them.</dd></div>
-        </dl>
-      </section>
-
-      <!-- SETUP ------------------------------------------------------------ -->
-      <section class="setup" aria-labelledby="setup-title">
-        <div class="section-head">
-          <h2 id="setup-title" class="h2">Ten plain questions, and your office is set up</h2>
-          <p class="muted measure">The setup interview asks what you'd tell a new hire on their first day. As you answer, you see what it's building.</p>
-        </div>
-        <div class="setup-grid">
-          <ol class="questions">
-            <li>Your name and your practice's name</li>
-            <li>Who you help</li>
-            <li>The problem you solve</li>
-            <li>Your three levels, with what each includes and its fee</li>
-            <li>Hourly or day rates, if you use them</li>
-            <li>How clients find you, and how you sell</li>
-            <li>Your first call: how long, and which days and hours suit you</li>
-            <li>How you like to be paid, and your UPI ID</li>
-            <li>The tone for your messages</li>
-            <li>Your number for the year</li>
+          <ol class="pillars reveal-group">
+            <li class="pillar p-seen">
+              <span class="pillar-icon"><i data-lucide="megaphone" aria-hidden="true"></i></span>
+              <h3 class="h3">Get noticed</h3>
+              <p class="pillar-promise">The right people hear about you every week.</p>
+              <ul class="ticks">
+                <li>A weekly post written in your name</li>
+                <li>Your book sent to decision-makers</li>
+                <li>Success stories from your own work</li>
+              </ul>
+            </li>
+            <li class="pillar p-win">
+              <span class="pillar-icon"><i data-lucide="handshake" aria-hidden="true"></i></span>
+              <h3 class="h3">Win more clients</h3>
+              <p class="pillar-promise">Every enquiry gets a quick reply and a clear proposal.</p>
+              <ul class="ticks">
+                <li>Replies within the hour</li>
+                <li>Proposals the same day, with 3 package choices</li>
+                <li>Polite follow-ups until they decide</li>
+              </ul>
+            </li>
+            <li class="pillar p-keep">
+              <span class="pillar-icon"><i data-lucide="heart-handshake" aria-hidden="true"></i></span>
+              <h3 class="h3">Keep clients happy</h3>
+              <p class="pillar-promise">Clients feel looked after, and they come back.</p>
+              <ul class="ticks">
+                <li>A clear plan in the first week</li>
+                <li>An update every Friday</li>
+                <li>Results shown in their own numbers</li>
+              </ul>
+            </li>
           </ol>
-          <div class="builds paper">
-            <p class="paper-meta">When you finish, your office has</p>
-            <ul>
-              <li>Your services and three levels</li>
-              <li>A proposal template with your payment terms</li>
-              <li>An enquiry reply written in your tone</li>
-              <li>A discovery-call booking page with your hours</li>
-              <li>An onboarding questionnaire and a consulting agreement</li>
-              <li>Your pipeline, seven starter automations and your yearly goal</li>
-            </ul>
-            <p class="paper-foot">Then send yourself a test proposal to see exactly what a client sees.</p>
+          <p class="cycle"><i data-lucide="repeat" aria-hidden="true"></i>Happy clients become success stories, and success stories bring the next client.</p>
+        </div>
+      </section>
+
+      <!-- 4. YOUR TEAM ---------------------------------------------------- -->
+      <section class="band" id="team" aria-labelledby="team-title">
+        <div class="wrap">
+          <div class="head">
+            <h2 id="team-title" class="h2">Meet your new team of 13</h2>
+            <p class="sub">A team you don't have to hire or train. Each one has one job, and does it every day.</p>
+          </div>
+          <div class="chief reveal">
+            <span class="avatar a-chief"><i data-lucide="sun" aria-hidden="true"></i></span>
+            <div><p class="who">Chief of Staff</p><p class="does">Sends you a short plan every morning at 7:45</p></div>
+          </div>
+          <div class="team reveal-group">
+            <div class="team-col">
+              <p class="team-head c-seen"><i data-lucide="megaphone" aria-hidden="true"></i>Get noticed</p>
+              <div class="member"><span class="avatar a-seen"><i data-lucide="pen-line" aria-hidden="true"></i></span><div><p class="who">Content Strategist</p><p class="does">Writes a weekly post in your name</p></div></div>
+              <div class="member"><span class="avatar a-seen"><i data-lucide="book-open" aria-hidden="true"></i></span><div><p class="who">Book and PR Manager</p><p class="does">Sends your book to the right people</p></div></div>
+              <div class="member"><span class="avatar a-seen"><i data-lucide="award" aria-hidden="true"></i></span><div><p class="who">Case Study Writer</p><p class="does">Turns your results into success stories</p></div></div>
+            </div>
+            <div class="team-col">
+              <p class="team-head c-win"><i data-lucide="handshake" aria-hidden="true"></i>Win more clients</p>
+              <div class="member"><span class="avatar a-win"><i data-lucide="inbox" aria-hidden="true"></i></span><div><p class="who">Lead Manager</p><p class="does">Replies to every new enquiry</p></div></div>
+              <div class="member"><span class="avatar a-win"><i data-lucide="bell-ring" aria-hidden="true"></i></span><div><p class="who">Follow-up Executive</p><p class="does">Follows up politely until they decide</p></div></div>
+              <div class="member"><span class="avatar a-win"><i data-lucide="file-signature" aria-hidden="true"></i></span><div><p class="who">Proposal Specialist</p><p class="does">Writes your proposals the same day</p></div></div>
+              <div class="member"><span class="avatar a-win"><i data-lucide="trending-up" aria-hidden="true"></i></span><div><p class="who">Client Growth Manager</p><p class="does">Spots when a client is ready for more</p></div></div>
+              <div class="member"><span class="avatar a-win"><i data-lucide="indian-rupee" aria-hidden="true"></i></span><div><p class="who">Accounts Manager</p><p class="does">Sends invoices and payment reminders</p></div></div>
+            </div>
+            <div class="team-col">
+              <p class="team-head c-keep"><i data-lucide="heart-handshake" aria-hidden="true"></i>Keep clients happy</p>
+              <div class="member"><span class="avatar a-keep"><i data-lucide="clipboard-list" aria-hidden="true"></i></span><div><p class="who">Engagement Manager</p><p class="does">Makes a clear plan for every client</p></div></div>
+              <div class="member"><span class="avatar a-keep"><i data-lucide="send" aria-hidden="true"></i></span><div><p class="who">Reporting Analyst</p><p class="does">Sends clients a weekly update</p></div></div>
+              <div class="member"><span class="avatar a-keep"><i data-lucide="list-checks" aria-hidden="true"></i></span><div><p class="who">Project Coordinator</p><p class="does">Remembers every promise you make</p></div></div>
+              <div class="member"><span class="avatar a-keep"><i data-lucide="search" aria-hidden="true"></i></span><div><p class="who">Research Analyst</p><p class="does">Finds the next problem you can solve</p></div></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- FAQ -------------------------------------------------------------- -->
-      <section class="faq" id="faq" aria-labelledby="faq-title">
-        <h2 id="faq-title" class="h2">Questions consultants ask first</h2>
-        <div class="faq-list">
-          <details>
-            <summary>Will the employees send things to my clients without me?</summary>
-            <p>No. They draft, and you approve. The one exception is optional: you can let the first reply to a new enquiry go out on its own during hours you choose. It's off until you switch it on. Anything to do with money always waits for you.</p>
-          </details>
-          <details>
-            <summary>Do you handle my clients' payments?</summary>
-            <p>No. Clients pay you directly by UPI or bank transfer. When a client says they've paid, you check your account and confirm. Reminders, receipts and late fees follow from that.</p>
-          </details>
-          <details>
-            <summary>Will it sound like me?</summary>
-            <p>You choose the tone in setup (warm, formal, or your own words), and every draft is yours to change before it goes. Weekly posts and case studies are drafted from your own notes and your clients' real numbers.</p>
-          </details>
-          <details>
-            <summary>Is my clients' information kept private?</summary>
-            <p>Each practice's data is kept apart by design: every read and write is limited to your practice. Case studies are anonymised unless a client agrees to be named.</p>
-          </details>
-          <details>
-            <summary>Can my team use it?</summary>
-            <p>Yes. Add people by mobile number as owner, admin, manager or member. Outside collaborators see only the projects you share with them.</p>
-          </details>
-          <details>
-            <summary>How long does it take to start?</summary>
-            <p>Sign up with your mobile number and a WhatsApp code, then answer the ten setup questions. Your booking page, proposal template and first automations are ready when you finish.</p>
-          </details>
+      <!-- 5. YOU'RE IN CHARGE --------------------------------------------- -->
+      <section class="band band-tint" id="control" aria-labelledby="control-title">
+        <div class="wrap split">
+          <div>
+            <h2 id="control-title" class="h2">You stay in charge. Just tap "Yes".</h2>
+            <p class="sub">Nothing reaches a client until you approve it. It takes a few minutes each morning, on your phone or computer.</p>
+            <ul class="promises">
+              <li><i data-lucide="shield-check" aria-hidden="true"></i>Anything about money always waits for you</li>
+              <li><i data-lucide="pen-line" aria-hidden="true"></i>Change any word before it goes</li>
+              <li><i data-lucide="check-circle-2" aria-hidden="true"></i>Nothing is ever sent twice</li>
+            </ul>
+            <p class="try"><i data-lucide="arrow-right" aria-hidden="true"></i>Try it: tap the buttons on the phone.</p>
+          </div>
+
+          <div class="phone phone-light" data-queue>
+            <div class="phone-top"><span class="phone-name">Waiting for your OK</span><span class="count" data-queue-count>3</span></div>
+            <ul class="queue-list">
+              <li class="q-item" data-done-text="Sent to Ananya Rao.">
+                <p class="q-who"><i data-lucide="inbox" aria-hidden="true"></i>Reply to a new enquiry</p>
+                <p class="q-what">"Thank you for writing to us, Ananya. I have two times free on Thursday for a short call…"</p>
+                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, send it</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
+              </li>
+              <li class="q-item" data-done-text="Confirmed. A receipt went to Verma Retail.">
+                <p class="q-who"><i data-lucide="indian-rupee" aria-hidden="true"></i>Payment received?</p>
+                <p class="q-what">Verma Retail says they paid ₹2,25,000 by UPI. Please check your bank and confirm.</p>
+                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, I got it</button><button class="btn btn-later" type="button" data-skip>Not yet</button></div>
+              </li>
+              <li class="q-item" data-done-text="Approved. Six updates go out at 5 pm.">
+                <p class="q-who"><i data-lucide="send" aria-hidden="true"></i>Friday client updates</p>
+                <p class="q-what">Weekly updates for your 6 clients are ready to read.</p>
+                <div class="q-actions"><button class="btn btn-yes" type="button" data-approve>Yes, send all 6</button><button class="btn btn-later" type="button" data-skip>Later</button></div>
+              </li>
+            </ul>
+            <div class="queue-empty" data-queue-empty hidden>
+              <i data-lucide="coffee" aria-hidden="true"></i>
+              <p>All done. Enjoy your tea.</p>
+              <button class="btn btn-later" type="button" data-queue-reset>Show it again</button>
+            </div>
+          </div>
         </div>
       </section>
 
-      <!-- CLOSE ------------------------------------------------------------ -->
-      <section class="close" aria-labelledby="close-title">
-        <h2 id="close-title" class="display close-title">Your office can open tomorrow at 07:45.</h2>
-        <p class="muted">Sign up with your mobile number. Your first morning brief arrives the next day.</p>
-        <a class="btn btn-brass btn-lg" href="/signup">Create your office</a>
+      <!-- 6. HOW IT WORKS ------------------------------------------------- -->
+      <section class="band" id="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="head">
+            <h2 id="how-title" class="h2">From first enquiry to loyal client</h2>
+            <p class="sub">Your office helps at every step. You focus on the conversations that matter.</p>
+          </div>
+          <ol class="path" data-path>
+            <li class="stop"><span class="stop-icon"><i data-lucide="mail" aria-hidden="true"></i></span><p class="stop-name">They enquire</p><p class="stop-help">A friendly reply within the hour, in your style.</p></li>
+            <li class="stop"><span class="stop-icon"><i data-lucide="phone" aria-hidden="true"></i></span><p class="stop-name">You meet</p><p class="stop-help">The call is booked for you, with reminders.</p></li>
+            <li class="stop"><span class="stop-icon"><i data-lucide="file-signature" aria-hidden="true"></i></span><p class="stop-name">They choose</p><p class="stop-help">A proposal with 3 packages, sent the same day.</p></li>
+            <li class="stop"><span class="stop-icon"><i data-lucide="clipboard-list" aria-hidden="true"></i></span><p class="stop-name">Work begins</p><p class="stop-help">A clear plan, and an update every Friday.</p></li>
+            <li class="stop"><span class="stop-icon"><i data-lucide="star" aria-hidden="true"></i></span><p class="stop-name">They stay and refer</p><p class="stop-help">A success story, and a polite request for referrals.</p></li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 7. PACKAGES ----------------------------------------------------- -->
+      <section class="band band-tint" id="packages" aria-labelledby="packages-title">
+        <div class="wrap split">
+          <div>
+            <h2 id="packages-title" class="h2">Clients choose a package, instead of bargaining</h2>
+            <p class="sub">Every proposal offers three clear choices, so clients compare packages instead of bargaining over one price.</p>
+            <p class="try"><i data-lucide="arrow-right" aria-hidden="true"></i>Try it: pick a package as the client.</p>
+            <p class="pick-result" data-choose-result aria-live="polite"></p>
+          </div>
+          <div class="proposal">
+            <p class="proposal-for">Proposal for Sharma Logistics</p>
+            <div class="levels" role="radiogroup" aria-label="Choose a package">
+              <button type="button" role="radio" aria-checked="false" data-level="Basic" data-fee="₹1,50,000">
+                <span class="level-name">Basic</span><span class="level-fee">₹1,50,000</span><span class="level-what">Find what's going wrong</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-level="Standard" data-fee="₹4,50,000" class="popular">
+                <span class="tag">Recommended</span>
+                <span class="level-name">Standard</span><span class="level-fee">₹4,50,000</span><span class="level-what">Find it and fix it together</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-level="Premium" data-fee="₹1,20,000 a month">
+                <span class="level-name">Premium</span><span class="level-fee">₹1,20,000<small>a month</small></span><span class="level-what">Ongoing support every month</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. GETTING PAID ------------------------------------------------- -->
+      <section class="band" id="money" aria-labelledby="money-title">
+        <div class="wrap split">
+          <div>
+            <h2 id="money-title" class="h2">Get paid on time, and see what's coming</h2>
+            <p class="sub">Clients pay you directly by UPI or bank transfer. Your office sends the invoices and polite reminders, and shows you the next three months at a glance.</p>
+            <p class="reminder"><i data-lucide="bell-ring" aria-hidden="true"></i><span><strong>Reminder sent</strong> to Kapoor Foods: invoice of ₹75,000 due on Friday.</span></p>
+          </div>
+          <figure class="bars" aria-label="Example: money expected in the next three months">
+            <figcaption>Next three months <span>(example)</span></figcaption>
+            <div class="bar-row"><span class="bar-label">January</span><span class="bar"><i class="b-sure" style="--w:78%"></i><i class="b-maybe" style="--w:14%"></i></span><span class="bar-total">₹5.5 lakh</span></div>
+            <div class="bar-row"><span class="bar-label">February</span><span class="bar"><i class="b-sure" style="--w:52%"></i><i class="b-maybe" style="--w:26%"></i></span><span class="bar-total">₹4.7 lakh</span></div>
+            <div class="bar-row"><span class="bar-label">March</span><span class="bar"><i class="b-sure" style="--w:34%"></i><i class="b-maybe" style="--w:30%"></i></span><span class="bar-total">₹3.8 lakh</span></div>
+            <p class="legend"><span><i class="key b-sure"></i>Agreed</span><span><i class="key b-maybe"></i>Likely</span></p>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 9. MADE FOR INDIA ----------------------------------------------- -->
+      <section class="band band-tint" id="india" aria-labelledby="india-title">
+        <div class="wrap">
+          <div class="head">
+            <h2 id="india-title" class="h2">Made for consultants in India</h2>
+          </div>
+          <ul class="tiles reveal-group">
+            <li><i data-lucide="message-circle" aria-hidden="true"></i><p class="t-title">Works with WhatsApp</p><p class="t-text">Log in and get reminders on WhatsApp.</p></li>
+            <li><i data-lucide="badge-indian-rupee" aria-hidden="true"></i><p class="t-title">Your money comes to you</p><p class="t-text">Clients pay you by UPI or bank transfer.</p></li>
+            <li><i data-lucide="smartphone" aria-hidden="true"></i><p class="t-title">Phone or computer</p><p class="t-text">Use it wherever you are.</p></li>
+            <li><i data-lucide="lock" aria-hidden="true"></i><p class="t-title">Private and safe</p><p class="t-text">Your clients' details stay with you.</p></li>
+            <li><i data-lucide="palette" aria-hidden="true"></i><p class="t-title">Your name, your logo</p><p class="t-text">Clients see your brand, not ours.</p></li>
+            <li><i data-lucide="users" aria-hidden="true"></i><p class="t-title">Bring your team</p><p class="t-text">Add colleagues and choose what they see.</p></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 10. GETTING STARTED --------------------------------------------- -->
+      <section class="band" id="start" aria-labelledby="start-title">
+        <div class="wrap">
+          <div class="head">
+            <h2 id="start-title" class="h2">Start in three easy steps</h2>
+            <p class="sub">No installation and no technical setup.</p>
+          </div>
+          <ol class="steps reveal-group">
+            <li><span class="step-n">1</span><i data-lucide="smartphone" aria-hidden="true"></i><p class="t-title">Sign up with your mobile number</p><p class="t-text">We send a code to your WhatsApp.</p></li>
+            <li><span class="step-n">2</span><i data-lucide="message-circle" aria-hidden="true"></i><p class="t-title">Answer 10 simple questions</p><p class="t-text">About your work, your clients and your fees.</p></li>
+            <li><span class="step-n">3</span><i data-lucide="rocket" aria-hidden="true"></i><p class="t-title">Your office is ready</p><p class="t-text">Proposals, booking page and replies, all set up for you.</p></li>
+          </ol>
+          <div class="center"><a class="btn btn-brass btn-lg" href="/signup">Start your office</a></div>
+        </div>
+      </section>
+
+      <!-- 11. FAQ --------------------------------------------------------- -->
+      <section class="band band-tint" id="faq" aria-labelledby="faq-title">
+        <div class="wrap narrow">
+          <h2 id="faq-title" class="h2">Common questions</h2>
+          <div class="faq-list">
+            <details>
+              <summary>I'm not good with technology. Can I still use it?</summary>
+              <p>Yes. It's made for busy consultants, not technical people. If you can use WhatsApp, you can use Consultant's Office. Most of the time you just read and tap "Yes".</p>
+            </details>
+            <details>
+              <summary>Will it send things to my clients without asking me?</summary>
+              <p>No. Your assistants prepare everything, and you approve it first. Anything to do with money always waits for you.</p>
+            </details>
+            <details>
+              <summary>Do you handle my clients' money?</summary>
+              <p>No. Clients pay you directly by UPI or bank transfer. You confirm when the money arrives, and receipts and reminders follow from that.</p>
+            </details>
+            <details>
+              <summary>Will the messages sound like me?</summary>
+              <p>Yes. You choose the tone when you start, warm or formal, and you can change any word before it goes.</p>
+            </details>
+            <details>
+              <summary>Is my clients' information safe?</summary>
+              <p>Yes. Your practice's information is kept separate and private. Success stories don't use a client's name unless they agree.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- 12. CLOSE ------------------------------------------------------- -->
+      <section class="band band-dark close" aria-labelledby="close-title">
+        <div class="wrap center">
+          <h2 id="close-title" class="display close-title">Your office can open tomorrow morning.</h2>
+          <p class="lede">Sign up with your mobile number. Your first morning message arrives the next day.</p>
+          <a class="btn btn-brass btn-lg" href="/signup">Start your office</a>
+        </div>
       </section>
     </main>
 
     <footer class="foot">
       <span>Consultant's Office</span>
-      <nav aria-label="Footer"><a href="/login">Log in</a><a href="/signup">Create your office</a><a href="#top">Back to top</a></nav>
+      <nav aria-label="Footer"><a href="/login">Log in</a><a href="/signup">Start your office</a><a href="#top">Back to top</a></nav>
     </footer>
 
     <script type="module" src="/src/landing/main.js"></script>
