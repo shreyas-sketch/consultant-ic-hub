@@ -47,17 +47,10 @@
         <div class="wrap hero-grid">
           <div class="hero-copy" data-hero>
             <h1 id="hero-title" class="sr">Consultant's Office: a team of 13 digital assistants for independent consultants</h1>
-            <p class="agent-meet"><span class="agent-badge" data-agent-icon><i data-lucide="sun" aria-hidden="true"></i></span><span>Meet your <strong data-agent-role>Chief of Staff</strong></span></p>
+            <p class="agent-meet"><span class="agent-badge" data-agent-icon><i data-lucide="sun" aria-hidden="true"></i></span><span>Meet your <strong data-agent-role>Chief of Staff</strong></span><span class="agent-count" data-agent-count>1 of 13</span></p>
             <div class="hero-swap" data-agent-text>
               <p class="display hero-line" data-agent-line>No more starting the day unsure of what matters.</p>
               <p class="lede" data-agent-sub>Sends you a short plan every morning at 7:45.</p>
-            </div>
-
-            <div class="roster">
-              <p class="roster-top"><span><strong>13 assistants</strong> work for you. You simply check, and say yes.</span>
-                <button class="roster-pause" type="button" data-pause aria-pressed="false">Pause</button></p>
-              <div class="roster-row" data-roster role="group" aria-label="Choose an assistant to see what it does"></div>
-              <p class="engine-line"><a href="#engines" class="el el-auth">Authority Engine</a><a href="#engines" class="el el-rev">Revenue Engine</a><a href="#engines" class="el el-succ">Client Success Engine</a></p>
             </div>
 
             <div class="actions">
@@ -73,7 +66,18 @@
               <ol class="chat" data-chat aria-live="off">
                 <li class="bubble in shown">Good morning! Here's what needs you today.</li>
               </ol>
+              <div class="phone-bar" aria-hidden="true"><span>Message</span><i></i></div>
             </div>
+          </div>
+        </div>
+
+        <div class="wrap">
+          <div class="board" data-board-wrap>
+            <div class="board-top">
+              <p class="board-title"><strong>Your office: 13 assistants.</strong> They prepare the work. You simply check, and say yes.</p>
+              <button class="board-pause" type="button" data-pause aria-pressed="false">Pause</button>
+            </div>
+            <div class="board-groups" data-board role="group" aria-label="Choose an assistant to see what it does"></div>
           </div>
         </div>
       </section>
