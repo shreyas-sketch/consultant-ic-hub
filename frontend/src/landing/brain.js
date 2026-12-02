@@ -147,12 +147,13 @@ export function mountBrain(root, reduced) {
       if (!frontier.length) break;
     }
   }
-  // a packet travels a gentle curve from one point to another, leaving a trail
-  function send(from, to, colour, dur, size, onArrive, at = now()) {
+  // a packet travels from one point to another, leaving a trail. Along a wire (an employee's line
+  // to the brain) it runs straight down the line and lights it up; otherwise it takes a gentle curve.
+  function send(from, to, colour, dur, size, onArrive, at = now(), wire = false) {
     const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
     const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1;
-    const bend = (Math.random() < 0.5 ? -1 : 1) * Math.min(60, len * 0.18);
-    packets.push({ from, to, c: { x: mx - (dy / len) * bend, y: my + (dx / len) * bend }, colour, s: at, d: dur, size, onArrive });
+    const bend = wire ? 0 : (Math.random() < 0.5 ? -1 : 1) * Math.min(60, len * 0.18);
+    packets.push({ from, to, c: { x: mx - (dy / len) * bend, y: my + (dx / len) * bend }, colour, s: at, d: dur, size, onArrive, wire });
   }
   const bez = (p, k) => {
     const u = 1 - k;
@@ -172,7 +173,8 @@ export function mountBrain(root, reduced) {
   }
   const bump = (el, v) => { el.textContent = v.toLocaleString("en-IN"); el.classList.remove("tick"); void el.offsetWidth; el.classList.add("tick"); };
 
-  // the brain briefs one employee; the employee does the work and sends it back
+  // the brain briefs one employee: its neurons fire, then the brief runs out along the employee's
+  // line to the node; the employee does the work and sends it back down the same line into the brain
   function brief(i, byHand = false, at = now()) {
     const a = AGENTS[i], sp = spots[i];
     cascade(sp.from, 4, at, 1.3);
@@ -182,12 +184,13 @@ export function mountBrain(root, reduced) {
       nodes[i].classList.add("got");
       setTimeout(() => nodes[i].classList.remove("got"), 600);
       // the work comes back to the brain, finished
-      setTimeout(() => send(sp, pts[sp.from], "#ffffff", 0.9, 3, () => {
+      setTimeout(() => send(sp, pts[sp.from], COLOUR[a.engine], 0.9, 3.5, () => {
         done += 1; bump(doneEl, done);
         if (byHand || Math.random() < 0.35) log(`${WORK[a.role].done} Done on its own.`, "done");
-        cascade(sp.from, 3, now(), 0.9);
-      }), 350 + Math.random() * 400);
-    }, at);
+        glow = Math.min(0.14, glow + 0.03);
+        cascade(sp.from, 5, now(), 1.2);
+      }, now(), true), 350 + Math.random() * 400);
+    }, at + 0.22, true);
   }
   // now and then, one thing needs the owner
   function askOwner() {
@@ -298,6 +301,15 @@ export function mountBrain(root, reduced) {
       }
       ctx.globalAlpha = 1;
       const head = bez(p, e);
+      if (p.wire) {
+        // the stretch of line the signal has covered glows, brightest just behind the signal
+        const lineGlow = ctx.createLinearGradient(p.from.x, p.from.y, head.x, head.y);
+        lineGlow.addColorStop(0, "rgba(0,0,0,0)"); lineGlow.addColorStop(1, p.colour);
+        ctx.globalAlpha = 0.7 * (k < 1 ? 1 : 0);
+        ctx.strokeStyle = lineGlow; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(p.from.x, p.from.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
       const g = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, p.size * 5);
       g.addColorStop(0, p.colour); g.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(head.x, head.y, p.size * 5, 0, Math.PI * 2); ctx.fill();
