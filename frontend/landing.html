@@ -101,28 +101,29 @@
             <h2 id="problem-title" class="h2">You're great at the work. The rest takes your evenings.</h2>
             <p class="sub">Here is what changes when your office takes over.</p>
           </div>
-          <ul class="swaps reveal-group">
-            <li class="swap">
-              <i data-lucide="hourglass" class="swap-icon" aria-hidden="true"></i>
-              <p class="before"><span class="strike">Enquiries wait days for a reply.</span></p>
-              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Every enquiry answered within the hour.</p>
-            </li>
-            <li class="swap">
-              <i data-lucide="file-text" class="swap-icon" aria-hidden="true"></i>
-              <p class="before"><span class="strike">Proposals take a week to write.</span></p>
-              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Proposals ready the same day.</p>
-            </li>
-            <li class="swap">
-              <i data-lucide="message-circle-question" class="swap-icon" aria-hidden="true"></i>
-              <p class="before"><span class="strike">Clients keep asking "what's the status?"</span></p>
-              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Clients get an update every Friday.</p>
-            </li>
-            <li class="swap">
-              <i data-lucide="wallet" class="swap-icon" aria-hidden="true"></i>
-              <p class="before"><span class="strike">Chasing payments feels awkward.</span></p>
-              <p class="after"><i data-lucide="check" aria-hidden="true"></i>Polite reminders go out on time.</p>
-            </li>
-          </ul>
+          <div class="ledger reveal-group" data-ledger>
+            <div class="ledger-head" aria-hidden="true"><span></span><span>Today</span><span>With your office</span></div>
+            <div class="lrow">
+              <span class="licon"><i data-lucide="hourglass" aria-hidden="true"></i></span>
+              <p class="lbefore"><span class="sr">Today: </span><span class="strike">Enquiries wait days for a reply.</span></p>
+              <p class="lafter"><span class="sr">With your office: </span>Every enquiry answered within the hour.</p>
+            </div>
+            <div class="lrow">
+              <span class="licon"><i data-lucide="file-text" aria-hidden="true"></i></span>
+              <p class="lbefore"><span class="sr">Today: </span><span class="strike">Proposals take a week to write.</span></p>
+              <p class="lafter"><span class="sr">With your office: </span>Proposals ready the same day.</p>
+            </div>
+            <div class="lrow">
+              <span class="licon"><i data-lucide="message-circle-question" aria-hidden="true"></i></span>
+              <p class="lbefore"><span class="sr">Today: </span><span class="strike">Clients keep asking "what's the status?"</span></p>
+              <p class="lafter"><span class="sr">With your office: </span>Clients get an update every Friday.</p>
+            </div>
+            <div class="lrow">
+              <span class="licon"><i data-lucide="wallet" aria-hidden="true"></i></span>
+              <p class="lbefore"><span class="sr">Today: </span><span class="strike">Chasing payments feels awkward.</span></p>
+              <p class="lafter"><span class="sr">With your office: </span>Polite reminders go out on time.</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -187,70 +188,35 @@
             <h2 id="features-title" class="h2">What's included, and what it does for you</h2>
             <p class="sub">Every feature, next to the benefit you get from it.</p>
           </div>
-          <div class="feat-grid reveal-group">
-            <div class="feat-col feat-auth">
-              <p class="feat-engine">Authority Engine</p>
-              <ul class="feat-list">
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="pen-line" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Weekly post, written for you</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Stay visible to decision-makers without writing every week.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="book-open" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Book outreach</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>New decision-makers hear about you every month.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="award" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Success stories</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Your past results help win the next client.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="mic" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Speaking and article pitches</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Get invited to speak and write in your field.</span></p>
-                </li>
-              </ul>
-            </div>
-            <div class="feat-col feat-rev">
-              <p class="feat-engine">Revenue Engine</p>
-              <ul class="feat-list">
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="inbox" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Enquiry replies within the hour</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>No enquiry goes cold while you are busy.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="file-signature" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Same-day proposals with 3 packages</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Clients choose a package instead of bargaining.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="bell-ring" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Polite follow-ups</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Old leads turn into new work.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="indian-rupee" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Invoices, reminders and forecast</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Get paid on time, and see the next three months.</span></p>
-                </li>
-              </ul>
-            </div>
-            <div class="feat-col feat-succ">
-              <p class="feat-engine">Client Success Engine</p>
-              <ul class="feat-list">
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="clipboard-list" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Plan and success measures</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Clients trust you from the first week.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="send" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Friday progress updates</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>No more "what's the status?" calls.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="list-checks" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Promise tracker</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Nothing you promise in a meeting slips.</span></p>
-                </li>
-                <li class="feat">
-                  <p class="feat-what"><i data-lucide="trending-up" aria-hidden="true"></i><span><span class="feat-label">Feature</span>Results in their own numbers</span></p>
-                  <p class="feat-gain"><i data-lucide="arrow-right" aria-hidden="true"></i><span><span class="feat-label">Your benefit</span>Clear proof that makes renewals easy.</span></p>
-                </li>
-              </ul>
-            </div>
+          <div class="ftable">
+            <div class="fhead" aria-hidden="true"><span></span><span>Feature</span><span>What you get</span></div>
+            <section class="fgroup feat-auth" aria-label="Authority Engine">
+              <h3 class="fgroup-name">Authority Engine</h3>
+              <dl class="frows">
+                <div class="frow"><dt><i data-lucide="pen-line" aria-hidden="true"></i>Weekly post, written for you</dt><dd><span class="sr">What you get: </span>Stay visible to decision-makers without writing every week.</dd></div>
+                <div class="frow"><dt><i data-lucide="book-open" aria-hidden="true"></i>Book outreach</dt><dd><span class="sr">What you get: </span>New decision-makers hear about you every month.</dd></div>
+                <div class="frow"><dt><i data-lucide="award" aria-hidden="true"></i>Success stories</dt><dd><span class="sr">What you get: </span>Your past results help win the next client.</dd></div>
+                <div class="frow"><dt><i data-lucide="mic" aria-hidden="true"></i>Speaking and article pitches</dt><dd><span class="sr">What you get: </span>Get invited to speak and write in your field.</dd></div>
+              </dl>
+            </section>
+            <section class="fgroup feat-rev" aria-label="Revenue Engine">
+              <h3 class="fgroup-name">Revenue Engine</h3>
+              <dl class="frows">
+                <div class="frow"><dt><i data-lucide="inbox" aria-hidden="true"></i>Enquiry replies within the hour</dt><dd><span class="sr">What you get: </span>No enquiry goes cold while you are busy.</dd></div>
+                <div class="frow"><dt><i data-lucide="file-signature" aria-hidden="true"></i>Same-day proposals with 3 packages</dt><dd><span class="sr">What you get: </span>Clients choose a package instead of bargaining.</dd></div>
+                <div class="frow"><dt><i data-lucide="bell-ring" aria-hidden="true"></i>Polite follow-ups</dt><dd><span class="sr">What you get: </span>Old leads turn into new work.</dd></div>
+                <div class="frow"><dt><i data-lucide="indian-rupee" aria-hidden="true"></i>Invoices, reminders and forecast</dt><dd><span class="sr">What you get: </span>Get paid on time, and see the next three months.</dd></div>
+              </dl>
+            </section>
+            <section class="fgroup feat-succ" aria-label="Client Success Engine">
+              <h3 class="fgroup-name">Client Success Engine</h3>
+              <dl class="frows">
+                <div class="frow"><dt><i data-lucide="clipboard-list" aria-hidden="true"></i>Plan and success measures</dt><dd><span class="sr">What you get: </span>Clients trust you from the first week.</dd></div>
+                <div class="frow"><dt><i data-lucide="send" aria-hidden="true"></i>Friday progress updates</dt><dd><span class="sr">What you get: </span>No more "what's the status?" calls.</dd></div>
+                <div class="frow"><dt><i data-lucide="list-checks" aria-hidden="true"></i>Promise tracker</dt><dd><span class="sr">What you get: </span>Nothing you promise in a meeting slips.</dd></div>
+                <div class="frow"><dt><i data-lucide="trending-up" aria-hidden="true"></i>Results in their own numbers</dt><dd><span class="sr">What you get: </span>Clear proof that makes renewals easy.</dd></div>
+              </dl>
+            </section>
           </div>
           <div class="extras">
             <p class="extras-title">Also included</p>

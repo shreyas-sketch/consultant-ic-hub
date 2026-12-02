@@ -213,7 +213,12 @@ if (queue) {
   const retire = (li) => {
     const hide = () => { li.hidden = true; refresh(); };
     if (reduced) setTimeout(hide, 1400);
-    else { li.classList.add("leaving"); li.addEventListener("animationend", hide, { once: true }); }
+    else {
+      li.classList.add("leaving");
+      // Only the item's own exit counts; the stamp's animation ends first and bubbles up.
+      const done = (e) => { if (e.target === li) { li.removeEventListener("animationend", done); hide(); } };
+      li.addEventListener("animationend", done);
+    }
   };
   const bind = (li) => {
     $("[data-approve]", li).addEventListener("click", () => {
@@ -223,6 +228,12 @@ if (queue) {
       p.setAttribute("role", "status");
       p.textContent = li.dataset.doneText;
       $(".q-actions", li).replaceWith(p);
+      // A rubber stamp lands on the approved item.
+      const stamp = document.createElement("span");
+      stamp.className = "stamp";
+      stamp.setAttribute("aria-hidden", "true");
+      stamp.textContent = "Approved";
+      li.appendChild(stamp);
       refresh();
       retire(li);
     });

@@ -3,6 +3,7 @@
    one idea per section, a picture for every idea. Teal = done for you, brass = your decision. */
 @import "@fontsource-variable/manrope";
 @import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/newsreader/opsz.css";
 
 :root {
   --night: #14151a;
@@ -25,7 +26,7 @@
   --ivory-80: rgba(242, 238, 230, 0.82);
 
   --sans: "Manrope Variable", "Manrope", system-ui, sans-serif;
-  --display: "Archivo Variable", "Archivo", "Manrope Variable", system-ui, sans-serif;
+  --display: "Newsreader Variable", "Newsreader", Georgia, "Times New Roman", serif;
   --enter: cubic-bezier(0.2, 0.8, 0.2, 1);
   --gutter: clamp(18px, 4vw, 48px);
   --max: 1180px;
@@ -149,17 +150,6 @@ svg { display: block; }
   .js .chat .bubble.shown { opacity: 1; transform: none; transition: opacity 0.4s, transform 0.5s var(--enter); }
 }
 
-/* ---------- reveal (one entrance per section) ---------- */
-@media (prefers-reduced-motion: no-preference) {
-  .js .reveal, .js .reveal-group > * { opacity: 0; transform: translateY(18px); transition: opacity 0.5s, transform 0.6s var(--enter); }
-  .js .reveal.in, .js .reveal-group.in > * { opacity: 1; transform: none; }
-  .js .reveal-group.in > :nth-child(2) { transition-delay: 0.08s; }
-  .js .reveal-group.in > :nth-child(3) { transition-delay: 0.16s; }
-  .js .reveal-group.in > :nth-child(4) { transition-delay: 0.24s; }
-  .js .reveal-group.in > :nth-child(5) { transition-delay: 0.32s; }
-  .js .reveal-group.in > :nth-child(6) { transition-delay: 0.4s; }
-}
-
 /* ---------- 2. problem → result ---------- */
 .swaps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
 .swap { display: grid; align-content: start; gap: 16px; padding: 28px 24px; border-radius: 22px; background: var(--white); border: 2px solid var(--line); }
@@ -229,7 +219,7 @@ svg { display: block; }
 .q-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .q-actions .btn { min-height: 48px; font-size: 16px; padding: 0 18px; }
 .q-result { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 800; color: var(--teal-deep); }
-@media (prefers-reduced-motion: no-preference) { .q-item.leaving { animation: file 0.5s 1.1s var(--enter) forwards; } }
+@media (prefers-reduced-motion: no-preference) { .q-item.leaving { animation: file 0.5s 1.8s var(--enter) forwards; } }
 @keyframes file { to { opacity: 0; transform: translateX(30px); } }
 .queue-empty { display: grid; justify-items: center; gap: 14px; padding: 60px 10px; text-align: center; font-weight: 800; font-size: 20px; min-height: 420px; align-content: center; }
 .queue-empty .lucide { width: 56px; height: 56px; color: var(--teal-deep); }
@@ -464,10 +454,6 @@ svg { display: block; }
   .steps li { z-index: 1; }
 }
 
-/* India tiles and steps lift gently on hover */
-.tiles li, .steps li, .swap { transition: transform 0.25s var(--enter), box-shadow 0.25s; }
-.tiles li:hover, .steps li:hover, .swap:hover { transform: translateY(-4px); box-shadow: 0 16px 34px rgba(23, 24, 29, 0.08); }
-
 /* close: the sun rises behind "Your office can open tomorrow morning." */
 .close { position: relative; overflow: hidden; }
 .close .wrap { position: relative; z-index: 1; }
@@ -567,22 +553,126 @@ svg { display: block; }
 .hero::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(242, 238, 230, 0.09) 1px, transparent 1px); background-size: 26px 26px; mask-image: linear-gradient(180deg, #000 30%, transparent); -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent); pointer-events: none; }
 .hero .wrap { position: relative; }
 
-/* every section heading on a light band carries the three engine colours */
-.band:not(.band-dark):not(.band-engines) .h2::after {
-  content: ""; display: block; width: 84px; height: 6px; margin-top: 18px; border-radius: 3px;
-  background: linear-gradient(90deg, var(--brass) 0 33%, var(--teal) 33% 66%, #e0879c 66%);
-}
-.head.center .h2::after { margin-left: auto; margin-right: auto; }
-
-/* light bands get gentle colour in the corners, so they don't feel flat */
-.band:not(.band-dark):not(.band-engines) { position: relative; overflow: hidden; }
-.band:not(.band-dark):not(.band-engines)::before { content: ""; position: absolute; width: 560px; height: 560px; right: -240px; top: -240px; border-radius: 50%; background: radial-gradient(circle, rgba(46, 211, 183, 0.12), transparent 65%); pointer-events: none; }
-.band-tint::before { background: radial-gradient(circle, rgba(201, 168, 76, 0.16), transparent 65%) !important; left: -240px; right: auto !important; top: auto !important; bottom: -260px; }
-.band > .wrap { position: relative; }
-
 /* cards: softer depth */
 .swap, .tiles li, .steps li, .member { border-color: #ecece8; box-shadow: 0 12px 32px rgba(23, 24, 29, 0.06); }
 .tiles .lucide { background: linear-gradient(135deg, var(--teal-wash), #c9f0e6); }
 .steps .lucide { background: linear-gradient(135deg, var(--brass-wash), #f5e3a6); }
 .swap-icon { background: linear-gradient(135deg, var(--rose-wash), #f7d2dc) !important; }
 .strip { background: linear-gradient(90deg, var(--brass-wash), #eef8f5); }
+
+
+/* ================= design pass: a consultant's office, not a template ================= */
+/* serif headlines, set like a good book; body stays large and plain */
+.display, .h2, .h3, .eng-name, .stop-name, .level-fee, .facts-strip .big, .eng-big, .hub strong, .close-title, .fgroup-name {
+  font-family: var(--display); font-stretch: normal; font-optical-sizing: auto; letter-spacing: -0.012em;
+}
+.display { font-weight: 600; line-height: 1.02; }
+.hero h1 { font-size: clamp(3rem, 1.4rem + 5.4vw, 6.2rem); letter-spacing: -0.025em; }
+.h2 { font-weight: 600; font-size: clamp(2.1rem, 1.3rem + 2.7vw, 3.5rem); line-height: 1.08; }
+.h2-xl { font-size: clamp(2.4rem, 1.3rem + 3.4vw, 4.2rem); }
+.h3, .eng-name { font-weight: 600; }
+.eng-name { font-size: clamp(1.8rem, 1.3rem + 1.2vw, 2.4rem); }
+.eng-big, .facts-strip .big { font-weight: 600; }
+.stop-name { font-weight: 600; font-size: 23px; }
+.close-title { font-weight: 600; }
+
+/* plain bands: no corner washes */
+.band:not(.band-dark):not(.band-engines)::before { display: none; }
+
+/* strip: words, not icon bubbles */
+.strip { background: var(--brass-wash); }
+.facts-strip .lucide { background: none; padding: 0; width: 34px; height: 34px; color: var(--brass-deep); stroke-width: 1.6; }
+.facts-strip li { grid-template-columns: 40px 1fr; }
+.facts-strip .big { font-size: 1.9rem; }
+
+/* ---------- problem as a comparison ---------- */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ledger { border-top: 2px solid var(--ink); }
+.ledger-head, .lrow { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 40px; align-items: center; }
+.ledger-head { padding: 14px 0; font-weight: 800; font-size: 16px; border-bottom: 1px solid var(--line); }
+.ledger-head span:nth-child(2) { color: var(--rose-deep); }
+.ledger-head span:nth-child(3) { color: var(--teal-deep); }
+.lrow { padding: 26px 0; border-bottom: 1px solid var(--line); }
+.licon .lucide { width: 34px; height: 34px; color: var(--ink-2); stroke-width: 1.6; }
+.lbefore { font-size: 20px; color: var(--ink-2); }
+.lafter { font-family: var(--display); font-weight: 600; font-size: clamp(1.4rem, 1.1rem + 0.8vw, 1.85rem); line-height: 1.25; color: var(--ink); }
+.strike { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: transparent; transition: text-decoration-color 0.6s; }
+.ledger.in .strike { text-decoration-color: var(--rose-deep); }
+.ledger.in .lrow:nth-child(2) .strike { transition-delay: 0.3s; }
+.ledger.in .lrow:nth-child(3) .strike { transition-delay: 0.7s; }
+.ledger.in .lrow:nth-child(4) .strike { transition-delay: 1.1s; }
+.ledger.in .lrow:nth-child(5) .strike { transition-delay: 1.5s; }
+@media (prefers-reduced-motion: no-preference) {
+  .js .ledger .lafter { opacity: 0; transform: translateX(-12px); transition: opacity 0.5s, transform 0.6s var(--enter); }
+  .js .ledger.in .lafter { opacity: 1; transform: none; }
+  .js .ledger.in .lrow:nth-child(2) .lafter { transition-delay: 0.7s; }
+  .js .ledger.in .lrow:nth-child(3) .lafter { transition-delay: 1.1s; }
+  .js .ledger.in .lrow:nth-child(4) .lafter { transition-delay: 1.5s; }
+  .js .ledger.in .lrow:nth-child(5) .lafter { transition-delay: 1.9s; }
+}
+@media (max-width: 760px) {
+  .ledger-head { display: none; }
+  .lrow { grid-template-columns: 44px 1fr; gap: 6px 14px; }
+  .licon { grid-row: 1 / span 2; align-self: start; }
+  .lbefore::before { content: "Today"; display: block; font-size: 14px; font-weight: 800; color: var(--rose-deep); text-decoration: none; }
+  .lafter::before { content: "With your office"; display: block; font-family: var(--sans); font-size: 14px; font-weight: 800; color: var(--teal-deep); margin-top: 6px; }
+}
+
+/* ---------- features as a table ---------- */
+.ftable { border-top: 2px solid var(--ink); }
+.fhead { display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px; padding: 14px 0; font-weight: 800; font-size: 16px; color: var(--ink-2); border-bottom: 1px solid var(--line); }
+.fgroup { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; padding: 28px 0; border-bottom: 1px solid var(--line); }
+.fgroup-name { font-weight: 600; font-size: 1.6rem; line-height: 1.15; display: grid; align-content: start; gap: 10px; }
+.fgroup-name::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--c); }
+.frows { margin: 0; display: grid; }
+.frow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px; padding: 14px 0; align-items: start; }
+.frow + .frow { border-top: 1px dashed var(--line); }
+.frow dt { display: grid; grid-template-columns: 28px 1fr; gap: 12px; font-weight: 800; font-size: 18px; line-height: 1.35; }
+.frow dt .lucide { width: 24px; height: 24px; color: var(--d); stroke-width: 1.8; margin-top: 1px; }
+.frow dd { margin: 0; padding: 4px 0 4px 16px; border-left: 3px solid var(--c); font-size: 18px; line-height: 1.45; color: var(--ink); font-weight: 600; }
+@media (max-width: 980px) {
+  .fhead { display: none; }
+  .fgroup { grid-template-columns: 1fr; gap: 12px; }
+  .frow { grid-template-columns: 1fr; gap: 8px; }
+  .frow dd::before { content: "What you get"; display: block; font-size: 13px; font-weight: 800; color: var(--d); }
+}
+
+/* ---------- India and getting started: on rules, not in boxes ---------- */
+.tiles li, .steps li { background: none; border: 0; box-shadow: none; border-radius: 0; padding: 24px 0 0; border-top: 2px solid var(--ink); }
+.tiles { gap: 36px 40px; }
+.tiles .lucide { background: none; padding: 0; width: 34px; height: 34px; stroke-width: 1.6; color: var(--teal-deep); }
+.steps .lucide { display: none; }
+.step-n { position: static; font-family: var(--display); font-weight: 600; font-size: 64px; line-height: 0.9; color: var(--brass-deep); margin-bottom: 8px; }
+.steps::before { display: none; }
+.t-title { font-size: 21px; }
+@media (max-width: 600px) {
+  .tiles li, .steps li { grid-template-columns: 1fr; }
+  .tiles .lucide { grid-row: auto; }
+  .step-n { font-size: 48px; }
+}
+
+/* ---------- team: people, not tiles ---------- */
+.member { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 14px 0; background: none; }
+.member.busy { border-color: var(--line); box-shadow: none; transform: none; }
+.member.busy .avatar { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--teal-deep); }
+.member.busy .who { color: var(--teal-deep); }
+.team-head { border-bottom: 2px solid currentColor; padding-bottom: 10px; margin-bottom: 4px; }
+
+/* ---------- the stamp: approval feels like an office ---------- */
+.q-item { position: relative; overflow: visible; }
+.stamp {
+  position: absolute; right: 16px; bottom: 12px; padding: 4px 12px; border: 3px solid var(--teal-deep); border-radius: 8px;
+  font-family: var(--display); font-weight: 700; font-size: 22px; color: var(--teal-deep); transform: rotate(-9deg);
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3px var(--teal-deep); background: rgba(255, 255, 255, 0.6); pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) { .stamp { animation: stamp 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; } }
+@keyframes stamp { from { opacity: 0; transform: rotate(-9deg) scale(2.2); } 60% { opacity: 1; } to { transform: rotate(-9deg) scale(1); } }
+
+/* ---------- quieter surfaces elsewhere ---------- */
+.proposal, .bars { box-shadow: none; border: 2px solid var(--ink); border-radius: 20px; }
+.bars { background: #fff; }
+.faq details { border-radius: 0; border: 0; border-bottom: 1px solid var(--line); background: none; }
+.faq-list { gap: 0; border-top: 2px solid var(--ink); }
+.faq summary { padding-left: 0; }
+.faq details p { padding-left: 0; }
+.chief { border-radius: 16px; }
