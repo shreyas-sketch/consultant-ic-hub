@@ -107,7 +107,7 @@ function Progress({ goal, levels, quarter, nav }) {
                 <div className="mt-2 flex items-center gap-1" aria-label={`${have} of ${want || "no target"} seats`}>
                   {Array.from({ length: Math.max(want, have, 1) }).slice(0, 12).map((_, i) => <span key={i} className={cx("h-2.5 flex-1 rounded-full", i < have ? "bg-gold" : "bg-hairline")} />)}
                 </div>
-                <div className="mt-1 tnum text-[13px] text-ivory-70">{have}{want ? ` of ${want}` : ""} {have === 1 ? "client" : "clients"}{want ? " (target)" : ""}</div>
+                <div className="mt-1 tnum text-[13px] text-ivory-70">{have}{want ? ` of ${want}` : ""} {have === 1 ? "client" : "clients"}{want ? " (target)" : ""} this year</div>
               </button>
             );
           })}
