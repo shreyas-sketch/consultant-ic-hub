@@ -53,14 +53,33 @@ def parse_offers(text):
     return out
 
 
+_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+_HOURS_RX = re.compile(
+    r"(?P<d1>mon|tue|wed|thu|fri|sat|sun)[a-z]*(?:\s*(?:–|-|to)\s*(?P<d2>mon|tue|wed|thu|fri|sat|sun)[a-z]*)?"
+    r"|(?P<group>weekdays?|weekends?)"
+    r"|(?P<a>\d{1,2})(?:[:.](?P<am>\d{2}))?\s*(?P<ap>am|pm)?\s*(?:–|-|to)\s*(?P<b>\d{1,2})(?:[:.](?P<bm>\d{2}))?\s*(?P<bp>am|pm)?")
+
+
 def parse_hours(text):
-    """'30 minutes, Mon–Fri, 10am–1pm and 3pm–6pm' -> (30, {weekday: windows})."""
+    """'30 minutes, Mon–Fri, 10am–1pm and 3pm–6pm' -> (30, {weekday: windows}).
+
+    Hours belong to the days named just before them: 'Mon–Fri 6:30pm–8:30pm, Sat 10am–1pm' keeps Saturday's hours on Saturday."""
     t = (text or "").lower()
     dur = int((re.search(r"(\d+)\s*(?:min|minute)", t) or [None, 30])[1])
-    wins = []
-    rx = r"(\d{1,2})(?::\d{2})?\s*(am|pm)?\s*(?:–|-|to)\s*(\d{1,2})(?::\d{2})?\s*(am|pm)?"
-    for a, ap, b, bp in re.findall(rx, t):
-        h1, h2 = int(a), int(b)
+    blocks = [[[], []]]          # [days, windows], in the order they were written
+    for m in _HOURS_RX.finditer(t):
+        if m["d1"] or m["group"]:
+            if m["group"]:
+                days = [5, 6] if m["group"].startswith("weekend") else [0, 1, 2, 3, 4]
+            else:
+                a = _DAYS.index(m["d1"])
+                b = _DAYS.index(m["d2"]) if m["d2"] else a
+                days = [(a + k) % 7 for k in range((b - a) % 7 + 1)]
+            if blocks[-1][1]:
+                blocks.append([[], []])
+            blocks[-1][0] += days
+            continue
+        h1, h2, ap, bp = int(m["a"]), int(m["b"]), m["ap"], m["bp"]
         ap = ap or (bp if h1 <= h2 else "am")
         if ap == "pm" and h1 < 12:
             h1 += 12
@@ -68,21 +87,25 @@ def parse_hours(text):
             h2 += 12
         if not ap and not bp and h1 < 8:
             h1, h2 = h1 + 12, h2 + 12 if h2 < 12 else h2
-        if 0 <= h1 < h2 <= 23:
-            wins.append({"start": f"{h1:02d}:00", "end": f"{h2:02d}:00"})
-    days = list(range(0, 5))
-    if "sat" in t:
-        days.append(5)
-    if "sun" in t:
-        days.append(6)
-    wins = wins or [{"start": "10:00", "end": "13:00"}, {"start": "15:00", "end": "18:00"}]
-    return (dur if 10 <= dur <= 180 else 30), {str(d): wins for d in days}
+        start, end = f"{h1:02d}:{m['am'] or '00'}", f"{h2:02d}:{m['bm'] or '00'}"
+        if 0 <= h1 <= 23 and h2 <= 23 and start < end:
+            blocks[-1][1].append({"start": start, "end": end})
+    default = [{"start": "10:00", "end": "13:00"}, {"start": "15:00", "end": "18:00"}]
+    out, last = {}, next((w for _, w in blocks if w), default)
+    for days, wins in blocks:
+        last = wins or last      # days named after the hours ('…and Saturday') share them
+        for d in days or ([0, 1, 2, 3, 4] if len(blocks) == 1 or wins else []):
+            out[str(d)] = out.get(str(d), []) + [w for w in last if w not in out.get(str(d), [])]
+    return (dur if 10 <= dur <= 180 else 30), dict(sorted(out.items()))
 
 
 def parse_payment(text):
     m = re.search(r"(\d{1,3})\s*%", text or "")
     adv = int(m.group(1)) if m and 0 < int(m.group(1)) < 100 else 50
     days = int((re.search(r"(\d+)\s*days?", text or "") or [None, 30])[1])
+    if re.search(r"\bon (completion|delivery|finish)", text or "", re.I):
+        return [{"label": "Advance on signing", "pct": adv, "due": {"type": "on_signing"}},
+                {"label": "On completion", "pct": 100 - adv, "due": {"type": "milestone", "milestone": "Work completed"}}]
     return [{"label": "Advance on signing", "pct": adv, "due": {"type": "on_signing"}},
             {"label": "Balance", "pct": 100 - adv, "due": {"type": "after_previous", "days": days}}]
 
