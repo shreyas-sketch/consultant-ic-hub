@@ -64,7 +64,7 @@ async def levels_get(ctx, p):
     targets = (ws.get("settings") or {}).get("level_targets") or {}
     seats = {}
     for n in (1, 2, 3):
-        seats[str(n)] = len(await active_clients_at(ctx, n))
+        seats[str(n)] = await clients_at_this_year(ctx, n)
     return {"levels": practice_levels(ws), "targets": {str(k): int(v) for k, v in targets.items()}, "seats": seats}
 
 
@@ -154,6 +154,18 @@ async def level_from_file(ctx, f):
 async def active_clients_at(ctx, n):
     return await ctx.data.projects.find({"archived": False, "booked": True, "level": n,
                                          "journey.status": {"$ne": "finished"}}, projection={"_id": 1})
+
+
+async def clients_at_this_year(ctx, n):
+    """Seats are a yearly target (they add up to the yearly goal): clients who took this level since 1 April, or are at it now."""
+    t = now().astimezone(IST)
+    start = t.replace(year=t.year if t.month >= 4 else t.year - 1, month=4, day=1, hour=0, minute=0, second=0, microsecond=0)
+    pids = {e["project_id"] for e in await ctx.data.level_events.find({"to": n, "at": {"$gte": start}}, projection={"project_id": 1})}
+    pids |= {p["_id"] for p in await active_clients_at(ctx, n)}
+    who = set()
+    for p in await ctx.data.projects.find({"_id": {"$in": list(pids)}}, projection={"contact_ids": 1}):
+        who.add((p.get("contact_ids") or [p["_id"]])[0])      # one client, however many projects
+    return len(who)
 
 
 # ---------------- proposals at three levels ----------------
