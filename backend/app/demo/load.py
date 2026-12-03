@@ -19,7 +19,7 @@ from app.core import settings, util
 from app.core.util import IST, now
 from app.demo import content as T
 
-KEEP = {"memberships", "stages", "templates", "session_types", "automations", "agent_settings", "services", "rate_cards",
+KEEP = {"memberships", "stages", "templates", "session_types", "automations", "agent_settings", "services", "rate_cards", "lead_forms",
         "rate_card_lines", "connections", "audit_log", "usage", "uploads", "notifications"}
 CREATED = {1: "2026-11-30 10:00", 2: "2026-10-23 10:00", 3: "2026-08-04 10:00", 4: "2025-12-03 10:00"}
 TODAY = "2026-12-04"
@@ -71,6 +71,8 @@ class Loader:
         book = ws.get("book") or {}
         await self.do("book.save", title=T.BOOK["title"], blurb=T.BOOK["blurb"],
                       **({} if book.get("upload_id") or book.get("link") else {"link": settings.APP_URL}))
+        if not await ctx.data.lead_forms.count({}):      # where the live enquiry arrives; kept on --reset, so its link never changes
+            await self.do("lead_forms.save", name="Enquiry", kind="enquiry")
         # The worker's weekly and monthly jobs would add their own drafts on top of what is loaded here.
         for key in ("updates:2026-W49", "content:2026-W49", "book:2026-12"):
             await ctx.data.alerts.insert({"key": f"{ctx.ws_id}:job:{key}", "kind": "job_run", "text": key, "at": now(), "seen": True, "silent": True})
@@ -168,7 +170,9 @@ class Loader:
                                              "contact_id": pr["contact_ids"][0], "project_id": pr["_id"], "start": ist(start), "end": ist(end), "status": status,
                                              "buffer_before": 0, "buffer_after": 0, "lock_keys": [], "reminders_sent": [1440, 60], "meet_link": None,
                                              "calendar_event_ids": {}, "notetaker": {"status": "off"}, "format": "video", "price_paise": 0,
-                                             "attendee_count": 1, "answers": {}})
+                                             "attendee_count": 1, "answers": {},
+                                             # A finished call is history: without this the worker would draft the proposal before anyone presses a button.
+                                             "ended_emitted": status == "completed"})
 
     async def articles(self, items, last_tuesday):
         """Posted articles, one each Tuesday, the last on `last_tuesday`."""

@@ -49,13 +49,13 @@ NOTES = {  # the two that are opened on screen
         "In many companies that number is larger than the driving time.</p>"
         "<p>You run Sharma Logistics out of Pune, where every late departure meets the afternoon traffic. Chapter 3 of my book, Capacity You Already Own, "
         "is about that waiting time: how to measure it in a week, and what to change first.</p>"
-        "<p>The book is here: {{book.link}}. It takes about two hours to read. If one page is useful, it was worth sending.</p><p>Akshat Dani</p>"),
+        "<p>The link is below my name. It takes about two hours to read. If one page is useful, it was worth sending.</p><p>Akshat Dani</p>"),
     "Ketaki Kulkarni": ("The hours after the furnace",
         "<p>Dear Ketaki,</p><p>In a foundry everyone watches the furnace. The lost hours are usually after it: castings waiting for fettling, "
         "for inspection, for one missing gauge.</p>"
         "<p>At Kaveri Castings in Kolhapur you will know better than I do where that queue forms. Chapter 5 of my book, Capacity You Already Own, "
         "gives a simple way to count it: one sheet, one shift, one week.</p>"
-        "<p>The book is here: {{book.link}}. I would start with the table on the second page of that chapter.</p><p>Akshat Dani</p>"),
+        "<p>The link is below my name. I would start with the table on the second page of that chapter.</p><p>Akshat Dani</p>"),
 }
 
 
@@ -65,7 +65,7 @@ def note_for(t):
         return NOTES[name]
     return (f"A short book for {company}",
             f"<p>Dear {name.split()[0]},</p><p>{why}</p><p>The book is called Capacity You Already Own: how to find the capacity hidden in waiting, "
-            "changeovers and rework before buying more.</p><p>You can read it here: {{book.link}}. I hope one page of it is useful this month.</p><p>Akshat Dani</p>")
+            "changeovers and rework before buying more.</p><p>The link is below my name. I hope one page of it is useful this month.</p><p>Akshat Dani</p>")
 
 
 HIDDEN_CAPACITY = """A plant runs two shifts. Orders are late. The first idea in the meeting is a third shift.

@@ -81,3 +81,31 @@ async def test_stage_4_adds_up():
     assert (await act(c, "enquiries.monthly"))["pace"]["count"] == 3
     cs = await get_db().case_studies.find_one({"workspace_id": ws["_id"]})
     assert cs["status"] == "published" and len(cs["result_lines"]) == 3
+
+
+async def test_stage_2_waits_for_mark_step_complete_and_keeps_its_form():
+    """The worker must leave the finished call alone: the proposal appears only when the button is pressed."""
+    from app.workers.jobs import j_dispatch, j_sessions
+    c, ws, u, _ = await loaded(2, "+919822300012")
+    db = get_db()
+    form = (await act(c, "lead_forms.list"))[0]
+    assert form["live"] and form["link"]
+    for _ in range(3):
+        await j_sessions()
+        await j_dispatch()
+    pr = await db.projects.find_one({"workspace_id": ws["_id"], "name": "Sharma Logistics"})
+    assert pr["journey"]["step"] == "first_meeting"
+    assert not await db.client_files.count_documents({"project_id": pr["_id"]}) and not await db.tasks.count_documents({"project_id": pr["_id"]})
+    await act(c, "journey.complete_step", {"project_id": pr["_id"], "step": "first_meeting"})
+    for _ in range(3):
+        await j_dispatch()
+    assert (await db.projects.find_one({"_id": pr["_id"]}))["journey"]["step"] == "proposal"
+    assert await db.approvals.count_documents({"project_id": pr["_id"], "status": "pending"}) == 1
+    util.reset_clock()
+    await L.load(2, ws["_id"], u["_id"], "demo.example.com", reset=True)
+    assert [f["link"] for f in await act(c, "lead_forms.list")] == [form["link"]]      # a reset never changes the enquiry link
+
+
+async def test_notes_show_no_placeholder():
+    await loaded(1, "+919822300013")
+    assert not await get_db().outreach.count_documents({"body": {"$regex": "\\{\\{"}})

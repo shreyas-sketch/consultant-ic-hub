@@ -71,7 +71,7 @@ function Progress({ goal, levels, quarter, nav }) {
     <Card className="rise">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <Kicker>Progress to your number · FY {goal.fy}</Kicker>
-        {g ? <span className="tnum text-[14px] text-ivory-70">Your number <b className="text-gold">{inr(g, { short: true })}</b></span>
+        {g ? <span className="tnum text-[14px] text-ivory-70">Your number <b className="text-gold">{inr(g)}</b></span>
           : <button onClick={() => nav("/settings/profile")} className="text-[14px] font-bold text-gold">Set your yearly number</button>}
       </div>
       <div className="mt-3 flex h-4 w-full overflow-hidden rounded-full bg-hairline" role="img" aria-label="Received, confirmed and forecast against your yearly number">
@@ -83,7 +83,7 @@ function Progress({ goal, levels, quarter, nav }) {
         {[["Received", goal.received_paise, "bg-gold"], ["Confirmed", goal.confirmed_paise, "bg-gold/55"], ["Forecast", goal.forecast_paise, "bg-gold/25"]].map(([l, v, c]) => (
           <div key={l} className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-[0.12em] text-ivory-70"><span className={cx("h-2 w-2 rounded-full", c)} />{l}</div>
-            <div className="tnum truncate text-[20px] font-extrabold text-ivory md:text-[24px]">{inr(v, { short: true })}</div>
+            <div className="tnum truncate text-[20px] font-extrabold text-ivory md:text-[24px]"><span className="md:hidden">{inr(v, { short: true })}</span><span className="hidden md:inline">{inr(v)}</span></div>
           </div>
         ))}
       </div>
