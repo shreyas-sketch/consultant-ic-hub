@@ -1,7 +1,17 @@
-"""Load sample history into one demo account (Stages 1 to 4 of the demo guide).
+"""Load sample history into demo practices.
 
-    python -m app.demo.load --stage 2 --phone +91XXXXXXXXXX --confirm <practice address>            # first load
-    python -m app.demo.load --stage 2 --phone +91XXXXXXXXXX --confirm <practice address> --reset    # wipe and load again
+The call 3 demo (four screens; Screen 1 is a brand-new login and needs nothing):
+
+    python -m app.demo.load --screen 2 --confirm <address of a practice that login owns> --client-email <ours> --client-phone <ours>
+    python -m app.demo.load --screen 2 ... --reset        # wipe that screen's practice and load it again
+
+  Each screen is its own practice under the same login, labelled "2 · This morning", "3 · Ten weeks in" and "4 · One year in"
+  in the practice switcher. Each browser tab keeps the practice it was switched to, so all three can be open side by side.
+  Vikram Sharma's email and phone are --client-email and --client-phone (ours), so his replies reach the second phone.
+
+The earlier five-stage guide (one practice per login):
+
+    python -m app.demo.load --stage 2 --phone +91XXXXXXXXXX --confirm <practice address> [--reset]
 
 Safety:
 - It only touches the practice owned by that phone, and only with that practice's own address typed as --confirm.
@@ -21,7 +31,16 @@ from app.demo import content as T
 
 KEEP = {"memberships", "stages", "templates", "session_types", "automations", "agent_settings", "services", "rate_cards", "lead_forms",
         "rate_card_lines", "connections", "audit_log", "usage", "uploads", "notifications"}
-CREATED = {1: "2026-11-30 10:00", 2: "2026-10-23 10:00", 3: "2026-08-04 10:00", 4: "2025-12-03 10:00"}
+CREATED = {1: "2026-11-30 10:00", 2: "2026-10-23 10:00", 3: "2026-08-04 10:00", 4: "2025-12-03 10:00",
+           "screen2": "2026-12-04 07:40", "screen3": "2026-08-04 10:00", "screen4": "2025-12-03 10:00"}
+SHARMA_NUDGES = [
+    ("The first ten weeks, in one page", "<p>Dear Vikram,</p><p>You asked what the first ten weeks would look like. In short: two weeks timing trucks at Chakan, "
+     "Bhiwandi and Hosur, two weeks finding where they wait, four weeks fixing the first two causes, and two weeks making sure the fix holds.</p>"
+     "<p>The proposal has the three options. Is there anything I should explain before you choose?</p><p>Akshat Dani</p>"),
+    ("One question on the proposal", "<p>Dear Vikram,</p><p>One question: would you like to start with Level 1 in October, so the first results are in before the busy season?</p>"
+     "<p>If the timing is wrong, tell me that and I will write again later.</p><p>Akshat Dani</p>")]
+SCREENS = {2: "2 · This morning", 3: "3 · Ten weeks in", 4: "4 · One year in"}
+CLIENT = "Vikram Sharma"
 TODAY = "2026-12-04"
 L1, L2, L3 = 4_00_000_00, 9_00_000_00, 13_00_000_00
 
@@ -30,10 +49,22 @@ def ist(s) -> datetime:
     return datetime.fromisoformat(s if len(s) > 10 else s + " 10:00").replace(tzinfo=IST)
 
 
+def happened(s) -> datetime:
+    """When something that already happened is dated. A time later today than the moment of loading is pulled back to
+    just before it, keeping the order, so nothing in the account is dated in the future."""
+    d = ist(s) if isinstance(s, str) else s
+    util.reset_clock()
+    real = now()
+    if d <= real:
+        return d
+    return real - timedelta(minutes=1) - (ist(TODAY + " 23:59") - d) / 20
+
+
 def at(s):
     """Move this process's clock, so the real actions below write the right dates."""
+    d = happened(s)
     util.reset_clock()
-    util.advance_clock(seconds=(ist(s) - now()).total_seconds())
+    util.advance_clock(seconds=(d - now()).total_seconds())
 
 
 def slug_mail(name, domain):
@@ -41,14 +72,28 @@ def slug_mail(name, domain):
 
 
 class Loader:
-    def __init__(self, ctx, domain):
+    def __init__(self, ctx, domain, client=None, sink=False):
         self.ctx, self.domain = ctx, domain
+        self.client = client or {}      # Vikram Sharma's email and phone: ours, so what is sent to him reaches our second phone
+        self.sink = sink                # everyone else's notes go to Resend's test address, which accepts and drops them
+
+    def mail(self, name):
+        if name == CLIENT and self.client.get("email"):
+            return self.client["email"].strip().lower()
+        if self.sink:
+            return f"delivered+{'.'.join(name.lower().split())}@resend.dev"
+        return slug_mail(name, self.domain)
+
+    async def client_phone(self, contact_id, name):
+        if name == CLIENT and self.client.get("phone"):
+            from app.domain.sales.crm import norm_phone_soft
+            await self.ctx.data.contacts.update({"_id": contact_id}, {"phone": norm_phone_soft(self.client["phone"]) or self.client["phone"]})
 
     async def do(self, action, **args):
         from app.domain.registry import call
         return await call(self.ctx, action, args)
 
-    async def base(self, stage):
+    async def base(self, stage, first_reply_auto=False, whatsapp_alerts=True):
         """The example profile and the demo-day settings."""
         from app.db import get_db
         ctx = self.ctx
@@ -57,8 +102,8 @@ class Loader:
             from app.agents.setup import build_account
             await build_account(ctx, T.PROFILE)
         await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {
-            "created_at": ist(CREATED[stage]), "demo_stage": stage, "settings.quiet_hours": {"start": 21, "end": 21},
-            "settings.first_reply_auto": False, "settings.enquiry_target_month": 6, "settings.revenue_goal_paise": 1_50_00_000_00,
+            "created_at": happened(CREATED[stage]), "demo_stage": stage, "settings.quiet_hours": {"start": 21, "end": 21},
+            "settings.first_reply_auto": first_reply_auto, "settings.first_reply_quiet_hours": False, "settings.whatsapp_alerts": whatsapp_alerts, "settings.enquiry_target_month": 6, "settings.revenue_goal_paise": 1_50_00_000_00,
             "settings.level_targets": {"1": 12, "2": 7, "3": 3}, "settings.followup_max_nudges": 5, "settings.followup_gap_days": 3}})
         ctx._ws = None
         ws = await ctx.ws()
@@ -85,7 +130,7 @@ class Loader:
         return await self.ctx.data.agent_runs.insert({
             "agent": agent, "engine": employee_engine(agent), "trigger": {"kind": "loaded"}, "loaded": True, "project_id": project_id,
             "instruction": "", "tool_calls": [], "summary": summary, "tokens_in": 0, "tokens_out": 0, "cost_paise": 0, "status": "done",
-            "autonomy": "draft", "approvals": list(approvals), "suggestions": [], "user_id": None, "model_size": None, "created_at": ist(when)})
+            "autonomy": "draft", "approvals": list(approvals), "suggestions": [], "user_id": None, "model_size": None, "created_at": happened(when)})
 
     async def ask(self, agent, action, args, summary, when, project_id=None, why="", done=False):
         """Work that waits for the consultant (or, with done=True, that they approved back then)."""
@@ -97,7 +142,7 @@ class Loader:
         pv = await rich_preview(c, action, args) or preview_for(action, args)
         ap = await create_approval(c, action, args, pv, why or summary, project_id=project_id)
         if done:
-            await self.ctx.data.approvals.update({"_id": ap["_id"]}, {"status": "approved", "decided_at": ist(when) + timedelta(hours=1), "delivered": True})
+            await self.ctx.data.approvals.update({"_id": ap["_id"]}, {"status": "approved", "decided_at": happened(ist(when) + timedelta(hours=1)), "delivered": True})
         await self.run(agent, summary, when, project_id, [ap["_id"]])
         return ap
 
@@ -117,9 +162,10 @@ class Loader:
     async def lead(self, name, role, company, source, when, message, replied_min=24, via="form"):
         from app.domain.sales.crm import create_lead
         at(when)
-        c, pr = await create_lead(self.ctx, {"name": name, "company": company, "email": slug_mail(name, self.domain), "source": source,
+        c, pr = await create_lead(self.ctx, {"name": name, "company": company, "email": self.mail(name), "source": source,
                                              "message": message, "via": via, "project_name": company})
         await self.ctx.data.contacts.update({"_id": c["_id"]}, {"role": role})
+        await self.client_phone(c["_id"], name)
         await self.step(pr, "enquiry", when)
         if replied_min:
             await self.ctx.data.projects.update({"_id": pr["_id"]}, {"first_reply_at": now() + timedelta(minutes=replied_min), "first_reply_minutes": replied_min,
@@ -188,14 +234,15 @@ class Loader:
     async def targets(self, when, batch=T.TARGETS):
         at(when)
         for t in batch:
-            await self.do("targets.add", name=t[0], email=slug_mail(t[0], self.domain), company=t[2], role=t[1], why=t[4])
+            c = await self.do("targets.add", name=t[0], email=self.mail(t[0]), company=t[2], role=t[1], why=t[4])
+            await self.client_phone(c["id"], t[0])
 
     async def book_batch(self, when, batch=T.TARGETS):
         """One personal note per target, in draft."""
         at(when)
         notes = []
         for t in batch:
-            c = await self.ctx.data.contacts.find_one({"email": slug_mail(t[0], self.domain)})
+            c = await self.ctx.data.contacts.find_one({"email": self.mail(t[0])})
             s, b = T.note_for(t)
             notes.append({"contact_id": c["_id"], "subject": s, "body": b})
         return await self.do("outreach.prepare_batch", notes=notes)
@@ -230,7 +277,7 @@ class Loader:
         await self.calendar()
         for kind, name, org, who, follow, subj, body in T.PITCHES:
             at("2026-12-02 11:00")
-            o = await self.do("opportunities.save", kind=kind, name=name, organiser=org, contact_name=who, contact_email=slug_mail(who, self.domain))
+            o = await self.do("opportunities.save", kind=kind, name=name, organiser=org, contact_name=who, contact_email=self.mail(who))
             await self.do("opportunities.draft_pitch", id=o["id"])
             await self.do("opportunities.edit_pitch", id=o["id"], subject=subj, body=body)
             await self.do("opportunities.set_follow_up", id=o["id"], date=follow)
@@ -277,8 +324,8 @@ class Loader:
         await self.run("content_strategist", "Drafted “Adding a shift is the last step, not the first”, posted on 1 December.", "2026-12-01 10:00")
         await self.run("lead", "Read Vikram Sharma's reply to the book and drafted the answer with a call time.", "2026-12-01 08:32", sharma["_id"])
 
-    async def sharma_delivery(self):
-        """Sharma Logistics from the book reply to the last week of Level 1 (Stage 3)."""
+    async def sharma_start(self):
+        """Sharma Logistics from the book reply to the paid Level 1 invoice (the earlier guide's dates)."""
         pr = await self.lead("Vikram Sharma", "Managing Director", "Sharma Logistics", "Book", "2026-09-14 17:10", "Read your chapter on waiting time. We keep adding trucks and people, and deliveries are still late.", via="inbox")
         pid = pr["_id"]
         await self.session(pr, "2026-09-22 18:30", "2026-09-22 19:15", "completed")
@@ -296,6 +343,16 @@ class Loader:
                     b["invoice_id"] = inv["_id"]
         await self.ctx.data.client_files.update({"_id": doc["_id"]}, {"pages": doc["pages"]})
         await self.ctx.data.invoices.update({"_id": inv["_id"]}, {"file_id": doc["_id"]})
+        await self.run("collections", "₹4,00,000 from Sharma Logistics is marked as received.", "2026-09-28 15:05", pid)
+        await self.run("proposal", "Drafted the three-level proposal for Sharma Logistics on the day of the first call.", "2026-09-22 20:05", pid)
+        return await self.ctx.data.projects.get(pid), inv
+
+    SIGNED = "2026-09-28"
+
+    async def sharma_delivery(self):
+        """Sharma Logistics from the book reply to the last week of Level 1 (Stage 3)."""
+        pr, inv = await self.sharma_start()
+        pid = pr["_id"]
         at("2026-10-01 10:00")
         await self.do("plans.draft", project_id=pid)
         phases = [("Measure", "2026-10-01", "2026-10-16", ["Time trucks at all three warehouses", "Agree the three measures"]),
@@ -358,7 +415,7 @@ class Loader:
             {"problem": "Experienced drivers are leaving, and new drivers take longer on every route", "evidence": "Meeting of 3 December: “Experienced drivers are leaving, and new drivers take longer on every route.”", "source": src("2026-12-03"), "level": 3}])
         await self.run("research", "Found 3 further problems at Sharma Logistics, each with the meeting it came from.", "2026-12-03 18:01", pid)
         await self.step(await self.ctx.data.projects.get(pid), "delivery", "2026-10-01", {"enquiry": "2026-09-14", "first_meeting": "2026-09-22", "proposal": "2026-09-22",
-                                                                                        "agreement": "2026-09-28", "start": "2026-10-01"}, stage="in_delivery")
+                                                                                        "agreement": self.SIGNED, "start": "2026-10-01"}, stage="in_delivery")
         # The next level.
         how = ("Start with the numbers: on-time delivery from 78% to 86%, waiting time from 6.5 to 4.8 hours. Then name the two problems found at the review meetings: "
                "routes planned by hand, and no daily numbers. Ask: “Would it help to fix these two next?” Let Vikram answer before showing the fee.")
@@ -369,8 +426,6 @@ class Loader:
         await self.ask("client_growth", "files.send", {"id": nf["id"], "channel": "email", "message": "Here is what I suggest next: Level 2 · Core Consulting."},
                        "Level 1 is close to finished, so I drafted the Level 2 proposal (₹9,00,000) and a note on how to raise it. It waits for your OK.", "2026-12-04 09:12", pid)
         await self.run("engagement", "Wrote the engagement plan and three measures of success for Sharma Logistics.", "2026-10-01 10:30", pid)
-        await self.run("collections", "₹4,00,000 from Sharma Logistics is marked as received.", "2026-09-28 15:05", pid)
-        await self.run("proposal", "Drafted the three-level proposal for Sharma Logistics on the day of the first call.", "2026-09-22 20:05", pid)
         return pid, inv
 
     async def stage3(self):
@@ -444,7 +499,7 @@ class Loader:
         await self.articles(T.OLDER + T.ARTICLES, "2026-12-01")
         for kind, name, org, who, follow, subj, body in T.PITCHES:
             at("2026-11-12 11:00")
-            o = await self.do("opportunities.save", kind=kind, name=name, organiser=org, contact_name=who, contact_email=slug_mail(who, self.domain))
+            o = await self.do("opportunities.save", kind=kind, name=name, organiser=org, contact_name=who, contact_email=self.mail(who))
             await self.do("opportunities.draft_pitch", id=o["id"])
             await self.do("opportunities.edit_pitch", id=o["id"], subject=subj, body=body)
             await self.ctx.data.opportunities.update({"_id": o["id"]}, {"status": "accepted" if kind == "podcast" else "pitched", "pitched_at": now(), "follow_up_on": follow})
@@ -497,13 +552,281 @@ class Loader:
         await self.ask("case_study", "case_studies.publish", {"id": cs["_id"]}, "Wrote the Sharma Logistics case study in the client's own numbers.", "2026-12-01 11:05", P["Sharma Logistics"], done=True)
 
 
+class Screens(Loader):
+    """The call 3 demo: one client, Vikram Sharma of Sharma Logistics, at three points in time."""
+
+    async def pitches(self, when):
+        for kind, name, org, who, follow, subj, body in T.PITCHES:
+            at(when)
+            o = await self.do("opportunities.save", kind=kind, name=name, organiser=org, contact_name=who, contact_email=self.mail(who))
+            await self.do("opportunities.draft_pitch", id=o["id"])
+            await self.do("opportunities.edit_pitch", id=o["id"], subject=subj, body=body)
+            await self.do("opportunities.set_follow_up", id=o["id"], date=follow)
+            await self.ask("book_pr", "opportunities.send_pitch", {"id": o["id"]}, f"Drafted a pitch to {name}, with a follow-up date. It waits for your OK.",
+                           when.replace(":00", ":05", 1) if when.endswith(":00") else when)
+
+    # ---- Screen 2: this morning's sign-up, with the book and the contact list loaded. No leads. ----
+
+    async def screen2(self):
+        await self.targets("2026-12-04 08:05")                    # 25 decision-makers, Vikram Sharma first
+        await self.book_batch("2026-12-04 08:12")
+        await self.ask("book_pr", "outreach.send_batch", {"month": "2026-12"},
+                       f"Wrote {len(T.TARGETS)} personal book notes for December, one for each decision-maker. They wait for your OK.", "2026-12-04 08:14")
+        at("2026-12-04 08:20")
+        art = await self.do("content.draft", week="2026-W50", title="Hidden capacity: three numbers before a third shift", body=T.HIDDEN_CAPACITY)
+        await self.ask("content_strategist", "content.publish", {"id": art["id"]}, "Wrote this week's article, “Hidden capacity”, in your words. It waits for your OK.",
+                       "2026-12-04 08:22")
+        await self.calendar()
+        await self.pitches("2026-12-04 08:30")
+        st = await self.ctx.data.session_types.find_one({"key": "discovery"})
+        if st:     # a call booked tonight can be on Saturday morning
+            await self.ctx.data.session_types.update({"_id": st["_id"]}, {"min_notice_minutes": 60})
+
+    # ---- Screen 3: ten weeks in. Level 1 is in its last week. ----
+
+    SIGNED = "2026-09-30"
+
+    async def sharma_start(self):
+        from app.core.events import log
+        pr = await self.lead(CLIENT, "Managing Director", "Sharma Logistics", "Book", "2026-09-14 17:10",
+                             "Hello Akshat, I read your book, and the chapter on waiting time describes us exactly. We keep adding trucks and people, "
+                             "and our deliveries are still late. Can we talk this week?", replied_min=4)
+        pid = pr["_id"]
+        vik = await self.ctx.data.outreach.find_one({"name": CLIENT})
+        if vik:
+            await self.ctx.data.outreach.update({"_id": vik["_id"]}, {"status": "replied", "replied_at": happened("2026-09-14 17:10"), "lead_project_id": pid})
+        await self.message(pr, "out", "Re: your enquiry, Vikram", "<p>Hi Vikram,</p><p>Thank you for reaching out from Sharma Logistics. Could we do a short call? "
+                           "Tuesday 22 September, 6:30 pm works for me, or pick any time from the link below.</p><p>Speak soon,<br>Akshat Dani</p>", "2026-09-14 17:14", "agent:lead")
+        await self.run("lead", "Scored Sharma Logistics 85/100 and sent the first reply with call times, 4 minutes after the enquiry.", "2026-09-14 17:14", pid)
+        await self.session(pr, "2026-09-22 18:30", "2026-09-22 19:15", "completed")
+        at("2026-09-22 19:30")
+        n = await self.do("notes.add", project_id=pid, text=T.SHARMA_CALL.replace("4 December 2026, 5:00 pm to 5:45 pm", "22 September 2026, 6:30 pm to 7:15 pm")
+                          .replace("He wants to start in December", "He wants to start in October"))
+        await self.ctx.data.notes.update({"_id": n["id"]}, {"kind": "meeting"})
+        at("2026-09-22 20:00")
+        f = await self.do("proposals.three_levels", project_id=pid,
+                          intro="You told me trucks wait about 6.5 hours at your warehouses, on-time delivery is 78%, and detention charges are about ₹11 lakh a month. "
+                                "You want on-time delivery above 90% within six months, without buying more trucks.")
+        await self.ask("proposal", "files.send", {"id": f["id"], "channel": "email", "message": "Here is my proposal, with three levels to choose from."},
+                       "Drafted the three-level proposal for Sharma Logistics (₹4,00,000, ₹9,00,000, ₹13,00,000) on the day of the call.", "2026-09-22 20:05", pid,
+                       done=True)
+        at("2026-09-22 20:30")
+        await self.ctx.data.client_files.update({"_id": f["id"]}, {"status": "sent", "sent_at": now()})
+        await log(self.ctx, pid, "file", "Proposal sent to Vikram Sharma: three levels, ₹4,00,000 to ₹13,00,000")
+        for (subj, body), when in zip(SHARMA_NUDGES, ("2026-09-24 10:00", "2026-09-28 10:00")):
+            await self.message(pr, "out", subj, body, when, "agent:followup")
+            await log(self.ctx, pid, "followup", f"Follow-up sent to Vikram Sharma: “{subj}”")
+            await self.run("followup", f"Followed up with Sharma Logistics on the proposal: “{subj}”.", when, pid)
+        at("2026-09-29 12:00")
+        await self.ctx.data.client_files.update({"_id": f["id"]}, {"status": "completed", "completed_at": now(), "chosen_level": 1})
+        await log(self.ctx, pid, "file", "Vikram Sharma signed the proposal and chose Level 1 · Operations Diagnosis (₹4,00,000)")
+        inv = await self.paid_level(pr, 1, [("2026-09-30", True)])
+        doc = await self.ctx.data.client_files.get(f["id"])
+        for pg in doc["pages"]:
+            for b in pg["blocks"]:
+                if b["type"] == "invoice":
+                    await self.ctx.data.invoices.hard_delete({"_id": b.get("invoice_id"), "status": "draft"})
+                    b["invoice_id"] = inv["_id"]
+        await self.ctx.data.client_files.update({"_id": doc["_id"]}, {"pages": doc["pages"]})
+        await self.ctx.data.invoices.update({"_id": inv["_id"]}, {"file_id": doc["_id"]})
+        await self.run("collections", "₹4,00,000 from Sharma Logistics is marked as received.", "2026-09-30 15:05", pid)
+        return pr, inv
+
+    async def screen3(self):
+        await self.targets("2026-08-10 11:00", T.TARGETS[:10])
+        await self.book_batch("2026-08-31 10:00", T.TARGETS[:10])
+        await self.sent_batch("2026-09-01 10:00", opened=6, replied=0)
+        await self.articles(T.OLDER + T.ARTICLES, "2026-12-01")
+        pid, _ = await self.sharma_delivery()
+        await self.promise_alert(pid)
+        for kind, name, org, who, follow, subj, body in T.PITCHES:     # pitched in November: one podcast said yes
+            at("2026-11-12 11:00")
+            o = await self.do("opportunities.save", kind=kind, name=name, organiser=org, contact_name=who, contact_email=self.mail(who))
+            await self.do("opportunities.draft_pitch", id=o["id"])
+            await self.do("opportunities.edit_pitch", id=o["id"], subject=subj, body=body)
+            await self.ctx.data.opportunities.update({"_id": o["id"]}, {"status": "accepted" if kind == "podcast" else "pitched", "pitched_at": now(), "follow_up_on": follow})
+        # The expected Level 2 fee: its own opportunity, so the forecast shows ₹9 lakh in January to March 2027.
+        at("2026-12-04 09:15")
+        lvl2 = await self.do("projects.create", name="Sharma Logistics: Level 2", contact_ids=(await self.ctx.data.projects.get(pid))["contact_ids"], value_paise=L2,
+                             source="Book", stage_id=(await self.ctx.data.stages.find_one({"key": "proposal_sent"}))["_id"])
+        await self.do("projects.set_revenue_spread", id=lvl2["id"], value_paise=L2, expected_close="2027-01-15",
+                      spread=[{"month": "2027-01", "amount_paise": L2 // 2}, {"month": "2027-03", "amount_paise": L2 // 2}])
+        await self.ctx.data.projects.update({"_id": lvl2["id"]}, {"journey": {"step": "proposal", "status": "active", "steps": {}, "since": now()},
+                                                                   "tags": ["next level"]})
+
+    async def promise_alert(self, pid):
+        """The alert for the consultant's promise due on Monday 7 December (the same key the worker uses, so it is not sent twice)."""
+        from app.core.util import aware
+        from app.domain.journey.alerts import raise_alert
+        tk = await self.ctx.data.tasks.find_one({"project_id": pid, "title": "Send the cost sheet for the Chakan warehouse"})
+        if tk:
+            at("2026-12-04 08:00")
+            await raise_alert(self.ctx, f"promise:{tk['_id']}:{aware(tk['due_at']).isoformat()}", "promise_due",
+                              f"Due Monday 7 December: send the cost sheet for the Chakan warehouse (Sharma Logistics). You promised it at the meeting of 3 December.",
+                              link="/promises", project_id=pid, engine="success", whatsapp=False)
+            await self.ctx.data.tasks.update({"_id": tk["_id"]}, {"promise_alerted": True})
+
+    # ---- Screen 4: one year in. His work is finished; twelve clients across the three levels. ----
+
+    async def screen4(self):
+        await self.stage4()
+        from app.core.events import log
+        # Panchganga Foods found us through the case study as well, so the sources page shows it.
+        pan = await self.ctx.data.projects.find_one({"name": "Panchganga Foods"})
+        if pan:
+            await self.ctx.data.projects.update({"_id": pan["_id"]}, {"source": "Case study"})
+        # Today's new enquiry: nobody started it, it came from the case study.
+        at("2026-12-04 18:40")
+        from app.domain.sales.crm import create_lead
+        c, pr = await create_lead(self.ctx, {"name": "Rajesh Kulkarni", "company": "Indrayani Cold Chain", "email": self.mail("Rajesh Kulkarni"), "source": "Case study",
+                                             "message": "I read how a Pune logistics company took on-time delivery from 78% to 93% without adding a truck. "
+                                                        "Our cold chain has the same problem. Can we talk?", "via": "form", "project_name": "Indrayani Cold Chain"})
+        await self.ctx.data.contacts.update({"_id": c["_id"]}, {"role": "Chief Operating Officer"})
+        await self.step(pr, "enquiry", "2026-12-04 18:40")
+        at("2026-12-04 18:41")
+        await self.message(await self.ctx.data.projects.get(pr["_id"]), "out", "Re: your enquiry, Rajesh",
+                           "<p>Hi Rajesh,</p><p>Thank you for reaching out from Indrayani Cold Chain. Could we do a short call? Pick any time from the link below.</p>"
+                           "<p>Speak soon,<br>Akshat Dani</p>", "2026-12-04 18:41", "agent:lead")
+        await self.ctx.data.projects.update({"_id": pr["_id"]}, {"first_reply_at": now(), "first_reply_minutes": 1, "first_reply_how": "sent on its own"})
+        await self.run("lead", "New enquiry from Indrayani Cold Chain, from your case study. Scored it 80/100 and sent the reply with call times in 1 minute.",
+                       "2026-12-04 18:41", pr["_id"])
+        await log(self.ctx, pr["_id"], "lead", "Source: your case study on Sharma Logistics")
+
+
+class _Week:
+    """Screen 4's last seven days: every row in the feed has something real behind it (a note, a session, an update, a proposal)."""
+
+    REVIEWS = [  # client, review start, what was decided, your promise, their promise
+        ("Kaveri Castings", "2026-11-30 18:30", "Move the second furnace's tapping time 30 minutes earlier", "Send the revised furnace schedule", "Share last month's scrap log"),
+        ("Deccan Auto Components", "2026-12-01 18:30", "Run quick changeovers on presses 4 and 7 first", "Send the changeover checklist", "Film two changeovers on press 4"),
+        ("Konkan Polymers", "2026-12-01 19:30", "Cut safety stock on the top 20 grades by a week", "Send the new stock levels", "Confirm the monsoon transport plan"),
+        ("Godavari Agro Foods", "2026-12-02 18:30", "Start the morning line 40 minutes after produce arrives, not 2 hours", "Share the arrival-to-line chart", "Name a shift lead for the trial"),
+        ("Rao Pharma", "2026-12-02 19:30", "Plan dispatch from the packing line, not from the warehouse", "Send the dispatch plan template", "Share three months of dispatch dates"),
+        ("Malwa Packaging", "2026-12-03 18:30", "Group short runs by cylinder size", "Send the grouping rules", "Share the changeover logs"),
+        ("Nilgiri Foods", "2026-12-03 19:30", "Clean between batches only on flavour changes", "Send the batch sequence", "Agree the trial week with QA"),
+        ("Doaba Agri Equipment", "2026-12-04 10:00", "Build season stock in two waves, not one", "Send the two-wave stock plan", "Confirm yard space for January"),
+    ]
+
+
+class Screens(Screens):  # noqa: F811 (the week of Screen 4 is added to the same class)
+    async def week(self, P):
+        from app.domain.authority.content import week_of  # noqa: F401
+        from app.domain.success.updates import update_text, week_key
+        # One year in, the consultant lets the Reporting Analyst send the weekly updates without asking.
+        await self.ctx.data.agent_settings.update_many({"agent": "reporting"}, {"autonomy": "auto"})
+        n_notes = len(T.TARGETS[12:])
+        await self.ask("book_pr", "outreach.send_batch", {"month": "2026-12"}, f"Wrote {n_notes} personal book notes for December.", "2026-11-26 10:30", done=True)
+        await self.sent_batch("2026-12-01 10:00", opened=6, replied=1)
+        await self.run("book_pr", f"Sent {n_notes} book notes for December after your OK. 6 opened so far, 1 reply.", "2026-12-03 18:00")
+        # The weekly reviews: notes before, the write-up after, a promise on each side.
+        noticed = {"Kaveri Castings": ["Moulds wait for the crane in the second shift", "Scrap is counted at the end of the month, not each day"],
+                   "Deccan Auto Components": ["Dies are sharpened only when they fail", "Night shift has no one to approve a changeover"]}
+        written = {}
+        for i, (c, start, decided, mine, theirs) in enumerate(_Week.REVIEWS):
+            pr = await self.ctx.data.projects.get(P[c])
+            end = (ist(start) + timedelta(minutes=45)).strftime("%Y-%m-%d %H:%M")
+            await self.session(pr, start, end, "completed", title="Weekly review")
+            prep = (ist(start) - timedelta(hours=26)).strftime("%Y-%m-%d %H:%M")
+            at(prep)
+            await self.ctx.data.notes.insert({"project_id": pr["_id"], "text": f"Notes for the weekly review with {c}: last week's numbers, the open promises on both sides, "
+                                                                             "and one decision to ask for.", "shared": False, "actor": "agent:meeting", "kind": "prep"})
+            await self.run("meeting", f"Prepared the notes for the weekly review with {c}.", prep, pr["_id"])
+            at(end)
+            extra = ("\n\nAlso noticed\n" + "\n".join(f"- {x}." for x in noticed[c])) if c in noticed else ""
+            wn = await self.ctx.data.notes.insert({"project_id": pr["_id"], "text": f"Weekly review with {c}.\n\nDecision: {decided}.\n\nPromises\nAkshat: {mine.lower()}, "
+                                                                                  f"due next week.\n{c}: {theirs.lower()}, due next week.{extra}", "shared": False,
+                                                   "actor": "agent:meeting", "kind": "meeting"})
+            written[c] = wn["_id"]
+            t = await self.do("tasks.create", title=mine, project_id=pr["_id"], due_at=(ist(start) + timedelta(days=6)).isoformat())
+            t2 = await self.do("tasks.create", title=theirs, project_id=pr["_id"], due_at=(ist(start) + timedelta(days=7)).isoformat())
+            await self.ctx.data.tasks.update({"_id": t2["id"]}, {"audience": "client"})
+            _ = t
+            await self.run("meeting", f"Wrote up the weekly review with {c}: 1 decision and 2 promises, one on each side.", end, pr["_id"])
+        # Two of the write-ups go to the client after a look; two clients are asked for data.
+        for c, when in (("Kaveri Castings", "2026-11-30 19:30"), ("Deccan Auto Components", "2026-12-01 19:30")):
+            await self.ask("meeting", "messages.send", {"project_id": P[c], "channel": "email", "subject": "Notes from our weekly review",
+                                                        "body": "<p>Here are the decision and the promises from today's review.</p>"},
+                           f"Drafted the notes from the weekly review for {c}. They wait for your OK.", when, P[c])
+        for c, title, when in (("Konkan Polymers", "Share the monthly dispatch data for November", "2026-12-01 20:30"),
+                               ("Malwa Packaging", "Share the changeover logs for the last four weeks", "2026-12-03 19:30")):
+            await self.ask("meeting", "client_tasks.assign", {"project_id": P[c], "title": title, "channel": "both"},
+                           f"Drafted a request to {c}: “{title}”. It waits for your OK.", when, P[c])
+        # Weekly updates, sent by the Reporting Analyst on its own; the numbers moved first.
+        for j, (c, measure_val) in enumerate((("Kaveri Castings", None), ("Deccan Auto Components", None), ("Konkan Polymers", None), ("Godavari Agro Foods", None))):
+            at(f"2026-12-04 09:{10 + j}")
+            wk = week_key()
+            await self.ctx.data.updates.insert({"project_id": P[c], "week": wk, "key": f"{self.ctx.ws_id}:{P[c]}:{wk}", "status": "sent", "channel": "email",
+                                                "drafted_by": "agent:reporting", "sent_at": now(), "client_visible": True,
+                                                "text": update_text(None, {"done": ["Weekly review with the site team"], "next": ["Next week's line plan"], "waiting": [], "measures": []}),
+                                                "done": ["Weekly review with the site team"], "next": ["Next week's line plan"], "waiting": [], "measures": []})
+            await self.run("reporting", f"Sent this week's progress update to {c}.", f"2026-12-04 09:{10 + j}", P[c])
+        for c in ("Kaveri Castings", "Deccan Auto Components", "Rao Pharma", "Nilgiri Foods"):
+            m = await self.ctx.data.measures.find_one({"project_id": P[c]})
+            if m:
+                at("2026-12-03 16:00")
+                v = round(m["baseline"] + (m["target"] - m["baseline"]) * 0.8, 1)
+                await self.do("measures.update", id=m["_id"], value=v, date="2026-12-03")
+                await self.run("reporting", f"Updated {c}'s numbers: {m['name'].split(' (')[0].lower()} is now {v:g}{'%' if m['kind'] == 'percent' else ''}.", "2026-12-03 16:05", P[c])
+        # December's enquiries: each answered within minutes, on its own.
+        for c, d in (("Vindhya Wire Works", "2026-12-01 12:12"), ("Panchganga Foods", "2026-12-02 15:32"), ("Koyna Switchgear", "2026-12-03 09:52")):
+            pr = await self.ctx.data.projects.find_one({"name": c})
+            await self.ctx.data.projects.update({"_id": pr["_id"]}, {"first_reply_minutes": 2, "first_reply_at": happened(d), "first_reply_how": "sent on its own"})
+            await self.run("lead", f"Scored {c} and sent the reply with call times, 2 minutes after the enquiry.", d, pr["_id"])
+        # Two of them have had their first call: the proposals wait for his OK. The third call is on Monday.
+        for c, call in (("Vindhya Wire Works", "2026-12-02 18:30"), ("Panchganga Foods", "2026-12-03 18:30")):
+            pr = await self.ctx.data.projects.find_one({"name": c})
+            end = (ist(call) + timedelta(minutes=45)).strftime("%Y-%m-%d %H:%M")
+            await self.session(pr, call, end, "completed")
+            at(end)
+            await self.do("notes.add", project_id=pr["_id"], text=f"First call with {c}. Orders go out late in the season; they want dispatch on time without another shift.")
+            f = await self.do("proposals.three_levels", project_id=pr["_id"], intro="You told me orders go out late in the season, and you want them on time without adding a shift.")
+            await self.step(await self.ctx.data.projects.get(pr["_id"]), "proposal", end)
+            await self.ask("proposal", "files.send", {"id": f["id"], "channel": "email", "message": "Here is my proposal, with three levels to choose from."},
+                           f"Drafted the three-level proposal for {c} after the call. It waits for your OK.",
+                           (ist(end) + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M"), pr["_id"])
+        koy = await self.ctx.data.projects.find_one({"name": "Koyna Switchgear"})
+        await self.session(koy, "2026-12-07 18:30", "2026-12-07 19:15", "booked")
+        await self.ctx.data.notes.insert({"project_id": koy["_id"], "text": "Notes for the first call with Koyna Switchgear: they read your book; ask for on-time delivery, "
+                                                                              "changeover time and overtime hours.", "shared": False, "actor": "agent:meeting", "kind": "prep"})
+        await self.run("meeting", "Koyna Switchgear booked a first call for Monday 7 December. Prepared the notes for it.", "2026-12-03 10:20", koy["_id"])
+        # Next level: two clients were ready, and both proposals have gone after his OK.
+        for c, lv in (("Rao Pharma", 3), ("Doaba Agri Equipment", 2)):
+            at("2026-12-02 10:00")
+            await self.do("growth.flag", project_id=P[c], reason="near_end", note="Start with the numbers, then ask what they want to fix next.")
+            f = await self.do("proposals.next_level", project_id=P[c])
+            await self.ask("client_growth", "files.send", {"id": f["id"], "channel": "email", "message": f"Here is what I suggest next: Level {lv}."},
+                           f"{c} is ready for Level {lv}. Drafted the proposal and a note on how to raise it.", "2026-12-02 10:05", P[c], done=True)
+            await self.ctx.data.client_files.update({"_id": f["id"]}, {"status": "sent", "sent_at": happened("2026-12-02 11:10")})
+            await self.ctx.data.projects.update({"_id": P[c]}, {"growth.due": False, "growth.proposed_at": happened("2026-12-02 11:10")})
+        await self.run("client_growth", "Reviewed all 12 clients for the next level. Rao Pharma and Doaba Agri Equipment were ready; both proposals have gone.", "2026-12-02 11:15")
+        # Further problems, found before the work ends and already reviewed.
+        for c, items in noticed.items():
+            at("2026-12-02 12:00")
+            fd = await self.do("findings.save", project_id=P[c], round="before_end",
+                               items=[{"problem": x, "evidence": f"Weekly review: “{x}.”", "source": {"kind": "note", "id": written[c]}, "level": 3} for x in items])
+            await self.do("findings.review", id=fd.get("id") or fd.get("_id"), decisions={"0": "accepted", "1": "accepted"})
+            await self.run("research", f"Found 2 further problems at {c}; you kept both for the Level 3 plan.", "2026-12-02 12:05", P[c])
+        # This week's writing, and the case study.
+        await self.calendar()
+        await self.run("content_strategist", "Planned the topics for the next four weeks.", "2026-11-30 09:00")
+        at("2026-12-03 09:30")
+        art = await self.do("content.draft", week="2026-W50", title="Hidden capacity: three numbers before a third shift", body=T.HIDDEN_CAPACITY)
+        await self.ask("content_strategist", "content.publish", {"id": art["id"]}, "Drafted next Tuesday's article on hidden capacity. It waits for your OK.", "2026-12-03 09:35")
+        cs = await self.ctx.data.case_studies.find_one({"project_id": P["Sharma Logistics"]})
+        await self.ask("case_study", "case_studies.publish", {"id": cs["_id"]}, "Wrote the Sharma Logistics case study in the client's own numbers.", "2026-11-30 11:05",
+                       P["Sharma Logistics"], done=True)
+        await self.ask("case_study", "messages.send", {"project_id": P["Sharma Logistics"], "channel": "email", "subject": "Two lines from you?",
+                                                       "body": "<p>Dear Vikram,</p><p>Would you write two lines about the work for my proof page?</p><p>Akshat Dani</p>"},
+                       "Drafted a short request to Vikram Sharma for a testimonial. It waits for your OK.", "2026-12-01 11:20", P["Sharma Logistics"])
+
+
 def aware_created(pr):
     from app.core.util import aware
     return aware(pr["created_at"])
 
 
-async def load(stage, ws_id, user_id, domain, reset=False):
-    """Fill one practice. Returns what it now holds."""
+async def load(stage, ws_id, user_id, domain, reset=False, client=None):
+    """Fill one practice (stage 1-4, or "screen2"-"screen4"). Returns what it now holds."""
     from app.core import events
     from app.core.context import Ctx
     from app.db import TENANT_COLLECTIONS, get_db
@@ -518,9 +841,16 @@ async def load(stage, ws_id, user_id, domain, reset=False):
                 await getattr(ctx.data, name).hard_delete({})
     events.LOADING_HISTORY = True
     try:
-        ldr = Loader(ctx, domain)
-        await ldr.base(stage)
-        await getattr(ldr, f"stage{stage}")()
+        if str(stage).startswith("screen"):
+            n = int(str(stage)[-1])
+            ldr = Screens(ctx, domain, client, sink=(n == 2))
+            # The first reply goes out on its own on every screen; alerts reach the consultant's WhatsApp only on the live screen.
+            await ldr.base(stage, first_reply_auto=True, whatsapp_alerts=(n == 2))
+            await getattr(ldr, str(stage))()
+        else:
+            ldr = Loader(ctx, domain)
+            await ldr.base(stage)
+            await getattr(ldr, f"stage{stage}")()
         await ldr.finish()
     finally:
         events.LOADING_HISTORY = False
@@ -529,19 +859,53 @@ async def load(stage, ws_id, user_id, domain, reset=False):
     return {c: await getattr(ctx.data, c).count({}) for c in ("contacts", "projects", "approvals", "agent_runs", "outreach", "content_pieces", "invoices")}
 
 
+async def screen_practice(owner, n, name):
+    """The practice for one screen under this login: found by its screen number, or made once. Never any other practice."""
+    from app.db import get_db
+    from app.domain.workspace.workspace import create_workspace
+    db = get_db()
+    ws = await db.workspaces.find_one({"owner_id": owner["_id"], "demo_screen": n})
+    if ws:
+        return ws, False
+    ws = await create_workspace(owner, name)
+    ws_id = ws["_id"] if isinstance(ws, dict) else ws
+    await db.workspaces.update_one({"_id": ws_id}, {"$set": {"demo_screen": n, "demo_label": SCREENS[n]}})
+    return await db.workspaces.find_one({"_id": ws_id}), True
+
+
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stage", type=int, choices=[1, 2, 3, 4], required=True)
-    ap.add_argument("--phone", required=True, help="the demo account's login, e.g. +919812345678")
-    ap.add_argument("--confirm", required=True, help="the practice's address (Settings), to be sure it's the right one")
+    ap.add_argument("--screen", type=int, choices=[2, 3, 4], help="call 3 demo: the screen to load (a practice of its own under the login)")
+    ap.add_argument("--stage", type=int, choices=[1, 2, 3, 4], help="the earlier guide: the stage to load into the login's only practice")
+    ap.add_argument("--phone", help="with --stage: the demo account's login, e.g. +919812345678")
+    ap.add_argument("--confirm", required=True, help="with --stage: that practice's address. With --screen: the address of any practice the login owns")
+    ap.add_argument("--client-email", help="with --screen: Vikram Sharma's email (ours: what is sent to him reaches our second phone)")
+    ap.add_argument("--client-phone", help="with --screen: Vikram Sharma's mobile (ours)")
     ap.add_argument("--domain", default="demo.consultantsoffice.ai", help="email domain for the made-up people; must be ours")
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
+    if bool(a.screen) == bool(a.stage):
+        raise SystemExit("Give either --screen or --stage.")
     for v in settings.VENDORS:
         os.environ[f"VENDOR_{v.upper()}"] = "fake"
     from app import domain
     from app.db import get_db
     domain.load()
+    if a.screen:
+        if not (a.client_email and a.client_phone):
+            raise SystemExit("Give --client-email and --client-phone: Vikram Sharma's replies must reach our own second phone.")
+        known = await get_db().workspaces.find_one({"slug": a.confirm})
+        owner = known and await get_db().users.find_one({"_id": known["owner_id"]})
+        if not owner:
+            raise SystemExit(f"No practice at “{a.confirm}”.")
+        ws, made = await screen_practice(owner, a.screen, T.PROFILE["name"].split(" — ")[0] + " Consulting")
+        print(f"{'Made' if made else 'Using'} “{SCREENS[a.screen]}” for the login {owner['phone'][:-4]}XXXX: practice “{ws['name']}” at “{ws['slug']}”…")
+        print(await load(f"screen{a.screen}", ws["_id"], owner["_id"], a.domain, a.reset, client={"email": a.client_email, "phone": a.client_phone}))
+        print(f"Open it from the practice switcher: “{SCREENS[a.screen]} · {ws['name']}”. Its enquiry form: /c/{ws['slug']}/form/"
+              f"{(await get_db().lead_forms.find_one({'workspace_id': ws['_id']}))['slug']}")
+        return
+    if not a.phone:
+        raise SystemExit("Give --phone with --stage.")
     user = await get_db().users.find_one({"phone": a.phone})
     ws = user and await get_db().workspaces.find_one({"owner_id": user["_id"]})
     if not ws:

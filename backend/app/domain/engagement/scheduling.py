@@ -150,6 +150,12 @@ async def book(ctx, st, start, contact, project_id=None, answers=None, hold=Fals
     if start not in day_slots:
         raise AppError("slot_unavailable", "That time is no longer available. Please pick another.", 409)
     if not project_id:
+        # Someone who already wrote in books from the link in our reply: the call belongs to that enquiry, not to a new project.
+        open_pr = await ctx.data.projects.find_one({"contact_ids": contact["_id"], "archived": {"$ne": True}, "journey.status": {"$ne": "finished"},
+                                                    "journey.step": {"$in": [None, "enquiry", "first_meeting", "proposal"]},
+                                                    "created_at": {"$gte": now() - timedelta(days=120)}}, sort=[("created_at", -1)])
+        project_id = open_pr["_id"] if open_pr else None
+    if not project_id:
         from app.domain.sales.crm import create_project
         pr = await create_project(ctx, {"name": f"{contact['name']} — {st['name']}", "contact_ids": [contact["_id"]],
                                         "type": "Discovery call" if st.get("key") == "discovery" else "", "source": contact.get("source") or "Booking",

@@ -67,6 +67,8 @@ export default function Onboarding() {
               <Card ai className="space-y-3 rise">
                 <div className="flex items-center gap-2 font-bold text-teal"><Sparkles size={18} /> Your account is ready</div>
                 <p className="text-[14px] text-ivory-70">I made: {done.templates.join(", ")}. {done.services} service package{done.services === 1 ? "" : "s"}. {done.upi_set ? "Your UPI ID is on every invoice." : "Add your UPI ID in Settings so clients can pay you."}</p>
+                {(done.levels || []).length === 3 && <p className="tnum text-[14px] text-ivory-70">Your three levels: {done.levels.map((l) => `${l.name} ${l.fee_paise ? inr(l.fee_paise) + (l.monthly ? " a month" : "") : "(no fee yet)"}`).join(" · ")}.</p>}
+                {(done.levels_missing || []).length > 0 && <p className="text-[14px] text-alert">I couldn't read a fee for {done.levels_missing.join(", ")}. Add it in Settings › Levels, so proposals show your prices.</p>}
                 <p className="text-[14px]">Last step: send yourself a test proposal, so you see exactly what a client sees before a real one does.</p>
                 <div className="flex flex-wrap gap-2"><Button variant="ai" busy={busy} onClick={test}>Send me a test proposal</Button><Button variant="primary" onClick={async () => { await qc.refetchQueries({ queryKey: ["me"] }); nav("/"); }}>Go to your dashboard</Button></div>
               </Card>

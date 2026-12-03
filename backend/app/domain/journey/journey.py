@@ -169,9 +169,17 @@ async def on_step_started(ctx, ev, pr):
                 if not (fresh.get("growth") or {}).get("due"):
                     await signal(ctx, fresh, instr)
                 continue
-            await run_agent(ctx.ws_id, agent, trigger={"kind": "journey", "step": step, "event": "journey.step_started"},
-                            project_id=pr["_id"], instruction=instr, idem_prefix=f"{key}:{agent}")
+            r = await run_agent(ctx.ws_id, agent, trigger={"kind": "journey", "step": step, "event": "journey.step_started"},
+                                project_id=pr["_id"], instruction=instr, idem_prefix=f"{key}:{agent}")
             ran.append(agent)
+            if agent == "proposal" and not (r or {}).get("approvals"):
+                # Nothing was drafted: say why on the project and to the consultant, instead of leaving the step silent.
+                from app.core.engines import employee_name
+                from app.domain.journey.alerts import raise_alert
+                why = " ".join(((r or {}).get("summary") or "No proposal was drafted.").split())[:600]
+                await log(ctx, pr["_id"], "journey", f"{employee_name('agent:proposal')}: no proposal yet. {why}", engine="revenue")
+                await raise_alert(ctx, f"no_proposal:{pr['_id']}:{pl.get('started_at')}", "proposal_eod",
+                                  f"{pr['name']}: no proposal was drafted. {why[:300]}", link=f"/projects/{pr['_id']}", project_id=pr["_id"], engine="revenue")
         except AgentOff:
             continue
     if step == "results":

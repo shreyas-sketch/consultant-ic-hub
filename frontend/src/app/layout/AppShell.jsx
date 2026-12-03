@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CalendarDays, CheckCircle2, CheckSquare, FileText, Home, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake } from "lucide-react";
 import { ENGINES } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
-import { act, fileToDataUrl, get, post, useAct } from "@/shared/api";
+import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
 import { ago } from "@/shared/lib/format";
 import Chat from "@/app/layout/Chat";
 import { Button, Chip, Input, Sheet, cx, toast, useDebounced } from "@/app/ui";
@@ -76,8 +76,8 @@ export function AppShell({ children }) {
         <div className="px-2"><Wordmark /></div>
         {wss.length > 1 && (
           <select className="mx-2 mt-4 rounded-input border border-hairline bg-panel px-2 py-2 text-[14px]" value={me.data.current || ""}
-            onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); qc.clear(); location.href = "/"; }}>
-            {wss.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); setTabWorkspace(e.target.value); qc.clear(); location.href = "/"; }}>
+            {wss.map((w) => <option key={w.id} value={w.id}>{w.label ? `${w.label} · ${w.name}` : w.name}</option>)}
           </select>
         )}
         <nav className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">

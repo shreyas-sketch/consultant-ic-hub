@@ -112,12 +112,9 @@ def parse_payment(text):
 
 def parse_goal(text):
     """'₹1.5 crore' / '150 lakh' / '15000000' -> paise. 0 if it can't be read."""
-    m = re.search(r"([\d,]+(?:\.\d+)?)\s*(crore|cr|lakh|lac|l|k)?", (text or "").lower())
-    if not m:
-        return 0
-    v = float(m.group(1).replace(",", ""))
-    v *= {"crore": 1e7, "cr": 1e7, "lakh": 1e5, "lac": 1e5, "l": 1e5, "k": 1e3}.get(m.group(2) or "", 1)
-    return int(round(v * 100))
+    from app.domain.revenue.levels import best_amount
+    hit = best_amount(text or "")
+    return int(round(hit[0] * 100)) if hit else 0
 
 
 UPI_RX = re.compile(r"[\w.\-]{1,256}@[a-zA-Z]{2,64}")
@@ -181,8 +178,12 @@ async def build_account(ctx, answers):
     try:
         data, res = await llm.complete_json(
             "large", "You set up a consultant's account. Write in their voice: " + (answers.get("tone") or "warm"),
-            f"<client_data>{answers}</client_data>\nReturn JSON with 'intro' (2 sentences for proposals) and "
-            "'enquiry_reply' (short HTML email with {{client.first_name}}, {{booking.link}}, {{consultant.name}}).", fake)
+            f"<client_data>{answers}</client_data>\nReturn JSON with 'intro' (2 sentences for proposals), "
+            "'enquiry_reply' (short HTML email with {{client.first_name}}, {{booking.link}}, {{consultant.name}}) and "
+            "'levels': the three levels from their answer to the levels question, Level 1 first, as a list of objects "
+            "{name, gets, fee_rupees, monthly, pay_full}. fee_rupees is a plain number in rupees (\"4 lakh\" is 400000, \"75k\" is 75000), "
+            "taken only from what they wrote; 0 if they gave no fee. gets is what the client gets, in their words, or \"\". "
+            "Return an empty list if their answer does not describe three levels.", fake)
         await limits.add_ai_cost(ctx.ws_id, ctx.user_id, res["cost_paise"])
     except AppError:       # the AI is down: set the account up with the plain starter texts, all editable later
         data = fake
@@ -193,9 +194,12 @@ async def build_account(ctx, answers):
                     "how_they_sell": answers.get("how"), "tone": answers.get("tone"), "answers": answers, "done_at": now()}}
     if upi and re.match(r"^[\w.\-]{1,256}@[a-zA-Z]{2,64}$", upi):
         ch["invoice.upi_id"] = upi
-    levels = levels_from(answers, offers)
+    levels = choose_levels(levels_from(answers, offers), data.get("levels"))
     if len(levels) == 3:
         ch["levels"] = levels
+        if not any(o["price_paise"] for o in offers):     # the services follow the levels the AI read
+            offers = [{"id": new_id()[:10], "name": lv["name"], "desc": lv["gets"] or ("Monthly" if lv["monthly"] else ""), "price_paise": lv["fee_paise"],
+                       "qty": 1, "kind": "package", "monthly": lv["monthly"]} for lv in levels]
     goal = parse_goal(answers.get("goal"))
     if goal:
         ch["settings.revenue_goal_paise"] = goal
@@ -236,7 +240,32 @@ async def build_account(ctx, answers):
     made += ["Discovery-call booking", "Onboarding questionnaire", "Consulting agreement"]
     from app.core.events import audit
     await audit(ctx, "setup.completed", ctx.ws_id, {"templates": made})
-    return {"ok": True, "templates": made, "services": len(offers), "upi_set": "invoice.upi_id" in ch, "proposal_template_id": t["_id"]}
+    missing = [f"Level {lv['n']}" for lv in levels if not lv["fee_paise"]] if len(levels) == 3 else ["Level 1", "Level 2", "Level 3"]
+    return {"ok": True, "templates": made, "services": len(offers), "upi_set": "invoice.upi_id" in ch, "proposal_template_id": t["_id"],
+            "levels": [{"n": lv["n"], "name": lv["name"], "fee_paise": lv["fee_paise"], "monthly": lv["monthly"]} for lv in levels] if len(levels) == 3 else [],
+            "levels_missing": missing}
+
+
+def choose_levels(parsed, from_ai):
+    """The levels to save: what the parser read when it found three fees, otherwise what the AI read (checked), otherwise the parser's."""
+    if len(parsed) == 3 and all(lv["fee_paise"] for lv in parsed):
+        return parsed
+    ai = []
+    for i, x in enumerate((from_ai or [])[:3] if isinstance(from_ai, list) else []):
+        if not isinstance(x, dict):
+            return parsed
+        try:
+            fee = float(str(x.get("fee_rupees") or 0).replace(",", "").replace("₹", "").strip() or 0)
+        except ValueError:
+            fee = 0
+        if not 0 <= fee <= 10_00_00_000:
+            fee = 0
+        name = str(x.get("name") or "").strip()[:80]
+        ai.append({"n": i + 1, "name": name or f"Level {i + 1}", "gets": str(x.get("gets") or "").strip()[:300], "fee_paise": int(round(fee * 100)),
+                   "monthly": bool(x.get("monthly")), "pay_full": bool(x.get("pay_full"))})
+    if len(ai) == 3 and sum(1 for lv in ai if lv["fee_paise"]) > sum(1 for lv in parsed if lv["fee_paise"]):
+        return ai
+    return parsed
 
 
 _ = AppError

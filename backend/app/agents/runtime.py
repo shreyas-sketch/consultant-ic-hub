@@ -244,6 +244,7 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
         return [{"type": "text", "text": s}]
 
     size = d.model_size
+    scripted = bool(rounds) and chat_messages is None and bool(d.scripted and d.scripted(trigger or {}, rounds))
     # Outcome 6: the practice may let the first reply to a new enquiry go without approval (off by default).
     first_reply = await first_reply_allowed(ctx, agent, trigger, project_id)
     first_reply_quiet = bool(first_reply and first_reply.get("quiet_hours"))
@@ -252,7 +253,10 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
     while step < MAX_STEPS:
         step += 1
         try:
-            res = await llm.messages(size, system, msgs, tools=tools or None, fake=fake)
+            if scripted:
+                res = {"content": fake(msgs), "usage": {}, "cost_paise": 0}
+            else:
+                res = await llm.messages(size, system, msgs, tools=tools or None, fake=fake)
         except AppError as e:
             status, summary = "failed", e.message
             break
@@ -286,9 +290,12 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
                 inp = u.get("input") or {}
                 # Only the one first reply, only to this enquiry, only to its own contact, and only as a message now:
                 # client text in the enquiry must not be able to steer an unapproved send anywhere else.
+                # (One message on each channel: the email with the call times, and the same on WhatsApp.)
                 if first_reply and verdict == "approve" and a.name == "messages.send" and inp.get("project_id") in (None, project_id) \
-                        and not inp.get("schedule_at") and inp.get("contact_id") in (None, first_reply.get("contact_id")):
-                    verdict, opt_in, first_reply = "run", True, None
+                        and not inp.get("schedule_at") and inp.get("contact_id") in (None, first_reply.get("contact_id")) \
+                        and (inp.get("channel") or "email") not in first_reply.setdefault("used", set()):
+                    first_reply["used"].add(inp.get("channel") or "email")
+                    verdict, opt_in = "run", True
                 try:
                     if verdict == "run":
                         cctx = ctx.child(idem_key=f"{idem_prefix or run_id}:{u['id']}")
