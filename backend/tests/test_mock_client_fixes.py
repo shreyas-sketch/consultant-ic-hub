@@ -102,3 +102,10 @@ async def test_employees_are_told_to_queue_work_not_to_ask(monkeypatch):
     monkeypatch.setattr(runtime.llm, "messages", spy)
     await act(c, "agents.run", {"agent": "reporting", "project_id": pr["id"]})
     assert seen and runtime.QUEUE in seen[0]
+
+
+def test_a_book_note_never_quotes_the_private_reason():
+    from app.domain.authority.book import note_for
+    _, body = note_for({"name": "Shukla", "setup": {"ideal_client": "Factory owners"}}, {"title": "The On-Time Factory"},
+                       {"name": "Anil Mehra", "target_why": "Runs two foundries and misses despatch dates"})
+    assert "misses" not in body and "I work with factory owners.</p>" in body

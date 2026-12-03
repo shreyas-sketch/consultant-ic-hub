@@ -208,11 +208,11 @@ def note_for(ws, book, c, custom=None):
     who = e(ws.get("profile", {}).get("consultant_name") or ws["name"])
     niche = e((ws.get("setup") or {}).get("ideal_client") or "businesses like yours")
     subject = (custom or {}).get("subject") or f"A book for you, {first_raw}"
-    why = e(c.get("target_why") or "")
+    # target_why is the consultant's private reason ("misses dispatch dates"): the employee may write from it, it is never pasted in.
     book = dict(book, title=e(book.get("title") or ""), blurb=e(book.get("blurb") or ""))
     body = (custom or {}).get("body") or (
         f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:] if niche else 'business owners'}"
-        + (f", and {why[0].lower() + why[1:].rstrip('.')}" if why else "") + ".</p>"
+        + ".</p>"
         f"<p>I wrote <b>{book.get('title')}</b>" + (f": {book['blurb'].rstrip('.')}" if book.get("blurb") else "") + ". "
         "I thought it might be useful to you, so here is a copy, with my compliments.</p>"
         "<p>No reply needed. If anything in it is worth a conversation, I'd be glad to hear from you.</p>"
