@@ -246,3 +246,23 @@ async def test_the_dashboard_brief_follows_the_live_approval_count():
     await get_db().approvals.update_one({"idempotency_key": "k0"}, {"$set": {"status": "skipped"}})
     d = await act(c, "dashboard.get", {})
     assert any(p["text"].startswith("2 things waiting") for p in d["today"]["priorities"])
+
+
+async def test_a_failed_signed_pdf_shows_plain_words_not_a_system_error(monkeypatch):
+    from app.services import pdf
+
+    async def broken(*a):
+        raise OSError("cannot load library 'libgobject-2.0-0'")
+    monkeypatch.setattr(pdf, "contract_pdf", broken)
+    c, ws = await setup_owner()
+    _, f = await sent_proposal(c, ws)
+    pub = safe_client()
+    v = (await pub.get(f"/api/public/f/{f['token']}")).json()
+    _, svc = blk(v, "services")
+    _, con = blk(v, "contract")
+    await pub.post(f"/api/public/f/{f['token']}/select", json={"block_id": svc["id"], "picks": {svc["items"][0]["id"]: 1}})
+    r = await pub.post(f"/api/public/f/{f['token']}/sign", json={"block_id": con["id"], "name": "Meera Iyer", "method": "typed", "code": "000000"})
+    assert r.status_code == 200
+    await act(c, "files.consultant_sign", {"id": f["id"], "block_id": con["id"], "name": "Priya Mehta"})
+    rows = [str(a) for a in await get_db().activity.find({}).to_list(None)]
+    assert any("The signed PDF could not be made" in x for x in rows) and not any("libgobject" in x for x in rows)

@@ -4,7 +4,7 @@ import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, use
 import { Columns3, ImagePlus, List, Plus, Save } from "lucide-react";
 import { act, parseCsv, useAct, useRefresh } from "@/shared/api";
 import { ago, inr } from "@/shared/lib/format";
-import { CreateMenu, NewLead, useWs } from "@/app/layout/AppShell";
+import { CreateMenu, NewLead, useRole, useWs } from "@/app/layout/AppShell";
 import { BudgetBar } from "@/app/widgets/billing";
 import { STEP_LABEL } from "@/app/lib/office";
 import { Button, Card, Chip, Empty, Input, Loadable, PageHeader, Segmented, Select, Sheet, cx, toast, useDebounced } from "@/app/ui";
@@ -47,18 +47,20 @@ export default function Projects() {
     if (v.sort?.key) setSort(v.sort.key);
     setM(v.mode || "board");
   }
+  const role = useRole();
   async function bulk(op, extra = {}) {
     try { const r = await act("projects.bulk", { ids: sel, op, ...extra }); toast(`${r.changed} changed`); setSel([]); refresh("projects"); }
     catch (e) { toast(e.message, "error"); }
   }
 
+  const canLead = role && role !== "collaborator";
   return (
     <div>
       <PageHeader kicker="Pipeline" title="All your work," accent="in one place" sub={pick ? "Pick a project first, then create the file or invoice from its page." : "Drag a card to move it. Stages move by themselves when files are sent, contracts signed and payments confirmed."}
         right={<>
-          <Button variant="quiet" size="sm" onClick={() => setImportOpen(true)}>Import CSV</Button>
-          <Button variant="ai" size="sm" icon={ImagePlus} onClick={() => setCreateOpen(true)}>From screenshot</Button>
-          <Button variant="primary" size="sm" icon={Plus} onClick={() => setNewOpen(true)}>New lead</Button></>} />
+          {["owner", "admin", "manager"].includes(role) && <Button variant="quiet" size="sm" onClick={() => setImportOpen(true)}>Import CSV</Button>}
+          {canLead && <Button variant="ai" size="sm" icon={ImagePlus} onClick={() => setCreateOpen(true)}>From screenshot</Button>}
+          {canLead && <Button variant="primary" size="sm" icon={Plus} onClick={() => setNewOpen(true)}>New lead</Button>}</>} />
 
       {journey && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Journey step: {STEP_LABEL[journey] || journey} ×</Chip></button></div>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
