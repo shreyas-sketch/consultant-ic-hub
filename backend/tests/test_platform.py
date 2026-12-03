@@ -138,6 +138,7 @@ async def test_public_client_otp_is_rate_limited_per_ip(monkeypatch):
     from app.core import settings
     owner = await login("+919811113004")
     ws = await act(owner, "workspace.get")
+    await act(owner, "lead_forms.save", {"name": "Enquiry", "kind": "enquiry", "otp_required": True})
     monkeypatch.setattr(settings, "OTP_PER_IP_PER_HOUR", 2)
     c = client()
     for i in range(2):

@@ -69,11 +69,11 @@ async def j_tick():
 
 async def j_outbound():
     """Send messages whose scheduled time (quiet hours, schedule send) has come."""
-    from app.domain.engagement.inbox import deliver
+    from app.domain.engagement.inbox import _report_failure, deliver
     db = get_db()
     n = 0
     for q in await db.outbound_queue.find({"status": "pending", "send_at": {"$lte": now()}}).to_list(200):
-        r = await db.outbound_queue.find_one_and_update({"_id": q["_id"], "status": "pending"}, {"$set": {"status": "sending"}})
+        r = await db.outbound_queue.find_one_and_update({"_id": q["_id"], "status": "pending"}, {"$set": {"status": "sending", "sending_at": now()}})
         if not r:
             continue
         m = await db.messages.find_one({"_id": q["message_id"]})
@@ -83,6 +83,15 @@ async def j_outbound():
             n += 1
         else:
             await db.outbound_queue.update_one({"_id": q["_id"]}, {"$set": {"status": "done"}})
+    # The worker stopped mid-send: it may or may not have gone out, so don't send twice. Say so instead.
+    for q in await db.outbound_queue.find({"status": "sending", "$or": [{"sending_at": None}, {"sending_at": {"$lt": now() - timedelta(minutes=10)}}]}).to_list(200):
+        got = await db.outbound_queue.update_one({"_id": q["_id"], "status": "sending"}, {"$set": {"status": "done"}})
+        m = await db.messages.find_one({"_id": q["message_id"]}) if got.modified_count else None
+        if m and m["status"] in ("scheduled", "queued"):
+            why = "Sending was interrupted. Check whether it arrived, then send again."
+            await db.messages.update_one({"_id": m["_id"]}, {"$set": {"status": "failed", "error": why}})
+            await _report_failure(system_ctx(q["workspace_id"], actor="system"), m, why)
+            n += 1
     # Client files scheduled to send.
     from app.domain.documents.files import SendIn, do_send
     for f in await db.client_files.find({"scheduled_send.schedule_at": {"$lte": now()}}).to_list(100):

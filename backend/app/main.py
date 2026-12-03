@@ -32,6 +32,8 @@ async def startup():
     setup_logging()
     for p in settings.validate():
         log.warning("unsafe setting allowed by ALLOW_UNSAFE_CONFIG: %s", p)
+    for w in settings.warnings():
+        log.error("production setting: %s", w)
     domain.load()
     from app.db import ensure_indexes
     from app.db.migrations import migrate
@@ -85,7 +87,7 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestContextMiddleware, https=settings.APP_URL.startswith("https://"))
     errors.install(app)
 
-    from app.api.routes import (actions, admin, auth, connections, files, frontend, mcp, oauth, public, system)
+    from app.api.routes import (actions, admin, akshat, auth, connections, files, frontend, mcp, oauth, public, system)
     app.include_router(system.router)
     app.include_router(auth.router)
     app.include_router(actions.router)
@@ -93,6 +95,8 @@ def create_app() -> FastAPI:
     app.include_router(connections.router)
     app.include_router(public.router)
     app.include_router(public.hooks)
+    app.include_router(public.signed_hooks)
+    app.include_router(akshat.router)
     app.include_router(admin.router)
     app.include_router(mcp.router)
     app.include_router(oauth.router)

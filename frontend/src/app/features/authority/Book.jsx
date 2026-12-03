@@ -27,7 +27,8 @@ export default function Book() {
                   <div className="tnum text-[24px] font-extrabold text-gold">{v}</div></div>
               ))}
             </div>
-            {!d.inbox.connected && <Card className="border-gold-deep"><b>Connect your inbox to send.</b> <span className="text-ivory-70">Book notes go only from your own Gmail or Outlook, because WhatsApp doesn't allow cold messages.</span>
+            {!d.inbox.connected && d.inbox.sends_from && <Card><span className="text-ivory-70">No inbox is connected, so book notes go from </span><b>{d.inbox.sends_from}</b><span className="text-ivory-70">. Replies come back here.</span></Card>}
+            {!d.inbox.connected && !d.inbox.sends_from && <Card className="border-gold-deep"><b>Connect your inbox to send.</b> <span className="text-ivory-70">Book notes go only from your own Gmail or Outlook, because WhatsApp doesn't allow cold messages.</span>
               <div className="mt-2"><Button size="sm" onClick={() => (location.href = "/settings/connections")}>Connect Gmail or Outlook</Button></div></Card>}
             <p className="text-[13px] text-ivory-35">Up to {d.cap} notes a month. Nobody gets a second note within {d.gap_days} days. Anyone who opts out is never written to again ({d.opted_out} so far).</p>
             <Tabs value={tab} onChange={setTab} tabs={[{ value: "batch", label: "This month's notes" }, { value: "targets", label: "Your list", count: d.targets }]} />

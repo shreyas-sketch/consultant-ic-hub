@@ -21,13 +21,23 @@ function goToLogin() {
   else location.href = `/login?next=${encodeURIComponent(here)}`;
 }
 
+// The practice this browser tab works in. Each tab keeps its own, so two practices can be open side by side.
+export function tabWorkspace() {
+  try { return sessionStorage.getItem("ws") || ""; } catch { return ""; }
+}
+
+export function setTabWorkspace(id) {
+  try { if (id) sessionStorage.setItem("ws", id); else sessionStorage.removeItem("ws"); } catch { /* ignore */ }
+}
+
 export async function req(method, url, body) {
   let r;
+  const ws = tabWorkspace();
   try {
     r = await fetch(url, {
       method,
       credentials: "include",
-      headers: body !== undefined ? { "Content-Type": "application/json" } : {},
+      headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(ws ? { "X-Workspace": ws } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -38,6 +48,11 @@ export async function req(method, url, body) {
     data = await r.json();
   } catch {
     data = null;
+  }
+  if (ws && r.status === 403 && data?.error?.code === "no_workspace") {
+    // This tab remembered a practice the person no longer belongs to (or another login): use the session's.
+    setTabWorkspace("");
+    return req(method, url, body);
   }
   const failed = r.headers.get("x-send-failures");
   if (failed) {

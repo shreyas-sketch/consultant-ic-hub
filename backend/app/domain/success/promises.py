@@ -7,11 +7,19 @@ a day raises one alert (in the app, the brief and on WhatsApp).
 from datetime import datetime, timedelta
 from typing import Optional
 
-from app.core.util import aware, clean, now
+from app.core.util import IST, aware, clean, now
 from app.domain import perm
 from app.domain.registry import P, action
 
 SOON = timedelta(hours=24)
+
+
+def soon_until():
+    """Due within a day; on Friday and Saturday, anything up to the end of Monday (nobody should learn of it on Monday morning)."""
+    t = now().astimezone(IST)
+    if t.weekday() in (4, 5):
+        return t.replace(hour=23, minute=59, second=59, microsecond=0) + timedelta(days=7 - t.weekday())
+    return now() + SOON
 
 
 def _state(due):
@@ -20,7 +28,7 @@ def _state(due):
     d = aware(due)
     if d < now():
         return "overdue"
-    if d < now() + SOON:
+    if d < soon_until():
         return "due_soon"
     return "open"
 
@@ -71,4 +79,4 @@ async def due_soon_promises(ctx):
     """Your open promises on live client projects that fall due within a day (for the alert sweep)."""
     pids = [x["_id"] for x in await ctx.data.projects.find({"archived": False}, projection={"_id": 1})]
     return await ctx.data.tasks.find({"project_id": {"$in": pids}, "done": False, "audience": {"$ne": "client"},
-                                      "due_at": {"$gte": now(), "$lt": now() + SOON}}, limit=200)
+                                      "due_at": {"$gte": now(), "$lt": soon_until()}}, limit=200)

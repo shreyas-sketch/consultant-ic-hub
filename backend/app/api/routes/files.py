@@ -7,14 +7,13 @@ from app.core.util import AppError, aware, now, token
 from app.db import get_db
 from app.domain import perm
 from app.integrations import vendors
-from app.services.uploads import data_url_to_key, mime_of
+from app.services.uploads import content_disposition, data_url_to_key, mime_of
 
 router = APIRouter(prefix="/api", tags=["files"])
 
 
 def _attachment(name: str) -> str:
-    safe = "".join(ch for ch in (name or "file") if ch not in '"\\\r\n')[:150]
-    return f'attachment; filename="{safe}"'
+    return content_disposition("attachment", name)
 
 
 @router.post("/upload")

@@ -24,7 +24,7 @@ def norm_phone(p: str) -> str:
     return "+" + digits
 
 
-async def issue_otp(phone: str, ip: str) -> dict:
+async def issue_otp(phone: str, ip: str, form_ws: str = None) -> dict:
     """`phone` may be an email address for client codes.
 
     Rate-limit, store a hashed code and send it (WhatsApp first, SMS fallback).
@@ -38,9 +38,13 @@ async def issue_otp(phone: str, ip: str) -> dict:
     last = await db.otp_codes.find_one({"phone": phone}, sort=[("created_at", -1)])
     if last and aware(last["created_at"]) > now() - RESEND_COOLDOWN:
         raise AppError("cooldown", "Please wait 30 seconds before asking for a new code.", 429)
+    # Per number too, whatever the network: each code allows MAX_TRIES guesses, and nobody should be flooded with codes.
+    if await db.otp_codes.count_documents({"phone": phone, "created_at": {"$gt": hour_ago}}) >= settings.OTP_PER_PHONE_PER_HOUR:
+        raise AppError("rate_limited", "Too many codes were sent to this number. Please try again in an hour.", 429)
     code = f"{random.SystemRandom().randint(0, 999999):06d}"
     await db.otp_codes.insert_one({"_id": new_id(), "phone": phone, "code_hash": hash_secret(code), "tries": 0, "ip": ip,
-                                   "created_at": now(), "expires_at": now() + CODE_TTL, "used": False})
+                                   "created_at": now(), "expires_at": now() + CODE_TTL, "used": False,
+                                   **({"form_ws": form_ws} if form_ws else {})})
     from app.integrations import vendors
     if "@" in phone:  # client pages can send the code by email
         await vendors.email_send(None, phone, "Your code", f"<p>Your code is <b>{code}</b>. It expires in 10 minutes.</p>")

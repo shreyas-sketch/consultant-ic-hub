@@ -1,5 +1,6 @@
 // The dashboard: the practice at a glance. Progress to your number, what needs you,
 // today, active clients, the three engines, and what your employees did.
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { AlertTriangle, ChevronRight, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
@@ -47,7 +48,7 @@ export default function Home() {
       <Clients rows={d.clients} nav={nav} />
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Feed items={d.feed} nav={nav} />
+        <Feed items={d.feed} week={d.work_week} nav={nav} />
         <div className="space-y-5">
           {role && role !== "collaborator" && <SuggestedLeads nav={nav} />}
           {d.budget && d.budget.state !== "ok" && (
@@ -70,7 +71,7 @@ function Progress({ goal, levels, quarter, nav }) {
     <Card className="rise">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <Kicker>Progress to your number · FY {goal.fy}</Kicker>
-        {g ? <span className="tnum text-[14px] text-ivory-70">Your number <b className="text-gold">{inr(g, { short: true })}</b></span>
+        {g ? <span className="tnum text-[14px] text-ivory-70">Your number <b className="text-gold">{inr(g)}</b></span>
           : <button onClick={() => nav("/settings/profile")} className="text-[14px] font-bold text-gold">Set your yearly number</button>}
       </div>
       <div className="mt-3 flex h-4 w-full overflow-hidden rounded-full bg-hairline" role="img" aria-label="Received, confirmed and forecast against your yearly number">
@@ -82,7 +83,7 @@ function Progress({ goal, levels, quarter, nav }) {
         {[["Received", goal.received_paise, "bg-gold"], ["Confirmed", goal.confirmed_paise, "bg-gold/55"], ["Forecast", goal.forecast_paise, "bg-gold/25"]].map(([l, v, c]) => (
           <div key={l} className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-[0.12em] text-ivory-70"><span className={cx("h-2 w-2 rounded-full", c)} />{l}</div>
-            <div className="tnum truncate text-[20px] font-extrabold text-ivory md:text-[24px]">{inr(v, { short: true })}</div>
+            <div className="tnum truncate text-[20px] font-extrabold text-ivory md:text-[24px]"><span className="md:hidden">{inr(v, { short: true })}</span><span className="hidden md:inline">{inr(v)}</span></div>
           </div>
         ))}
       </div>
@@ -106,7 +107,7 @@ function Progress({ goal, levels, quarter, nav }) {
                 <div className="mt-2 flex items-center gap-1" aria-label={`${have} of ${want || "no target"} seats`}>
                   {Array.from({ length: Math.max(want, have, 1) }).slice(0, 12).map((_, i) => <span key={i} className={cx("h-2.5 flex-1 rounded-full", i < have ? "bg-gold" : "bg-hairline")} />)}
                 </div>
-                <div className="mt-1 tnum text-[13px] text-ivory-70">{have}{want ? ` of ${want}` : ""} {have === 1 ? "client" : "clients"}{want ? " (target)" : ""}</div>
+                <div className="mt-1 tnum text-[13px] text-ivory-70">{have}{want ? ` of ${want}` : ""} {have === 1 ? "client" : "clients"}{want ? " (target)" : ""} this year</div>
               </button>
             );
           })}
@@ -255,13 +256,15 @@ function Clients({ rows, nav }) {
   );
 }
 
-function Feed({ items, nav }) {
+function Feed({ items, week, nav }) {
+  const [all, setAll] = useState(false);
   return (
     <Card ai>
       <div className="flex items-center justify-between"><Kicker ai>What your employees did</Kicker><button onClick={() => nav("/employees")} className="text-[13px] font-bold text-teal">Employees</button></div>
+      {week?.done > 0 && <p className="mt-2 text-[15px]"><b className="text-gold">{week.done}</b> piece{week.done === 1 ? "" : "s"} of work in the last 7 days. <b className="text-gold">{week.needed_you}</b> needed you.</p>}
       {!items.length && <p className="mt-2 text-ivory-70">Your employees' work shows here as they do it.</p>}
       <div className="mt-1">
-        {items.map((f) => (
+        {(all ? items : items.slice(0, 15)).map((f) => (
           <button key={f.id} onClick={() => f.project_id && nav(`/projects/${f.project_id}`)} className="flex w-full items-start gap-3 border-t border-hairline py-2.5 text-left first:border-0">
             <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
             <span className="min-w-0 flex-1 text-[14px]"><b className="text-teal">{f.employee}</b>{f.project ? <span className="text-ivory-70"> · {f.project}</span> : null}
@@ -270,6 +273,7 @@ function Feed({ items, nav }) {
           </button>
         ))}
       </div>
+      {!all && items.length > 15 && <button onClick={() => setAll(true)} className="mt-2 text-[13px] font-bold text-teal">Show all {items.length}</button>}
     </Card>
   );
 }

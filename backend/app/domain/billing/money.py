@@ -34,7 +34,8 @@ def line_total(l):
         # A line made from logged time: exact minutes x hourly rate (plus the paise that keep totals exact).
         base = int(l["minutes"]) * int(l.get("price_paise", 0)) // 60 + int(l.get("adjust_paise") or 0)
         return base + sum(line_total(s) for s in l.get("sub", []))
-    base = int(l.get("qty", 1) * 1000) * int(l.get("price_paise", 0)) // 1000
+    # round, not int: 2.01 * 1000 is 2009.999… in floating point, and cutting it would underbill.
+    base = round(l.get("qty", 1) * 1000) * int(l.get("price_paise", 0)) // 1000
     return base + sum(line_total(s) for s in l.get("sub", []))
 
 
@@ -152,6 +153,9 @@ async def view(ctx, inv, for_client=False):
     for l in inv.get("lines", []):
         l["amount_paise"] = line_total(l)
     o = clean(inv)
+    if for_client:      # the working history and our bookkeeping are not the client's
+        for k in ("ai_previous", "rev", "workspace_id", "number_key", "deleted_at", "manual_reminded_at"):
+            o.pop(k, None)
     for s in o["schedule"]:
         s["state"] = item_state(s, inv) if not isinstance(s.get("due_date"), str) else item_state(
             dict(s, due_date=aware(s["due_date"])), inv)
@@ -553,6 +557,8 @@ class ListInv(P):
 async def invoices_list(ctx, p: ListInv):
     from app.domain.billing.timebill import InvFilter, filtered_invoices
     rows = (await filtered_invoices(ctx, InvFilter(**p.model_dump())))[:500]
+    # A proposal's invoice stays an empty draft until the client chooses an option: it is not an invoice yet, so it is not listed.
+    rows = [r for r in rows if not (r.get("status") == "draft" and r.get("file_id") and not (r.get("totals") or {}).get("total"))]
     names = {pr["_id"]: pr["name"] for pr in await ctx.data.projects.find({"_id": {"$in": [r["project_id"] for r in rows]}})}
     out = []
     for r in rows:
@@ -567,6 +573,45 @@ class AiEdit(P):
     instruction: str
 
 
+async def checked_ai_changes(ctx, inv, ch):
+    """An AI edit gets the same checks as an edit by hand: a wrong answer is refused, never saved."""
+    try:
+        ch = dict(ch)
+        if "lines" in ch:
+            # JSON numbers like 5000000.0 are whole paise too.
+            ch["lines"] = [dict(l, price_paise=int(l["price_paise"])) if isinstance(l, dict) and isinstance(l.get("price_paise"), float)
+                           and l["price_paise"].is_integer() else l for l in ch["lines"]] if isinstance(ch["lines"], list) else ch["lines"]
+            validate_lines(ch["lines"])
+            ch["lines"] = [dict(l, id=l.get("id") or new_id()[:8]) for l in ch["lines"]]
+        if "schedule" in ch:
+            validate_schedule(ch["schedule"])
+            old = {s["id"]: s for s in inv["schedule"]}
+            if any(s["status"] == "processing" for s in inv["schedule"]):
+                raise AppError("locked", "Your client says they've paid part of this. Confirm or reject that first.", 409)
+            ch["schedule"] = [dict({"label": f"Payment {i + 1}"}, **{**old.get(s.get("id"), {}), **s}) for i, s in enumerate(ch["schedule"])]
+        for k in ("discount", "service_charge"):
+            d = ch.get(k)
+            if d is None:
+                continue
+            v = d.get("value") if isinstance(d, dict) else None
+            if not isinstance(d, dict) or d.get("kind") not in ("pct_bp", "flat") or isinstance(v, bool) or not isinstance(v, (int, float)) \
+                    or v < 0 or (d["kind"] == "pct_bp" and v > 10000):
+                raise AppError("invalid", "The discount or charge doesn't make sense.", 400)
+        trial = compute({**inv, **ch, "schedule": [dict(s) for s in ch.get("schedule") or inv["schedule"]]}, await ctx.ws())
+        if trial["totals"]["total"] <= 0 and inv["totals"]["total"] > 0:
+            raise AppError("invalid", "The invoice total would be zero or less.", 400)
+        if any(s["amount_paise"] < 0 for s in trial["schedule"]):
+            raise AppError("invalid", "A payment would be below zero.", 400)
+    except AppError as e:
+        if e.code == "locked":
+            raise
+        raise AppError("unclear", f"That edit didn't come out right, so nothing was changed. {e.message}", 400)
+    if "lines" in ch and inv["status"] == "draft":
+        from app.domain.billing.timebill import on_lines_changed
+        await on_lines_changed(ctx, inv, ch["lines"])
+    return ch
+
+
 @action("invoices.ai_edit", "internal", AiEdit, roles=STAFF, desc="Edit a draft invoice by instruction, e.g. 'add a 10% discount'. Can be undone.")
 async def invoices_ai_edit(ctx, p: AiEdit):
     from app.agents.writer import edit_invoice
@@ -575,7 +620,7 @@ async def invoices_ai_edit(ctx, p: AiEdit):
         raise AppError("locked", "This invoice already has a payment, so it can't be edited.", 409)
     prev = {k: inv.get(k) for k in ("lines", "schedule", "discount", "service_charge")}
     changes, summary = await edit_invoice(ctx, inv, p.instruction)
-    inv.update(changes)
+    inv.update(await checked_ai_changes(ctx, inv, changes))
     inv["ai_previous"] = prev
     await save_invoice(ctx, inv)
     await log(ctx, inv["project_id"], "invoice", f"Invoice edited by AI: {summary}", ref=inv["_id"])

@@ -1,3 +1,4 @@
+import { ApiError } from "@/shared/api/client";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
@@ -228,8 +229,11 @@ export function Toaster() {
     toastFn = (t) => { setItems((x) => [...x, t]); setTimeout(() => setItems((x) => x.filter((i) => i.id !== t.id)), t.kind === "error" ? 8000 : 3800); };
     const onFailed = (e) => !location.pathname.startsWith("/c/") && (e.detail || []).forEach((f) =>
       toastFn && toastFn({ kind: "error", id: Math.random(), msg: `${f.channel === "whatsapp" ? "WhatsApp" : "Email"} not sent: ${f.error} Retry it from the Inbox.` }));
+    // A button whose own code didn't catch the server's refusal still says why, instead of doing nothing.
+    const onUncaught = (e) => e.reason instanceof ApiError && toastFn && toastFn({ kind: "error", id: Math.random(), msg: e.reason.message });
     window.addEventListener("send-failed", onFailed);
-    return () => { toastFn = null; window.removeEventListener("send-failed", onFailed); };
+    window.addEventListener("unhandledrejection", onUncaught);
+    return () => { toastFn = null; window.removeEventListener("send-failed", onFailed); window.removeEventListener("unhandledrejection", onUncaught); };
   }, []);
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6">

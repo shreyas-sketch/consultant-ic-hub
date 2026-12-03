@@ -95,7 +95,8 @@ Then switch on each outside service as its keys arrive. Set each pair on both we
 | Login codes by WhatsApp | `VENDOR_WHATSAPP=live`, `AISENSY_API_KEY`; optionally `AISENSY_CAMPAIGN_<NAME>` when an AiSensy API campaign isn't named like the app's (e.g. `AISENSY_CAMPAIGN_OTP_LOGIN=hub_login_code_`) |
 | Login codes by SMS | `VENDOR_SMS=live`, `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` |
 | AI agents and chat | `VENDOR_AI=live`, `ANTHROPIC_API_KEY` |
-| Email | `VENDOR_EMAIL=live`, `EMAIL_API_URL`, `EMAIL_API_KEY`, `EMAIL_FROM`, `INBOUND_DOMAIN` |
+| Email, via Resend | `VENDOR_EMAIL=live`, `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM` (on a domain verified in Resend), `INBOUND_DOMAIN` (a subdomain with Resend's receiving MX record). Webhook: `<APP_URL>/api/hooks/resend`, event `email.received` only; it uses Resend's signature, not `?secret=`. Optional: `BOOK_NOTES_VIA_RESEND=true` lets every practice without a connected inbox send book notes from `EMAIL_FROM` |
+| Email, Postmark-style | `VENDOR_EMAIL=live`, `EMAIL_API_URL`, `EMAIL_API_KEY`, `EMAIL_FROM`, `INBOUND_DOMAIN` |
 | Google (Gmail, Calendar, Meet) | `VENDOR_GMAIL`, `VENDOR_GCAL`, `VENDOR_MEET` = `live`; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
 | Outlook | `VENDOR_OUTLOOK`, `VENDOR_OUTLOOK_CAL` = `live`; `MS_CLIENT_ID`, `MS_CLIENT_SECRET` |
 | Zoom | `VENDOR_ZOOM=live`; `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` |

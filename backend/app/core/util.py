@@ -1,4 +1,6 @@
 """Small shared helpers: ids, errors, time (IST), money."""
+import html
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -90,6 +92,18 @@ def inr(paise: int) -> str:
 def count(n: int, one: str, many: str = None) -> str:
     """"1 phase", "3 phases"."""
     return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def as_html(text: str) -> str:
+    """Email bodies are HTML. Employees (and people) often write plain text: keep its paragraphs and line breaks.
+    Text that already has block tags is left alone."""
+    text = text or ""
+    if not text.strip() or re.search(r"<(p|br|div|ul|ol|li|table|h[1-6]|blockquote)\b", text, re.I):
+        return text
+    if not re.search(r"</?(a|b|i|strong|em|u|span)\b", text, re.I):
+        text = html.escape(text, quote=False)
+    paras = re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip())
+    return "".join("<p>" + x.strip().replace("\n", "<br>") + "</p>" for x in paras)
 
 
 def fmt_date(dt) -> str:

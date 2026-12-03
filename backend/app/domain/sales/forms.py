@@ -131,6 +131,16 @@ async def forms_analytics(ctx, p: AnalyticsIn):
     return sorted(out, key=lambda x: -x["submits"])
 
 
+_SOURCES = {"linkedin": "LinkedIn", "whatsapp": "WhatsApp", "case study": "Case study", "casestudy": "Case study", "proof": "Case study",
+            "book": "Book", "youtube": "YouTube", "instagram": "Instagram", "website": "Website", "email": "Email", "referral": "Referral"}
+
+
+def source_name(utm_source):
+    """utm_source=case_study -> "Case study"; utm_source=linkedin -> "LinkedIn"."""
+    s = " ".join(str(utm_source or "").replace("_", " ").replace("-", " ").split())[:40]
+    return _SOURCES.get(s.lower()) or (s[:1].upper() + s[1:].lower() if s else "")
+
+
 async def submit(ctx, form, body: dict, ip: str):
     """Public submit. Returns what the thank-you step needs."""
     from app.domain.sales.crm import create_lead
@@ -169,7 +179,7 @@ async def submit(ctx, form, body: dict, ip: str):
     if prev and prev.get("result"):
         return prev["result"]
     utm = body.get("utm") or {}
-    source = "Client referral" if referral else (utm.get("utm_source") or "").title() or form.get("source") or "Website"
+    source = "Client referral" if referral else source_name(utm.get("utm_source")) or form.get("source") or "Website"
     c, pr = await create_lead(ctx, {"name": contact.get("name"), "phone": contact.get("phone"), "email": contact.get("email"),
                                     "source": source, "project_type": form.get("project_type"), "utm": dict(utm, referrer=body.get("referrer", "")),
                                     "answers": {labels.get(k, k): v for k, v in answers.items()}, "form_id": form["_id"], "via": "form"})

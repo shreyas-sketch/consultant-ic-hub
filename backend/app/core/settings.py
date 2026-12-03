@@ -120,6 +120,14 @@ EMAIL_API_URL = os.getenv("EMAIL_API_URL", "")       # transactional email provi
 EMAIL_API_KEY = os.getenv("EMAIL_API_KEY", "")
 EMAIL_FROM = os.getenv("EMAIL_FROM", "notifications@example.com")
 INBOUND_DOMAIN = os.getenv("INBOUND_DOMAIN", "reply.example.com")
+# EMAIL_PROVIDER=resend: RESEND_API_KEY sends and reads replies; RESEND_WEBHOOK_SECRET (whsec_...) proves a reply came from Resend.
+# Anything else: a Postmark-style API at EMAIL_API_URL.
+EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "").strip().lower()
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET", "").strip()
+# Book notes normally go only from the consultant's own inbox. true: a practice with no inbox connected sends them through Resend,
+# from EMAIL_FROM. It applies to every practice, and cold notes count against our own domain's reputation.
+BOOK_NOTES_VIA_RESEND = _b("BOOK_NOTES_VIA_RESEND", "false")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")
@@ -162,11 +170,18 @@ FORM_SUBMITS_PER_FORM_PER_HOUR = _i("FORM_SUBMITS_PER_FORM_PER_HOUR", 200)
 # A client gets at most one manual payment reminder per invoice in this many hours (Remind / Remind all).
 MANUAL_REMIND_COOLDOWN_HOURS = _i("MANUAL_REMIND_COOLDOWN_HOURS", 12)
 OTP_PER_IP_PER_HOUR = _i("OTP_PER_IP_PER_HOUR", 30 if not QA_MODE else 1000)
+# Codes to one number (or email) in an hour, from any network, and lead-form codes one practice can send in an hour.
+OTP_PER_PHONE_PER_HOUR = _i("OTP_PER_PHONE_PER_HOUR", 10 if not QA_MODE else 1000)
+FORM_CODES_PER_HOUR = _i("FORM_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
 # Self sign-up at /signup: anyone with a mobile number can create a practice (same WhatsApp code as login).
 # SIGNUP_OPEN=false goes back to invitation only. SIGNUP_CODES_PER_HOUR caps codes sent to new numbers across
 # the whole product in an hour, so a script can't run up the WhatsApp bill.
 SIGNUP_OPEN = _b("SIGNUP_OPEN", "true")
 SIGNUP_CODES_PER_HOUR = _i("SIGNUP_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
+# Akshat AI on the sales page (no login): questions per visitor IP per hour, and across the site per day,
+# so the open chat can't run up the AI bill.
+AKSHAT_PER_IP_PER_HOUR = _i("AKSHAT_PER_IP_PER_HOUR", 15 if not QA_MODE else 1000)
+AKSHAT_PER_DAY = _i("AKSHAT_PER_DAY", 2000 if not QA_MODE else 100000)
 
 # Tests only: Client ID Metadata Documents served without the network (QA mode, *.test hosts).
 QA_CIMD = {}
@@ -195,6 +210,8 @@ def problems() -> list:
         out.append("VENDOR_STORAGE=live needs S3_BUCKET (and S3_ENDPOINT_URL for non-AWS buckets).")
     if vendor_mode("ai") == "live" and not ANTHROPIC_API_KEY:
         out.append("VENDOR_AI=live needs ANTHROPIC_API_KEY.")
+    if vendor_mode("email") == "live" and EMAIL_PROVIDER == "resend" and (not RESEND_API_KEY or EMAIL_FROM.endswith("@example.com")):
+        out.append("EMAIL_PROVIDER=resend needs RESEND_API_KEY, and EMAIL_FROM on a domain verified in Resend.")
     if not HOOK_SECRET and any(vendor_mode(v) == "live" for v in ("whatsapp", "email", "gmail", "outlook", "meetbot")):
         out.append("HOOK_SECRET must be set when WhatsApp, email or the notetaker is live (it protects /api/hooks/*).")
     for v in VENDORS:
@@ -203,6 +220,23 @@ def problems() -> list:
             out.append(f"VENDOR_{v.upper()} must be {', '.join(allowed[:-1])} or {allowed[-1]}.")
     if vendor_mode("linkedin") == "composio" and not COMPOSIO_API_KEY:
         out.append("VENDOR_LINKEDIN=composio needs COMPOSIO_API_KEY (Composio dashboard → Settings → API keys).")
+    return out
+
+
+def warnings() -> list:
+    """Settings that boot but quietly lose data or messages in production. Logged loudly at every start
+    (not refused: a running deployment must not stop booting because of them)."""
+    if QA_MODE:
+        return []
+    out = []
+    if vendor_mode("storage") != "live":
+        out.append("VENDOR_STORAGE isn't live: uploads and signed contracts go to this container's own disk. The worker can't "
+                   "read them and a redeploy may erase them. Set VENDOR_STORAGE=live and the S3_* bucket values.")
+    if vendor_mode("email") == "live" and EMAIL_PROVIDER == "resend" and not RESEND_WEBHOOK_SECRET:
+        out.append("RESEND_WEBHOOK_SECRET isn't set: emails go out, but clients' email replies won't reach the app.")
+    for v, what in (("whatsapp", "WhatsApp messages and login codes"), ("email", "emails"), ("ai", "AI answers")):
+        if vendor_mode(v) == "fake":
+            out.append(f"VENDOR_{v.upper()} is fake: {what} are pretended, nothing real happens. Set it to live (or off).")
     return out
 
 

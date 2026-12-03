@@ -1,0 +1,128 @@
+"""Email through Resend: sending, failures in plain words, and replies that arrive by signed webhook."""
+import base64
+import hashlib
+import hmac
+import json
+
+import httpx
+import pytest
+
+from app.core import settings
+from app.core.util import AppError, now
+from app.db import get_db
+from app.integrations import vendors
+from tests.test_consultants_office import act, office_owner
+
+SECRET = "whsec_" + base64.b64encode(b"a-test-signing-key-0123").decode()
+
+
+class FakeResend:
+    """Stands in for httpx.AsyncClient inside vendors only."""
+    posts, replies, received, gets = [], [], {}, 0
+
+    def __init__(self, *a, **k):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        pass
+
+    async def post(self, url, headers=None, json=None):
+        FakeResend.posts.append((url, headers, json))
+        status, body = FakeResend.replies.pop(0) if FakeResend.replies else (200, {"id": "re-1"})
+        return httpx.Response(status, json=body)
+
+    async def get(self, url, headers=None):
+        FakeResend.gets += 1
+        return httpx.Response(200, json=FakeResend.received) if FakeResend.received else httpx.Response(500, json={})
+
+
+@pytest.fixture
+def resend(monkeypatch):
+    FakeResend.posts, FakeResend.replies, FakeResend.received, FakeResend.gets = [], [], {}, 0
+    real = vendors.mode
+    monkeypatch.setattr(vendors, "mode", lambda v: "live" if v == "email" else real(v))
+    for k, v in (("EMAIL_PROVIDER", "resend"), ("RESEND_API_KEY", "re_test"), ("RESEND_WEBHOOK_SECRET", SECRET), ("EMAIL_FROM", "office@example.in")):
+        monkeypatch.setattr(settings, k, v)
+
+    class H:
+        AsyncClient = FakeResend
+    monkeypatch.setattr(vendors, "httpx", H)
+
+    async def no_wait(_):
+        pass
+    monkeypatch.setattr(vendors.asyncio, "sleep", no_wait)
+    return FakeResend
+
+
+async def test_sends_with_reply_to_and_retries_with_the_same_key(resend):
+    resend.replies = [(429, {"name": "rate_limit_exceeded"}), (200, {"id": "re-9"})]
+    r = await vendors.email_send("w", "c@example.in", "Hello", "<p>Hi</p>", reply_to="t-1@reply.example.in", from_name="Dani, Akshat")
+    assert r == {"status": "sent", "provider_id": "re-9", "via": "resend"}
+    (url, h, body), (_, h2, _) = resend.posts
+    assert url == "https://api.resend.com/emails" and h["Idempotency-Key"] == h2["Idempotency-Key"] and h["Authorization"] == "Bearer re_test"
+    assert body == {"from": '"Dani, Akshat" <office@example.in>', "to": ["c@example.in"], "subject": "Hello", "html": "<p>Hi</p>", "reply_to": "t-1@reply.example.in"}
+
+
+async def test_a_refused_email_is_never_shown_as_sent(resend):
+    resend.replies = [(429, {"name": "daily_quota_exceeded"})]
+    with pytest.raises(AppError, match="limit in Resend is used up"):
+        await vendors.email_send("w", "c@example.in", "Hello", "x")
+    assert len(resend.posts) == 1      # a used-up quota isn't retried
+    c, ws = await office_owner()
+    pr = await act(c, "projects.create", {"name": "Sharma", "contact": {"name": "Vikram Sharma", "email": "v@example.com"}})
+    resend.replies = [(403, {"name": "validation_error"})]
+    await act(c, "messages.send", {"project_id": pr["id"], "channel": "email", "subject": "Hello", "body": "Hi"})
+    m = await get_db().messages.find_one({"project_id": pr["id"], "subject": "Hello"})
+    assert m["status"] == "failed" and "isn't verified" in m["error"]
+
+
+def signed(body, secret=SECRET, ts=None):
+    raw = json.dumps(body).encode()
+    ts = str(int(ts or now().timestamp()))
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    sig = base64.b64encode(hmac.new(key, f"msg_1.{ts}.".encode() + raw, hashlib.sha256).digest()).decode()
+    return {"content": raw, "headers": {"svix-id": "msg_1", "svix-timestamp": ts, "svix-signature": f"v1,bm8= v1,{sig}", "content-type": "application/json"}}
+
+
+async def test_a_reply_lands_on_the_project_once_and_only_when_signed(resend):
+    from app.main import app
+    c, ws = await office_owner()
+    pr = await act(c, "projects.create", {"name": "Sharma", "contact": {"name": "Vikram Sharma", "email": "v@example.com"}})
+    await act(c, "messages.send", {"project_id": pr["id"], "channel": "email", "subject": "Hello", "body": "Hi"})
+    to = resend.posts[-1][2]["reply_to"]
+    ev = {"type": "email.received", "data": {"email_id": "e1", "from": "Vikram <v@example.com>", "to": [to], "received_for": [to], "subject": "Re: Hello"}}
+    inbox = lambda: get_db().messages.count_documents({"project_id": pr["id"], "direction": "in"})   # noqa: E731
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as pub:
+        other = "whsec_" + base64.b64encode(b"someone-else").decode()
+        for bad in (signed(ev, secret=other), signed(ev, ts=now().timestamp() - 3600), {"json": ev}):
+            assert (await pub.post("/api/hooks/resend", **bad)).status_code == 401
+        assert (await pub.post("/api/hooks/resend", **signed(ev))).status_code == 503 and await inbox() == 0      # the body can't be read yet
+        resend.received = {"text": "Friday works.\r\n\r\nOn Thu, 3 Dec 2026 at 18:00, Akshat wrote:\r\n> Hi"}
+        for _ in range(2):
+            assert (await pub.post("/api/hooks/resend", **signed(ev))).status_code == 200
+        gets = resend.gets
+        ev["data"].update(email_id="e2", to=["hello@example.in"], received_for=[])
+        assert (await pub.post("/api/hooks/resend", **signed(ev))).json()["ignored"] and resend.gets == gets
+    assert await inbox() == 1
+    m = await get_db().messages.find_one({"project_id": pr["id"], "direction": "in"})
+    assert m["body_text"] == "Friday works." and m["from"] == "Vikram <v@example.com>"
+
+
+async def test_book_notes_go_through_resend_only_when_switched_on(resend, monkeypatch):
+    c, ws = await office_owner()
+    await act(c, "book.save", {"title": "Capacity", "link": "https://example.in/book"})
+    for i in range(3):
+        await act(c, "targets.add", {"name": f"Person {i}", "email": f"p{i}@example.com", "company": "Co"})
+    await act(c, "outreach.prepare_batch", {})
+    r = await c.post("/api/a/outreach.send_batch", json={})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "no_inbox" and not resend.posts
+    monkeypatch.setattr(settings, "BOOK_NOTES_VIA_RESEND", True)
+    assert (await act(c, "book.get"))["inbox"]["sends_from"] == "office@example.in"
+    assert (await act(c, "outreach.send_batch", {}))["sent"] == 3
+    assert len(resend.posts) == 3 and all(p[2]["reply_to"].startswith("o-") for p in resend.posts)
+    monkeypatch.setattr(vendors, "mode", lambda v: "fake")      # a stand-in must never be reported as sent
+    r = await c.post("/api/a/outreach.send_batch", json={})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "no_inbox"

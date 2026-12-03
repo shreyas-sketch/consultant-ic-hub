@@ -10,6 +10,8 @@ in one sitting. Plus templates, versions, tracking and contract signing.
 """
 import copy
 import hashlib
+import logging
+import re
 from typing import Optional
 
 from app.domain import perm
@@ -17,7 +19,7 @@ from app.domain.documents.merge import build, client_base, fill, session_values
 from app.domain.billing.money import compute, due_dates, issue, new_invoice, save_invoice, view as invoice_view
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.core.events import emit, log, notify
-from app.core.util import AppError, aware, clean, fmt_dt, inr, new_id, not_found, now, token
+from app.core.util import AppError, as_html, aware, clean, fmt_dt, inr, new_id, not_found, now, token
 
 BLOCK_TYPES = {"text", "image", "video", "divider", "spacer", "company", "questions", "services", "contract", "invoice",
                "scheduler", "timeline", "thankyou", "quote", "retainer"}
@@ -373,7 +375,8 @@ async def do_send(ctx, f, p: SendIn):
         what = f"\"{f['title']}\"" if f.get("title") else "your document"
         intro = p.message.strip() or (f"Here is {what} from {vals['practice.name']}." if first_send
                                       else "I've updated the document. Here's what changed:")
-        html = f"<p>Hi {vals['client.first_name']},</p><p>{intro}</p>"
+        intro = re.sub(r"^\s*(hi|hello|dear)\b[^,\n]{0,40},\s*", "", intro, flags=re.I) or intro    # the email already starts with "Hi <name>,"
+        html = f"<p>Hi {vals['client.first_name']},</p>{as_html(intro)}"
         if not first_send:
             html += "<ul>" + "".join(f"<li>{x}</li>" for x in changes) + "</ul>"
         if p.channel in ("email", "both") and c.get("email"):
@@ -574,8 +577,9 @@ async def check_fully_signed(ctx, f, blk, rendered):
                                "<p>Thank you for signing. Your signed copy, with the signing record, is ready to download.</p>",
                                button=("Download signed copy", link), kind="signed_copy", idem_key=f"signed:{f['_id']}:{blk['id']}")
         await notify(ctx, f"\"{f['title']}\" is fully signed. The signed PDF is on the project.", "contract", link=f"/projects/{f['project_id']}")
-    except Exception as e:  # PDF problems must never block the signature itself
-        await log(ctx, f["project_id"], "error", f"Signed PDF could not be made: {e}")
+    except Exception:  # PDF problems must never block the signature itself
+        logging.getLogger("app").exception("signed PDF failed for file %s", f["_id"])
+        await log(ctx, f["project_id"], "error", "The signed PDF could not be made. The signatures are saved.")
     await emit(ctx, "contract.fully_signed", {"file_id": f["_id"], "block_id": blk["id"]}, f["project_id"])
     from app.domain.engagement.scheduling import confirm_held_for_file
     await confirm_held_for_file(ctx, f["_id"], "sign")

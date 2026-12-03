@@ -11,7 +11,8 @@ export default function ProofPage() {
   if (s.loading && !s.data) return <Loading />;
   if (s.error) return <Fail error={s.error} />;
   const d = s.data;
-  const formLink = d.form_slug ? (params.slug ? `/c/${slug}/form/${d.form_slug}` : `/form/${d.form_slug}`) : null;
+  // Enquiries sent from the proof page are counted as coming from a case study (outcome 5).
+  const formLink = d.form_slug ? (params.slug ? `/c/${slug}/form/${d.form_slug}` : `/form/${d.form_slug}`) + "?utm_source=case_study" : null;
   return (
     <div className="min-h-screen"><Header brand={d.brand} right={formLink && <a href={formLink} className="c-btn inline-flex shrink-0 items-center whitespace-nowrap">Talk to us</a>} />
       <main className="mx-auto max-w-2xl space-y-5 px-5 py-6">

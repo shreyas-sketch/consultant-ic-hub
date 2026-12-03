@@ -344,9 +344,11 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `GET /api/public/d/<token>` | Download (e.g. signed contract PDF). |
 | `GET /api/public/b/<token>` | Book link in an outreach note: counts the open, then goes to the book. |
 | `GET/POST /api/public/optout/<token>` | One-click opt-out from book notes. Never written to again. |
+| `POST /api/public/akshat/ask` `{messages: [{role, content}]}` | Akshat AI on the sales page, no login. The last message is the visitor's question (600 characters at most); the last 8 turns go to the small model with Akshat Dani's approach as the system prompt. Returns `{answer}`. 429 past `AKSHAT_PER_IP_PER_HOUR` (15) per visitor or `AKSHAT_PER_DAY` (2000) across the site. |
 | `GET /api/public/<slug>/proof` | Public proof page: published case studies and testimonials. |
 | `/api/public/<slug>/portal/...` (`code`, `login`, `me`, `project/<id>`, `message`, `upload`, `session/<id>/reschedule`, `logout`) | Client portal. |
 | `POST /api/hooks/email-inbound`, `/whatsapp-inbound`, `/email-events`, `/meetbot` | Provider webhooks. |
+| `POST /api/hooks/resend` | Resend `email.received`, checked by its Svix signature. |
 | `/api/admin/*` | Admin panel (401 logged out, 403 for non-admins). |
 | `POST /mcp` | MCP server (JSON-RPC: initialize, tools/list, tools/call). Bearer connector token. |
 | `POST /api/qa/*` | QA mode only: persona login, outbox, clock, run jobs. |

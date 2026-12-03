@@ -94,6 +94,24 @@ async def close_unanswered(ctx):
     return n
 
 
+@action("leads.followups", "read", roles=STAFF, desc="Open leads being followed up: follow-ups sent, when the last went, when the next is due, or the booked call.")
+async def leads_followups(ctx, p):
+    from app.domain.journey.alerts import office_settings
+    st = office_settings(await ctx.ws())
+    opp = [s["_id"] for s in await ctx.data.stages.find({"group": "opportunity"})]
+    out = []
+    for pr in await ctx.data.projects.find(dict(perm.visible_filter(ctx), stage_id={"$in": opp}, archived=False, booked={"$ne": True}),
+                                           sort=[("last_activity_at", -1)], limit=100):
+        call_ = await ctx.data.sessions.find_one({"project_id": pr["_id"], "status": "booked", "start": {"$gte": now()}}, sort=[("start", 1)])
+        sent, last = int(pr.get("nudges") or 0), pr.get("last_nudge_at")
+        nxt = None
+        if not call_ and sent and last and not (st["followup_max_nudges"] and sent >= st["followup_max_nudges"]):
+            nxt = aware(last) + timedelta(days=st["followup_gap_days"])
+        out.append(clean({"_id": pr["_id"], "name": pr["name"], "source": pr.get("source"), "sent": sent, "last_at": last,
+                          "next_at": nxt, "call_at": (call_ or {}).get("start")}))
+    return out
+
+
 def quarter_of(d=None):
     d = d or now().astimezone(IST).date()
     q = (d.month - 1) // 3 + 1

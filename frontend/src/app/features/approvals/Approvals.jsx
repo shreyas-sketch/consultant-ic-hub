@@ -78,7 +78,7 @@ function Item({ a, onDone }) {
           <>
             <b className="block">{a.preview.subject}</b>
             {a.preview.amount_paise ? <p className="text-gold">{inr(a.preview.amount_paise)}</p> : null}
-            {a.preview.body && <div className="prose-dark mt-1 text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(a.preview.body) }} />}
+            {a.preview.body && <div className={`prose-dark mt-1 text-[14px] ${/<(p|br|div|ul|ol|li|table|h[1-6]|blockquote)\b/i.test(a.preview.body) ? "" : "whitespace-pre-wrap"}`} dangerouslySetInnerHTML={{ __html: sanitize(a.preview.body) }} />}
             {!a.preview.body && a.preview.summary && <p className="mt-1 whitespace-pre-wrap break-words text-[13px] text-ivory-70">{a.preview.summary}</p>}
             {a.preview.file_id && <button onClick={() => nav(`/files/${a.preview.file_id}`)} className="mt-1 text-[14px] font-bold text-gold">Open the client file</button>}
           </>

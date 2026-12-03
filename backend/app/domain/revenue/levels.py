@@ -25,27 +25,84 @@ def practice_levels(ws) -> list:
     return sorted([lv for lv in (ws or {}).get("levels") or [] if lv.get("name")], key=lambda x: x["n"])
 
 
-def parse_levels(text) -> list:
-    """'Level 1 — Business health audit: 2-week diagnosis — ₹75,000' (one per line) -> levels."""
+_UNITS = {"k": 1e3, "thousand": 1e3, "l": 1e5, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "lk": 1e5,
+          "cr": 1e7, "crore": 1e7, "crores": 1e7}
+# An amount: "₹4,00,000", "Rs. 10000", "INR 75k", "4 lakh", "1.5 cr", or a bare "10,000". Not "10 weeks", "50%" or "Level 2".
+_MONEY = re.compile(r"(?P<cur>₹|\brs\.?|\binr\b)?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>k|thousand|lakhs?|lacs?|lk|l|crores?|cr)?\b"
+                    r"(?!\s*(?:%|per\s*cent|weeks?|wks?|months?|mos?\b|days?|hours?|hrs?|sessions?|calls?|years?|yrs?|clients?|people|times|x\b|minutes?|mins?))",
+                    re.I)
+
+
+def money_in(text):
+    """Every amount in a piece of text, as (rupees, match), in the order written."""
     out = []
-    for i, line in enumerate([x for x in (text or "").splitlines() if x.strip()][:3]):
-        line = re.sub(r"^\s*(level\s*\d+|l\d)\s*[—\-–:.)]\s*", "", line.strip(" -•\t"), flags=re.I)
-        fee = 0
-        m = re.search(r"₹\s?([\d,]+(?:\.\d+)?)\s*(k|l|lakh|lac|cr|crore)?\b", line, re.I) or \
-            re.search(r"([\d,]+(?:\.\d+)?)\s*(k|l|lakh|lac|cr|crore)\b", line, re.I)
-        head = line
-        if m:
-            v = float(m.group(1).replace(",", ""))
-            v *= {"k": 1e3, "l": 1e5, "lakh": 1e5, "lac": 1e5, "cr": 1e7, "crore": 1e7}.get((m.group(2) or "").lower(), 1)
+    for m in _MONEY.finditer(text or ""):
+        before = (text[max(0, m.start() - 7): m.start()] or "").lower()
+        if re.search(r"level\s*$|\bl$|step\s*$|phase\s*$|#\s*$", before) and not m["cur"]:
+            continue                     # "Level 2", not an amount
+        try:
+            v = float(m["num"].replace(",", ""))
+        except ValueError:
+            continue
+        unit = (m["unit"] or "").lower()
+        v *= _UNITS.get(unit, 1)
+        if not m["cur"] and not unit and v < 500:
+            continue                     # "3 problems", "2 sites": too small to be a fee written without ₹
+        out.append((v, m))
+    return out
+
+
+def best_amount(text):
+    """The fee in a line: the last amount marked with ₹/Rs or a unit, otherwise the largest one."""
+    found = money_in(text)
+    if not found:
+        return None
+    marked = [x for x in found if x[1]["cur"] or x[1]["unit"]]
+    return marked[-1] if marked else max(found, key=lambda x: x[0])
+
+
+def _segments(text):
+    """Three levels, however they were typed: one per line, or all on one line."""
+    t = (text or "").strip()
+    lines = [x.strip() for x in t.splitlines() if x.strip()]
+    if len(lines) >= 3:
+        return lines[:3]
+    flat = " ".join(lines)
+    for rx in (r"(?=\blevel\s*[1-3]\b)", r"(?=\bl[1-3]\b)", r";", r"\s\|\s", r"(?<!\d),\s*(?=\D)|,\s+(?=(?:and\s+)?[A-Za-z])", r"\s+and\s+(?=[A-Za-z])"):
+        parts = [p.strip(" ,;.") for p in re.split(rx, flat, flags=re.I) if p and p.strip(" ,;.")]
+        parts = [p for p in parts if best_amount(p) or re.search(r"[A-Za-z]{3}", p)]
+        if len(parts) >= 3 and sum(1 for p in parts if best_amount(p)) >= 3:
+            return [p for p in parts if best_amount(p)][:3]
+    return lines
+
+
+def parse_levels(text) -> list:
+    """'Level 1 — Business health audit: 2-week diagnosis — ₹75,000' (one per line, or all on one line) -> levels."""
+    out = []
+    for i, line in enumerate(_segments(text)[:3]):
+        line = re.sub(r"^\s*(?:[-•*]|\(?[1-3a-c][.)]|(?:level|lvl|l)\s*[1-3]\b)\s*(?:is|=|costs?|at|for|:|—|–|-|\.|\))*\s*", "",
+                      line.strip(" -•\t"), flags=re.I)
+        fee, head, tail = 0, line, ""
+        hit = best_amount(line)
+        if hit:
+            v, m = hit
             fee = int(round(v * 100))
-            head = line[: m.start()].rstrip(" —–-:,")
+            head, tail = line[: m.start()], line[m.end():]
+            if not re.search(r"[A-Za-z]{3}", head):            # "₹4,00,000 — Operations Diagnosis: 10 weeks"
+                head = re.sub(r"^\s*(?:(?:a|per|/)\s*month|monthly|p\.?m\.?)\b", "", tail, flags=re.I)
+        head = re.sub(r"\s*(?:[—–\-:,=(]|\bfee\b|\bfees\b|\bpriced at\b|\bcosts?\b|\bat\b|\bfor\b|\bis\b|\bof\b|\band\b|\bper\b|\ba\b)*\s*$", "",
+                      head.strip(), flags=re.I).strip()
+        head = re.sub(r"^\s*(?:[—–\-:,]|\band\b)\s*", "", head, flags=re.I).strip()
         name, gets = head, ""
         if ":" in head:
             name, gets = [x.strip() for x in head.split(":", 1)]
-        elif " — " in head or " – " in head:
-            name, gets = [x.strip() for x in re.split(r"\s[—–]\s", head, 1)]
-        out.append({"n": i + 1, "name": name.strip()[:80] or f"Level {i + 1}", "gets": gets.strip()[:300], "fee_paise": fee,
-                    "monthly": bool(re.search(r"(a|per|/)\s?month|monthly|/mo\b", line[m.end():] if m else line, re.I)
+        elif re.search(r"\s[—–-]\s", head):
+            name, gets = [x.strip() for x in re.split(r"\s[—–-]\s", head, 1)]
+        elif "," in head:
+            name, gets = [x.strip() for x in head.split(",", 1)]
+        out.append({"n": i + 1, "name": name.strip(" .,")[:80] or f"Level {i + 1}", "gets": gets.strip(" .,")[:300], "fee_paise": fee,
+                    "pay_full": bool(re.search(r"\b(paid|pay|payable)\b[^.;]*\b(in full|upfront|up front)\b|\b100% (advance|upfront)", line, re.I)),
+                    "monthly": bool(re.search(r"(a|per|/)\s?month|monthly|/mo\b|p\.?m\.?\b", tail if hit else line, re.I)
                                     or re.search(r"retainer", name, re.I))})
     return out
 
@@ -63,7 +120,7 @@ async def levels_get(ctx, p):
     targets = (ws.get("settings") or {}).get("level_targets") or {}
     seats = {}
     for n in (1, 2, 3):
-        seats[str(n)] = len(await active_clients_at(ctx, n))
+        seats[str(n)] = await clients_at_this_year(ctx, n)
     return {"levels": practice_levels(ws), "targets": {str(k): int(v) for k, v in targets.items()}, "seats": seats}
 
 
@@ -87,7 +144,7 @@ async def levels_save(ctx, p: LevelsIn):
         if fee < 0:
             raise AppError("invalid", "A fee can't be below zero.", 400)
         out.append({"n": i + 1, "name": name[:80], "gets": str(lv.get("gets") or "").strip()[:400], "fee_paise": fee,
-                    "monthly": bool(lv.get("monthly"))})
+                    "monthly": bool(lv.get("monthly")), "pay_full": bool(lv.get("pay_full"))})
     ch = {"levels": out}
     if p.targets is not None:
         ch["settings.level_targets"] = {str(k): max(0, int(v or 0)) for k, v in p.targets.items() if str(k) in ("1", "2", "3")}
@@ -155,6 +212,18 @@ async def active_clients_at(ctx, n):
                                          "journey.status": {"$ne": "finished"}}, projection={"_id": 1})
 
 
+async def clients_at_this_year(ctx, n):
+    """Seats are a yearly target (they add up to the yearly goal): clients who took this level since 1 April, or are at it now."""
+    t = now().astimezone(IST)
+    start = t.replace(year=t.year if t.month >= 4 else t.year - 1, month=4, day=1, hour=0, minute=0, second=0, microsecond=0)
+    pids = {e["project_id"] for e in await ctx.data.level_events.find({"to": n, "at": {"$gte": start}}, projection={"project_id": 1})}
+    pids |= {p["_id"] for p in await active_clients_at(ctx, n)}
+    who = set()
+    for p in await ctx.data.projects.find({"_id": {"$in": list(pids)}}, projection={"contact_ids": 1}):
+        who.add((p.get("contact_ids") or [p["_id"]])[0])      # one client, however many projects
+    return len(who)
+
+
 # ---------------- proposals at three levels ----------------
 
 async def proposal_template(ctx):
@@ -174,13 +243,29 @@ def _set_dates(pages, start, end):
                         fld["value"] = f"{end.day} {end:%b %Y}"
 
 
+CITIES = (r"\b(Mumbai|Pune|New Delhi|Delhi|Gurgaon|Gurugram|Noida|Bengaluru|Bangalore|Chennai|Hyderabad|Ahmedabad|Surat|Kolkata|Jaipur|Indore|Nagpur|"
+          r"Lucknow|Kochi|Coimbatore|Vadodara|Rajkot|Nashik|Thane|Navi Mumbai|Chandigarh|Ludhiana|Bhopal|Kanpur|Visakhapatnam|Panaji|Guwahati)\b")
+
+
+def _no_guesses(pages, ws):
+    """The starter template's placeholders must not reach a client as facts: a city that isn't the practice's, and a made-up 4-week plan."""
+    from app.domain.documents.defaults import DEFAULT_CITY, TIMELINE
+    found = re.findall(CITIES, (ws.get("profile") or {}).get("address") or "", re.I)
+    for pg in pages:
+        pg["blocks"] = [b for b in pg.get("blocks", []) if not (b["type"] == "timeline" and [i.get("title") for i in b.get("items", [])] == TIMELINE)]
+        for b in pg["blocks"]:
+            for fld in b.get("fields", []) if b["type"] == "contract" else []:
+                if fld["key"] == "city" and found and fld.get("value") in ("Mumbai", DEFAULT_CITY):
+                    fld["value"] = found[-1]
+
+
 def _level_items(levels, only=None):
     items = []
     for lv in levels:
         if only and lv["n"] != only:
             continue
         items.append({"id": new_id()[:10], "name": f"Level {lv['n']} · {lv['name']}", "desc": lv.get("gets") or "",
-                      "price_paise": lv["fee_paise"], "qty": 1, "kind": "package", "level": lv["n"]})
+                      "price_paise": lv["fee_paise"], "qty": 1, "kind": "package", "level": lv["n"], "pay_full": bool(lv.get("pay_full"))})
     return items
 
 
@@ -212,6 +297,7 @@ async def proposals_three_levels(ctx, p: ThreeIn):
                 b["select"] = "single"
             if b["type"] == "text" and "<h1>" in b.get("html", "") and p.intro:
                 b["html"] = b["html"] + f"<p><b>What I heard:</b> {html.escape(p.intro[:1200])}</p>"
+    _no_guesses(pages, ws)
     start = (now() + timedelta(days=7)).astimezone(IST).date()
     weeks = p.weeks or 12
     if not 1 <= weeks <= 260:
@@ -266,6 +352,7 @@ async def proposals_next_level(ctx, p: NextIn):
             if b["type"] == "text" and "<h1>" in b.get("html", ""):
                 b["html"] = ("<h1>Carrying on together</h1>" if again else "<h1>The next level</h1>") + \
                     "<p>Hi {{client.first_name}}, thank you for the work so far.</p>" + intro
+    _no_guesses(pages, ws)
     start = (now() + timedelta(days=14)).astimezone(IST).date()
     _set_dates(pages, start, start + timedelta(weeks=12))
     f = await create_file(ctx, pr, pages, f"{'Continue' if again else 'Next level'}: {lv['name']}", template_id=t["_id"])

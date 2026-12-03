@@ -36,6 +36,12 @@ async def create_approval(ctx, action_name, args, preview, why, project_id=None,
         a = await ctx.data.approvals.insert(doc)
     except DuplicateKeyError:
         return await ctx.data.approvals.find_one({"idempotency_key": key})
+    if action_name == "files.send" and args.get("id") and not run_id:
+        # One waiting send per file: a newer one replaces it, so approving everything never sends the client the same file twice.
+        for old in await ctx.data.approvals.find({"action": "files.send", "args.id": args["id"], "status": "pending", "run_id": None, "_id": {"$ne": a["_id"]}}):
+            if await ctx.data.approvals.find_one_and_update({"_id": old["_id"], "status": "pending"},
+                                                            {"$set": {"status": "skipped", "decided_at": now(), "replaced_by": a["_id"]}}):
+                await log(ctx, project_id, "approval", "Replaced by a newer draft: " + (old["preview"].get("subject") or action_name), ref=old["_id"])
     who = employee_name(agent) if agent else "An automation"
     what = preview.get('subject') or preview.get('summary') or action_name
     await log(ctx, project_id, "approval", (f"Prepared: {what} — waiting for your OK" if agent or automation_id else f"{who} prepared: {what} — waiting for your OK"),
