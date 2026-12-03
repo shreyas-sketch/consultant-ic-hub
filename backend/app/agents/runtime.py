@@ -13,6 +13,7 @@ per-workspace budget is checked before and during each run.
 """
 import json
 import logging
+import re
 
 from app.integrations import llm
 from app.domain.workspace.approvals import create_approval
@@ -39,8 +40,38 @@ class AgentOff(Exception):
     pass
 
 
-def data_section(obj) -> str:
-    return "<client_data>\n" + json.dumps(obj, default=str, ensure_ascii=False)[:12000] + "\n</client_data>"
+def data_section(obj, limit=12000) -> str:
+    return "<client_data>\n" + json.dumps(obj, default=str, ensure_ascii=False)[:limit] + "\n</client_data>"
+
+
+TRANSCRIPT_CHARS = 60000
+
+
+async def with_transcript(ctx, agent, trigger, project_id) -> tuple:
+    """(trigger without the call's text, that text). The text is client data and can be long, so it must not travel in
+    the trigger line, which is cut short. When a notetaker sat in on the call, its transcript is fetched here."""
+    t = dict(trigger or {})
+    pl = dict(t.get("payload") or {})
+    text = pl.pop("transcript", None) or ""
+    if agent == "meeting" and not text and t.get("event") == "session.ended" and project_id:
+        sid = pl.get("session_id")
+        s = await ctx.data.sessions.get(sid) if sid else await ctx.data.sessions.find_one({"project_id": project_id}, sort=[("start", -1)])
+        bot = ((s or {}).get("notetaker") or {}).get("bot_id")
+        if bot:
+            from app.integrations import vendors
+            try:
+                text = await vendors.meetbot_transcript(bot) or ""
+            except Exception:      # the recorder is down: the employee asks for notes instead
+                log.warning("notetaker transcript couldn't be fetched")
+    if t.get("payload") is not None:
+        t["payload"] = pl
+    return t, text
+
+
+def plain(text: str) -> str:
+    """Run summaries are shown as plain text, so drop the model's bold and heading marks."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text or "", flags=re.S)
+    return re.sub(r"^#{1,4}\s+", "", text, flags=re.M)
 
 
 async def context_pack(ctx, project_id=None):
@@ -174,11 +205,14 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
     allowed = [a for a in ACTIONS.values() if a.agent_ok and (d.tools == "*" or a.name in d.tools) and ctx.role in a.roles]
     tools = [tool_schema(a) for a in allowed]
     system = GUARD + d.prompt + (f"\nThe consultant's standing instructions for you: {settings.get('instructions')}" if settings.get("instructions") else "")
-    user_text = (f"Trigger: {json.dumps(trigger or {}, default=str)[:800]}\nInstruction: {instruction or d.default_instruction}\n"
+    short, transcript = await with_transcript(ctx, agent, trigger, project_id)
+    user_text = (f"Trigger: {json.dumps(short, default=str)[:800]}\nInstruction: {instruction or d.default_instruction}\n"
                  f"Context: {json.dumps({k: v for k, v in pack.items() if k != 'client_data'}, default=str)}\n"
-                 + (data_section(pack.get("client_data")) if pack.get("client_data") else ""))
+                 + (data_section(pack.get("client_data")) if pack.get("client_data") else "")
+                 + (f"\nThe call's transcript or notes, in full:\n{data_section({'transcript': transcript[:TRANSCRIPT_CHARS]}, TRANSCRIPT_CHARS * 2)}" if transcript else ""))
     msgs = list(chat_messages or []) + [{"role": "user", "content": user_text}]
-    plan = await d.plan(ctx, pack, trigger or {}, instruction, project_id, chat_messages) if d.plan else ([], "Done.")
+    planned = dict(short, payload=dict(short.get("payload") or {}, transcript=transcript)) if transcript else (trigger or {})
+    plan = await d.plan(ctx, pack, planned, instruction, project_id, chat_messages) if d.plan else ([], "Done.")
     rounds = plan[0] if (plan[0] and isinstance(plan[0][0], list)) else ([plan[0]] if plan[0] else [])
     results_by_tool = {}
     calls, cost, tokens, approvals, suggestions = [], 0, {"in": 0, "out": 0}, [], []
@@ -226,6 +260,8 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
         uses = [b for b in res["content"] if b["type"] == "tool_use"]
         if not uses:
             summary = "".join(b.get("text", "") for b in res["content"] if b["type"] == "text").strip()
+            if agent != "chat":
+                summary = plain(summary)
             break
         results = []
         for u in uses:
