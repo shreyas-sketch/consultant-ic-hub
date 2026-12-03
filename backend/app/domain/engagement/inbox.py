@@ -323,6 +323,16 @@ async def threads_get(ctx, p: ThreadIn):
             "wa_templates": WA_TEMPLATES}
 
 
+def wa_text(m) -> str:
+    """A WhatsApp template message as the client read it, for the conversation list."""
+    t = WA_TEMPLATES.get(m.get("wa_template") or "")
+    if not t:
+        return "WhatsApp message" if m.get("wa_template") else ""
+    for i, v in enumerate(m.get("wa_params") or [], 1):
+        t = t.replace("{{%d}}" % i, str(v))
+    return t
+
+
 class InboxIn(P):
     filter: str = "all"   # all | unread
     channel: str = ""
@@ -344,7 +354,7 @@ async def inbox_list(ctx, p: InboxIn):
         c = await ctx.data.contacts.get(pr["contact_ids"][0]) if pr.get("contact_ids") else None
         out.append({"thread_id": th["_id"], "project_id": pr["_id"], "project": pr["name"], "contact": (c or {}).get("name"),
                     "unread": th.get("unread", 0), "channel": last["channel"], "direction": last["direction"],
-                    "preview": (last.get("subject") or last.get("body_text") or "")[:90], "at": clean(last)["created_at"]})
+                    "preview": (last.get("subject") or last.get("body_text") or wa_text(last))[:90], "at": clean(last)["created_at"]})
     return out
 
 

@@ -222,3 +222,27 @@ def test_production_warns_about_fake_storage(monkeypatch):
     assert any("VENDOR_STORAGE" in w for w in settings.warnings())
     monkeypatch.setenv("VENDOR_STORAGE", "live")
     assert not any("VENDOR_STORAGE" in w for w in settings.warnings())
+
+
+async def test_the_inbox_list_shows_what_a_whatsapp_template_said():
+    from app.domain.engagement.inbox import wa_text
+    assert wa_text({"wa_template": "file_link", "wa_params": ["Asha", "Mehta", "https://x"]}) == "Hi Asha, Mehta sent you a document: https://x"
+    c, ws = await setup_owner()
+    pr = await act(c, "projects.create", {"name": "Inbox", "contact": {"name": "Asha Rao", "phone": "9811100011"}})
+    await act(c, "payments.request", {"project_id": pr["id"], "amount_paise": 100000, "label": "Work", "channel": "whatsapp"})
+    row = next(r for r in await act(c, "inbox.list", {}) if r["project_id"] == pr["id"])
+    assert row["preview"].startswith("Hi Asha")
+
+
+async def test_the_dashboard_brief_follows_the_live_approval_count():
+    c, ws = await setup_owner()
+    w = await get_db().workspaces.find_one({})
+    from app.core.context import system_ctx
+    ctx = system_ctx(w["_id"])
+    for i in range(3):
+        await ctx.data.approvals.insert({"status": "pending", "idempotency_key": f"k{i}", "action": "tasks.create", "args": {}, "preview": {}})
+    d = await act(c, "dashboard.get", {})
+    assert any(p["text"].startswith("3 things waiting") for p in d["today"]["priorities"])
+    await get_db().approvals.update_one({"idempotency_key": "k0"}, {"$set": {"status": "skipped"}})
+    d = await act(c, "dashboard.get", {})
+    assert any(p["text"].startswith("2 things waiting") for p in d["today"]["priorities"])

@@ -482,6 +482,10 @@ async def dashboard_get(ctx, p):
     goal = None if ctx.hide_money or ctx.role not in ("owner", "admin", "manager") else await goal_progress(ctx)
     from app.domain.journey.journey import journey_board, BoardIn
     att = await attention(ctx)
+    if brief:       # the brief was written this morning: its approvals line follows the live count
+        n = await ctx.data.approvals.count({"status": "pending"})
+        brief["items"] = [dict(i, text=f"{n} thing{'s' if n != 1 else ''} waiting for your OK") if i.get("kind") == "approval" else i
+                          for i in brief.get("items", []) if i.get("kind") != "approval" or n]
     out = {"goal": goal, "levels": lv, "attention": att,
            "today": {"sessions": sessions, "brief": brief,
                      # The brief covers the whole practice; anyone else gets their own top three from "needs your attention".
