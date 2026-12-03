@@ -125,6 +125,9 @@ INBOUND_DOMAIN = os.getenv("INBOUND_DOMAIN", "reply.example.com")
 EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "").strip().lower()
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET", "").strip()
+# Book notes normally go only from the consultant's own inbox. true: a practice with no inbox connected sends them through Resend,
+# from EMAIL_FROM. It applies to every practice, and cold notes count against our own domain's reputation.
+BOOK_NOTES_VIA_RESEND = _b("BOOK_NOTES_VIA_RESEND", "false")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")

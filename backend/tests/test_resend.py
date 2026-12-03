@@ -109,3 +109,20 @@ async def test_a_reply_lands_on_the_project_once_and_only_when_signed(resend):
     assert await inbox() == 1
     m = await get_db().messages.find_one({"project_id": pr["id"], "direction": "in"})
     assert m["body_text"] == "Friday works." and m["from"] == "Vikram <v@example.com>"
+
+
+async def test_book_notes_go_through_resend_only_when_switched_on(resend, monkeypatch):
+    c, ws = await office_owner()
+    await act(c, "book.save", {"title": "Capacity", "link": "https://example.in/book"})
+    for i in range(3):
+        await act(c, "targets.add", {"name": f"Person {i}", "email": f"p{i}@example.com", "company": "Co"})
+    await act(c, "outreach.prepare_batch", {})
+    r = await c.post("/api/a/outreach.send_batch", json={})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "no_inbox" and not resend.posts
+    monkeypatch.setattr(settings, "BOOK_NOTES_VIA_RESEND", True)
+    assert (await act(c, "book.get"))["inbox"]["sends_from"] == "office@example.in"
+    assert (await act(c, "outreach.send_batch", {}))["sent"] == 3
+    assert len(resend.posts) == 3 and all(p[2]["reply_to"].startswith("o-") for p in resend.posts)
+    monkeypatch.setattr(vendors, "mode", lambda v: "fake")      # a stand-in must never be reported as sent
+    r = await c.post("/api/a/outreach.send_batch", json={})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "no_inbox"
