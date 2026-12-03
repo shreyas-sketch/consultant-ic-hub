@@ -7,6 +7,9 @@ import { FileViewer, InvoicePage } from "@/client/pages/FileViewer";
 import Portal from "@/client/pages/Portal";
 import TaskPage from "@/client/pages/TaskPage";
 import ProofPage, { OptOut } from "@/client/pages/Proof";
+import { BASE, REPLAY, keepLinksInside } from "@/shared/replay";
+
+if (REPLAY) keepLinksInside();
 
 function Download() {
   const { token } = useParams();
@@ -16,7 +19,7 @@ function Download() {
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={BASE || undefined}>
       <Routes>
         <Route path="/c/:slug/form/:form" element={<FormPage />} />
         <Route path="/form/:form" element={<FormPage />} />

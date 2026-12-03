@@ -5,6 +5,7 @@ import { Bell, CalendarDays, CheckCircle2, CheckSquare, FileText, Home, Inbox as
 import { ENGINES } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
+import { BASE } from "@/shared/replay";
 import { ago } from "@/shared/lib/format";
 import Chat from "@/app/layout/Chat";
 import { Button, Chip, Input, Sheet, cx, toast, useDebounced } from "@/app/ui";
@@ -76,7 +77,7 @@ export function AppShell({ children }) {
         <div className="px-2"><Wordmark /></div>
         {wss.length > 1 && (
           <select className="mx-2 mt-4 rounded-input border border-hairline bg-panel px-2 py-2 text-[14px]" value={me.data.current || ""}
-            onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); setTabWorkspace(e.target.value); qc.clear(); location.href = "/"; }}>
+            onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); setTabWorkspace(e.target.value); qc.clear(); location.href = `${BASE}/`; }}>
             {wss.map((w) => <option key={w.id} value={w.id}>{w.label ? `${w.label} · ${w.name}` : w.name}</option>)}
           </select>
         )}

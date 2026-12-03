@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { REPLAY, replayFetch } from "@/shared/replay";
 
 export async function call(method, url, body) {
   let r;
   try {
-    r = await fetch(url, { method, credentials: "include", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    r = REPLAY ? await replayFetch(method, url, body, "") : await fetch(url, { method, credentials: "include", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   } catch {
     throw new Error("You seem to be offline. Please check your connection.");
   }
