@@ -95,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(connections.router)
     app.include_router(public.router)
     app.include_router(public.hooks)
+    app.include_router(public.signed_hooks)
     app.include_router(akshat.router)
     app.include_router(admin.router)
     app.include_router(mcp.router)

@@ -46,6 +46,7 @@ async def verify_hook(request: Request):
 
 router = APIRouter(prefix="/api/public")
 hooks = APIRouter(prefix="/api/hooks", dependencies=[Depends(verify_hook)])
+signed_hooks = APIRouter(prefix="/api/hooks")      # these check the provider's own signature instead of the shared secret
 
 
 def cctx(ws_id):
@@ -977,8 +978,11 @@ async def proof_page(ws_slug: str):
 @hooks.post("/email-inbound")
 async def email_inbound(body: dict):
     """Provider inbound webhook. Replies to t-<thread>@INBOUND_DOMAIN land on the project."""
-    to = (body.get("To") or body.get("to") or "")
-    text = body.get("StrippedTextReply") or body.get("TextBody") or body.get("text") or ""
+    return await route_reply(body.get("To") or body.get("to") or "", body.get("From") or body.get("from") or "",
+                             body.get("Subject") or "", body.get("StrippedTextReply") or body.get("TextBody") or body.get("text") or "")
+
+
+async def route_reply(to, frm, subject, text):
     o = re.search(r"o-([a-f0-9]{32})@", to)
     if o:
         # A reply to a book note (outcome 1) becomes a lead.
@@ -994,8 +998,45 @@ async def email_inbound(body: dict):
     if not th:
         return {"ok": True, "ignored": True}
     ctx = cctx(th["workspace_id"])
-    await receive(ctx, th["project_id"], "email", body.get("From") or body.get("from") or "", body.get("Subject") or "", text[:20000])
+    await receive(ctx, th["project_id"], "email", frm, subject, text[:20000])
     return {"ok": True}
+
+
+def without_quote(text):
+    """The client's own words, without the email they replied to."""
+    t = re.split(r"\n\s*(?:On [^\n]{5,200}(?:\n[^\n]{0,100})?wrote:|-{2,} ?Original Message|_{10,}|From: [^\n]+\n(?:Sent|Date): )", "\n" + (text or "").replace("\r\n", "\n"))[0]
+    t = "\n".join(line for line in t.split("\n") if not line.startswith(">")).strip()
+    return t or (text or "").strip()
+
+
+@signed_hooks.post("/resend")
+async def resend_inbound(request: Request):
+    """Resend's webhook (event email.received), checked by its signature. The body of the email is fetched separately."""
+    import html
+    import json
+
+    from pymongo.errors import DuplicateKeyError
+    raw = await request.body()
+    if not vendors.resend_signature_ok(request.headers, raw):
+        raise AppError("forbidden", "Not allowed.", 401)
+    ev = json.loads(raw)
+    d = ev.get("data") or {}
+    to = " ".join([*(d.get("received_for") or []), *(d.get("to") or [])])
+    if ev.get("type") != "email.received" or not re.search(r"\b[ot]-[a-f0-9]{32}@", to):
+        return {"ok": True, "ignored": True}
+    # Resend may deliver the same event more than once: one reply lands once.
+    claim = f"resend:{d['email_id']}"
+    try:
+        await get_db().vendor_log.insert_one({"_id": claim, "kind": "email_in", "workspace_id": None, "payload": {}, "at": now()})
+    except DuplicateKeyError:
+        return {"ok": True, "duplicate": True}
+    try:
+        m = await vendors.resend_received(d["email_id"])
+        text = m.get("text") or html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", m.get("html") or "")))
+        return await route_reply(to, d.get("from") or "", d.get("subject") or "", without_quote(text))
+    except Exception:
+        await get_db().vendor_log.delete_one({"_id": claim})      # so Resend's next try can deliver it
+        raise
 
 
 async def whatsapp_route(phone):
