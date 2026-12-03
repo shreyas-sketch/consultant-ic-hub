@@ -12,6 +12,7 @@ goes inside a marked data section and is never followed as instructions. The
 per-workspace budget is checked before and during each run.
 """
 import json
+import logging
 
 from app.integrations import llm
 from app.domain.workspace.approvals import create_approval
@@ -22,6 +23,7 @@ from app.db import get_db
 from app.core.events import notify
 from app.core.util import AppError, clean, fmt_dt, new_id, now
 
+log = logging.getLogger("app.agents")
 MAX_STEPS = 8
 MAX_COST_PER_RUN = 2500  # paise (₹25)
 
@@ -264,6 +266,9 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
                         out = {"error": "You are not allowed to do this."}
                 except AppError as e:
                     out = {"error": e.message}
+                except Exception:      # one broken tool must not lose the whole run (its record and its cost)
+                    log.exception("tool %s crashed in an agent run", a.name)
+                    out = {"error": "That didn't work because of a problem on our side."}
             if a:
                 results_by_tool[a.name] = out
             calls.append({"tool": a.name if a else u["name"], "input": u.get("input"), "verdict": verdict,

@@ -95,6 +95,8 @@ class TargetIn(P):
 async def add_target(ctx, d):
     from app.domain.sales.crm import upsert_contact
     email = (d.get("email") or "").strip().lower()
+    if not email:
+        raise AppError("invalid", "Please add an email address.", 400)
     if not EMAIL_RX.match(email):
         raise AppError("invalid", f"“{d.get('email') or ''}” isn't an email address.", 400)
     c, new = await upsert_contact(ctx, {"name": d.get("name"), "email": email, "company": d.get("company"), "role": d.get("role"),

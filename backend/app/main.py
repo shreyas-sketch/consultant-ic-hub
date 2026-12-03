@@ -32,6 +32,8 @@ async def startup():
     setup_logging()
     for p in settings.validate():
         log.warning("unsafe setting allowed by ALLOW_UNSAFE_CONFIG: %s", p)
+    for w in settings.warnings():
+        log.error("production setting: %s", w)
     domain.load()
     from app.db import ensure_indexes
     from app.db.migrations import migrate

@@ -4,7 +4,7 @@ import { Archive, Bot, Copy, ExternalLink, FileText, Mail, MessageCircle, Plus, 
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, date, dt, fromDateInput, hm, inr, istDateInput, plural, titleCase } from "@/shared/lib/format";
 import { BudgetBar, ClientTaskSheet, LogTimeSheet, TimeInvoiceSheet } from "@/app/widgets/billing";
-import { useWs } from "@/app/layout/AppShell";
+import { useRole, useWs } from "@/app/layout/AppShell";
 import { who as whoOf } from "@/app/lib/office";
 import { DeliveryTab, JourneyPanel, LevelPicker, PlanTab, ResearchTab, ResultsTab, UpdatesTab } from "@/app/features/projects/Journey";
 import {
@@ -492,6 +492,7 @@ export function InvoiceCard({ id, onChange }) {
 
 /** PDF, credit notes, refunds and void for a sent invoice. */
 function InvoiceMore({ inv, open }) {
+  const admin = ["owner", "admin"].includes(useRole());   // the server allows only them to credit, refund or void
   if (inv.status === "draft") return null;
   const paid = (inv.ledger || []).filter((l) => l.type === "payment").reduce((a, l) => a + l.amount_paise, 0);
   const refunded = (inv.ledger || []).filter((l) => l.type === "refund").reduce((a, l) => a + l.amount_paise, 0);
@@ -502,9 +503,9 @@ function InvoiceMore({ inv, open }) {
       {refunded > 0 && <div className="text-[13px] text-ivory-70">Refunded: {inr(refunded)}</div>}
       <div className="mt-2 flex flex-wrap gap-2">
         {inv.token && inv.number && <a className="inline-flex h-9 items-center rounded-full border border-hairline px-3 text-[13px] font-bold hover:border-gold" href={`/api/public/i/${inv.token}/invoice.pdf`} target="_blank" rel="noreferrer">Download PDF</a>}
-        {inv.status !== "void" && credited < inv.totals.total && <Button size="sm" variant="quiet" onClick={() => open({ kind: "credit", left: inv.totals.total - credited })}>Credit note</Button>}
-        {paid - refunded > 0 && <Button size="sm" variant="quiet" onClick={() => open({ kind: "refund", left: paid - refunded, key: Math.random().toString(36).slice(2) })}>Record a refund</Button>}
-        {inv.status !== "void" && paid === 0 && <Button size="sm" variant="quiet" onClick={() => open({ kind: "void" })}>Void</Button>}
+        {admin && inv.status !== "void" && credited < inv.totals.total && <Button size="sm" variant="quiet" onClick={() => open({ kind: "credit", left: inv.totals.total - credited })}>Credit note</Button>}
+        {admin && paid - refunded > 0 && <Button size="sm" variant="quiet" onClick={() => open({ kind: "refund", left: paid - refunded, key: Math.random().toString(36).slice(2) })}>Record a refund</Button>}
+        {admin && inv.status !== "void" && paid === 0 && <Button size="sm" variant="quiet" onClick={() => open({ kind: "void" })}>Void</Button>}
       </div>
     </div>
   );

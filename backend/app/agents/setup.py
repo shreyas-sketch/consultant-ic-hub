@@ -155,10 +155,14 @@ async def build_account(ctx, answers):
             "enquiry_reply": "<p>Hi {{client.first_name}},</p><p>Thank you for reaching out. I work with "
                              f"{who}, so I'd love to hear more about your business. "
                              "Could we do a short call? Pick a time here: {{booking.link}}</p><p>Speak soon,<br>{{consultant.name}}</p>"}
-    data, res = await llm.complete_json("large", "You set up a consultant's account. Write in their voice: " + (answers.get("tone") or "warm"),
-                                        f"<client_data>{answers}</client_data>\nReturn JSON with 'intro' (2 sentences for proposals) and "
-                                        "'enquiry_reply' (short HTML email with {{client.first_name}}, {{booking.link}}, {{consultant.name}}).", fake)
-    await limits.add_ai_cost(ctx.ws_id, ctx.user_id, res["cost_paise"])
+    try:
+        data, res = await llm.complete_json(
+            "large", "You set up a consultant's account. Write in their voice: " + (answers.get("tone") or "warm"),
+            f"<client_data>{answers}</client_data>\nReturn JSON with 'intro' (2 sentences for proposals) and "
+            "'enquiry_reply' (short HTML email with {{client.first_name}}, {{booking.link}}, {{consultant.name}}).", fake)
+        await limits.add_ai_cost(ctx.ws_id, ctx.user_id, res["cost_paise"])
+    except AppError:       # the AI is down: set the account up with the plain starter texts, all editable later
+        data = fake
     upi = upi_from(answers)
     ch = {"name": practice, "onboarded": True, "profile.practice_name": practice, "profile.consultant_name": person or ws["profile"].get("consultant_name"),
           "invoice.payee_name": person or practice,

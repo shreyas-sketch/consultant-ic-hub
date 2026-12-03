@@ -10,6 +10,7 @@ in one sitting. Plus templates, versions, tracking and contract signing.
 """
 import copy
 import hashlib
+import logging
 from typing import Optional
 
 from app.domain import perm
@@ -574,8 +575,9 @@ async def check_fully_signed(ctx, f, blk, rendered):
                                "<p>Thank you for signing. Your signed copy, with the signing record, is ready to download.</p>",
                                button=("Download signed copy", link), kind="signed_copy", idem_key=f"signed:{f['_id']}:{blk['id']}")
         await notify(ctx, f"\"{f['title']}\" is fully signed. The signed PDF is on the project.", "contract", link=f"/projects/{f['project_id']}")
-    except Exception as e:  # PDF problems must never block the signature itself
-        await log(ctx, f["project_id"], "error", f"Signed PDF could not be made: {e}")
+    except Exception:  # PDF problems must never block the signature itself
+        logging.getLogger("app").exception("signed PDF failed for file %s", f["_id"])
+        await log(ctx, f["project_id"], "error", "The signed PDF could not be made. The signatures are saved.")
     await emit(ctx, "contract.fully_signed", {"file_id": f["_id"], "block_id": blk["id"]}, f["project_id"])
     from app.domain.engagement.scheduling import confirm_held_for_file
     await confirm_held_for_file(ctx, f["_id"], "sign")

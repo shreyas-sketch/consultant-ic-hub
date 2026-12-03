@@ -69,6 +69,7 @@ def specs():
         Ix("sessions_auth", ["expires_at"], ttl=0),
         Ix("otp_codes", ["phone", ("created_at", -1)]),
         Ix("otp_codes", ["ip", "created_at"]),
+        Ix("otp_codes", ["form_ws", "created_at"]),
         Ix("otp_codes", ["expires_at"], ttl=DAY),
         Ix("client_sessions", ["token_hash"]),
         Ix("client_sessions", ["expires_at"], ttl=0),

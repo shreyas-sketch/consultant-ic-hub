@@ -8,6 +8,8 @@ Model names live in settings (and Admin > Settings), never in code.
 """
 import asyncio
 import json
+import logging
+import re
 
 import httpx
 
@@ -15,6 +17,7 @@ from app.core import settings
 from app.db import get_db
 from app.core.util import AppError
 
+log = logging.getLogger("app.llm")
 _sem = asyncio.Semaphore(settings.LLM_MAX_CONCURRENCY)
 
 
@@ -54,23 +57,39 @@ async def messages(size, system, msgs, tools=None, max_tokens=2000, fake=None):
             r = await c.post("https://api.anthropic.com/v1/messages", json=body,
                              headers={"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"})
         if r.status_code >= 300:
+            log.warning("ai refused", extra={"fields": {"status": r.status_code, "model": model, "reply": r.text[:300]}})
             raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
         j = r.json()
         return {"content": j["content"], "usage": j.get("usage", {}), "cost_paise": cost_paise(j.get("usage", {}), price),
                 "stop_reason": j.get("stop_reason"), "model": model}
+    except (httpx.HTTPError, ValueError, KeyError) as e:      # slow, unreachable or an unreadable reply
+        log.warning("ai call failed", extra={"fields": {"model": model, "error": type(e).__name__}})
+        raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
     finally:
         _sem.release()
 
 
-async def complete_json(size, system, prompt, fake: dict, max_tokens=2000):
-    """Ask for JSON back. Falls back to the fake answer's shape if parsing fails."""
+def read_json(text: str):
+    """The JSON object in a model's answer: bare, in a ``` block, or with a sentence around it. None if there isn't one."""
+    text = (text or "").strip()
+    m = re.search(r"\{.*\}", text, re.S)
+    for t in (text, m.group(0) if m else ""):
+        try:
+            d = json.loads(t)
+            if isinstance(d, dict):
+                return d
+        except ValueError:
+            continue
+    return None
+
+
+async def complete_json(size, system, prompt, fake: dict, max_tokens=2000, strict=False):
+    """Ask for JSON back. An unreadable answer gives `fake` (rule-based text the caller is happy to use), or with
+    strict=True an empty dict, so the caller can say it failed instead of passing off canned text as the AI's."""
     res = await messages(size, system + "\nAnswer with JSON only.", [{"role": "user", "content": prompt}],
                          max_tokens=max_tokens, fake=lambda m: [{"type": "text", "text": json.dumps(fake)}])
-    text = "".join(b.get("text", "") for b in res["content"] if b["type"] == "text").strip()
-    if text.startswith("```"):
-        text = text.strip("`").split("\n", 1)[-1]
-    try:
-        data = json.loads(text)
-    except Exception:
-        data = fake
+    data = read_json("".join(b.get("text", "") for b in res["content"] if b["type"] == "text"))
+    if data is None:
+        log.warning("ai answer wasn't JSON", extra={"fields": {"stop_reason": res.get("stop_reason"), "strict": strict}})
+        data = {} if strict else fake
     return data, res
