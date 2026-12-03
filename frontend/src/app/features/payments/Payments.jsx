@@ -72,6 +72,7 @@ function Invoices() {
   const nav = useNavigate();
   const [sel, setSel] = useState([]);
   const rows = q.data || [];
+  const [askAll, setAskAll] = useState(false);   // nothing ticked means every invoice shown: ask once before messaging them all
   const target = sel.length ? { ids: sel } : body;
   const fys = [...new Set(rows.map((r) => r.fy).filter(Boolean))];
   async function run(name, ok) {
@@ -88,7 +89,7 @@ function Invoices() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="text-[13px] text-ivory-70">{sel.length ? `${sel.length} selected` : `${rows.length} shown`}</span>
         <Button size="sm" onClick={() => run("invoices.bulk_download", (r) => { toast(r.summary); exports.refetch(); })}>Download PDFs (ZIP)</Button>
-        <Button size="sm" onClick={() => run("invoices.bulk_remind", (r) => toast(r.summary))}>Send reminders</Button>
+        <Button size="sm" disabled={!rows.length} onClick={() => { if (!sel.length && !askAll) return setAskAll(true); setAskAll(false); run("invoices.bulk_remind", (r) => toast(r.summary)); }}>{askAll && !sel.length ? `Remind everyone who owes on these ${rows.length}?` : "Send reminders"}</Button>
         <Button size="sm" variant="quiet" onClick={() => run("invoices.export", (r) => download(r.filename, r.csv, "text/csv"))}>Export CSV</Button>
         {sel.length > 0 && <button className="text-[13px] font-bold text-ivory-70" onClick={() => setSel([])}>Clear</button>}
       </div>
