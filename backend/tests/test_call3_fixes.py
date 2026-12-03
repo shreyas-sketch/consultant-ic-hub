@@ -81,3 +81,26 @@ async def test_the_proposal_is_drafted_even_when_the_ai_is_down(monkeypatch):
     assert f and "6.5 hours" in str(f["pages"])
     ap = await act(c, "approvals.list", {})
     assert [a["action"] for a in ap] == ["files.send"]
+
+
+@pytest.mark.parametrize("line,person,practice", [
+    ("Akshat Dani, and we should call my practice Automation Consultancy.", "Akshat Dani", "Automation Consultancy"),
+    ("Akshat Dani — Operations Consulting", "Akshat Dani", "Operations Consulting"),
+    ("My name is Akshat Dani and my practice is Dani Operations Consulting", "Akshat Dani", "Dani Operations Consulting"),
+    ("I'm Akshat Dani. Call my practice Dani Advisory", "Akshat Dani", "Dani Advisory"),
+    ("Akshat Dani", "Akshat Dani", ""),
+])
+def test_the_name_answer_gives_the_person_and_the_practice(line, person, practice):
+    from app.agents.setup import parse_name
+    assert parse_name(line) == (person, practice)
+
+
+async def test_signup_names_the_practice_from_a_sentence():
+    from app.db import get_db
+    from tests.conftest import act, login
+    c = await login("+919822320003", "Akshat Dani")
+    await act(c, "onboarding.finish", {"answers": {"name": "Akshat Dani, and we should call my practice Automation Consultancy.",
+                                                   "levels": "Audit 4 lakh\nCore 9 lakh\nSupport 13 lakh"}})
+    u = await get_db().users.find_one({"phone": "+919822320003"})
+    ws = await get_db().workspaces.find_one({"owner_id": u["_id"]})
+    assert ws["name"] == "Automation Consultancy" and ws["profile"]["consultant_name"] == "Akshat Dani"
