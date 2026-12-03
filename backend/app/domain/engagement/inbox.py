@@ -67,6 +67,8 @@ def email_wrap(ws, body_html, button=None):
 def in_quiet_hours(ws, t=None):
     q = ws.get("settings", {}).get("quiet_hours", {"start": 21, "end": 8})
     h = aware(t or now()).astimezone(IST).hour
+    if q["start"] == q["end"]:      # same hour twice: switched off
+        return False
     return h >= q["start"] or h < q["end"]
 
 

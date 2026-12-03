@@ -7,12 +7,22 @@ requests that arrive through the speaking-request form join the same list.
 The Office never invents an opportunity: only what is added or received is on the list.
 """
 import re
+from datetime import date, timedelta
 from typing import Optional
 
 from app.core import limits, settings
 from app.core.events import audit
-from app.core.util import AppError, as_html, clean, not_found, now
+from app.core.util import IST, AppError, as_html, clean, not_found, now
 from app.domain.registry import STAFF, P, action
+
+FOLLOW_UP_DAYS = 7
+
+
+def follow_up_from(t) -> str:
+    """A week on, never on a Sunday."""
+    d = t.astimezone(IST).date() + timedelta(days=FOLLOW_UP_DAYS)
+    return (d + timedelta(days=d.weekday() == 6)).isoformat()
+
 
 KINDS = {"event": "Event", "podcast": "Podcast", "publication": "Publication"}
 STATUSES = ["idea", "inbound", "pitch_drafted", "pitched", "accepted", "declined", "done"]
@@ -102,7 +112,7 @@ async def opportunities_draft(ctx, p: IdIn):
         return clean(o)
     ws = await ctx.ws()
     await ctx.data.opportunities.update({"_id": o["_id"]}, {"pitch": dict(pitch_for(ws, o), drafted_by=ctx.actor, drafted_at=now()),
-                                                            "status": "pitch_drafted"})
+                                                            "status": "pitch_drafted", "follow_up_on": o.get("follow_up_on") or follow_up_from(now())})
     return clean(await ctx.data.opportunities.get(o["_id"]))
 
 
@@ -152,11 +162,30 @@ async def opportunities_send(ctx, p: IdIn):
         ok = r.get("status") == "sent"
     except Exception:          # AppError from the provider, or a network error: the pitch goes back to drafted
         ok = False
-    await ctx.data.opportunities.update({"_id": o["_id"]}, {"status": "pitched" if ok else "pitch_drafted", "pitched_at": now() if ok else None},
+    await ctx.data.opportunities.update({"_id": o["_id"]}, {"status": "pitched" if ok else "pitch_drafted", "pitched_at": now() if ok else None,
+                                                             **({"follow_up_on": follow_up_from(now())} if ok else {})},
                                         raw={"$push": {"history": {"at": now(), "what": "Pitch sent" if ok else "Pitch didn't send"}}})
     await audit(ctx, "opportunity.pitched", o["_id"], {"ok": ok})
     if not ok:
         raise AppError("vendor_failed", "The pitch didn't send. Check your inbox connection and try again.", 502)
+    return clean(await ctx.data.opportunities.get(o["_id"]))
+
+
+class FollowIn(P):
+    id: str
+    date: Optional[str] = None
+
+
+@action("opportunities.set_follow_up", "internal", FollowIn, roles=STAFF, desc="Set the date to follow up on a pitch (empty: no follow-up).")
+async def opportunities_follow_up(ctx, p: FollowIn):
+    o = await ctx.data.opportunities.get(p.id)
+    if not o:
+        raise not_found("That opportunity")
+    try:
+        d = date.fromisoformat(p.date[:10]).isoformat() if p.date else None
+    except ValueError:
+        raise AppError("invalid", "Please choose a date.", 400)
+    await ctx.data.opportunities.update({"_id": o["_id"]}, {"follow_up_on": d})
     return clean(await ctx.data.opportunities.get(o["_id"]))
 
 

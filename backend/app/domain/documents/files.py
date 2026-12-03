@@ -11,6 +11,7 @@ in one sitting. Plus templates, versions, tracking and contract signing.
 import copy
 import hashlib
 import logging
+import re
 from typing import Optional
 
 from app.domain import perm
@@ -374,6 +375,7 @@ async def do_send(ctx, f, p: SendIn):
         what = f"\"{f['title']}\"" if f.get("title") else "your document"
         intro = p.message.strip() or (f"Here is {what} from {vals['practice.name']}." if first_send
                                       else "I've updated the document. Here's what changed:")
+        intro = re.sub(r"^\s*(hi|hello|dear)\b[^,\n]{0,40},\s*", "", intro, flags=re.I) or intro    # the email already starts with "Hi <name>,"
         html = f"<p>Hi {vals['client.first_name']},</p>{as_html(intro)}"
         if not first_send:
             html += "<ul>" + "".join(f"<li>{x}</li>" for x in changes) + "</ul>"
