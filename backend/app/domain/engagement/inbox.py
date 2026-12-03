@@ -8,6 +8,7 @@ All client-facing sends go through send_message():
 - every send records its status: queued, scheduled, sent, delivered, opened, bounced, failed.
 """
 import html
+import logging
 import re
 from contextvars import ContextVar
 from datetime import timedelta
@@ -22,6 +23,8 @@ from app.domain.registry import ADMINS, STAFF, P, action
 from app.core import limits
 from app.core.events import emit, log, notify
 from app.core.util import IST, AppError, aware, clean, new_id, not_found, now
+
+logger = logging.getLogger("app.inbox")     # `log` in this module is the activity log
 
 CH = {"whatsapp": "WhatsApp", "email": "Email", "portal": "Portal message"}
 
@@ -147,6 +150,10 @@ async def deliver(ctx, msg):
         ch = {"status": status, "provider_id": r.get("provider_id"), "sent_at": now(), "via": r.get("via")}
     except AppError as e:
         ch = {"status": "failed", "error": e.message}
+    except Exception:
+        # A network error or an odd provider reply. Never leave the message stuck or stop the rest of the queue.
+        logger.exception("send failed for message %s", msg["_id"])
+        ch = {"status": "failed", "error": "The sending service couldn't be reached. Check whether it arrived, then send again."}
     await ctx.data.messages.update({"_id": msg["_id"]}, ch)
     if ch["status"] == "failed":
         await _report_failure(ctx, msg, ch["error"])
@@ -193,7 +200,7 @@ async def _report_failure(ctx, msg, error):
     bucket = FAILED_SENDS.get()
     if bucket is not None:
         bucket.append(item)
-    if not ctx.by_hand():
+    if bucket is None or not ctx.by_hand():     # no screen is waiting for the answer (a scheduled send, say)
         await notify(ctx, f"{what} to {pr.get('name', 'a client')} failed: {error}", kind="alert",
                      link=f"/inbox/{msg['project_id']}")
 

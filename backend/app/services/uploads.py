@@ -12,6 +12,17 @@ _EXT_MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "web
 _DATA_URL = re.compile(r"^data:([\w/+.-]+);base64,(.+)$", re.S)
 
 
+def content_disposition(kind: str, name: str) -> str:
+    """Content-Disposition for any file name. Headers are latin-1 only, so names with a dash like "—" or Hindi text
+    go in the UTF-8 `filename*` form (RFC 6266), with a plain ASCII name for old clients."""
+    from urllib.parse import quote
+    safe = "".join(ch for ch in str(name or "file") if ch not in '"\\' and ch.isprintable())[:150].strip() or "file"
+    plain = re.sub(r" {2,}", " ", safe.replace("—", "-").replace("–", "-").encode("ascii", "ignore").decode()).strip()
+    if not plain or plain.startswith("."):
+        plain = "file" + plain
+    return f"{kind}; filename=\"{plain}\"; filename*=UTF-8''{quote(safe, safe='')}"
+
+
 def mime_of(key: str, default="application/octet-stream") -> str:
     return _EXT_MIME.get((key or "").rsplit(".", 1)[-1].lower(), default)
 

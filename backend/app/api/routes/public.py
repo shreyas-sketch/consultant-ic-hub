@@ -24,7 +24,7 @@ from app.domain.engagement.portal import client_project, client_projects
 from app.domain.engagement.scheduling import book, cancel_session, extend_hold_after_claim, find_slots, get_type
 from app.api.deps import client_ip
 from app.auth import check_otp, issue_otp, norm_phone
-from app.services.uploads import data_url_to_key, mime_of  # noqa: F401  (data_url_to_key re-exported)
+from app.services.uploads import content_disposition, data_url_to_key, mime_of  # noqa: F401  (data_url_to_key re-exported)
 from app.core import limits, settings
 from app.core.context import system_ctx
 from app.db import get_db
@@ -123,10 +123,18 @@ async def form_post(ws_slug: str, slug: str, body: dict, request: Request):
 
 @router.post("/{ws_slug}/otp")
 async def public_otp(ws_slug: str, body: dict, request: Request):
-    """OTP for forms that ask for it and for the client portal."""
-    await ws_by_slug(ws_slug)
+    """OTP for lead forms that ask for it (the portal and signing have their own routes, for known clients only).
+
+    Anyone can reach this with any number, so it only works while the practice has such a form live, and each
+    practice can send FORM_CODES_PER_HOUR of them an hour: a script can't run up the WhatsApp bill."""
+    ws = await ws_by_slug(ws_slug)
+    db = get_db()
+    if not await db.lead_forms.find_one({"workspace_id": ws["_id"], "otp_required": True, "live": True, "deleted_at": None}):
+        raise not_found("That form")
     phone = norm_phone(body.get("phone", ""))
-    return await send_code(phone, ip_of(request))
+    if await db.otp_codes.count_documents({"form_ws": ws["_id"], "created_at": {"$gt": now() - timedelta(hours=1)}}) >= settings.FORM_CODES_PER_HOUR:
+        raise AppError("rate_limited", "Too many codes were asked for on this form. Please try again in a while.", 429)
+    return await issue_otp(phone, ip_of(request), form_ws=ws["_id"])
 
 
 async def send_code(key, ip):
@@ -484,14 +492,26 @@ async def file_sign(tok: str, body: dict, request: Request):
     me = client_signer(b)
     if not me or body.get("signer_id") not in (None, me["id"]):
         raise AppError("forbidden", "This signature line isn't yours.", 403)
+    # A signed agreement is fixed: a second request (or a wrong code) must never change what was signed.
+    if await ctx.data.signatures.find_one({"file_id": f["_id"], "block_id": b["id"], "signer_id": me["id"], "status": "active"}):
+        return {"ok": True, "already_signed": True}
+    if not str(body.get("name") or "").strip():
+        raise AppError("invalid", "Please type your full name to sign.", 400)
     # Client-fill fields must be filled before signing.
     fields = b.get("fields", [])
-    given = body.get("fields") or {}
+    given = body.get("fields") if isinstance(body.get("fields"), dict) else {}
     for fld in fields:
         if fld.get("permission") in ("client_must_fill", "client_edit") and fld["key"] in given:
             fld["value"] = str(given[fld["key"]])[:300]
         if fld.get("permission") == "client_must_fill" and not (fld.get("value") or "").strip():
             raise AppError("invalid", f"Please fill in \"{fld['label']}\" before signing.", 400)
+    pr = await ctx.data.projects.get(f["project_id"])
+    c = await ctx.data.contacts.get(me.get("contact_id") or (pr.get("contact_ids") or [""])[0])
+    key = (c or {}).get("phone") or (c or {}).get("email")
+    if not key:
+        raise AppError("no_contact", "We need your mobile number or email to verify your signature.", 400)
+    await check_otp(key, str(body.get("code", "")))
+    # Saved only now that the code has proved who is filling them in.
     if given:
         f_full = await ctx.data.client_files.get(f["_id"])
         for _, wb in F.blocks_of(f_full["pages"], "contract"):
@@ -499,12 +519,6 @@ async def file_sign(tok: str, body: dict, request: Request):
                 wb["fields"] = fields
         await ctx.data.client_files.update({"_id": f["_id"]}, {"pages": f_full["pages"]})
         await ctx.data.file_versions.update({"_id": v["_id"]}, {"pages": v["pages"]})
-    pr = await ctx.data.projects.get(f["project_id"])
-    c = await ctx.data.contacts.get(me.get("contact_id") or (pr.get("contact_ids") or [""])[0])
-    key = (c or {}).get("phone") or (c or {}).get("email")
-    if not key:
-        raise AppError("no_contact", "We need your mobile number or email to verify your signature.", 400)
-    await check_otp(key, str(body.get("code", "")))
     img = await data_url_to_key(ctx.ws_id, body.get("image"), "signature") if body.get("method") == "drawn" else None
     rendered = fill(b.get("html", ""), await F.contract_values(ctx, f, pr, v["pages"], c), True, fields)
     await F.record_signature(ctx, f, b, me, body.get("name", ""), body.get("method", "typed"), img, ip_of(request),
@@ -662,7 +676,7 @@ async def invoice_pdf_route(tok: str):
     if inv["status"] == "draft":
         raise not_found("That invoice")
     return RawResponse(await invoice_pdf(ctx, inv), media_type="application/pdf",
-                       headers={"Content-Disposition": f"inline; filename=invoice-{(inv.get('number') or '').replace('/', '-')}.pdf"})
+                       headers={"Content-Disposition": content_disposition("inline", f"invoice-{(inv.get('number') or '').replace('/', '-')}.pdf")})
 
 
 @router.post("/f/{tok}/accept")
@@ -765,7 +779,7 @@ async def receipt_pdf(tok: str, item_id: str):
             + (f"<tr><td></td><td>TDS deducted by client</td><td class='num'>{inr(s['tds_paise'])}</td></tr>" if s.get("tds_paise") else "")
             + "</table><p class='muted'>Paid directly to the consultant.</p>")
     return RawResponse(await render_pdf(html), media_type="application/pdf",
-                       headers={"Content-Disposition": f"inline; filename=receipt-{(inv.get('number') or '').replace('/', '-')}.pdf"})
+                       headers={"Content-Disposition": content_disposition("inline", f"receipt-{(inv.get('number') or '').replace('/', '-')}.pdf")})
 
 
 @router.get("/d/{tok}")
@@ -775,7 +789,7 @@ async def download(tok: str):
         raise not_found("That file")
     data = await vendors.storage_get(u["key"])
     mt = "application/pdf" if u["key"].endswith(".pdf") else "application/octet-stream"
-    return RawResponse(data, media_type=mt, headers={"Content-Disposition": f"inline; filename=\"{u['name']}\""})
+    return RawResponse(data, media_type=mt, headers={"Content-Disposition": content_disposition("inline", u.get("name"))})
 
 
 # ---------------- client portal ----------------

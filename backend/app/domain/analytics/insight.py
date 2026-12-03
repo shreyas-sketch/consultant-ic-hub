@@ -169,7 +169,7 @@ async def forecast_get(ctx, p: FcIn):
             ongoing.append(r["name"])
     # 3. Monthly invoices that aren't part of a retainer.
     for rec in await ctx.data.recurring_invoices.find({"active": True, "project_id": {"$in": vis}}):
-        amt = sum(int(l.get("qty", 1) * 1000) * int(l.get("price_paise", 0)) // 1000 for l in rec["lines"])
+        amt = sum(round(l.get("qty", 1) * 1000) * int(l.get("price_paise", 0)) // 1000 for l in rec["lines"])
         for mk in months:
             if mk == first and rec.get("last_month") == mk:
                 continue

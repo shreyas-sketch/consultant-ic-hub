@@ -162,6 +162,9 @@ FORM_SUBMITS_PER_FORM_PER_HOUR = _i("FORM_SUBMITS_PER_FORM_PER_HOUR", 200)
 # A client gets at most one manual payment reminder per invoice in this many hours (Remind / Remind all).
 MANUAL_REMIND_COOLDOWN_HOURS = _i("MANUAL_REMIND_COOLDOWN_HOURS", 12)
 OTP_PER_IP_PER_HOUR = _i("OTP_PER_IP_PER_HOUR", 30 if not QA_MODE else 1000)
+# Codes to one number (or email) in an hour, from any network, and lead-form codes one practice can send in an hour.
+OTP_PER_PHONE_PER_HOUR = _i("OTP_PER_PHONE_PER_HOUR", 10 if not QA_MODE else 1000)
+FORM_CODES_PER_HOUR = _i("FORM_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
 # Self sign-up at /signup: anyone with a mobile number can create a practice (same WhatsApp code as login).
 # SIGNUP_OPEN=false goes back to invitation only. SIGNUP_CODES_PER_HOUR caps codes sent to new numbers across
 # the whole product in an hour, so a script can't run up the WhatsApp bill.
@@ -207,6 +210,21 @@ def problems() -> list:
             out.append(f"VENDOR_{v.upper()} must be {', '.join(allowed[:-1])} or {allowed[-1]}.")
     if vendor_mode("linkedin") == "composio" and not COMPOSIO_API_KEY:
         out.append("VENDOR_LINKEDIN=composio needs COMPOSIO_API_KEY (Composio dashboard → Settings → API keys).")
+    return out
+
+
+def warnings() -> list:
+    """Settings that boot but quietly lose data or messages in production. Logged loudly at every start
+    (not refused: a running deployment must not stop booting because of them)."""
+    if QA_MODE:
+        return []
+    out = []
+    if vendor_mode("storage") != "live":
+        out.append("VENDOR_STORAGE isn't live: uploads and signed contracts go to this container's own disk. The worker can't "
+                   "read them and a redeploy may erase them. Set VENDOR_STORAGE=live and the S3_* bucket values.")
+    for v, what in (("whatsapp", "WhatsApp messages and login codes"), ("email", "emails"), ("ai", "AI answers")):
+        if vendor_mode(v) == "fake":
+            out.append(f"VENDOR_{v.upper()} is fake: {what} are pretended, nothing real happens. Set it to live (or off).")
     return out
 
 
