@@ -2,7 +2,7 @@
 import { useNavigate, useParams } from "react-router";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { useAct } from "@/shared/api";
-import { ago, inr } from "@/shared/lib/format";
+import { ago, date, dt, inr } from "@/shared/lib/format";
 import { ENGINES, STATUS } from "@/app/lib/office";
 import { Card, Chip, Kicker, Loadable, Meter, PageHeader, cx } from "@/app/ui";
 
@@ -34,6 +34,7 @@ export default function Engine() {
               </div>
             </div>
             {d.enquiries && <Enquiries e={d.enquiries} />}
+            {key === "revenue" && <FollowUps nav={nav} />}
             {d.first_reply && (
               <Card><Kicker>First reply to new enquiries (last 90 days)</Kicker>
                 <div className="mt-2 grid grid-cols-3 gap-2">
@@ -88,6 +89,22 @@ function Headline({ d }) {
         {h.money && h.of ? <div className="mt-2 w-64 max-w-full"><Meter pct={(100 * (h.value || 0)) / h.of} /><div className="mt-1 text-[13px] text-ivory-70">of {inr(h.of, { short: true })}</div></div> : null}
       </div>
       <Chip tone={st.tone}>{st.label}</Chip>
+    </Card>
+  );
+}
+
+function FollowUps({ nav }) {
+  const q = useAct("leads.followups");
+  if (!q.data?.length) return null;
+  return (
+    <Card id="followups">
+      <Kicker>Open leads and follow-ups</Kicker>
+      {q.data.map((l) => (
+        <button key={l.id} onClick={() => nav(`/projects/${l.id}`)} className="flex w-full flex-wrap items-baseline justify-between gap-x-3 border-t border-hairline py-2.5 text-left first:border-0">
+          <span className="min-w-0"><b>{l.name}</b>{l.source ? <span className="text-ivory-70"> · {l.source}</span> : null}</span>
+          <span className="text-[13px] text-ivory-70">{l.call_at ? `Call booked: ${dt(l.call_at)}` : l.sent ? `${l.sent} follow-up${l.sent === 1 ? "" : "s"} sent${l.next_at ? ` · next ${date(l.next_at)}` : ""}` : "No follow-ups yet"}</span>
+        </button>
+      ))}
     </Card>
   );
 }

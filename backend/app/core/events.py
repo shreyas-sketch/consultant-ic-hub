@@ -20,6 +20,10 @@ EVENT_TYPES = [
 ]
 
 
+# Set only by app/demo/load.py, in its own process: history being loaded must not set off automations or employees.
+LOADING_HISTORY = False
+
+
 async def emit(ctx, etype: str, payload: dict = None, project_id: str = None):
     """Write a domain event. The dispatcher job picks it up (stage rules,
     automations, agent triggers, event waits)."""
@@ -29,7 +33,7 @@ async def emit(ctx, etype: str, payload: dict = None, project_id: str = None):
     from app.core.engines import event_engine
     return await ctx.data.events.insert({
         "type": etype, "payload": payload or {}, "project_id": project_id,
-        "processed": False, "actor": ctx.actor, "engine": event_engine(etype),
+        "processed": LOADING_HISTORY, "actor": ctx.actor, "engine": event_engine(etype),
     })
 
 

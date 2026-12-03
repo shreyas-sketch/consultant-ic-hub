@@ -76,3 +76,16 @@ def test_quiet_hours_can_be_off():
     from app.domain.engagement.inbox import in_quiet_hours
     assert not in_quiet_hours({"settings": {"quiet_hours": {"start": 21, "end": 21}}}, now())
     assert as_html("x") == "<p>x</p>"
+
+
+def test_call_hours_stay_on_their_own_days_and_keep_half_hours():
+    from app.agents.setup import parse_hours, parse_payment
+    evening, sat = [{"start": "18:30", "end": "20:30"}], [{"start": "10:00", "end": "13:00"}]
+    assert parse_hours("45 minutes, Mon–Fri 6:30pm–8:30pm, Sat 10am–1pm") == (45, {**{str(d): evening for d in range(5)}, "5": sat})
+    both = [{"start": "10:00", "end": "13:00"}, {"start": "15:00", "end": "18:00"}]
+    assert parse_hours("30 minutes, Mon–Fri, 10am–1pm and 3pm–6pm") == (30, {str(d): both for d in range(5)})
+    assert parse_hours("30 minutes, Mon-Sat 10am to 1pm")[1] == {str(d): sat for d in range(6)}
+    assert parse_hours("10am–1pm, Monday to Friday and Saturday")[1] == {str(d): sat for d in range(6)}
+    assert parse_hours("")[1] == {str(d): both for d in range(5)}
+    assert parse_payment("50% advance, 50% on completion")[1]["due"]["type"] == "milestone"
+    assert parse_payment("50% advance, rest in 30 days")[1]["due"] == {"type": "after_previous", "days": 30}
