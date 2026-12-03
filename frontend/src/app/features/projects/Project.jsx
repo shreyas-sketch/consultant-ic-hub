@@ -636,7 +636,7 @@ function NotesTab({ p, onChange }) {
       </Card>
       {p.notes.map((n) => (
         <Card key={n.id}>
-          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={`${titleCase(n.actor.slice(6))} agent`} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
+          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
           <p className={cx("whitespace-pre-wrap text-[14px]", n.kind === "enquiry" && "font-mono")}>{n.text}</p>
         </Card>
       ))}

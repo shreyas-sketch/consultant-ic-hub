@@ -431,6 +431,13 @@ async def file_select(tok: str, body: dict):
             if inv and not M.has_payments(inv) and not any(s["status"] == "processing" for s in inv["schedule"]):
                 inv["lines"] = [{"id": k, "name": items[k]["name"], "desc": items[k].get("desc", ""), "qty": q,
                                  "price_paise": items[k].get("price_paise", 0)} for k, q in picks.items()]
+                # A level that is paid in full before the work starts has one payment; the others keep the file's own schedule.
+                if any(items[k].get("pay_full") for k in picks):
+                    inv["schedule"] = [{"id": new_id()[:8], "label": "Full payment", "pct": 100, "due": {"type": "on_signing"}}]
+                    inv["full_by_level"] = True
+                elif inv.get("full_by_level"):
+                    inv["schedule"] = [{k: v for k, v in s.items() if k in ("label", "pct", "due", "amount_paise_fixed")} for s in ib.get("schedule") or []] or None
+                    inv["full_by_level"] = False
                 await M.save_invoice(ctx, inv)
                 if inv["status"] == "draft" and inv["totals"]["total"] > 0:
                     await M.issue(ctx, inv)  # the invoice becomes real once the client has chosen

@@ -38,7 +38,8 @@ export default function Speaking() {
               {d.items.map((o) => (
                 <button key={o.id} onClick={() => setOpen(o)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
                   <span className="min-w-0 flex-1"><span className="text-[12px] uppercase tracking-[0.12em] text-ivory-35">{KIND[o.kind]}{o.date ? ` · ${date(o.date)}` : ""}</span>
-                    <b className="block">{o.name}</b><span className="block truncate text-[13px] text-ivory-70">{[o.organiser, o.contact_name, o.audience].filter(Boolean).join(" · ") || o.source}</span></span>
+                    <b className="block">{o.name}</b><span className="block truncate text-[13px] text-ivory-70">{[o.organiser, o.contact_name, o.audience].filter(Boolean).join(" · ") || o.source}</span>
+                    {o.follow_up_on && ["pitch_drafted", "pitched"].includes(o.status) && <span className="block text-[13px] text-gold">Follow up {date(o.follow_up_on)}</span>}</span>
                   <Chip tone={(ST[o.status] || ["", "muted"])[1]}>{(ST[o.status] || [o.status])[0]}</Chip>
                 </button>
               ))}
@@ -93,6 +94,8 @@ function OppSheet({ o, onClose }) {
         </Card>
       ) : <p className="mt-3 text-[14px] text-ivory-70">No pitch yet.</p>}
       {(o.history || []).length > 0 && <div className="mt-3 space-y-1 text-[13px] text-ivory-35">{o.history.map((h, i) => <div key={i}>{date(h.at)}: {h.what}</div>)}</div>}
+      {["pitch_drafted", "pitched"].includes(o.status) && <div className="mt-3 flex flex-wrap items-center gap-2 text-[14px]"><span className="text-ivory-70">Follow up on</span>
+        <Input className="w-44" type="date" aria-label="Follow-up date" defaultValue={o.follow_up_on || ""} onChange={(e) => e.target.value && act("opportunities.set_follow_up", { id: o.id, date: e.target.value }).then(() => { toast("Follow-up date saved"); refresh("opportunities"); }, (x) => toast(x.message, "error"))} /></div>}
       <div className="mt-3 flex flex-wrap gap-2">
         {!o.pitch && <Button size="sm" variant="ai" onClick={() => run("opportunities.draft_pitch", {}, "Pitch drafted")}>Draft a pitch</Button>}
         {o.status === "pitch_drafted" && !edit && <Button size="sm" onClick={() => { setSubject(o.pitch.subject); setBody(o.pitch.body); setEdit(true); }}>Edit pitch</Button>}

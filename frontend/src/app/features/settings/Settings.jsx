@@ -317,11 +317,11 @@ function Messages({ w }) {
       <Kicker>Quiet hours</Kicker>
       <p className="text-[14px] text-ivory-70">Your employees and automations never message clients in these hours; the message waits until the morning. What you send by hand goes straight away.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Input className="w-24" inputMode="numeric" aria-label="Quiet hours start" value={s.quiet_hours.start} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, start: Number(e.target.value) || 21 } })} />
+        <Input className="w-24" inputMode="numeric" aria-label="Quiet hours start" value={s.quiet_hours.start} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, start: Math.min(24, Math.max(0, Number(e.target.value) || 0)) } })} />
         <span className="text-[14px] text-ivory-70">to</span>
-        <Input className="w-24" inputMode="numeric" aria-label="Quiet hours end" value={s.quiet_hours.end} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, end: Number(e.target.value) || 8 } })} />
+        <Input className="w-24" inputMode="numeric" aria-label="Quiet hours end" value={s.quiet_hours.end} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, end: Math.min(24, Math.max(0, Number(e.target.value) || 0)) } })} />
       </div>
-      <p className="text-[12px] text-ivory-35">24-hour clock, client time. 21 to 8 means 9 pm to 8 am.</p>
+      <p className="text-[12px] text-ivory-35">24-hour clock, client time. 21 to 8 means 9 pm to 8 am. The same number in both boxes switches quiet hours off.</p>
       <Kicker className="pt-2">Sending domain (optional)</Kicker>
       <Field label="Send from your own domain" hint="We check SPF and DKIM first, so emails don't land in spam. Connecting Gmail or Outlook is easier."><Input value={s.sending_domain || ""} onChange={(e) => setS({ ...s, sending_domain: e.target.value })} placeholder="mehtagrowth.in" /></Field>
       <Field label="Notetaker name"><Input value={s.notetaker_name || ""} onChange={(e) => setS({ ...s, notetaker_name: e.target.value })} /></Field>
@@ -452,6 +452,7 @@ function LevelsForm({ d, onSaved }) {
           <Field label="What the client gets"><Input value={x.gets} onChange={(e) => set(i, "gets", e.target.value)} /></Field>
           <div className="flex flex-wrap items-center gap-4">
             <Toggle on={x.monthly} onChange={(v) => set(i, "monthly", v)} label="Charged monthly" />
+            <Toggle on={!!x.pay_full} onChange={(v) => set(i, "pay_full", v)} label="Paid in full before the work starts" />
             <Field label="Seat target"><Input className="w-24" inputMode="numeric" value={t[i + 1]} onChange={(e) => setT({ ...t, [i + 1]: Math.max(0, Number(e.target.value) || 0) })} /></Field>
           </div>
         </Card>

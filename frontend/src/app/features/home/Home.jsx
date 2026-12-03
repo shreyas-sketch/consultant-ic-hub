@@ -1,5 +1,6 @@
 // The dashboard: the practice at a glance. Progress to your number, what needs you,
 // today, active clients, the three engines, and what your employees did.
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { AlertTriangle, ChevronRight, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
@@ -47,7 +48,7 @@ export default function Home() {
       <Clients rows={d.clients} nav={nav} />
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Feed items={d.feed} nav={nav} />
+        <Feed items={d.feed} week={d.work_week} nav={nav} />
         <div className="space-y-5">
           {role && role !== "collaborator" && <SuggestedLeads nav={nav} />}
           {d.budget && d.budget.state !== "ok" && (
@@ -255,13 +256,15 @@ function Clients({ rows, nav }) {
   );
 }
 
-function Feed({ items, nav }) {
+function Feed({ items, week, nav }) {
+  const [all, setAll] = useState(false);
   return (
     <Card ai>
       <div className="flex items-center justify-between"><Kicker ai>What your employees did</Kicker><button onClick={() => nav("/employees")} className="text-[13px] font-bold text-teal">Employees</button></div>
+      {week?.done > 0 && <p className="mt-2 text-[15px]"><b className="text-gold">{week.done}</b> piece{week.done === 1 ? "" : "s"} of work in the last 7 days. <b className="text-gold">{week.needed_you}</b> needed you.</p>}
       {!items.length && <p className="mt-2 text-ivory-70">Your employees' work shows here as they do it.</p>}
       <div className="mt-1">
-        {items.map((f) => (
+        {(all ? items : items.slice(0, 15)).map((f) => (
           <button key={f.id} onClick={() => f.project_id && nav(`/projects/${f.project_id}`)} className="flex w-full items-start gap-3 border-t border-hairline py-2.5 text-left first:border-0">
             <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
             <span className="min-w-0 flex-1 text-[14px]"><b className="text-teal">{f.employee}</b>{f.project ? <span className="text-ivory-70"> · {f.project}</span> : null}
@@ -270,6 +273,7 @@ function Feed({ items, nav }) {
           </button>
         ))}
       </div>
+      {!all && items.length > 15 && <button onClick={() => setAll(true)} className="mt-2 text-[13px] font-bold text-teal">Show all {items.length}</button>}
     </Card>
   );
 }

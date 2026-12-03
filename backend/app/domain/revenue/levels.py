@@ -45,6 +45,7 @@ def parse_levels(text) -> list:
         elif " — " in head or " – " in head:
             name, gets = [x.strip() for x in re.split(r"\s[—–]\s", head, 1)]
         out.append({"n": i + 1, "name": name.strip()[:80] or f"Level {i + 1}", "gets": gets.strip()[:300], "fee_paise": fee,
+                    "pay_full": bool(re.search(r"\b(paid|pay|payable)\b[^.;]*\b(in full|upfront|up front)\b|\b100% (advance|upfront)", line, re.I)),
                     "monthly": bool(re.search(r"(a|per|/)\s?month|monthly|/mo\b", line[m.end():] if m else line, re.I)
                                     or re.search(r"retainer", name, re.I))})
     return out
@@ -87,7 +88,7 @@ async def levels_save(ctx, p: LevelsIn):
         if fee < 0:
             raise AppError("invalid", "A fee can't be below zero.", 400)
         out.append({"n": i + 1, "name": name[:80], "gets": str(lv.get("gets") or "").strip()[:400], "fee_paise": fee,
-                    "monthly": bool(lv.get("monthly"))})
+                    "monthly": bool(lv.get("monthly")), "pay_full": bool(lv.get("pay_full"))})
     ch = {"levels": out}
     if p.targets is not None:
         ch["settings.level_targets"] = {str(k): max(0, int(v or 0)) for k, v in p.targets.items() if str(k) in ("1", "2", "3")}
@@ -196,7 +197,7 @@ def _level_items(levels, only=None):
         if only and lv["n"] != only:
             continue
         items.append({"id": new_id()[:10], "name": f"Level {lv['n']} · {lv['name']}", "desc": lv.get("gets") or "",
-                      "price_paise": lv["fee_paise"], "qty": 1, "kind": "package", "level": lv["n"]})
+                      "price_paise": lv["fee_paise"], "qty": 1, "kind": "package", "level": lv["n"], "pay_full": bool(lv.get("pay_full"))})
     return items
 
 

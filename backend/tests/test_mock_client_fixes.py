@@ -109,3 +109,15 @@ def test_a_book_note_never_quotes_the_private_reason():
     _, body = note_for({"name": "Shukla", "setup": {"ideal_client": "Factory owners"}}, {"title": "The On-Time Factory"},
                        {"name": "Anil Mehra", "target_why": "Runs two foundries and misses despatch dates"})
     assert "misses" not in body and "I work with factory owners.</p>" in body
+
+
+async def test_plain_text_email_keeps_its_paragraphs():
+    from app.core.util import as_html
+    assert as_html("Hi Asha,\n\nTimes:\n- 11 AM\n- 4 PM\n\nA & B <now>") == \
+        "<p>Hi Asha,</p><p>Times:<br>- 11 AM<br>- 4 PM</p><p>A &amp; B &lt;now&gt;</p>"
+    assert as_html("<p>Hi</p>\n<p>You</p>") == "<p>Hi</p>\n<p>You</p>" and as_html("") == ""
+    c, ws = await office_owner()
+    pr = await act(c, "projects.create", {"name": "Pumps", "contact": {"name": "Asha Patel", "email": "asha@example.com"}})
+    await act(c, "messages.send", {"project_id": pr["id"], "channel": "email", "subject": "Hello", "body": "Hi {{client.first_name}},\n\nSee you Friday."})
+    m = await get_db().messages.find_one({"project_id": pr["id"], "subject": "Hello"})
+    assert m["body_html"] == "<p>Hi Asha,</p><p>See you Friday.</p>"

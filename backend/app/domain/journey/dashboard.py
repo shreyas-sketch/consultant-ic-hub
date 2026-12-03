@@ -66,14 +66,16 @@ async def authority_outcomes(ctx):
     else:
         out.append(_o(3, RUNNING, f"{pub} published on your proof page.", pub))
     opp = await ctx.data.opportunities.count({})
+    chase = await ctx.data.opportunities.count({"status": "pitched", "follow_up_on": {"$ne": None, "$lte": now().astimezone(IST).date().isoformat()}})
     inbound = await ctx.data.opportunities.count({"status": "inbound"})
     drafted = await ctx.data.opportunities.count({"status": "pitch_drafted"})
     pitched = await ctx.data.opportunities.count({"status": {"$in": ["pitched", "accepted", "done"]}})
     if not opp:
         out.append(_o(4, NOT_SET_UP, "Add the events, podcasts and publications you'd like to be on."))
-    elif inbound or drafted:
+    elif inbound or drafted or chase:
         parts = ([f"{inbound} new request{'s' if inbound != 1 else ''}"] if inbound else []) + \
-                ([f"{drafted} pitch{'es' if drafted != 1 else ''} to send"] if drafted else [])
+                ([f"{drafted} pitch{'es' if drafted != 1 else ''} to send"] if drafted else []) + \
+                ([f"{chase} pitch{'es' if chase != 1 else ''} to follow up"] if chase else [])
         out.append(_o(4, ATTENTION, ", ".join(parts).capitalize() + ".", pitched))
     else:
         out.append(_o(4, RUNNING, f"{pitched} pitched; {await ctx.data.opportunities.count({'status': 'accepted'})} accepted.", pitched))
@@ -482,6 +484,7 @@ async def dashboard_get(ctx, p):
     goal = None if ctx.hide_money or ctx.role not in ("owner", "admin", "manager") else await goal_progress(ctx)
     from app.domain.journey.journey import journey_board, BoardIn
     att = await attention(ctx)
+    week = await recent_work(ctx, since=now() - timedelta(days=7), limit=500)
     if brief:       # the brief was written this morning: its approvals line follows the live count
         n = await ctx.data.approvals.count({"status": "pending"})
         brief["items"] = [dict(i, text=f"{n} thing{'s' if n != 1 else ''} waiting for your OK") if i.get("kind") == "approval" else i
@@ -494,7 +497,9 @@ async def dashboard_get(ctx, p):
            "clients": await active_clients(ctx),
            # The engines are practice-wide numbers: for the practice's own team, not outside collaborators.
            "engines": await engines_summary(ctx, None) if ctx.role != "collaborator" else [],
-           "feed": await recent_work(ctx, since=t0 - timedelta(days=1), limit=20),
+           "feed": week[:60],
+           # Counted from the same work the feed lists: what the employees did in 7 days, and how much of it needed the consultant.
+           "work_week": {"done": len(week), "needed_you": sum(1 for w in week if w["waiting"])},
            "journey": await journey_board(ctx, BoardIn()),
            "budget": await limits.ai_budget(ctx.ws_id) if ctx.role in ("owner", "admin") else None}
     if not out["feed"]:
