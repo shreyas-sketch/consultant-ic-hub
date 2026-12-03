@@ -18,7 +18,7 @@ from app.domain.documents.merge import build, client_base, fill, session_values
 from app.domain.billing.money import compute, due_dates, issue, new_invoice, save_invoice, view as invoice_view
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.core.events import emit, log, notify
-from app.core.util import AppError, aware, clean, fmt_dt, inr, new_id, not_found, now, token
+from app.core.util import AppError, as_html, aware, clean, fmt_dt, inr, new_id, not_found, now, token
 
 BLOCK_TYPES = {"text", "image", "video", "divider", "spacer", "company", "questions", "services", "contract", "invoice",
                "scheduler", "timeline", "thankyou", "quote", "retainer"}
@@ -374,7 +374,7 @@ async def do_send(ctx, f, p: SendIn):
         what = f"\"{f['title']}\"" if f.get("title") else "your document"
         intro = p.message.strip() or (f"Here is {what} from {vals['practice.name']}." if first_send
                                       else "I've updated the document. Here's what changed:")
-        html = f"<p>Hi {vals['client.first_name']},</p><p>{intro}</p>"
+        html = f"<p>Hi {vals['client.first_name']},</p>{as_html(intro)}"
         if not first_send:
             html += "<ul>" + "".join(f"<li>{x}</li>" for x in changes) + "</ul>"
         if p.channel in ("email", "both") and c.get("email"):

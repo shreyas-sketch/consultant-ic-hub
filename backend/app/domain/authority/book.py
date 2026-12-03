@@ -19,7 +19,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.core import limits, settings
 from app.core.events import audit, emit, log
-from app.core.util import AppError, aware, clean, month_key, not_found, now, token
+from app.core.util import AppError, as_html, aware, clean, month_key, not_found, now, token
 from app.domain import perm
 from app.domain.registry import ADMINS, STAFF, P, action
 
@@ -210,7 +210,7 @@ def note_for(ws, book, c, custom=None):
     subject = (custom or {}).get("subject") or f"A book for you, {first_raw}"
     # target_why is the consultant's private reason ("misses dispatch dates"): the employee may write from it, it is never pasted in.
     book = dict(book, title=e(book.get("title") or ""), blurb=e(book.get("blurb") or ""))
-    body = (custom or {}).get("body") or (
+    body = as_html((custom or {}).get("body")) or (
         f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:] if niche else 'business owners'}"
         + ".</p>"
         f"<p>I wrote <b>{book.get('title')}</b>" + (f": {book['blurb'].rstrip('.')}" if book.get("blurb") else "") + ". "
@@ -304,7 +304,7 @@ async def outreach_update(ctx, p: NoteEdit):
     if p.subject is not None:
         ch["subject"] = p.subject.strip()[:200]
     if p.body is not None:
-        ch["body"] = p.body[:8000]
+        ch["body"] = as_html(p.body[:8000])
     if p.skip:
         ch.update({"status": "skipped", "skip_reason": "Skipped by you"})
     await ctx.data.outreach.update({"_id": o["_id"]}, ch)

@@ -11,7 +11,7 @@ from typing import Optional
 
 from app.core import limits, settings
 from app.core.events import audit
-from app.core.util import AppError, clean, not_found, now
+from app.core.util import AppError, as_html, clean, not_found, now
 from app.domain.registry import STAFF, P, action
 
 KINDS = {"event": "Event", "podcast": "Podcast", "publication": "Publication"}
@@ -117,7 +117,7 @@ async def opportunities_edit(ctx, p: PitchEdit):
     o = await ctx.data.opportunities.get(p.id)
     if not o:
         raise not_found("That opportunity")
-    await ctx.data.opportunities.update({"_id": o["_id"]}, {"pitch.subject": p.subject.strip()[:200], "pitch.body": p.body[:8000]})
+    await ctx.data.opportunities.update({"_id": o["_id"]}, {"pitch.subject": p.subject.strip()[:200], "pitch.body": as_html(p.body[:8000])})
     return clean(await ctx.data.opportunities.get(o["_id"]))
 
 

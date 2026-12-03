@@ -22,7 +22,7 @@ from app.domain.documents.merge import build, fill
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.core import limits
 from app.core.events import emit, log, notify
-from app.core.util import IST, AppError, aware, clean, new_id, not_found, now
+from app.core.util import IST, AppError, as_html, aware, clean, new_id, not_found, now
 
 logger = logging.getLogger("app.inbox")     # `log` in this module is the activity log
 
@@ -241,7 +241,7 @@ async def messages_send(ctx, p: SendIn):
     if p.channel == "email":
         if not body.strip():
             raise AppError("invalid", "The message is empty.", 400)
-        m = await send_message(ctx, pr["_id"], c, "email", fill(subject, vals, False), fill(body, vals), schedule_at=p.schedule_at)
+        m = await send_message(ctx, pr["_id"], c, "email", fill(subject, vals, False), fill(as_html(body), vals), schedule_at=p.schedule_at)
     elif p.wa_template:
         if p.wa_template not in WA_TEMPLATES:
             raise AppError("invalid", "That WhatsApp template is not approved.", 400)
