@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { BrowserRouter } from "react-router";
+import { BASE, REPLAY, keepLinksInside, onReplayChange } from "@/shared/replay";
 import { Toaster } from "@/app/ui";
 
 const queryClient = new QueryClient({
@@ -13,10 +15,17 @@ const queryClient = new QueryClient({
   },
 });
 
+function ReplayRefresh() {
+  // In the replay, when the demo moves on (here or on the phone), every screen fetches again.
+  useEffect(() => { keepLinksInside(); return onReplayChange(() => queryClient.invalidateQueries()); }, []);
+  return null;
+}
+
 export function AppProviders({ children }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      {REPLAY && <ReplayRefresh />}
+      <BrowserRouter basename={BASE || undefined}>
         {children}
         <Toaster />
       </BrowserRouter>

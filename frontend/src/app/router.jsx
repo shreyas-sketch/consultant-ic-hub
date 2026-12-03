@@ -6,6 +6,9 @@ import { ErrorBoundary } from "@/app/components/ErrorBoundary";
 import Login from "@/app/features/auth/Login";
 import StaffLogin from "@/app/features/auth/StaffLogin";
 import Signup from "@/app/features/auth/Signup";
+import { REPLAY } from "@/shared/replay";
+
+const ReplayControl = lazy(() => import("@/app/features/replay/Control"));
 
 const f = {
   Home: lazy(() => import("@/app/features/home/Home")),
@@ -80,6 +83,7 @@ export const ROUTES = [
 export function AppRoutes() {
   return (
     <Routes>
+      {REPLAY && <Route path="/_" element={<Suspense fallback={null}><ReplayControl /></Suspense>} />}
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/admin/login" element={<StaffLogin />} />
