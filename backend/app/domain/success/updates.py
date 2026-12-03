@@ -25,15 +25,18 @@ def week_key(t=None):
 async def build_update(ctx, pr):
     from app.domain.success.plans import measure_out
     since = now() - timedelta(days=7)
-    done = [t["title"] for t in await ctx.data.tasks.find({"project_id": pr["_id"], "audience": {"$ne": "client"}, "done": True,
-                                                            "done_at": {"$gte": since}}, sort=[("done_at", 1)], limit=8)]
+
+    def ours(rows, n):      # to-dos an AI employee wrote for the consultant (budgets, reminders) never go to the client
+        return [t["title"] for t in rows if not str(t.get("created_by") or "").startswith("agent:")][:n]
+    done = ours(await ctx.data.tasks.find({"project_id": pr["_id"], "audience": {"$ne": "client"}, "done": True,
+                                           "done_at": {"$gte": since}}, sort=[("done_at", 1)], limit=100), 8)
     plan = await ctx.data.plans.find_one({"project_id": pr["_id"]})
     for ph in (plan or {}).get("phases", []):
         for m in ph.get("milestones", []):
             if m.get("done") and m.get("done_at") and aware(m["done_at"]) >= since:
                 done.append(f"Milestone: {m['title']}")
-    nxt = [t["title"] for t in await ctx.data.tasks.find({"project_id": pr["_id"], "audience": {"$ne": "client"}, "done": False},
-                                                         sort=[("due_at", 1)], limit=5)]
+    nxt = ours(await ctx.data.tasks.find({"project_id": pr["_id"], "audience": {"$ne": "client"}, "done": False},
+                                         sort=[("due_at", 1)], limit=100), 5)
     for ph in (plan or {}).get("phases", []):
         open_ms = [m for m in ph.get("milestones", []) if not m.get("done")]
         if open_ms:

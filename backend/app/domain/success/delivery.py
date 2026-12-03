@@ -37,7 +37,7 @@ CHANNELS = r"\b(distributors?|dealers?|retail(ers)?|outlets?|stores?|online|e-?c
 PRODUCTS = r"\b(?:we (?:make|sell|manufacture|distribute|run|do)|(?:a|an) [\w₹ .-]{0,30}?(?:business|company|distributor|manufacturer|" \
            r"brand|practice|chain))\b[^.]{0,60}"
 TIME = r"\b(in|within|over|by|next)\s+(\d+\s+(?:days?|weeks?|months?|years?)|(?:this|next) (?:quarter|year)|march|april|june|" \
-       r"september|december|diwali|q[1-4])\b|\b\d+\s?(?:days?|weeks?|months?)\b"
+       r"september|december|diwali|q[1-4])\b"      # a bare "9 days" is usually how long something takes today, not a deadline
 PROBLEM = r"\b(stuck|stalled|flat|problem|issue|challenge|depend|struggl|thin|losing|not growing|no (repeatable )?process|bottleneck|can't|cannot)\b"
 DESIRE = r"\b(want to|would like to|goal|target|aim|reach|grow to|double|planning to|hope to)\b"
 

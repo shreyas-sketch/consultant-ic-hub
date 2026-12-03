@@ -76,6 +76,7 @@ async def save_findings(ctx, pr, round_, items):
     if round_ not in ROUNDS:
         raise AppError("invalid", "The round is midway or before_end.", 400)
     clean_items = []
+    labels = {(x["kind"], x["id"]): x["label"] for x in await project_sources(ctx, pr["_id"])}      # the AI often leaves the label out
     if not isinstance(items, list) or not all(isinstance(it, dict) for it in items):
         # The Research Analyst (an AI) fills this in: a slightly wrong shape is a clear 400, never a crash.
         raise AppError("invalid", "Each further problem needs a problem, the evidence and where it came from.", 400)
@@ -94,7 +95,7 @@ async def save_findings(ctx, pr, round_, items):
         if lvl is not None and lvl not in (1, 2, 3):
             raise AppError("invalid", "The level is 1, 2 or 3.", 400)
         area = it.get("area")
-        clean_items.append({"problem": problem, "evidence": evidence, "source": {"kind": src["kind"], "id": src["id"], "label": str(src.get("label") or "")[:120]},
+        clean_items.append({"problem": problem, "evidence": evidence, "source": {"kind": src["kind"], "id": src["id"], "label": str(labels.get((src["kind"], src["id"])) or src.get("label") or "")[:120]},
                             "level": lvl, "area": str(area)[:80] if area else None, "status": "open"})
     key = f"{ctx.ws_id}:{pr['_id']}:{round_}"
     try:
