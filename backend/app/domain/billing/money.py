@@ -557,6 +557,8 @@ class ListInv(P):
 async def invoices_list(ctx, p: ListInv):
     from app.domain.billing.timebill import InvFilter, filtered_invoices
     rows = (await filtered_invoices(ctx, InvFilter(**p.model_dump())))[:500]
+    # A proposal's invoice stays an empty draft until the client chooses an option: it is not an invoice yet, so it is not listed.
+    rows = [r for r in rows if not (r.get("status") == "draft" and r.get("file_id") and not (r.get("totals") or {}).get("total"))]
     names = {pr["_id"]: pr["name"] for pr in await ctx.data.projects.find({"_id": {"$in": [r["project_id"] for r in rows]}})}
     out = []
     for r in rows:

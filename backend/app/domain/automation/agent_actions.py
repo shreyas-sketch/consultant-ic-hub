@@ -294,6 +294,11 @@ async def meetings_add(ctx, p: TranscriptIn):
     await perm.project(ctx, p.project_id, act=True)
     if len(p.text.strip()) < 40:
         raise AppError("invalid", "Please paste at least a few lines from the call.", 400)
+    # The notes are kept as written, whatever the write-up does: the proposal's "What I heard" is made from them.
+    n = await ctx.data.notes.insert({"project_id": p.project_id, "text": p.text.strip()[:20000], "shared": False, "author_id": ctx.user_id,
+                                     "actor": ctx.actor, "kind": "meeting"})
+    from app.core.events import log
+    await log(ctx, p.project_id, "note", "Your notes from the call added", ref=n["_id"])
     try:
         r = await run_agent(ctx.ws_id, "meeting", trigger={"kind": "upload", "event": "session.ended",
                                                           "payload": {"session_id": p.session_id, "transcript": p.text[:60000]}},

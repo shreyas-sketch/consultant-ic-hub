@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Callable, Optional
 
 from app.core.events import notify
-from app.core.util import IST, aware, fmt_dt, inr, now
+from app.core.util import IST, aware, fmt_date, fmt_dt, inr, now
 
 
 @dataclass
@@ -28,6 +28,9 @@ class AgentDef:
     why_text: str = ""
     wakes_on: str = ""
     uses_model: bool = True   # False: the plan is the whole job (no AI call, no AI spend)
+    # (trigger, rounds) -> True: carry out the planned steps as they are, without asking the model whether to.
+    # For work that must happen every time once the consultant has asked for it (a proposal after the meeting).
+    scripted: Optional[Callable] = None
 
     def why(self, trigger):
         t = (trigger or {})
@@ -98,10 +101,20 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
     if c and c.get("email"):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "email", "subject": f"Re: your enquiry, {vals['client.first_name']}",
                                         "body": body}))
-    elif c and c.get("phone"):
+    # A WhatsApp as well when the reply goes out on its own (outcome 6): it is what the client sees first on a phone.
+    both = bool(((await ctx.ws()).get("settings") or {}).get("first_reply_auto"))
+    if c and c.get("phone") and (both or not c.get("email")):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "whatsapp", "wa_template": "general_update",
                                         "wa_params": [vals["client.first_name"], f"thanks for reaching out! Pick a time for a short call: {vals.get('booking.link', '')}"]}))
     return calls, f"Scored this lead {score}/100 and drafted a reply" + (f" offering {len(slots)} call times." if slots else ".")
+
+
+def _lead_scripted(trigger, rounds):
+    """A new enquiry gets its score and its reply with call times every time, in seconds (outcome 6)."""
+    try:
+        return (trigger or {}).get("kind") == "automation" and rounds[0][0][0] == "notes.add" and rounds[0][0][1]["text"].startswith("Lead score")
+    except (IndexError, KeyError, TypeError):
+        return False
 
 
 async def lead_after(ctx, run, plan):
@@ -238,6 +251,35 @@ def summarise_transcript(text):
     return summary, decisions[:5], todos[:5]
 
 
+async def prep_brief(ctx, pr, s, c, pack):
+    """The one-page notes for a booked call: who, how they found us, what they wrote, what to ask, what to offer."""
+    from app.domain.revenue.levels import practice_levels
+    enquiry = await ctx.data.notes.find_one({"project_id": pr["_id"], "kind": "enquiry"}, sort=[("created_at", 1)])
+    score = await ctx.data.notes.find_one({"project_id": pr["_id"], "text": {"$regex": "^Lead score"}}, sort=[("created_at", -1)])
+    book = await ctx.data.outreach.find_one({"contact_id": c["_id"], "status": {"$in": ["sent", "opened", "replied"]}}) if c else None
+    due = sum(x["totals"]["due"] for x in await ctx.data.invoices.find({"project_id": pr["_id"], "status": {"$in": ["sent", "partially_paid"]}}))
+    who = ", ".join(x for x in ((c or {}).get("name"), (c or {}).get("role"), (c or {}).get("company")) if x)
+    src = pr.get("source") or "Not recorded"
+    if book:
+        src += f" (your book note went to them on {fmt_date(book.get('sent_at') or book['created_at'])})"
+    lines = [f"Notes for {s['title'] if s else 'your call'}" + (f", {fmt_dt(s['start'])}" if s else ""), "",
+             f"Who: {who or 'Not recorded'}", f"How they found you: {src}"]
+    if enquiry:
+        lines.append(f"What they wrote: “{' '.join(enquiry['text'].split())[:500]}”")
+    if score:
+        lines.append(score["text"])
+    if due:
+        lines.append(f"Money due on this project: {inr(due)}")
+    lines += ["", "Ask for:", "- The problem in their own words, and since when", "- The two or three numbers that show it today",
+              "- What a good result looks like, and by when", "- Who decides, and when they want to start"]
+    lv = practice_levels(await ctx.ws())
+    if len(lv) == 3:
+        lines += ["", "Your three levels, for the proposal after the call:"] + \
+                 [f"- Level {x['n']} · {x['name']}: {inr(x['fee_paise'])}{' a month' if x.get('monthly') else ''}" for x in lv]
+    lines += ["", "Goal for the call: agree the problem and the numbers, and promise the three-level proposal the same day."]
+    return "\n".join(lines)
+
+
 async def meeting_plan(ctx, pack, trigger, instruction, project_id, chat):
     from app.integrations import vendors
     pr = await ctx.data.projects.get(project_id) if project_id else None
@@ -247,15 +289,8 @@ async def meeting_plan(ctx, pack, trigger, instruction, project_id, chat):
     sid = (trigger.get("payload") or {}).get("session_id")
     s = await ctx.data.sessions.get(sid) if sid else await ctx.data.sessions.find_one({"project_id": pr["_id"]}, sort=[("start", -1)])
     c = await _contact(ctx, pr)
-    if ev == "session.starting":
-        notes = await ctx.data.notes.find({"project_id": pr["_id"]}, sort=[("created_at", -1)], limit=3)
-        due = sum(x["totals"]["due"] for x in await ctx.data.invoices.find({"project_id": pr["_id"], "status": {"$in": ["sent", "partially_paid"]}}))
-        brief = (f"Prep brief for {s['title'] if s else 'your call'} at {fmt_dt(s['start']) if s else ''}\n"
-                 f"Who: {c['name'] if c else ''}{(' · ' + c['company']) if c and c.get('company') else ''}\n"
-                 f"Where the project is: {pack.get('project', {}).get('stage', '')}\n"
-                 + (f"What they told us: {notes[-1]['text'][:400]}\n" if notes else "")
-                 + (f"Money due on this project: {inr(due)}\n" if due else "")
-                 + "Goal for the call: understand their numbers, agree the next step, and book the proposal walkthrough.")
+    if ev in ("session.starting", "session.scheduled"):
+        brief = await prep_brief(ctx, pr, s, c, pack)
         return [("notes.add", {"project_id": pr["_id"], "text": brief})], "Prepared a one-page brief for the call."
     transcript = (trigger.get("payload") or {}).get("transcript")
     if not transcript and s and (s.get("notetaker") or {}).get("bot_id"):
@@ -288,6 +323,51 @@ async def meeting_after(ctx, run, plan):
 
 # ---------------- Proposal agent ----------------
 
+def _proposal_scripted(trigger, rounds):
+    """With three levels the proposal is drafted every time: prices come from Settings › Levels, the intro from the notes."""
+    try:
+        return rounds[0][0][0] == "proposals.three_levels"
+    except (IndexError, TypeError):
+        return False
+
+
+async def what_we_heard(ctx, pr):
+    """'What I heard' for a proposal: the consultant's own notes from the meeting, else the call summary, else the enquiry."""
+    def trim(t, n=900):
+        t = " ".join((t or "").split())
+        if len(t) <= n:
+            return t
+        cut = t[:n]
+        return (cut[: cut.rfind(". ") + 1] if ". " in cut[n // 2:] else cut.rsplit(" ", 1)[0] + "…")
+    src = ""
+    mine = await ctx.data.notes.find({"project_id": pr["_id"], "actor": "user", "kind": {"$in": [None, "note", "meeting"]}}, sort=[("created_at", -1)], limit=5)
+    mine = [n for n in mine if len((n.get("text") or "").strip()) >= 40]
+    if mine:
+        src = mine[0]["text"]
+    else:
+        mn = await ctx.data.meeting_notes.find_one({"project_id": pr["_id"]}, sort=[("created_at", -1)])
+        if mn and mn.get("summary"):
+            src = mn["summary"].replace("Call summary: ", "")
+        else:
+            n = await ctx.data.notes.find_one({"project_id": pr["_id"], "kind": {"$in": ["meeting", "enquiry"]}}, sort=[("created_at", -1)])
+            src = (n or {}).get("text") or ""
+    if not src.strip():
+        return ""
+    # The consultant's own notes are written for themselves: the client reads two or three plain sentences made from them.
+    from app.integrations import llm
+    c = await _contact(ctx, pr)
+    try:
+        data, _ = await llm.complete_json(
+            "small", "You write the 'What I heard' paragraph at the top of a consultant's proposal. The client reads it.",
+            f"<call_notes>{src[:6000]}</call_notes>\nWrite 2 or 3 short sentences to {((c or {}).get('name') or 'the client').split()[0]}, in the consultant's "
+            "voice, saying what they heard: the problem in the client's words, the numbers the client shared, and what the client wants. "
+            "Plain words, no jargon, nothing that is not in the notes, no greeting, no fees. Return JSON {\"heard\": \"...\"}.",
+            {"heard": ""}, max_tokens=400, strict=True)
+        heard = " ".join(str((data or {}).get("heard") or "").split())
+    except Exception:       # the AI being busy must never stop the proposal: use the notes as written
+        heard = ""
+    return trim(heard or src)
+
 async def _proposal_waiting(ctx, pr):
     """A proposal drafted for this client in the last day that hasn't gone out yet (so we never draft two)."""
     recent = now() - timedelta(days=1)
@@ -309,11 +389,7 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
             return [], f"A proposal (“{waiting['title']}”) is already prepared for this client."
         ws = await ctx.ws()
         if len(practice_levels(ws)) >= 3:
-            mn = await ctx.data.meeting_notes.find_one({"project_id": pr["_id"]}, sort=[("created_at", -1)])
-            heard = (mn or {}).get("summary", "").split("\n")[0].replace("Call summary: ", "")
-            if not heard:
-                n = await ctx.data.notes.find_one({"project_id": pr["_id"], "kind": {"$in": ["meeting", "enquiry"]}}, sort=[("created_at", -1)])
-                heard = ((n or {}).get("text") or "")[:300]
+            heard = await what_we_heard(ctx, pr)
             rounds = [[("proposals.three_levels", {"project_id": pr["_id"], "intro": heard})],
                       [lambda res: ("files.send", {"id": res["proposals.three_levels"]["id"], "channel": "email",
                                                    "message": "Thank you for the conversation. Here are three ways we could work together, based on what you shared."})
@@ -751,7 +827,7 @@ AGENTS = {
                      "and say why in a note, then write a short, warm first reply that offers 2–3 call times from availability.find_slots "
                      "and the booking link. Send it with messages.send (it will wait for the consultant's OK).",
                      ["projects.get", "contacts.get", "availability.find_slots", "session_types.list", "notes.add", "tags.add",
-                      "messages.send", "messages.draft"], plan=lead_plan, after=lead_after, why_text="New enquiry", wakes_on="New lead or inbound email",
+                      "messages.send", "messages.draft"], plan=lead_plan, after=lead_after, scripted=_lead_scripted, why_text="New enquiry", wakes_on="New lead or inbound email",
                      default_instruction="Reply to this new enquiry and offer call slots."),
     "followup": AgentDef("followup", "Follow-up Executive",
                          "You are the Follow-up Executive. You find leads that went quiet, proposals not opened, and contracts not signed, "
@@ -764,7 +840,7 @@ AGENTS = {
                         "You are the Project Coordinator. Before a session: write a one-page prep brief as a note. After: turn the transcript into a summary, decisions and "
                         "to-dos; add each to-do as a task. Anything the client promised to send becomes a client task.",
                         ["projects.get", "notes.add", "tasks.create", "client_tasks.assign"], "internal_auto", plan=meeting_plan,
-                        after=meeting_after, why_text="Session", wakes_on="1 hour before and right after each session"),
+                        after=meeting_after, why_text="Session", scripted=lambda t, r: (t or {}).get("event") in ("session.scheduled", "session.starting"), wakes_on="1 hour before and right after each session"),
     "proposal": AgentDef("proposal", "Proposal Specialist",
                          "You are the Proposal Specialist. Turn call notes into a proposal the same day. When the practice has three levels, "
                          "use proposals.three_levels so the client sees all three (name, what they get, fee), with what you heard in the intro; "
@@ -774,7 +850,7 @@ AGENTS = {
                           "proposals.three_levels", "levels.get",
                           "estimates.draft_from_text", "estimates.finalise", "estimates.to_quote", "estimates.get", "rates.resolve",
                           "reports.profitability"],
-                         plan=proposal_plan, model_size="large", why_text="After the discovery call", wakes_on="After a discovery call, or on request"),
+                         plan=proposal_plan, model_size="large", scripted=_proposal_scripted, why_text="After the discovery call", wakes_on="After a discovery call, or on request"),
     "collections": AgentDef("collections", "Accounts Manager",
                             "You are the Accounts Manager. For overdue payments, pick the right tone by how late and how large, draft the reminder, and flag possible "
                             "disputes to the consultant instead of chasing. At month end, draft invoices for unbilled time.",

@@ -25,28 +25,84 @@ def practice_levels(ws) -> list:
     return sorted([lv for lv in (ws or {}).get("levels") or [] if lv.get("name")], key=lambda x: x["n"])
 
 
-def parse_levels(text) -> list:
-    """'Level 1 — Business health audit: 2-week diagnosis — ₹75,000' (one per line) -> levels."""
+_UNITS = {"k": 1e3, "thousand": 1e3, "l": 1e5, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "lk": 1e5,
+          "cr": 1e7, "crore": 1e7, "crores": 1e7}
+# An amount: "₹4,00,000", "Rs. 10000", "INR 75k", "4 lakh", "1.5 cr", or a bare "10,000". Not "10 weeks", "50%" or "Level 2".
+_MONEY = re.compile(r"(?P<cur>₹|\brs\.?|\binr\b)?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>k|thousand|lakhs?|lacs?|lk|l|crores?|cr)?\b"
+                    r"(?!\s*(?:%|per\s*cent|weeks?|wks?|months?|mos?\b|days?|hours?|hrs?|sessions?|calls?|years?|yrs?|clients?|people|times|x\b|minutes?|mins?))",
+                    re.I)
+
+
+def money_in(text):
+    """Every amount in a piece of text, as (rupees, match), in the order written."""
     out = []
-    for i, line in enumerate([x for x in (text or "").splitlines() if x.strip()][:3]):
-        line = re.sub(r"^\s*(level\s*\d+|l\d)\s*[—\-–:.)]\s*", "", line.strip(" -•\t"), flags=re.I)
-        fee = 0
-        m = re.search(r"₹\s?([\d,]+(?:\.\d+)?)\s*(k|l|lakh|lac|cr|crore)?\b", line, re.I) or \
-            re.search(r"([\d,]+(?:\.\d+)?)\s*(k|l|lakh|lac|cr|crore)\b", line, re.I)
-        head = line
-        if m:
-            v = float(m.group(1).replace(",", ""))
-            v *= {"k": 1e3, "l": 1e5, "lakh": 1e5, "lac": 1e5, "cr": 1e7, "crore": 1e7}.get((m.group(2) or "").lower(), 1)
+    for m in _MONEY.finditer(text or ""):
+        before = (text[max(0, m.start() - 7): m.start()] or "").lower()
+        if re.search(r"level\s*$|\bl$|step\s*$|phase\s*$|#\s*$", before) and not m["cur"]:
+            continue                     # "Level 2", not an amount
+        try:
+            v = float(m["num"].replace(",", ""))
+        except ValueError:
+            continue
+        unit = (m["unit"] or "").lower()
+        v *= _UNITS.get(unit, 1)
+        if not m["cur"] and not unit and v < 500:
+            continue                     # "3 problems", "2 sites": too small to be a fee written without ₹
+        out.append((v, m))
+    return out
+
+
+def best_amount(text):
+    """The fee in a line: the last amount marked with ₹/Rs or a unit, otherwise the largest one."""
+    found = money_in(text)
+    if not found:
+        return None
+    marked = [x for x in found if x[1]["cur"] or x[1]["unit"]]
+    return marked[-1] if marked else max(found, key=lambda x: x[0])
+
+
+def _segments(text):
+    """Three levels, however they were typed: one per line, or all on one line."""
+    t = (text or "").strip()
+    lines = [x.strip() for x in t.splitlines() if x.strip()]
+    if len(lines) >= 3:
+        return lines[:3]
+    flat = " ".join(lines)
+    for rx in (r"(?=\blevel\s*[1-3]\b)", r"(?=\bl[1-3]\b)", r";", r"\s\|\s", r"(?<!\d),\s*(?=\D)|,\s+(?=(?:and\s+)?[A-Za-z])", r"\s+and\s+(?=[A-Za-z])"):
+        parts = [p.strip(" ,;.") for p in re.split(rx, flat, flags=re.I) if p and p.strip(" ,;.")]
+        parts = [p for p in parts if best_amount(p) or re.search(r"[A-Za-z]{3}", p)]
+        if len(parts) >= 3 and sum(1 for p in parts if best_amount(p)) >= 3:
+            return [p for p in parts if best_amount(p)][:3]
+    return lines
+
+
+def parse_levels(text) -> list:
+    """'Level 1 — Business health audit: 2-week diagnosis — ₹75,000' (one per line, or all on one line) -> levels."""
+    out = []
+    for i, line in enumerate(_segments(text)[:3]):
+        line = re.sub(r"^\s*(?:[-•*]|\(?[1-3a-c][.)]|(?:level|lvl|l)\s*[1-3]\b)\s*(?:is|=|costs?|at|for|:|—|–|-|\.|\))*\s*", "",
+                      line.strip(" -•\t"), flags=re.I)
+        fee, head, tail = 0, line, ""
+        hit = best_amount(line)
+        if hit:
+            v, m = hit
             fee = int(round(v * 100))
-            head = line[: m.start()].rstrip(" —–-:,")
+            head, tail = line[: m.start()], line[m.end():]
+            if not re.search(r"[A-Za-z]{3}", head):            # "₹4,00,000 — Operations Diagnosis: 10 weeks"
+                head = re.sub(r"^\s*(?:(?:a|per|/)\s*month|monthly|p\.?m\.?)\b", "", tail, flags=re.I)
+        head = re.sub(r"\s*(?:[—–\-:,=(]|\bfee\b|\bfees\b|\bpriced at\b|\bcosts?\b|\bat\b|\bfor\b|\bis\b|\bof\b|\band\b|\bper\b|\ba\b)*\s*$", "",
+                      head.strip(), flags=re.I).strip()
+        head = re.sub(r"^\s*(?:[—–\-:,]|\band\b)\s*", "", head, flags=re.I).strip()
         name, gets = head, ""
         if ":" in head:
             name, gets = [x.strip() for x in head.split(":", 1)]
-        elif " — " in head or " – " in head:
-            name, gets = [x.strip() for x in re.split(r"\s[—–]\s", head, 1)]
-        out.append({"n": i + 1, "name": name.strip()[:80] or f"Level {i + 1}", "gets": gets.strip()[:300], "fee_paise": fee,
+        elif re.search(r"\s[—–-]\s", head):
+            name, gets = [x.strip() for x in re.split(r"\s[—–-]\s", head, 1)]
+        elif "," in head:
+            name, gets = [x.strip() for x in head.split(",", 1)]
+        out.append({"n": i + 1, "name": name.strip(" .,")[:80] or f"Level {i + 1}", "gets": gets.strip(" .,")[:300], "fee_paise": fee,
                     "pay_full": bool(re.search(r"\b(paid|pay|payable)\b[^.;]*\b(in full|upfront|up front)\b|\b100% (advance|upfront)", line, re.I)),
-                    "monthly": bool(re.search(r"(a|per|/)\s?month|monthly|/mo\b", line[m.end():] if m else line, re.I)
+                    "monthly": bool(re.search(r"(a|per|/)\s?month|monthly|/mo\b|p\.?m\.?\b", tail if hit else line, re.I)
                                     or re.search(r"retainer", name, re.I))})
     return out
 

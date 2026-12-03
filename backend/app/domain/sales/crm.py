@@ -629,6 +629,19 @@ class LeadIn(P):
     via: str = "manual"   # form | screenshot | inbox | manual
 
 
+async def book_list_match(ctx, c, d):
+    """The book note this person got, if they are on the book list: the same contact, or the same full name."""
+    if (d.get("source") or "").strip().lower() not in ("", "website", "booking page", "other", "email", "whatsapp"):
+        return None                     # the source was given (a referral, LinkedIn, a case study): keep it
+    flt = {"status": {"$nin": ["skipped", "opted_out", "failed"]}}
+    o = await ctx.data.outreach.find_one(dict(flt, contact_id=c["_id"]), sort=[("created_at", -1)])
+    if not o and (c.get("name") or "").strip():
+        import re as _re
+        name = " ".join(c["name"].split())
+        o = await ctx.data.outreach.find_one(dict(flt, name={"$regex": f"^{_re.escape(name)}$", "$options": "i"}), sort=[("created_at", -1)])
+    return o
+
+
 async def create_lead(ctx, d: dict):
     """Contact (matched by phone/email) + a new project in the first stage."""
     c, _ = await upsert_contact(ctx, {"name": d.get("name"), "phone": d.get("phone"), "email": d.get("email"),
@@ -642,6 +655,9 @@ async def create_lead(ctx, d: dict):
         except Exception:
             pass
     ws = await ctx.ws()
+    book_note = await book_list_match(ctx, c, d) if d.get("via") in ("form", "booking", "manual", "screenshot") else None
+    if book_note:
+        d = dict(d, source="Book")     # outcome 5: someone the book went to wrote in, so the book brought this enquiry
     pr = await create_project(ctx, {"name": d.get("project_name") or f"{c['name']} — {d.get('project_type') or 'enquiry'}",
                                     "contact_ids": [c["_id"]], "type": d.get("project_type") or "",
                                     "source": d.get("source") or "", "utm": d.get("utm") or {}, "via": d.get("via") or "manual",
@@ -653,6 +669,10 @@ async def create_lead(ctx, d: dict):
                                      "kind": "enquiry"})
     via_text = {"manual": "added by hand", "form": "from a lead form", "screenshot": "from a screenshot", "inbox": "found in your inbox",
                 "booking": "from the booking page", "csv": "from a CSV import", "mcp": "added by an AI assistant"}
+    if book_note:
+        await ctx.data.outreach.update({"_id": book_note["_id"], "lead_project_id": None},
+                                       {"lead_project_id": pr["_id"], **({"status": "replied", "replied_at": now()} if book_note.get("status") in ("sent", "opened") else {})})
+        await log(ctx, pr["_id"], "outreach", f"{c['name']} is on your book list, so this enquiry is counted as coming from the book", engine="authority")
     src = d.get("source")
     how = f"from {src}" if src else via_text.get(d.get("via"), f"via {d.get('via')}" if d.get("via") else "added")
     await log(ctx, pr["_id"], "lead", f"New lead {how}", meta={"via": d.get("via")})

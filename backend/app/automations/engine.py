@@ -486,8 +486,15 @@ async def handle_event(ev):
     # Consultant's Office: the client journey, levels, growth moments, proof and speaking requests.
     await office_hooks(ctx, ev, project)
     # Meeting agent: prep before, notes after.
-    if ev["type"] in ("session.starting", "session.ended") and pid:
+    if ev["type"] in ("session.scheduled", "session.starting", "session.ended") and pid:
         from app.agents.runtime import AgentOff, run_agent
+        sid = (ev.get("payload") or {}).get("session_id")
+        if ev["type"] in ("session.scheduled", "session.starting") and sid:
+            # The prep brief is written once, as soon as the call is booked (not an hour before it as well).
+            from app.db import get_db
+            got = await get_db().sessions.update_one({"_id": sid, "workspace_id": ev["workspace_id"], "prep_at": None}, {"$set": {"prep_at": now()}})
+            if not got.modified_count:
+                return
         try:
             await run_agent(ev["workspace_id"], "meeting", trigger={"kind": "event", "event": ev["type"], "payload": ev.get("payload")},
                             project_id=pid, idem_prefix=f"ev:{ev['_id']}")
