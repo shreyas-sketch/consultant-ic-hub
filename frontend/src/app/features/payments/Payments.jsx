@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { act, download, useAct } from "@/shared/api";
 import { date, inr, titleCase } from "@/shared/lib/format";
-import { useWs } from "@/app/layout/AppShell";
+import { useRole, useWs } from "@/app/layout/AppShell";
 import { Button, Card, Chip, Empty, Field, Input, Loadable, PageHeader, Segmented, Select, Sheet, Tabs, cx, toast } from "@/app/ui";
 import { InvoiceCard } from "@/app/features/projects/Project";
 
@@ -128,15 +128,16 @@ function Recurring() {
 
 function Promo() {
   const q = useAct("promo.list");
+  const admin = ["owner", "admin"].includes(useRole());
   const [f, setF] = useState({ code: "", kind: "pct_bp", value: "" });
   return (
     <div>
-      <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+      {admin && <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
         <Input placeholder="CODE" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
         <Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} options={[{ value: "pct_bp", label: "% off" }, { value: "flat", label: "₹ off" }]} />
         <Input inputMode="decimal" placeholder={f.kind === "pct_bp" ? "10" : "5000"} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} />
         <Button onClick={async () => { try { await act("promo.save", { code: f.code, kind: f.kind, value: Math.round(Number(f.value) * 100) }); setF({ code: "", kind: "pct_bp", value: "" }); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Add code</Button>
-      </div>
+      </div>}
       <Loadable q={q} empty={<p className="text-ivory-70">No codes yet. A code can never take a total to zero.</p>}>
         {(rows) => rows.map((p) => <Card key={p.id} className="mb-2 flex justify-between"><b>{p.code}</b><span>{p.kind === "pct_bp" ? `${p.value / 100}% off` : `${inr(p.value)} off`}</span></Card>)}
       </Loadable>

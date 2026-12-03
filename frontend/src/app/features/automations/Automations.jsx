@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router";
 import { ArrowLeft, Clock, GitBranch, Play, Plus, Sparkles, Trash2, Zap } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { ago, dt, titleCase } from "@/shared/lib/format";
-import { useWs } from "@/app/layout/AppShell";
+import { useRole, useWs } from "@/app/layout/AppShell";
 import { EMPLOYEES, ENGINES, employeeName } from "@/app/lib/office";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Select, Sheet, Tabs, Textarea, Toggle, cx, toast } from "@/app/ui";
 
@@ -24,6 +24,7 @@ export default function Automations() {
 function List() {
   const q = useAct("automations.list");
   const nav = useNavigate();
+  const canEdit = ["owner", "admin", "manager"].includes(useRole());
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
@@ -41,14 +42,14 @@ function List() {
   return (
     <div>
       <PageHeader kicker="Automations" title="Rules that run" accent="the routine steps" sub="A trigger, then steps: actions, waits and yes/no conditions. Send steps can wait for your OK."
-        right={<Button variant="primary" size="sm" icon={Plus} onClick={async () => { const a = await act("automations.save", { name: "New automation", trigger: { type: "lead_form.submitted" }, steps: [], active: false }); nav(`/automations/${a.id}`); }}>New automation</Button>} />
-      <Card ai className="mb-5">
+        right={canEdit && <Button variant="primary" size="sm" icon={Plus} onClick={async () => { try { const a = await act("automations.save", { name: "New automation", trigger: { type: "lead_form.submitted" }, steps: [], active: false }); nav(`/automations/${a.id}`); } catch (e) { toast(e.message, "error"); } }}>New automation</Button>} />
+      {canEdit && <Card ai className="mb-5">
         <Kicker ai>Describe it</Kicker>
         <div className="mt-2 flex gap-2"><input className="ai min-w-0 flex-1 rounded-input border border-hairline bg-bg px-3.5 py-3 font-mono text-[14px] focus:border-teal focus:outline-none" value={ask} onChange={(e) => setAsk(e.target.value)}
           placeholder="If a proposal isn't opened in 3 days, remind me" /><Button variant="ai" busy={busy} disabled={!ask.trim()} onClick={build}>Draft it</Button></div>
         <p className="mt-2 text-[13px] text-ivory-70">{busy ? "Drafting… this takes a few seconds." : "The Automation builder drafts it switched off, so you can check it first."}</p>
         {note && <p className="mt-2 whitespace-pre-wrap rounded-input border border-alert/40 p-3 text-[13px] text-ivory-70">{note.text}</p>}
-      </Card>
+      </Card>}
       <Loadable q={q} empty={<Empty title="No automations" />}>
         {(rows) => <div className="space-y-2">{rows.map((a) => (
           <Card key={a.id} className="flex flex-wrap items-center gap-3">
@@ -57,7 +58,7 @@ function List() {
               <span className="text-[13px] text-ivory-70">{titleCase((a.trigger?.type || "").replace(".", " "))} · {a.runs_active} running · {a.runs_total} runs{a.last_run ? ` · last ${ago(a.last_run)}` : ""}</span></button>
             {a.engine && ENGINES[a.engine] && <Chip>{ENGINES[a.engine].short}</Chip>}
             {a.drafted_by && <Chip tone="teal"><Sparkles size={11} /> Drafted</Chip>}
-            <Toggle on={a.active} onChange={async (v) => { try { await act("automations.toggle", { id: a.id, active: v }); q.refetch(); } catch (e) { toast(e.message, "error"); } }} />
+            <Toggle on={a.active} onChange={async (v) => { if (!canEdit) return toast("Only Owners, Admins and Managers can switch automations on or off.", "error"); try { await act("automations.toggle", { id: a.id, active: v }); q.refetch(); } catch (e) { toast(e.message, "error"); } }} />
           </Card>))}</div>}
       </Loadable>
     </div>
