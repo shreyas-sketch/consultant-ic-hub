@@ -266,7 +266,7 @@ async def rich_preview(ctx, name, args):
         u = await ctx.data.updates.get(a.get("id") or "")
         if u:
             pr = await ctx.data.projects.get(u["project_id"]) or {}
-            return {"channel": u.get("channel", "email"), "subject": f"Weekly update: {pr.get('name', '')}", "body": update_html(u["text"])}
+            return {"channel": u.get("channel", "email"), "subject": f"Weekly update: {pr.get('name', '')}", "body": update_html(a.get("text") or u["text"])}
     if name == "leads.revive":
         return {"channel": a.get("channel", "email"), "subject": f"Bring back this lead: {a.get('subject') or 'a fresh message'}", "body": a.get("body")}
     if name == "case_studies.request_permission":

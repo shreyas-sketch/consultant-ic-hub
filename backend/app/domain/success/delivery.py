@@ -42,6 +42,12 @@ PROBLEM = r"\b(stuck|stalled|flat|problem|issue|challenge|depend|struggl|thin|lo
 DESIRE = r"\b(want to|would like to|goal|target|aim|reach|grow to|double|planning to|hope to)\b"
 
 FRAMEWORKS = [
+    (r"\b(dispatch\w*|despatch\w*|shipments?|lead time|turnaround|stock[- ]?outs?|late deliver\w*)\b", "Order-to-dispatch map",
+     "Follow one order from booking to truck, write down the days each step takes, and find the step that holds up the rest.",
+     [("Order booking", "One place every order is written, with a promised date"),
+      ("Stock and material", "A live stock count and a check before a job starts"),
+      ("Production and packing", "A daily plan by promised date, with one owner per step"),
+      ("Dispatch and customer updates", "A daily dispatch list and a message to the customer before they call")]),
     (r"sales|revenue|growth|stalled|stuck|leads|conversion", "Revenue tree",
      "Break revenue into leads × conversion × deal size × repeat purchase, and find the branch that moves most.",
      [("More qualified leads", "Build one repeatable lead source the founder doesn't run"),
@@ -87,6 +93,11 @@ def _fact(sources, rx, kinds=None):
     return {"value": m.group(0).strip(" ,.")[:120], "evidence": sent[:240], "source": cite(src)}
 
 
+def _whole(fact):
+    """The client's whole sentence: the matched word alone ("reach", "Problem") says nothing."""
+    return dict(fact, value=fact["evidence"][:160]) if fact else None
+
+
 def _facts_all(sources, rx, limit=4):
     """Every distinct mention (e.g. all the regions or channels named), with the first one's source."""
     rx_c = re.compile(rx, re.I)
@@ -109,7 +120,7 @@ def _gap(field, question):
 
 def draft_define_problem(sources, pr):
     gaps, f = [], {}
-    scope = _fact(sources, PROBLEM)
+    scope = _whole(_fact(sources, PROBLEM))
     f["scope"] = scope or {"value": None}
     if not scope:
         gaps.append(_gap("scope", "In one sentence, what is the problem you most want solved?"))
@@ -137,7 +148,7 @@ def draft_objectives(sources, measures):
     f["current_state"] = cur or {"value": None}
     if not cur:
         gaps.append(_gap("current_state", "Where do the key numbers stand today (revenue, margin, customers)?"))
-    want = _fact(sources, DESIRE)
+    want = _whole(_fact(sources, DESIRE))
     f["desired_state"] = want or {"value": None}
     if not want:
         gaps.append(_gap("desired_state", "What would you like those numbers to be?"))

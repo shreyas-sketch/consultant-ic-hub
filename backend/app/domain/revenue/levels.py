@@ -174,6 +174,22 @@ def _set_dates(pages, start, end):
                         fld["value"] = f"{end.day} {end:%b %Y}"
 
 
+CITIES = (r"\b(Mumbai|Pune|New Delhi|Delhi|Gurgaon|Gurugram|Noida|Bengaluru|Bangalore|Chennai|Hyderabad|Ahmedabad|Surat|Kolkata|Jaipur|Indore|Nagpur|"
+          r"Lucknow|Kochi|Coimbatore|Vadodara|Rajkot|Nashik|Thane|Navi Mumbai|Chandigarh|Ludhiana|Bhopal|Kanpur|Visakhapatnam|Panaji|Guwahati)\b")
+
+
+def _no_guesses(pages, ws):
+    """The starter template's placeholders must not reach a client as facts: a city that isn't the practice's, and a made-up 4-week plan."""
+    from app.domain.documents.defaults import DEFAULT_CITY, TIMELINE
+    found = re.findall(CITIES, (ws.get("profile") or {}).get("address") or "", re.I)
+    for pg in pages:
+        pg["blocks"] = [b for b in pg.get("blocks", []) if not (b["type"] == "timeline" and [i.get("title") for i in b.get("items", [])] == TIMELINE)]
+        for b in pg["blocks"]:
+            for fld in b.get("fields", []) if b["type"] == "contract" else []:
+                if fld["key"] == "city" and found and fld.get("value") in ("Mumbai", DEFAULT_CITY):
+                    fld["value"] = found[-1]
+
+
 def _level_items(levels, only=None):
     items = []
     for lv in levels:
@@ -212,6 +228,7 @@ async def proposals_three_levels(ctx, p: ThreeIn):
                 b["select"] = "single"
             if b["type"] == "text" and "<h1>" in b.get("html", "") and p.intro:
                 b["html"] = b["html"] + f"<p><b>What I heard:</b> {html.escape(p.intro[:1200])}</p>"
+    _no_guesses(pages, ws)
     start = (now() + timedelta(days=7)).astimezone(IST).date()
     weeks = p.weeks or 12
     if not 1 <= weeks <= 260:
@@ -266,6 +283,7 @@ async def proposals_next_level(ctx, p: NextIn):
             if b["type"] == "text" and "<h1>" in b.get("html", ""):
                 b["html"] = ("<h1>Carrying on together</h1>" if again else "<h1>The next level</h1>") + \
                     "<p>Hi {{client.first_name}}, thank you for the work so far.</p>" + intro
+    _no_guesses(pages, ws)
     start = (now() + timedelta(days=14)).astimezone(IST).date()
     _set_dates(pages, start, start + timedelta(weeks=12))
     f = await create_file(ctx, pr, pages, f"{'Continue' if again else 'Next level'}: {lv['name']}", template_id=t["_id"])

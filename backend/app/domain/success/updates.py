@@ -119,7 +119,7 @@ async def updates_send(ctx, p: SendIn):
         idem = f"{ctx.idem_key}:{attempt}"
     import re as _re
     edited = _re.sub(r"<br\s*/?>|</p>", "\n", p.body or "") if p.body else None
-    text = (p.text or (_re.sub(r"<[^>]+>", "", edited).strip() if edited else None) or u["text"]).strip()
+    text = ((_re.sub(r"<[^>]+>", "", edited).strip() if edited else None) or p.text or u["text"]).strip()      # the consultant's edit wins
     if not text:
         raise AppError("invalid", "The update is empty.", 400)
     c = await contact_for(ctx, pr)

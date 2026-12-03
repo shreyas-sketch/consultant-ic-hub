@@ -843,7 +843,7 @@ def _new_employees():
         "reporting": AgentDef(
             "reporting", "Reporting Analyst",
             "You are the Reporting Analyst. Each week, for each client in delivery, draft a short update (updates.draft): done, "
-            "next, waiting on the client, and where each measure stands; then updates.send (it waits for the consultant's OK). "
+            "next, waiting on the client, and where each measure stands; then updates.send (it waits for the consultant's OK; pass a corrected `text` if the draft needs it). "
             "When the work ends, write the results summary (results.summarise).",
             ["updates.draft", "updates.send", "results.summarise", "measures.list"], plan=E.reporting_plan,
             why_text="Weekly update", wakes_on="Every Friday, 4 pm IST"),
