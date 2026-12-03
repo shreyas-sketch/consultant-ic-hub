@@ -73,6 +73,10 @@ NDA_TEXT = """<h2>Mutual non-disclosure agreement</h2>
 <p>5. It follows the laws of India.</p>"""
 
 
+DEFAULT_CITY = "the Consultant's city"      # true for every practice; levels.py puts in the real city when the address has one
+TIMELINE = ["Kickoff and discovery", "Work and reviews", "Final walkthrough"]
+
+
 def proposal_file(kind):
     packs = {
         "audit": [("Business health audit", "Two weeks. Interviews, numbers review, a written report and a 90-minute walkthrough.", 7500000),
@@ -100,7 +104,7 @@ def proposal_file(kind):
               _b("contract", html=AGREEMENT_TEXT, required=True,
                  fields=[{"key": "start_date", "label": "Start date", "permission": "consultant", "value": ""},
                          {"key": "end_date", "label": "End date", "permission": "consultant", "value": ""},
-                         {"key": "city", "label": "City for jurisdiction", "permission": "consultant", "value": "Mumbai"}],
+                         {"key": "city", "label": "City for jurisdiction", "permission": "consultant", "value": DEFAULT_CITY}],
                  signers=[])),
         _page("Pay", "Submit",
               _b("invoice", invoice_id=None, schedule=[{"label": "Advance on signing", "pct": 50, "due": {"type": "on_signing"}},

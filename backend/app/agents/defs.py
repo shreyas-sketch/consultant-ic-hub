@@ -805,10 +805,11 @@ def _new_employees():
         "book_pr": AgentDef(
             "book_pr", "Book and PR Manager",
             "You are the Book and PR Manager. Monthly: prepare short personal book notes for eligible targets with outreach.prepare_batch "
-            "(you may pass your own note per target), then outreach.send_batch (it waits for the consultant's OK). Email only. "
+            "(pass your own note per target, with a kind opening line for that person; the reason on the list is private, never quote it or name a "
+            "weakness), correct any note with outreach.update_note, then outreach.send_batch (it waits for the consultant's OK). Email only. "
             "For the speaking and writing list, draft a pitch for each new item with opportunities.draft_pitch and send it with "
             "opportunities.send_pitch. Never invent an opportunity: only work the list.",
-            ["book.get", "targets.list", "outreach.prepare_batch", "outreach.send_batch", "outreach.list", "opportunities.list",
+            ["book.get", "targets.list", "outreach.prepare_batch", "outreach.update_note", "outreach.send_batch", "outreach.list", "opportunities.list",
              "opportunities.draft_pitch", "opportunities.send_pitch"], plan=E.book_pr_plan,
             why_text="Book and PR", wakes_on="1st of each month, and when a speaking request arrives"),
         "case_study": AgentDef(
@@ -843,7 +844,7 @@ def _new_employees():
         "reporting": AgentDef(
             "reporting", "Reporting Analyst",
             "You are the Reporting Analyst. Each week, for each client in delivery, draft a short update (updates.draft): done, "
-            "next, waiting on the client, and where each measure stands; then updates.send (it waits for the consultant's OK). "
+            "next, waiting on the client, and where each measure stands; then updates.send (it waits for the consultant's OK; pass a corrected `text` if the draft needs it). "
             "When the work ends, write the results summary (results.summarise).",
             ["updates.draft", "updates.send", "results.summarise", "measures.list"], plan=E.reporting_plan,
             why_text="Weekly update", wakes_on="Every Friday, 4 pm IST"),
