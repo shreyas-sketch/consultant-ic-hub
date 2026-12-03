@@ -120,6 +120,14 @@ EMAIL_API_URL = os.getenv("EMAIL_API_URL", "")       # transactional email provi
 EMAIL_API_KEY = os.getenv("EMAIL_API_KEY", "")
 EMAIL_FROM = os.getenv("EMAIL_FROM", "notifications@example.com")
 INBOUND_DOMAIN = os.getenv("INBOUND_DOMAIN", "reply.example.com")
+# EMAIL_PROVIDER=resend: RESEND_API_KEY sends and reads replies; RESEND_WEBHOOK_SECRET (whsec_...) proves a reply came from Resend.
+# Anything else: a Postmark-style API at EMAIL_API_URL.
+EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "").strip().lower()
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET", "").strip()
+# Book notes normally go only from the consultant's own inbox. true: a practice with no inbox connected sends them through Resend,
+# from EMAIL_FROM. It applies to every practice, and cold notes count against our own domain's reputation.
+BOOK_NOTES_VIA_RESEND = _b("BOOK_NOTES_VIA_RESEND", "false")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")
@@ -202,6 +210,8 @@ def problems() -> list:
         out.append("VENDOR_STORAGE=live needs S3_BUCKET (and S3_ENDPOINT_URL for non-AWS buckets).")
     if vendor_mode("ai") == "live" and not ANTHROPIC_API_KEY:
         out.append("VENDOR_AI=live needs ANTHROPIC_API_KEY.")
+    if vendor_mode("email") == "live" and EMAIL_PROVIDER == "resend" and (not RESEND_API_KEY or EMAIL_FROM.endswith("@example.com")):
+        out.append("EMAIL_PROVIDER=resend needs RESEND_API_KEY, and EMAIL_FROM on a domain verified in Resend.")
     if not HOOK_SECRET and any(vendor_mode(v) == "live" for v in ("whatsapp", "email", "gmail", "outlook", "meetbot")):
         out.append("HOOK_SECRET must be set when WhatsApp, email or the notetaker is live (it protects /api/hooks/*).")
     for v in VENDORS:
@@ -222,6 +232,8 @@ def warnings() -> list:
     if vendor_mode("storage") != "live":
         out.append("VENDOR_STORAGE isn't live: uploads and signed contracts go to this container's own disk. The worker can't "
                    "read them and a redeploy may erase them. Set VENDOR_STORAGE=live and the S3_* bucket values.")
+    if vendor_mode("email") == "live" and EMAIL_PROVIDER == "resend" and not RESEND_WEBHOOK_SECRET:
+        out.append("RESEND_WEBHOOK_SECRET isn't set: emails go out, but clients' email replies won't reach the app.")
     for v, what in (("whatsapp", "WhatsApp messages and login codes"), ("email", "emails"), ("ai", "AI answers")):
         if vendor_mode(v) == "fake":
             out.append(f"VENDOR_{v.upper()} is fake: {what} are pretended, nothing real happens. Set it to live (or off).")

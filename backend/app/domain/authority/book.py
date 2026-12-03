@@ -34,6 +34,12 @@ async def connected_inbox(ctx):
     return await ctx.data.connections.find_one({"provider": {"$in": ["gmail", "outlook"]}})
 
 
+def through_resend() -> bool:
+    """Book notes may go through our own Resend account when no inbox is connected. Never while email is a stand-in."""
+    from app.integrations import vendors
+    return settings.BOOK_NOTES_VIA_RESEND and settings.EMAIL_PROVIDER == "resend" and vendors.mode("email") == "live"
+
+
 # ---------------- the book ----------------
 
 class BookIn(P):
@@ -53,7 +59,8 @@ async def book_get(ctx, p):
     opted = await ctx.data.contacts.count({"is_target": True, "opt_out": True})
     conn = await connected_inbox(ctx)
     return {"book": b, "targets": targets, "opted_out": opted, "month": mk, "this_month": stats,
-            "inbox": {"connected": bool(conn), "account": (conn or {}).get("account")},
+            "inbox": {"connected": bool(conn), "account": (conn or {}).get("account"),
+                      "sends_from": settings.EMAIL_FROM if not conn and through_resend() else None},
             "cap": await limits.get(ctx, "book_outreach_per_month"), "gap_days": await limits.get(ctx, "book_outreach_gap_days")}
 
 
@@ -334,7 +341,7 @@ async def outreach_send(ctx, p: SendBatch):
     from app.integrations import vendors
     await limits.require(ctx, "book_outreach")
     conn = await connected_inbox(ctx)
-    if not conn:
+    if not conn and not through_resend():
         raise AppError("no_inbox", "Connect your Gmail or Outlook first. Book notes only go from your own inbox.", 400)
     ws = await ctx.ws()
     book = book_of(ws)

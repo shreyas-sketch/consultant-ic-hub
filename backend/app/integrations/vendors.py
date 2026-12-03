@@ -5,11 +5,13 @@ real-looking results and tests can check them. Live adapters are written to
 each provider's public HTTP API but have NOT been tested against live keys yet
 (see docs/HANDOVER.md, before-launch list).
 """
+import asyncio
 import base64
 import logging
 import random
 from datetime import timedelta
 from email.mime.text import MIMEText
+from email.utils import formataddr
 from urllib.parse import urlencode
 
 import httpx
@@ -169,6 +171,8 @@ async def email_send(ws_id, to, subject, html, reply_to=None, from_name=None, co
     if m == "fake":
         d = await _log("email", ws_id, via="provider", to=to, subject=subject, html=html, reply_to=reply_to)
         return {"status": "sent", "provider_id": d["_id"], "via": "provider"}
+    if settings.EMAIL_PROVIDER == "resend":
+        return await _resend_send(to, subject, html, reply_to, from_name)
     # Postmark-compatible JSON API (set EMAIL_API_URL to the provider's endpoint).
     async with httpx.AsyncClient(timeout=20) as c:
         r = await c.post(settings.EMAIL_API_URL, headers={"X-Postmark-Server-Token": settings.EMAIL_API_KEY,
@@ -177,6 +181,57 @@ async def email_send(ws_id, to, subject, html, reply_to=None, from_name=None, co
                                "Subject": subject, "HtmlBody": html, "ReplyTo": reply_to, "TrackOpens": True})
     ok = r.status_code < 300
     return {"status": "sent" if ok else "failed", "provider_id": (r.json().get("MessageID") if ok else None), "via": "provider"}
+
+
+RESEND_URL = "https://api.resend.com"
+RESEND_WHY = {401: "the email key isn't valid", 403: "the sending domain isn't verified in Resend, or the key can't use it", 422: "Resend refused the address or the content"}
+
+
+async def _resend_send(to, subject, html, reply_to, from_name):
+    """One email through Resend. The same Idempotency-Key on every try, so a retry never sends it twice."""
+    body = {"from": formataddr((from_name or settings.BRAND_NAME, settings.EMAIL_FROM)), "to": [to], "subject": subject, "html": html}
+    if reply_to:
+        body["reply_to"] = reply_to
+    headers = {"Authorization": f"Bearer {settings.RESEND_API_KEY}", "Idempotency-Key": new_id()}
+    r = None
+    async with httpx.AsyncClient(timeout=20) as c:
+        for wait in (1, 2, None):
+            r = await c.post(f"{RESEND_URL}/emails", headers=headers, json=body)
+            if wait is None or not (r.status_code >= 500 or r.status_code == 429 and "quota" not in r.text):
+                break
+            await asyncio.sleep(wait)      # 10 requests a second per team: a large book batch can touch it
+    if r.status_code < 300:
+        return {"status": "sent", "provider_id": r.json().get("id"), "via": "resend"}
+    log.error("Resend refused an email: %s %s", r.status_code, r.text[:300])
+    why = "today's or this month's email limit in Resend is used up" if r.status_code == 429 and "quota" in r.text else \
+        RESEND_WHY.get(r.status_code, "Resend didn't accept it")
+    raise AppError("vendor_failed", f"The email didn't go: {why}.", 502)
+
+
+def resend_signature_ok(headers, raw: bytes) -> bool:
+    """Svix signature: HMAC-SHA256 over "id.timestamp.body", keyed with the part of the secret after whsec_."""
+    import hashlib
+    import hmac
+    mid, ts, sigs = headers.get("svix-id"), headers.get("svix-timestamp"), headers.get("svix-signature")
+    if not (settings.RESEND_WEBHOOK_SECRET and mid and ts and sigs):
+        return False
+    try:
+        if abs(now().timestamp() - int(ts)) > 300:
+            return False
+        key = base64.b64decode(settings.RESEND_WEBHOOK_SECRET.removeprefix("whsec_"))
+    except ValueError:
+        return False
+    want = base64.b64encode(hmac.new(key, f"{mid}.{ts}.".encode() + raw, hashlib.sha256).digest()).decode()
+    return any(hmac.compare_digest(s.partition(",")[2].encode(), want.encode()) for s in sigs.split() if s.startswith("v1,"))
+
+
+async def resend_received(email_id):
+    """The words of a received email (Resend's webhook carries only its details)."""
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get(f"{RESEND_URL}/emails/receiving/{email_id}", headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"})
+    if r.status_code >= 300:
+        raise AppError("vendor_failed", "The reply couldn't be read from Resend yet.", 503)      # Resend tries the webhook again
+    return r.json()
 
 
 async def dns_check(domain):

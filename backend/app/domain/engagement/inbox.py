@@ -150,6 +150,8 @@ async def deliver(ctx, msg):
                                          from_name=ws.get("profile", {}).get("consultant_name") or ws["name"], connection=conn)
         status = "delivered" if r.get("status") == "sent" and vendors.mode("email" if msg["channel"] == "email" else "whatsapp") == "fake" else r.get("status", "sent")
         ch = {"status": status, "provider_id": r.get("provider_id"), "sent_at": now(), "via": r.get("via")}
+        if status == "failed":
+            ch.update({"sent_at": None, "error": r.get("error") or "The sending service didn't accept it."})
     except AppError as e:
         ch = {"status": "failed", "error": e.message}
     except Exception:
