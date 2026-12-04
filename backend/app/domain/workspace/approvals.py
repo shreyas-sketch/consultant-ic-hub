@@ -12,7 +12,7 @@ from app.core.events import log, notify
 from app.core.util import AppError, clean, new_id, not_found, now
 
 EXPIRE_DAYS = 7
-LIVE_PREVIEW = {"outreach.send_batch", "content.publish", "opportunities.send_pitch"}
+LIVE_PREVIEW = {"outreach.send_batch", "content.publish", "opportunities.send_pitch", "files.send"}
 
 
 async def create_approval(ctx, action_name, args, preview, why, project_id=None, source="agent", agent=None,

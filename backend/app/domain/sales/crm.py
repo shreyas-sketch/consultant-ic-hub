@@ -658,6 +658,10 @@ async def create_lead(ctx, d: dict):
     book_note = await book_list_match(ctx, c, d) if d.get("via") in ("form", "booking", "manual", "screenshot") else None
     if book_note:
         d = dict(d, source="Book")     # outcome 5: someone the book went to wrote in, so the book brought this enquiry
+        if not c.get("company") and book_note.get("company"):
+            # Known from the book list: a phone form gives only a name, but we already know where they work.
+            await ctx.data.contacts.update({"_id": c["_id"]}, {"company": book_note["company"]})
+            c = dict(c, company=book_note["company"])
     pr = await create_project(ctx, {"name": d.get("project_name") or f"{c['name']} — {d.get('project_type') or 'enquiry'}",
                                     "contact_ids": [c["_id"]], "type": d.get("project_type") or "",
                                     "source": d.get("source") or "", "utm": d.get("utm") or {}, "via": d.get("via") or "manual",

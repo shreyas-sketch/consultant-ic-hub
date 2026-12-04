@@ -76,6 +76,9 @@ def score_lead(contact, answers_text, source):
     if (source or "").lower() in ("client referral", "referral", "webinar"):
         s += 20
         why.append(f"came from {source}")
+    elif (source or "").lower() == "book":
+        s += 20                         # someone your book went to wrote in: as warm as a referral
+        why.append("came from your book")
     return min(100, s), why
 
 
