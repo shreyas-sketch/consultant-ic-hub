@@ -42,7 +42,8 @@ export default function Book() {
 }
 
 function BookCard({ d, onSaved }) {
-  const [b, setB] = useState({ title: d.book.title || "", link: d.book.link || "", blurb: d.book.blurb || "" });
+  const [b, setB] = useState({ title: d.book.title || "", link: d.book.link || "", blurb: d.book.blurb || "",
+    note_subject: d.book.note_subject || "", note_body: d.book.note_body || "" });
   const [busy, setBusy] = useState(false);
   async function save(extra = {}) {
     setBusy(true);
@@ -56,6 +57,13 @@ function BookCard({ d, onSaved }) {
         <Field label="Link to the book" hint="A page or a PDF link. Or upload the file below."><Input value={b.link} onChange={(e) => setB({ ...b, link: e.target.value })} placeholder="https://" /></Field>
       </div>
       <Field className="mt-3" label="One line about it" hint="Used in each note."><Textarea rows={2} value={b.blurb} onChange={(e) => setB({ ...b, blurb: e.target.value })} placeholder="How founders of family businesses step out of daily sales" /></Field>
+      <div className="mt-5 border-t border-hairline pt-4">
+        <h3 className="text-[17px] font-bold">Your note</h3>
+        <p className="mt-1 text-[14px] text-ivory-70">The words each person receives with your book. Write <b>{"{first_name}"}</b>, <b>{"{book_title}"}</b> and <b>{"{my_name}"}</b> and each note fills them in. A link to your book and a way to say "don't write again" are added at the end. Leave it empty to use the standard note.</p>
+        <Field className="mt-3" label="Subject"><Input value={b.note_subject} onChange={(e) => setB({ ...b, note_subject: e.target.value })} placeholder="A book for you, {first_name}" /></Field>
+        <Field className="mt-3" label="Message"><Textarea rows={12} value={b.note_body} onChange={(e) => setB({ ...b, note_body: e.target.value })} placeholder={"Hi {first_name},\n\nI wrote {book_title}…\n\nWarmly,\n{my_name}"} /></Field>
+        <p className="mt-2 text-[13px] text-ivory-70">Notes already prepared keep their words. New notes use this one.</p>
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" busy={busy} onClick={() => save()}>Save</Button>
         <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-gold-deep px-4 text-[14px] font-bold">
