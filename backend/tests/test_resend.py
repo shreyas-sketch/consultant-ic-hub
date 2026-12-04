@@ -126,3 +126,38 @@ async def test_book_notes_go_through_resend_only_when_switched_on(resend, monkey
     monkeypatch.setattr(vendors, "mode", lambda v: "fake")      # a stand-in must never be reported as sent
     r = await c.post("/api/a/outreach.send_batch", json={})
     assert r.status_code == 400 and r.json()["error"]["code"] == "no_inbox"
+
+
+async def test_a_pitch_goes_through_resend_when_switched_on_and_its_reply_comes_back(resend, monkeypatch):
+    from app.main import app
+    c, ws = await office_owner()
+    await act(c, "book.save", {"title": "Capacity You Already Own", "link": "https://example.in/book",
+                               "blurb": "Why trucks and people wait, and how logistics companies get that time back. A second sentence."})
+    o = await act(c, "opportunities.save", {"kind": "event", "name": "Pune Logistics Forum", "contact_name": "Shreyas K", "contact_email": "s@example.com"})
+    o = await act(c, "opportunities.draft_pitch", {"id": o["id"]})
+    body = o["pitch"]["body"]
+    # The topic is the book's own line, not a setup answer pasted in.
+    assert "why trucks and people wait, and how logistics companies get that time back, from my book" in body and "A second sentence" not in body
+    assert "— and what to do about it" not in body and "Hi Shreyas," in body
+    r = await c.post("/api/a/opportunities.send_pitch", json={"id": o["id"]})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "no_inbox" and not resend.posts
+    monkeypatch.setattr(settings, "BOOK_NOTES_VIA_RESEND", True)
+    assert (await act(c, "opportunities.send_pitch", {"id": o["id"]}))["status"] == "pitched"
+    (url, _, sent), = resend.posts
+    assert sent["to"] == ["s@example.com"] and sent["reply_to"] == f"s-{o['id']}@{settings.INBOUND_DOMAIN}"
+    resend.received = {"text": "Yes, let's talk about a slot in February."}
+    ev = {"type": "email.received", "data": {"email_id": "p1", "from": "Shreyas <s@example.com>", "to": [sent["reply_to"]], "received_for": [], "subject": "Re"}}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as pub:
+        assert (await pub.post("/api/hooks/resend", **signed(ev))).status_code == 200
+    row = await get_db().opportunities.find_one({"_id": o["id"]})
+    assert row["reply"].startswith("Yes, let's talk") and row["history"][-1]["what"] == "Reply received"
+    assert await get_db().notifications.find_one({"body": {"$regex": "replied to your pitch"}})
+
+
+async def test_a_pitch_drafted_by_hand_waits_in_approvals_once():
+    c, ws = await office_owner()
+    o = await act(c, "opportunities.save", {"kind": "podcast", "name": "Dock Talk", "contact_name": "Asha", "contact_email": "asha@example.com"})
+    await act(c, "opportunities.draft_pitch", {"id": o["id"]})
+    await act(c, "opportunities.queue_send", {"id": o["id"]})       # "Approve in Approvals" pressed as well: still one card
+    ap = [a for a in await act(c, "approvals.list", {}) if a["action"] == "opportunities.send_pitch"]
+    assert len(ap) == 1 and ap[0]["args"] == {"id": o["id"]} and "Dock Talk" in ap[0]["preview"]["subject"] and ap[0]["employee"] == "Book and PR Manager"

@@ -59,6 +59,14 @@ async def spa(path: str, request: Request):
         headers = IMMUTABLE if path.startswith("assets/") else NO_CACHE if path.endswith(".html") else {"Cache-Control": "public, max-age=3600"}
         return FileResponse(f, headers=headers)
     host_slug = await slug_for_host(request.headers.get("host", ""))
+    if path == "an" or path.startswith("an/"):
+        # The replay of the demo (/an/...): the same screens, answered from a recording in the browser.
+        page = "client.html" if path.startswith("an/c/") else "index.html"
+        idx = os.path.join(FRONTEND, page)
+        if not os.path.isfile(idx):
+            raise AppError("not_found", "Not found.", 404)
+        html = _html(page, os.path.getmtime(idx)).replace("<head>", '<head><meta name="robots" content="noindex">', 1)
+        return HTMLResponse(html, headers=NO_CACHE)
     if host_slug or path.startswith("c/"):
         page = "client.html"
     elif path in ("welcome", "welcome/") or (path == "" and not _signed_in(request)):

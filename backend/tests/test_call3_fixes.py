@@ -81,3 +81,47 @@ async def test_the_proposal_is_drafted_even_when_the_ai_is_down(monkeypatch):
     assert f and "6.5 hours" in str(f["pages"])
     ap = await act(c, "approvals.list", {})
     assert [a["action"] for a in ap] == ["files.send"]
+
+
+@pytest.mark.parametrize("line,person,practice", [
+    ("Akshat Dani, and we should call my practice Automation Consultancy.", "Akshat Dani", "Automation Consultancy"),
+    ("Akshat Dani — Operations Consulting", "Akshat Dani", "Operations Consulting"),
+    ("My name is Akshat Dani and my practice is Dani Operations Consulting", "Akshat Dani", "Dani Operations Consulting"),
+    ("I'm Akshat Dani. Call my practice Dani Advisory", "Akshat Dani", "Dani Advisory"),
+    ("Akshat Dani", "Akshat Dani", ""),
+])
+def test_the_name_answer_gives_the_person_and_the_practice(line, person, practice):
+    from app.agents.setup import parse_name
+    assert parse_name(line) == (person, practice)
+
+
+async def test_signup_names_the_practice_from_a_sentence():
+    from app.db import get_db
+    from tests.conftest import act, login
+    c = await login("+919822320003", "Akshat Dani")
+    await act(c, "onboarding.finish", {"answers": {"name": "Akshat Dani, and we should call my practice Automation Consultancy.",
+                                                   "levels": "Audit 4 lakh\nCore 9 lakh\nSupport 13 lakh"}})
+    u = await get_db().users.find_one({"phone": "+919822320003"})
+    ws = await get_db().workspaces.find_one({"owner_id": u["_id"]})
+    assert ws["name"] == "Automation Consultancy" and ws["profile"]["consultant_name"] == "Akshat Dani"
+
+
+
+async def test_waiting_book_batch_shows_the_notes_as_edited():
+    """Approvals shows the first book note as it is now, not the copy taken when the batch was drafted."""
+    from app.core.util import new_id, now
+    from app.db import get_db
+    from tests.conftest import act, login
+    c = await login("+919811177001", "Asha Rao", invited=True)
+    ws = (await c.get("/api/auth/me")).json()["current"]
+    await act(c, "book.save", {"title": "The Long Wait", "link": "https://example.com/book", "blurb": "Why work waits"})
+    await act(c, "targets.add", {"name": "Vikram Sharma", "email": "delivered+v@resend.dev", "company": "Sharma Logistics"})
+    batch = await act(c, "outreach.prepare_batch", {})
+    note = (await act(c, "outreach.list", {}))[0]
+    await get_db().approvals.insert_one({"_id": new_id(), "workspace_id": ws, "action": "outreach.send_batch", "args": {"month": batch["month"]},
+                                         "preview": {"subject": "Send 1 book note", "body": "<p>I'm My name is Asha</p>"}, "status": "pending",
+                                         "idempotency_key": new_id(), "created_at": now(), "deleted_at": None})
+    await act(c, "outreach.update_note", {"id": note["id"], "body": "<p>Hi Vikram, a line about Hosur.</p>"})
+    row = next(a for a in await act(c, "approvals.list", {}) if a["action"] == "outreach.send_batch")
+    assert "Hosur" in row["preview"]["body"] and "My name is" not in row["preview"]["body"]
+    assert row["preview"]["subject"].startswith("Send 1 book note")

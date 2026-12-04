@@ -6,6 +6,7 @@ import { ago, date, dt, fromDateInput, hm, inr, istDateInput, plural, titleCase 
 import { BudgetBar, ClientTaskSheet, LogTimeSheet, TimeInvoiceSheet } from "@/app/widgets/billing";
 import { useRole, useWs } from "@/app/layout/AppShell";
 import { who as whoOf } from "@/app/lib/office";
+import ClientStory from "@/app/features/projects/Story";
 import { DeliveryTab, JourneyPanel, LevelPicker, PlanTab, ResearchTab, ResultsTab, UpdatesTab } from "@/app/features/projects/Journey";
 import {
   AgentChip, Button, Card, Chip, Empty, ErrorCard, Field, Input, Kicker, MoneyInput, Segmented, Select, Sheet, SkeletonList, Tabs, Textarea, Toggle, cx, toast,
@@ -59,8 +60,9 @@ export default function Project() {
       </div>
 
       <JourneyPanel p={p} />
+      <ClientStory p={p} onTab={(t) => { setSp({ tab: t }); requestAnimationFrame(() => document.getElementById("project-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
       <div className="lg:grid lg:grid-cols-[1fr_320px] lg:gap-6">
-        <div className="min-w-0">
+        <div className="min-w-0 scroll-mt-20" id="project-tabs">
           <Tabs value={tab} onChange={(t) => setSp({ tab: t })} tabs={[
             { value: "activity", label: "Activity" }, { value: "plan", label: "Plan" }, { value: "delivery", label: "Delivery" },
             { value: "updates", label: "Updates" }, { value: "research", label: "Next problems" }, { value: "results", label: "Results" },

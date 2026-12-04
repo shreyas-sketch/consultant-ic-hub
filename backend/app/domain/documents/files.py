@@ -344,10 +344,10 @@ async def do_send(ctx, f, p: SendIn):
     changes = diff_pages(prev["pages"] if prev else None, f["pages"])
     version = (f.get("version") or 0) + 1
     # Contract text fingerprints for this version; edited signed contracts lose their signatures.
-    hashes = {}
+    hashes, rendered_of = {}, {}
     asked_again = False
     for _, b in blocks_of(f["pages"], "contract"):
-        rendered = await render_contract(ctx, f, b, pr=pr, contact=c)
+        rendered = rendered_of[b["id"]] = await render_contract(ctx, f, b, pr=pr, contact=c)
         hashes[b["id"]] = contract_hash(rendered)
         active = await ctx.data.signatures.find({"file_id": f["_id"], "block_id": b["id"], "status": "active"})
         if active and any(s["doc_hash"] != hashes[b["id"]] for s in active):
@@ -368,6 +368,10 @@ async def do_send(ctx, f, p: SendIn):
         status = "sent"
     await ctx.data.client_files.update({"_id": f["_id"]}, {"version": version, "status": status, "sent_at": f.get("sent_at") or now(),
                                                            "last_sent_at": now(), "completed_at": None if asked_again else f.get("completed_at")})
+    # Sending is the consultant's signature: the client sees it already there, and only theirs is needed.
+    sent = await ctx.data.client_files.get(f["_id"])
+    for _, b in blocks_of(sent["pages"], "contract"):
+        await sign_for_consultant(ctx, sent, b, rendered_of.get(b["id"]))
     link = f"{client_base(ws)}/f/{f['token']}"
     vals = await build(ctx, pr, c)
     first_send = version == 1
@@ -504,7 +508,31 @@ async def files_consultant_sign(ctx, p: SignIn):
     return await file_out(ctx, await ctx.data.client_files.get(f["_id"]))
 
 
-async def record_signature(ctx, f, blk, signer, name, method, image_key, ip, device, otp_verified, rendered, otp_channel=None):
+async def consultant_name(ctx, signer):
+    from app.db import get_db
+    ws = await ctx.ws()
+    u = await get_db().users.find_one({"_id": signer.get("user_id") or ws["owner_id"]}) or {}
+    return (ws.get("profile") or {}).get("consultant_name") or u.get("name") or ws["name"]
+
+
+async def sign_for_consultant(ctx, f, blk, rendered=None, check=True):
+    """The consultant's signature, given by sending the file. Once on each contract text: if the text has changed since
+    (the client chose a level), the old one is replaced, so both signatures always cover the same words."""
+    signer = next((s for s in blk.get("signers", []) if s["role"] == "consultant" and s.get("required", True)), None)
+    if not signer:
+        return None
+    rendered = rendered if rendered is not None else await render_contract(ctx, f, blk)
+    have = await ctx.data.signatures.find_one({"file_id": f["_id"], "block_id": blk["id"], "signer_id": signer["id"], "status": "active"})
+    if have and (have.get("doc_hash") == contract_hash(rendered) or have.get("method") != "on_send"):
+        return have      # already signed this text, or signed by hand: never replaced
+    if have:
+        await ctx.data.signatures.update({"_id": have["_id"]}, {"status": "replaced"})
+    sctx = ctx.child(actor="user", user_id=signer.get("user_id"))
+    return await record_signature(sctx, f, blk, signer, await consultant_name(ctx, signer), "on_send", None, ip="", device="Signed by sending the file",
+                                  otp_verified=False, rendered=rendered, quiet=bool(have), check=check)
+
+
+async def record_signature(ctx, f, blk, signer, name, method, image_key, ip, device, otp_verified, rendered, otp_channel=None, quiet=False, check=True):
     if not (name or "").strip():
         raise AppError("invalid", "Please type your full name to sign.", 400)
     existing = await ctx.data.signatures.find_one({"file_id": f["_id"], "block_id": blk["id"], "signer_id": signer["id"], "status": "active"})
@@ -517,8 +545,14 @@ async def record_signature(ctx, f, blk, signer, name, method, image_key, ip, dev
         "role": signer["role"], "name": name.strip()[:120], "phone": (contact or {}).get("phone"), "email": (contact or {}).get("email"),
         "otp_verified": otp_verified, "otp_channel": otp_channel, "ip": ip, "device": (device or "")[:300], "signed_at": t,
         "signed_at_ist": fmt_dt(t), "doc_hash": contract_hash(rendered), "method": method, "image_key": image_key, "status": "active"})
-    await log(ctx, f["project_id"], "signature", f"Contract signed by {sig['name']} ({signer['role']})", ref=sig["_id"], client_visible=True)
-    await emit(ctx, "contract.signed", {"file_id": f["_id"], "block_id": blk["id"], "signer": signer["role"]}, f["project_id"])
+    if not quiet:
+        await log(ctx, f["project_id"], "signature", f"Contract signed by {sig['name']} ({signer['role']})", ref=sig["_id"], client_visible=True)
+        await emit(ctx, "contract.signed", {"file_id": f["_id"], "block_id": blk["id"], "signer": signer["role"]}, f["project_id"])
+    if signer["role"] == "client":
+        # The consultant signed by sending; on the words the client has just signed, so both cover the same contract.
+        await sign_for_consultant(ctx, f, blk, rendered, check=False)     # the check below covers both
+    if not check:
+        return sig
     full = await check_fully_signed(ctx, f, blk, rendered)
     if not full and signer["role"] == "client" and any(s["role"] == "consultant" and s.get("required", True) for s in blk.get("signers", [])):
         # The client has signed; the contract only counts once the consultant countersigns. Say so, loudly.

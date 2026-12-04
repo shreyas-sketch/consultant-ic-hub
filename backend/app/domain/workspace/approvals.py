@@ -12,6 +12,7 @@ from app.core.events import log, notify
 from app.core.util import AppError, clean, new_id, not_found, now
 
 EXPIRE_DAYS = 7
+LIVE_PREVIEW = {"outreach.send_batch", "content.publish", "opportunities.send_pitch", "files.send"}
 
 
 async def create_approval(ctx, action_name, args, preview, why, project_id=None, source="agent", agent=None,
@@ -50,6 +51,22 @@ async def create_approval(ctx, action_name, args, preview, why, project_id=None,
     return a
 
 
+async def record_auto_sent(ctx, action_name, args, preview, why, project_id, agent, idem, result):
+    """Something an employee was allowed to do without asking (the first reply to a new enquiry): kept in Approved,
+    marked as sent on its own, so every message that went out has a card there. Nothing waits and no one is asked."""
+    from app.core.engines import employee_engine, employee_name
+    delivered = not (isinstance(result, dict) and result.get("status") == "failed")
+    doc = {"action": action_name, "args": args, "preview": preview, "why": why, "project_id": project_id, "source": "agent",
+           "agent": agent, "employee": employee_name(agent), "engine": employee_engine(agent), "actor": ctx.actor,
+           "agent_run_id": ctx.agent_run_id, "idempotency_key": f"auto:{idem}", "status": "approved", "auto": True,
+           "decided_at": now(), "delivered": delivered, "error": None, "level": ACTIONS[action_name].level,
+           "result_ref": result.get("id") if isinstance(result, dict) else None}
+    try:
+        return await ctx.data.approvals.insert(doc)
+    except DuplicateKeyError:
+        return None
+
+
 class ListIn(P):
     status: str = "pending"
     project_id: Optional[str] = None
@@ -72,6 +89,12 @@ async def approvals_list(ctx, p: ListIn):
         elif ctx.role not in perm.SEE_ALL:
             continue      # practice-wide items (book batch, content, pitches) are decided by Owners, Admins and Managers
         o = clean(r)
+        if r["status"] == "pending" and r["action"] in LIVE_PREVIEW:
+            # The thing itself may have been edited since it was prepared (a book note, the article, a pitch): show it as it is now.
+            from app.agents.employees import rich_preview
+            fresh = await rich_preview(ctx, r["action"], r.get("args"))
+            if fresh:
+                o["preview"] = {**(o.get("preview") or {}), **fresh}
         o["project_name"] = names.get(r.get("project_id"), "")
         out.append(o)
     return out

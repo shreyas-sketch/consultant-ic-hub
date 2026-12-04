@@ -242,7 +242,7 @@ async def rich_preview(ctx, name, args):
         if rows:
             names = ", ".join(r["name"] for r in rows[:8]) + (f" and {len(rows) - 8} more" if len(rows) > 8 else "")
             return {"channel": "email", "subject": f"Send {len(rows)} book note{'s' if len(rows) != 1 else ''} ({a.get('month')})",
-                    "summary": f"To: {names}. Edit or skip any note in Book before approving.", "body": rows[0]["body"]}
+                    "summary": f"To: {names}. Edit or skip any note in Book before approving. The first note is below.", "body": rows[0]["body"]}
     if name == "opportunities.send_pitch":
         o = await ctx.data.opportunities.get(a.get("id") or "")
         if o and o.get("pitch"):
@@ -269,6 +269,18 @@ async def rich_preview(ctx, name, args):
             return {"channel": u.get("channel", "email"), "subject": f"Weekly update: {pr.get('name', '')}", "body": update_html(a.get("text") or u["text"])}
     if name == "leads.revive":
         return {"channel": a.get("channel", "email"), "subject": f"Bring back this lead: {a.get('subject') or 'a fresh message'}", "body": a.get("body")}
+    if name == "files.send":
+        f = await ctx.data.client_files.get(a.get("id") or "")
+        items = [it for pg in (f or {}).get("pages", []) for b in pg.get("blocks", []) if b.get("type") == "services" for it in b.get("items") or []]
+        if f and items:
+            # A proposal: who it goes to, and each level with its fee, so it can be approved without opening it.
+            pr = await ctx.data.projects.get(f.get("project_id") or "") or {}
+            c = await ctx.data.contacts.get((pr.get("contact_ids") or [""])[0]) or {}
+            who = c.get("name") or pr.get("name") or "the client"
+            lines = "".join(f"<li>{html.escape(it['name'])}: {inr(it.get('price_paise') or 0)}</li>" for it in items)
+            return {"channel": a.get("channel", "email"), "file_id": f["_id"],
+                    "subject": f"Send the proposal to {who}" + (f": {len(items)} levels" if len(items) > 1 else ""),
+                    "body": (f"<p>{html.escape(a['message'])}</p>" if a.get("message") else "") + f"<ul>{lines}</ul>"}
     if name == "case_studies.request_permission":
         return {"subject": "Ask the client for permission to name them in the case study"}
     return None

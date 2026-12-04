@@ -4,6 +4,7 @@ The call 3 demo (four screens; Screen 1 is a brand-new login and needs nothing):
 
     python -m app.demo.load --screen 2 --confirm <address of a practice that login owns> --client-email <ours> --client-phone <ours>
     python -m app.demo.load --screen 2 ... --reset        # wipe that screen's practice and load it again
+    python -m app.demo.load --add-clients --confirm <practice address>   # steps 15-17: three made-up clients, into a practice in use
 
   Each screen is its own practice under the same login, labelled "2 · This morning", "3 · Ten weeks in" and "4 · One year in"
   in the practice switcher. Each browser tab keeps the practice it was switched to, so all three can be open side by side.
@@ -26,7 +27,7 @@ import os
 from datetime import datetime, timedelta
 
 from app.core import settings, util
-from app.core.util import IST, now
+from app.core.util import IST, inr, now
 from app.demo import content as T
 
 KEEP = {"memberships", "stages", "templates", "session_types", "automations", "agent_settings", "services", "rate_cards", "lead_forms",
@@ -820,6 +821,131 @@ class Screens(Screens):  # noqa: F811 (the week of Screen 4 is added to the same
                        "Drafted a short request to Vikram Sharma for a testimonial. It waits for your OK.", "2026-12-01 11:20", P["Sharma Logistics"])
 
 
+MOCK_NUDGES = [
+    ("The first weeks, in one page", "<p>Dear {first},</p><p>You asked what the first weeks would look like. In short: two weeks measuring where {thing} waits, "
+     "two weeks finding the causes, then fixing the first two and making sure the fix holds.</p><p>The proposal has the three options. "
+     "Is there anything I should explain before you choose?</p><p>{me}</p>"),
+    ("One question on the proposal", "<p>Dear {first},</p><p>One question: would you like to start with Level 1 now, so the first results are in before {season}?</p>"
+     "<p>If the timing is wrong, tell me that and I will write again later.</p><p>{me}</p>"),
+    ("Shall I close this for now?", "<p>Dear {first},</p><p>I haven't heard back, so perhaps the timing isn't right. Shall I close this for now? "
+     "A one-word reply is enough either way.</p><p>{me}</p>")]
+
+# Made-up clients for steps 15-17 (--add-clients). Emails go to Resend's test address; no phone numbers.
+MOCK_CLIENTS = [
+    {"name": "Kavita Rao", "role": "Director", "company": "Rao Agro Exports", "source": "Book", "thing": "an order", "season": "the grape season",
+     "enquiry": ("2026-10-06 11:20", "Hello Akshat, I read your book. Our packhouse runs two shifts and orders still wait a day before dispatch. Can we talk?"),
+     "call": ("2026-10-09 17:00", "2026-10-09 17:45"),
+     "notes": "First call with Kavita Rao, Director, Rao Agro Exports, Nashik. Grape and pomegranate packhouse, about ₹60 crore revenue. "
+              "Orders wait about a day between packing and dispatch; 18% of export containers leave late; demurrage about ₹4 lakh a month. "
+              "Goal: same-day dispatch for 90% of orders by March. She decides. She wants to start before the grape season.",
+     "intro": "You told me orders wait about a day between packing and dispatch, 18% of export containers leave late, and demurrage runs about ₹4 lakh a month. "
+              "You want same-day dispatch for 90% of orders by March.",
+     "nudges": ["2026-10-12 10:00", "2026-10-15 10:00"], "signed": "2026-10-19 16:30", "paid": "2026-10-21"},
+    {"name": "Imran Shaikh", "role": "Founder", "company": "Shaikh Cargo Movers", "source": "Referral", "thing": "a container", "season": "the year-end rush",
+     "enquiry": ("2026-10-27 16:05", "Hi Akshat, Kabir from the Logistics Leaders Summit suggested I speak to you. Our containers sit at the yard for days and "
+                                     "customers keep chasing us. Budget is there if the fix is real."),
+     "call": ("2026-10-30 12:00", "2026-10-30 12:45"),
+     "notes": "First call with Imran Shaikh, Founder, Shaikh Cargo Movers, Navi Mumbai. 35 trailers, container yard at Uran, about ₹28 crore revenue. "
+              "Containers wait 2.5 days in the yard on average; 30% of customer calls are 'where is my container'. "
+              "Goal: under one day in the yard by February. He decides with his brother. Wants to start in November.",
+     "intro": "You told me containers wait about 2.5 days in the yard and almost a third of customer calls ask where a container is. "
+              "You want them out in under a day by February.",
+     "nudges": ["2026-11-02 10:00", "2026-11-05 10:00", "2026-11-09 10:00"], "signed": "2026-11-11 18:10", "paid": "2026-11-13"},
+    {"name": "Sunil Patil", "role": "CEO", "company": "Patil Cold Storage", "source": "LinkedIn", "thing": "a pallet", "season": "the summer peak",
+     "enquiry": ("2026-11-23 10:40", "Saw your post about waiting time. Our cold rooms are full but trucks still queue outside for hours. Worth a chat?"),
+     "call": ("2026-11-26 15:00", "2026-11-26 15:45"),
+     "notes": "First call with Sunil Patil, CEO, Patil Cold Storage, Pune. Four cold-storage sites, about ₹35 crore revenue. "
+              "Reefer trucks queue 3 to 4 hours to unload; pallets are put away by memory, so picking takes twice as long as it should. "
+              "Goal: unloading inside an hour by April. He decides with his CFO. Wants to start in January.",
+     "intro": "You told me reefer trucks queue three to four hours to unload, and picking takes about twice as long as it should. "
+              "You want every truck unloaded inside an hour by April.",
+     "nudges": ["2026-11-29 10:00", "2026-12-02 10:00"], "signed": None, "paid": None},
+]
+
+
+class Clients(Loader):
+    """Adds the made-up clients above to a practice that is already in use. Touches nothing else in it."""
+
+    async def add(self, m):
+        from app.agents.defs import score_lead
+        from app.core.events import log
+        first = m["name"].split()[0]
+        from app.db import get_db
+        me = (await get_db().users.find_one({"_id": self.ctx.user_id}) or {}).get("name") or "Your consultant"
+        when, text = m["enquiry"]
+        pr = await self.lead(m["name"], m["role"], m["company"], m["source"], when, text, replied_min=3)
+        pid = pr["_id"]
+        await self.ctx.data.projects.update({"_id": pid}, {"name": f"{m['name']} — {m['company']}"})
+        c = await self.ctx.data.contacts.get(pr["contact_ids"][0])
+        score, _ = score_lead(c, text, m["source"])
+        await self.ctx.data.notes.insert({"project_id": pid, "text": f"Lead score {score}/100.", "shared": False, "actor": "agent:lead", "kind": "note"})
+        await self.message(pr, "out", f"Re: your enquiry, {first}", f"<p>Hi {first},</p><p>Thank you for reaching out from {m['company']}. Could we do a short call? "
+                           f"Here are a few times that work for me, or pick any time from the link below.</p><p>Speak soon,<br>{me}</p>",
+                           (ist(when) + timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M"), "agent:lead")
+        await self.run("lead", f"Scored {m['company']} {score}/100 and sent the first reply with call times, 3 minutes after the enquiry.",
+                       (ist(when) + timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M"), pid)
+        start, end = m["call"]
+        await self.session(pr, start, end, "completed")
+        at(end)
+        n = await self.do("notes.add", project_id=pid, text=m["notes"])
+        await self.ctx.data.notes.update({"_id": n["id"]}, {"kind": "meeting"})
+        at((ist(end) + timedelta(minutes=45)).strftime("%Y-%m-%d %H:%M"))
+        f = await self.do("proposals.three_levels", project_id=pid, intro=m["intro"])
+        sent = (ist(end) + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+        await self.ask("proposal", "files.send", {"id": f["id"], "channel": "email", "message": "Here is my proposal, with three levels to choose from."},
+                       f"Drafted the three-level proposal for {m['company']} on the day of the call.", sent, pid, done=True)
+        at(sent)
+        await self.ctx.data.client_files.update({"_id": f["id"]}, {"status": "sent", "sent_at": now()})
+        await log(self.ctx, pid, "file", f"Proposal sent to {m['name']}: three levels")
+        for (subj, body), w in zip(MOCK_NUDGES, m["nudges"]):
+            await self.message(pr, "out", subj, body.format(first=first, me=me, thing=m["thing"], season=m["season"]), w, "agent:followup")
+            await log(self.ctx, pid, "followup", f"Follow-up sent to {m['name']}: “{subj}”")
+            await self.run("followup", f"Followed up with {m['company']} on the proposal: “{subj}”.", w, pid)
+        await self.ctx.data.projects.update({"_id": pid}, {"nudges": len(m["nudges"]), "last_nudge_at": ist(m["nudges"][-1]), "last_activity_at": ist(m["nudges"][-1])})
+        dates = {"enquiry": when[:10], "first_meeting": start[:10], "proposal": sent[:10]}
+        if not m["signed"]:
+            await self.step(await self.ctx.data.projects.get(pid), "agreement", m["nudges"][-1][:10], dates, stage="proposal_sent")
+            return pid
+        at(m["signed"])
+        lv = (await self.ctx.ws())["levels"][0]
+        await self.ctx.data.client_files.update({"_id": f["id"]}, {"status": "completed", "completed_at": now(), "chosen_level": 1})
+        await log(self.ctx, pid, "file", f"{m['name']} signed the proposal and chose Level 1 · {lv['name']} ({inr(lv['fee_paise'])})")
+        inv = await self.paid_level(await self.ctx.data.projects.get(pid), 1, [(m["paid"], True)])
+        doc = await self.ctx.data.client_files.get(f["id"])
+        for pg in doc["pages"]:
+            for b in pg["blocks"]:
+                if b["type"] == "invoice":
+                    await self.ctx.data.invoices.hard_delete({"_id": b.get("invoice_id"), "status": "draft"})
+                    b["invoice_id"] = inv["_id"]
+        await self.ctx.data.client_files.update({"_id": doc["_id"]}, {"pages": doc["pages"]})
+        await self.ctx.data.invoices.update({"_id": inv["_id"]}, {"file_id": doc["_id"]})
+        await self.run("collections", f"{inr(lv['fee_paise'])} from {m['company']} is marked as received.", m["paid"] + " 15:05", pid)
+        await self.step(await self.ctx.data.projects.get(pid), "start", m["paid"], dict(dates, agreement=m["signed"][:10]), stage="advance_paid")
+        return pid
+
+
+async def add_clients(ws_id, user_id):
+    """Steps 15-17 for a practice in use: three made-up clients with their history. Refuses to add them twice."""
+    from app.core import events
+    from app.core.context import Ctx
+    from app.db import get_db
+    ctx = Ctx(ws_id=ws_id, user_id=user_id, role="owner")
+    ws = await ctx.ws()
+    if ws.get("demo_clients_at") or await ctx.data.projects.count({"name": {"$in": [f"{m['name']} — {m['company']}" for m in MOCK_CLIENTS]}}):
+        raise SystemExit("These clients are already in this practice.")
+    if [lv.get("fee_paise") for lv in ws.get("levels") or []][:1] != [L1]:
+        raise SystemExit("Level 1 must be ₹4,00,000 in this practice first (Settings → Levels).")
+    events.LOADING_HISTORY = True
+    try:
+        ldr = Clients(ctx, "demo.consultantsoffice.ai", sink=True)
+        pids = [await ldr.add(m) for m in MOCK_CLIENTS]
+    finally:
+        events.LOADING_HISTORY = False
+        util.reset_clock()
+    await get_db().workspaces.update_one({"_id": ws_id}, {"$set": {"demo_clients_at": now()}})
+    return pids
+
+
 def aware_created(pr):
     from app.core.util import aware
     return aware(pr["created_at"])
@@ -883,7 +1009,21 @@ async def main():
     ap.add_argument("--client-phone", help="with --screen: Vikram Sharma's mobile (ours)")
     ap.add_argument("--domain", default="demo.consultantsoffice.ai", help="email domain for the made-up people; must be ours")
     ap.add_argument("--reset", action="store_true")
+    ap.add_argument("--add-clients", action="store_true", help="steps 15-17: add three made-up clients to the practice at --confirm (it may be in use)")
     a = ap.parse_args()
+    if a.add_clients:
+        for v in settings.VENDORS:
+            os.environ[f"VENDOR_{v.upper()}"] = "fake"
+        from app import domain
+        from app.db import get_db
+        domain.load()
+        ws = await get_db().workspaces.find_one({"slug": a.confirm})
+        if not ws:
+            raise SystemExit(f"No practice at “{a.confirm}”.")
+        print(f"Adding {', '.join(m['name'] for m in MOCK_CLIENTS)} to “{ws['name']}” at “{ws['slug']}”…")
+        await add_clients(ws["_id"], ws["owner_id"])
+        print("Done. They are under Projects; Kavita Rao and Imran Shaikh paid Level 1, Sunil Patil is waiting after two follow-ups.")
+        return
     if bool(a.screen) == bool(a.stage):
         raise SystemExit("Give either --screen or --stage.")
     for v in settings.VENDORS:

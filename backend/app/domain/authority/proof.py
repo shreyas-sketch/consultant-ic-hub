@@ -129,6 +129,11 @@ async def case_studies_update(ctx, p: CsEdit):
     ch = {k: v for k, v in p.model_dump(exclude={"id"}).items() if v is not None}
     if "result_lines" in ch:
         ch["result_lines"] = [str(x)[:300] for x in ch["result_lines"][:10]]
+    # A check the edit answers comes off the list: the problem written in, or the results filled.
+    answered = (("What problem did" if (ch.get("problem") or "").strip() else None),
+                ("There are no measured results" if any(str(x).strip() for x in ch.get("result_lines") or []) else None))
+    if cs.get("gaps") and any(answered):
+        ch["gaps"] = [g for g in cs["gaps"] if not any(a and g.startswith(a) for a in answered)]
     if ch and cs.get("status") == "published":
         # An edit never goes straight onto the public page: it comes off and goes back through Publish (and its checks).
         ch.update({"status": "draft", "published_at": None})

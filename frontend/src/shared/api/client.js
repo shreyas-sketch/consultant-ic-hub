@@ -10,14 +10,17 @@ export class ApiError extends Error {
   }
 }
 
+import { BASE, REPLAY, replayFetch } from "@/shared/replay";
+
 const PLAIN = "Something went wrong. Please try again.";
-const PUBLIC_PREFIXES = ["/login", "/signup", "/c/", "/admin/login"];
+const PUBLIC_PREFIXES = ["/login", "/signup", "/c/", "/admin/login", "/an/signup", "/an/login", "/an/c/"];
 
 function goToLogin() {
   const here = location.pathname + location.search;
   if (PUBLIC_PREFIXES.some((p) => location.pathname.startsWith(p))) return;
   // The Admin screen has its own (email) sign-in; everything else uses the phone-code login.
   if (location.pathname.startsWith("/admin")) location.href = "/admin/login";
+  else if (REPLAY) location.href = `${BASE}/signup`;
   else location.href = `/login?next=${encodeURIComponent(here)}`;
 }
 
@@ -34,7 +37,7 @@ export async function req(method, url, body) {
   let r;
   const ws = tabWorkspace();
   try {
-    r = await fetch(url, {
+    r = REPLAY ? await replayFetch(method, url, body, ws) : await fetch(url, {
       method,
       credentials: "include",
       headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(ws ? { "X-Workspace": ws } : {}) },

@@ -395,8 +395,9 @@ async def file_answers(tok: str, body: dict):
 
 
 async def _price_locked(ctx, f):
-    """The price is agreed once anyone has signed this version (re-sending a new version cancels the old signatures)."""
-    if await ctx.data.signatures.count({"file_id": f["_id"], "status": "active"}):
+    """The price is agreed once the client has signed this version (re-sending a new version cancels the old signatures).
+    The consultant's signature, given by sending, doesn't lock it: it is renewed on the words the client signs."""
+    if await ctx.data.signatures.count({"file_id": f["_id"], "status": "active", "$or": [{"role": "client"}, {"method": {"$ne": "on_send"}}]}):
         raise AppError("locked", "The package and price are fixed once the agreement is signed. "
                                  "Ask your consultant if you'd like to change it.", 409)
 
@@ -991,6 +992,16 @@ async def route_reply(to, frm, subject, text):
         if row:
             await mark_replied(system_ctx(row["workspace_id"], actor="client", via="public"), row, text[:4000])
         return {"ok": True}
+    s = re.search(r"s-([a-f0-9]{32})@", to)
+    if s:
+        # A reply to a pitch sent through Resend: kept on the opportunity, and the consultant is told.
+        row = await get_db().opportunities.find_one({"_id": s.group(1), "deleted_at": None})
+        if row:
+            await get_db().opportunities.update_one({"_id": row["_id"]}, {"$set": {"replied_at": now(), "reply": text[:4000]},
+                                                    "$push": {"history": {"at": now(), "what": "Reply received"}}})
+            await notify(system_ctx(row["workspace_id"], actor="client", via="public"),
+                         f"{row.get('contact_name') or row['name']} replied to your pitch for {row['name']}: “{text[:160]}”", "info", link="/speaking")
+        return {"ok": True}
     m = re.search(r"t-([a-f0-9]{32})@", to)
     if not m:
         return {"ok": True, "ignored": True}
@@ -1022,7 +1033,7 @@ async def resend_inbound(request: Request):
     ev = json.loads(raw)
     d = ev.get("data") or {}
     to = " ".join([*(d.get("received_for") or []), *(d.get("to") or [])])
-    if ev.get("type") != "email.received" or not re.search(r"\b[ot]-[a-f0-9]{32}@", to):
+    if ev.get("type") != "email.received" or not re.search(r"\b[ost]-[a-f0-9]{32}@", to):
         return {"ok": True, "ignored": True}
     # Resend may deliver the same event more than once: one reply lands once.
     claim = f"resend:{d['email_id']}"

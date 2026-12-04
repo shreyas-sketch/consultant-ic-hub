@@ -35,7 +35,7 @@ async def connected_inbox(ctx):
 
 
 def through_resend() -> bool:
-    """Book notes may go through our own Resend account when no inbox is connected. Never while email is a stand-in."""
+    """Book notes and pitches may go through our own Resend account when no inbox is connected. Never while email is a stand-in."""
     from app.integrations import vendors
     return settings.BOOK_NOTES_VIA_RESEND and settings.EMAIL_PROVIDER == "resend" and vendors.mode("email") == "live"
 
@@ -213,13 +213,14 @@ def note_for(ws, book, c, custom=None):
     first_raw = (c.get("name") or "").split(" ")[0] or "there"
     first = e(first_raw)
     who = e(ws.get("profile", {}).get("consultant_name") or ws["name"])
-    niche = e((ws.get("setup") or {}).get("ideal_client") or "businesses like yours")
+    from app.domain.authority.speaking import _lower_first, _sentence
+    # One sentence of the setup answer, without its full stop: the note adds its own (it read "workflows.. I wrote").
+    niche = e(_lower_first(_sentence((ws.get("setup") or {}).get("ideal_client")) or "business owners"))
     subject = (custom or {}).get("subject") or f"A book for you, {first_raw}"
     # target_why is the consultant's private reason ("misses dispatch dates"): the employee may write from it, it is never pasted in.
     book = dict(book, title=e(book.get("title") or ""), blurb=e(book.get("blurb") or ""))
     body = as_html((custom or {}).get("body")) or (
-        f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:] if niche else 'business owners'}"
-        + ".</p>"
+        f"<p>Hi {first},</p><p>I'm {who}. I work with {niche}.</p>"
         f"<p>I wrote <b>{book.get('title')}</b>" + (f": {book['blurb'].rstrip('.')}" if book.get("blurb") else "") + ". "
         "I thought it might be useful to you, so here is a copy, with my compliments.</p>"
         "<p>No reply needed. If anything in it is worth a conversation, I'd be glad to hear from you.</p>"
@@ -313,7 +314,8 @@ async def outreach_update(ctx, p: NoteEdit):
     if p.body is not None:
         ch["body"] = as_html(p.body[:8000])
     if p.skip:
-        ch.update({"status": "skipped", "skip_reason": "Skipped by you"})
+        # Who skipped it: an employee's skip must not read as the consultant's own decision.
+        ch.update({"status": "skipped", "skip_reason": "Skipped by your Book and PR Manager" if str(ctx.actor or "").startswith("agent:") else "Skipped by you"})
     await ctx.data.outreach.update({"_id": o["_id"]}, ch)
     return clean(await ctx.data.outreach.get(o["_id"]))
 

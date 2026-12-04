@@ -110,6 +110,36 @@ def parse_payment(text):
             {"label": "Balance", "pct": 100 - adv, "due": {"type": "after_previous", "days": days}}]
 
 
+_PRACTICE_RX = re.compile(r"(?:call (?:my|the|our) (?:practice|firm|company|business)|(?:my|the|our) (?:practice|firm|company|business)(?:'s name)?"
+                          r"(?: name)?(?: is| will be| should be| shall be)?(?: called| named)?|practice name|practice:)\s*[:\-–—]?\s*(?P<p>.+)$", re.I)
+
+
+def parse_name(line):
+    """'Priya Mehta — Mehta Growth Advisory', 'Akshat Dani, and we should call my practice Automation Consultancy.',
+    'My name is Akshat Dani and my practice is Dani Operations' -> (person, practice). Either may be ""."""
+    t = " ".join((line or "").split()).strip(" .")
+    if not t:
+        return "", ""
+    person, practice = t, ""
+    m = _PRACTICE_RX.search(t)
+    if m:
+        practice, person = m["p"], t[: m.start()]
+    else:
+        parts = re.split(r"\s[—\-–]\s|,|;|\s\|\s", t, 1)
+        if len(parts) == 2:
+            person, practice = parts
+    person = re.sub(r"^(?:hi|hello)?[,\s]*(?:my name is|my name's|i am|i'm|this is|name:)\s*", "", person.strip(), flags=re.I)
+    while True:       # "Akshat Dani, and we should" -> "Akshat Dani" (whole words only: never the "i" of "Dani")
+        cut = re.sub(r"(?:[\s,;.&]+|\s+(?:and|we|i|should|would|will|can|so)\b)\s*$", "", person, flags=re.I)
+        if cut == person:
+            break
+        person = cut
+    person = person.strip(" ,.;-–—")
+    practice = re.sub(r"^(?:and\s+)?(?:(?:we|i)\s+(?:should|would|will|can)\s+call\s+it\s+|it'?s\s+called\s+|called\s+)", "", practice.strip(), flags=re.I)
+    practice = practice.strip(" ,.\"'“”")
+    return person[:60], practice[:80]
+
+
 def parse_goal(text):
     """'₹1.5 crore' / '150 lakh' / '15000000' -> paise. 0 if it can't be read."""
     from app.domain.revenue.levels import best_amount
@@ -162,10 +192,7 @@ async def build_account(ctx, answers):
     """Apply the interview. Internal actions only: nothing is sent to any client."""
     db = get_db()
     ws = await ctx.ws()
-    name_line = answers.get("name") or ""
-    person = re.split(r"\s[—\-–]\s|,", name_line)[0].strip() if name_line else ""
-    practice = (re.split(r"\s[—\-–]\s|,", name_line) + [""])[1].strip() if name_line else ""
-    practice = practice or ws["name"]
+    person, practice = parse_name(answers.get("name") or "")
     offers = offers_from(answers)
     who = (answers.get("who") or "business owners").strip().rstrip(".")
     who = who[0].lower() + who[1:] if len(who) > 1 and who[1].islower() else who
@@ -183,10 +210,18 @@ async def build_account(ctx, answers):
             "'levels': the three levels from their answer to the levels question, Level 1 first, as a list of objects "
             "{name, gets, fee_rupees, monthly, pay_full}. fee_rupees is a plain number in rupees (\"4 lakh\" is 400000, \"75k\" is 75000), "
             "taken only from what they wrote; 0 if they gave no fee. gets is what the client gets, in their words, or \"\". "
-            "Return an empty list if their answer does not describe three levels.", fake)
+            "Return an empty list if their answer does not describe three levels. Also 'person_name' (the consultant's own name) and "
+            "'practice_name' (what to call the practice) from their answer to the name question, exactly as they wrote them; \"\" if not given.", fake)
         await limits.add_ai_cost(ctx.ws_id, ctx.user_id, res["cost_paise"])
     except AppError:       # the AI is down: set the account up with the plain starter texts, all editable later
         data = fake
+    ai_person, ai_practice = (str(data.get(k) or "").strip(" .\"'") for k in ("person_name", "practice_name"))
+    if ai_person and len(ai_person) <= 60 and ai_person.lower() in (answers.get("name") or "").lower():
+        person = ai_person
+    if ai_practice and len(ai_practice) <= 80 and ai_practice.lower() in (answers.get("name") or "").lower():
+        practice = ai_practice
+    if not practice:
+        practice = ws["name"] if ws["name"] and not ws["name"].lower().startswith("my practice") else (f"{person} Consulting" if person else ws["name"])
     upi = upi_from(answers)
     ch = {"name": practice, "onboarded": True, "profile.practice_name": practice, "profile.consultant_name": person or ws["profile"].get("consultant_name"),
           "invoice.payee_name": person or practice,
