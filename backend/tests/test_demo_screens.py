@@ -83,6 +83,10 @@ async def test_screen_2_live_run_enquiry_is_book_reply_is_sent_booking_joins_pre
     await run_jobs()
     ap = [a for a in await act(c, "approvals.list", {}) if a["action"] == "files.send"]
     assert len(ap) == 1
+    # The card says who it goes to and each fee, so it can be approved without opening the file.
+    pv = ap[0]["preview"]
+    assert pv["subject"] == "Send the proposal to Vikram Sharma: 3 levels" and pv["file_id"], pv
+    assert all(x in pv["body"] for x in ("₹4,00,000", "₹9,00,000", "₹13,00,000")), pv["body"]
     f = await get_db().client_files.find_one({"project_id": pr["_id"]})
     text = str(f["pages"])
     assert all(str(x) in text for x in (L.L1, L.L2, L.L3)) and "What I heard" in text and "6.5 hours" in text, text[:3000]
