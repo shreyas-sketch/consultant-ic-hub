@@ -114,6 +114,30 @@ class IdIn(P):
     id: str
 
 
+async def queue_pitch(ctx, o):
+    """The pitch waits in Approvals (once): how a pitch drafted from the Speaking page reaches "Approve" at all."""
+    from app.agents.employees import rich_preview
+    from app.domain.workspace.approvals import create_approval
+    have = await ctx.data.approvals.find_one({"action": "opportunities.send_pitch", "args.id": o["_id"], "status": "pending"})
+    if have or not o.get("pitch") or o["status"] != "pitch_drafted":
+        return have
+    args = {"id": o["_id"]}
+    c = ctx.child(actor="agent:book_pr")
+    pv = await rich_preview(c, "opportunities.send_pitch", args) or {"subject": f"Pitch to {o['name']}"}
+    return await create_approval(c, "opportunities.send_pitch", args, pv, f"Pitch for {o['name']}, drafted on the Speaking page", agent="book_pr")
+
+
+@action("opportunities.queue_send", "internal", IdIn, roles=STAFF, agent_ok=False, desc="Put a drafted pitch in Approvals to be sent. Nothing is sent yet.")
+async def opportunities_queue(ctx, p: IdIn):
+    o = await ctx.data.opportunities.get(p.id)
+    if not o:
+        raise not_found("That opportunity")
+    if not o.get("pitch"):
+        raise AppError("no_pitch", "Draft the pitch first.", 400)
+    a = await queue_pitch(ctx, o)
+    return {"approval_id": (a or {}).get("_id")}
+
+
 @action("opportunities.draft_pitch", "internal", IdIn, roles=STAFF, desc="Draft a pitch for one opportunity on the list. Nothing is sent.")
 async def opportunities_draft(ctx, p: IdIn):
     await limits.require(ctx, "speaking_pitches")
@@ -125,6 +149,10 @@ async def opportunities_draft(ctx, p: IdIn):
     ws = await ctx.ws()
     await ctx.data.opportunities.update({"_id": o["_id"]}, {"pitch": dict(pitch_for(ws, o), drafted_by=ctx.actor, drafted_at=now()),
                                                             "status": "pitch_drafted", "follow_up_on": o.get("follow_up_on") or follow_up_from(now())})
+    from app.core import events
+    if ctx.actor == "user" and not events.LOADING_HISTORY:
+        # The Book and PR Manager asks for the send itself; a pitch drafted by hand is put in Approvals here.
+        await queue_pitch(ctx, await ctx.data.opportunities.get(o["_id"]))
     return clean(await ctx.data.opportunities.get(o["_id"]))
 
 

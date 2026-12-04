@@ -152,3 +152,12 @@ async def test_a_pitch_goes_through_resend_when_switched_on_and_its_reply_comes_
     row = await get_db().opportunities.find_one({"_id": o["id"]})
     assert row["reply"].startswith("Yes, let's talk") and row["history"][-1]["what"] == "Reply received"
     assert await get_db().notifications.find_one({"body": {"$regex": "replied to your pitch"}})
+
+
+async def test_a_pitch_drafted_by_hand_waits_in_approvals_once():
+    c, ws = await office_owner()
+    o = await act(c, "opportunities.save", {"kind": "podcast", "name": "Dock Talk", "contact_name": "Asha", "contact_email": "asha@example.com"})
+    await act(c, "opportunities.draft_pitch", {"id": o["id"]})
+    await act(c, "opportunities.queue_send", {"id": o["id"]})       # "Approve in Approvals" pressed as well: still one card
+    ap = [a for a in await act(c, "approvals.list", {}) if a["action"] == "opportunities.send_pitch"]
+    assert len(ap) == 1 and ap[0]["args"] == {"id": o["id"]} and "Dock Talk" in ap[0]["preview"]["subject"] and ap[0]["employee"] == "Book and PR Manager"
