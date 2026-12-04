@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CalendarDays, CheckCircle2, CheckSquare, FileText, Home, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake } from "lucide-react";
-import { ENGINES } from "@/app/lib/office";
+import { ENGINES, employeeName } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
 import { BASE } from "@/shared/replay";
@@ -15,12 +15,18 @@ export const useWs = () => useAct("workspace.get", {}, { staleTime: 60_000 });
 // The signed-in person's role in the current practice.
 export const useRole = () => { const me = useMe(); return (me.data?.workspaces || []).find((w) => w.id === me.data?.current)?.role; };
 
-// The engines, each with the screens that run its outcomes.
+// The engines, each with its employees, and under each employee the screens where its work is.
 const ENGINE_NAV = [
-  ["authority", [["/book", "Book"], ["/content", "Content"], ["/proof", "Proof"], ["/speaking", "Speaking"]]],
-  ["revenue", [["/projects", "Pipeline"], ["/growth", "Levels and growth"], ["/payments", "Payments"]]],
-  ["success", [["/promises", "Promises"], ["/calendar", "Calendar"]]],
+  ["authority", [["content_strategist", [["/content", "Content"]]], ["book_pr", [["/book", "Book"], ["/speaking", "Speaking"]]],
+    ["case_study", [["/proof", "Proof"]]]]],
+  ["revenue", [["lead", [["/projects?journey=enquiry", "Enquiries"]]], ["followup", [["/projects", "Pipeline"]]],
+    ["proposal", [["/projects?journey=proposal", "Proposals"]]], ["client_growth", [["/growth", "Levels and growth"]]],
+    ["collections", [["/payments", "Payments"]]]]],
+  ["success", [["engagement", [["/projects?journey=start", "Plans"]]], ["reporting", [["/projects?journey=delivery", "Weekly updates"]]],
+    ["meeting", [["/promises", "Promises"], ["/calendar", "Calendar"]]], ["research", [["/projects?journey=results", "Next problems"]]]]],
 ];
+// A link with a query (/projects?journey=start) is current only on that exact view, not on every /projects page.
+const here = (loc, to) => { const [p, q = ""] = to.split("?"); return loc.pathname === p && (loc.search.replace(/^\?/, "") === q); };
 const NAV = [
   ["/", "Dashboard", Home], ["/approvals", "Approvals", CheckCircle2], ["/employees", "Employees", Sparkles],
   ["/projects", "Projects", LayoutGrid], ["/contacts", "Contacts", Users], ["/inbox", "Inbox", InboxIcon],
@@ -89,8 +95,18 @@ export function AppShell({ children }) {
             return (
               <div key={key}>
                 <NavItem to={`/engines/${key}`} label={E.short} Icon={E.icon} />
-                <div className="ml-[42px] flex flex-wrap gap-x-3 pb-1">
-                  {subs.map(([to, l]) => <NavLink key={to} to={to} className={({ isActive }) => cx("text-[13px]", isActive ? "text-gold" : "text-ivory-35 hover:text-ivory")}>{l}</NavLink>)}
+                <div className="ml-[42px] space-y-1.5 pb-2 pt-0.5">
+                  {subs.map(([agent, pages]) => {
+                    const on = pages.some(([to]) => here(loc, to));
+                    return (
+                      <div key={agent} className="leading-tight">
+                        <NavLink to={pages[0][0]} className={cx("block text-[13.5px] font-medium", on ? "text-gold" : "text-ivory-70 hover:text-ivory")}>{employeeName(agent)}</NavLink>
+                        <div className="flex flex-wrap gap-x-2 text-[12px]">
+                          {pages.map(([to, l], i) => <NavLink key={to} to={to} className={cx(here(loc, to) ? "text-gold" : "text-ivory-35 hover:text-ivory")}>{i ? `· ${l}` : l}</NavLink>)}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -142,8 +158,8 @@ export function AppShell({ children }) {
             <NavLink key={key} to={`/engines/${key}`} className="flex h-16 flex-col items-start justify-center gap-1 rounded-input border border-gold-deep px-3 text-[13px] font-bold"><E.icon size={16} className="text-gold" />{E.short}</NavLink>); })}
         </div>}
         <div className="mb-3 flex flex-wrap gap-2">
-          {engineNav.flatMap(([, subs]) => subs).filter(([to]) => !["/projects", "/payments", "/calendar"].includes(to)).map(([to, l]) => (
-            <NavLink key={to} to={to} className="flex h-10 items-center rounded-full border border-hairline px-3 text-[14px] font-bold">{l}</NavLink>
+          {engineNav.flatMap(([, subs]) => subs).map(([agent, pages]) => (
+            <NavLink key={agent} to={pages[0][0]} className="flex h-10 items-center rounded-full border border-hairline px-3 text-[14px] font-bold">{employeeName(agent)}</NavLink>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-2">
