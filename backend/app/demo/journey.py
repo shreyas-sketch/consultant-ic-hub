@@ -228,7 +228,7 @@ class Journey(Loader):
         """Part 5 (steps 23-24): the moment for Level 2, the words to raise it, the proposal waiting for your OK, its fee in the forecast."""
         from app.domain.revenue.levels import practice_levels
         pid, first, company = self.pid, self.first, self.company
-        if self.pr.get("demo_journey") != "ten_weeks":
+        if self.pr.get("demo_journey") not in ("ten_weeks", "finished"):      # Part 5 may be loaded before or after Part 6
             raise SystemExit("Load ten-weeks first: the next level follows it.")
         if self.pr.get("demo_next_level") or await self.ctx.data.projects.count({"name": f"{company}: Level 2"}):
             raise SystemExit(f"{first}'s next level is already loaded.")

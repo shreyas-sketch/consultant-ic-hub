@@ -120,3 +120,12 @@ async def test_the_next_level_runs_on_its_own_after_ten_weeks():
         raise AssertionError("loaded twice")
     except SystemExit:
         pass
+
+
+async def test_the_next_level_can_follow_the_finished_part():
+    from app.demo.journey import client_journey, mock_client
+    c, ws = await office_owner()
+    pid = (await mock_client(ws["id"], ws["owner_id"]))["project"]
+    await client_journey(ws["id"], ws["owner_id"], pid, "finished")
+    out = await client_journey(ws["id"], ws["owner_id"], pid, "next-level")
+    assert out["level_2_project"] and (await act(c, "projects.get", {"id": pid}))["growth"]["due"]
