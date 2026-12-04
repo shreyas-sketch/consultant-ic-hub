@@ -38,6 +38,7 @@ export default function Employees() {
                 <section key={eng}>
                   <div className="mb-2 flex items-center gap-2"><E.icon size={16} className="text-gold" /><Kicker>{E.name}</Kicker>
                     {eng !== "office" && <span className="text-[12px] uppercase tracking-[0.14em] text-ivory-35">{E.tagline}</span>}</div>
+                  {E.promise && <p className="mb-3 text-[14px] text-ivory-70">{E.purpose}. <b className="text-gold">{E.promise}</b> {E.promiseText}.</p>}
                   <div className="grid gap-4 md:grid-cols-2">{list.map((a) => <EmployeeCard key={a.agent} a={a} admin={admin} onChange={() => q.refetch()} onRun={setRun} />)}</div>
                 </section>
               );
