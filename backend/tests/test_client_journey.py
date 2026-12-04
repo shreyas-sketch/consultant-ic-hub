@@ -129,3 +129,18 @@ async def test_the_next_level_can_follow_the_finished_part():
     await client_journey(ws["id"], ws["owner_id"], pid, "finished")
     out = await client_journey(ws["id"], ws["owner_id"], pid, "next-level")
     assert out["level_2_project"] and (await act(c, "projects.get", {"id": pid}))["growth"]["due"]
+async def test_the_finished_case_study_has_nothing_left_to_check():
+    from app.demo.journey import client_journey, mock_client
+    c, ws = await office_owner()
+    pid = (await mock_client(ws["id"], ws["owner_id"]))["project"]
+    out = await client_journey(ws["id"], ws["owner_id"], pid, "finished")
+    cs = await get_db().case_studies.find_one({"_id": out["case_study"]})
+    assert cs["gaps"] == [] and cs["problem"]
+    # Writing the problem in by hand takes its check off the list; the other check stays until it is answered.
+    await get_db().case_studies.update_one({"_id": cs["_id"]}, {"$set": {"gaps": [
+        "What problem did the client come with? Nothing in the notes says it plainly.",
+        "There are no measured results yet. Add the client's numbers before publishing."]}})
+    r = await act(c, "case_studies.update", {"id": cs["_id"], "problem": "Quotes took two days."})
+    assert r["gaps"] == ["There are no measured results yet. Add the client's numbers before publishing."]
+    r = await act(c, "case_studies.update", {"id": cs["_id"], "result_lines": ["Quotes: 48 to 5 hours"]})
+    assert r["gaps"] == []
