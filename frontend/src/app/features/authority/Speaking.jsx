@@ -99,7 +99,7 @@ function OppSheet({ o, onClose }) {
       <div className="mt-3 flex flex-wrap gap-2">
         {!o.pitch && <Button size="sm" variant="ai" onClick={() => run("opportunities.draft_pitch", {}, "Pitch drafted")}>Draft a pitch</Button>}
         {o.status === "pitch_drafted" && !edit && <Button size="sm" onClick={() => { setSubject(o.pitch.subject); setBody(o.pitch.body); setEdit(true); }}>Edit pitch</Button>}
-        {o.status === "pitch_drafted" && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Approve in Approvals</Button>}
+        {o.status === "pitch_drafted" && <Button size="sm" variant="primary" onClick={() => act("opportunities.queue_send", { id: o.id }).then(() => nav("/approvals"), (x) => toast(x.message, "error"))}>Approve in Approvals</Button>}
         {["pitched", "inbound"].includes(o.status) && <Button size="sm" onClick={() => run("opportunities.set_status", { status: "accepted" }, "Marked accepted")}>Accepted</Button>}
         {["pitched", "inbound", "idea", "pitch_drafted"].includes(o.status) && <Button size="sm" variant="quiet" onClick={() => run("opportunities.set_status", { status: "declined" }, "Marked declined")}>Declined</Button>}
         {o.status === "accepted" && <Button size="sm" onClick={() => run("opportunities.set_status", { status: "done" }, "Marked done")}>Done</Button>}
