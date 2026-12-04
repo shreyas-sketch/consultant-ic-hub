@@ -19,7 +19,7 @@ export default function ProofPage() {
         <div>
           <div className="c-kicker">Proof</div>
           <h1 className="mt-1 text-[30px] font-extrabold leading-tight">{d.headline}</h1>
-          {d.who && <p className="mt-2 c-muted">For {d.who.charAt(0).toLowerCase() + d.who.slice(1)}.</p>}
+          {d.who && <p className="mt-2 c-muted">For {d.who.charAt(0).toLowerCase() + d.who.slice(1).replace(/[\s.]+$/, "")}.</p>}
         </div>
         {!d.case_studies.length && !d.testimonials.length && <div className="c-card p-5 c-muted">Case studies will appear here soon.</div>}
         {d.case_studies.map((c, i) => (

@@ -115,6 +115,13 @@ async def test_the_next_level_runs_on_its_own_after_ten_weeks():
     # 24: its fee in the forecast, January and March.
     l2 = await get_db().projects.find_one({"_id": out["level_2_project"]})
     assert l2["value_paise"] == out["fee"] and [s["month"] for s in l2["revenue_spread"]] == ["2027-01", "2027-03"]
+    # The next level is not a new enquiry: enquiry sources still show only Rahul's, from the book in September.
+    m = await act(c, "enquiries.monthly", {"months": 4})
+    assert {r["month"]: r["by_source"] for r in m["months"]}["2026-09"] == {"Book": 1}
+    assert sum(r["by_source"].get("Book", 0) for r in m["months"]) == 1
+    # Next problems quote the meeting once, without a second pair of quotation marks.
+    items = [i for r in await act(c, "findings.list", {"project_id": pid}) for i in r["items"]]
+    assert all("“" not in i["evidence"] for i in items)
     try:
         await client_journey(ws["id"], ws["owner_id"], pid, "next-level")
         raise AssertionError("loaded twice")

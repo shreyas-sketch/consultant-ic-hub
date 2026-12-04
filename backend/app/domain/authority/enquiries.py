@@ -12,7 +12,7 @@ from app.core import limits
 from app.core.util import IST, month_key, now
 from app.domain.registry import STAFF, ADMINS, P, action
 
-# Every new lead counts as an enquiry, except contacts imported from a CSV.
+# Every new lead counts as an enquiry, except contacts imported from a CSV and an existing client's next level.
 
 def month_bounds(mk):
     from datetime import datetime
@@ -30,7 +30,7 @@ def month_add(mk, n):
 async def enquiries_in(ctx, mk):
     a, b = month_bounds(mk)
     rows = await ctx.data.projects.find({"created_at": {"$gte": a, "$lt": b}, "via": {"$nin": ["csv", "import", "test"]},
-                                         "tags": {"$ne": "test"}}, projection={"source": 1})
+                                         "tags": {"$nin": ["test", "next level"]}}, projection={"source": 1})
     by = {}
     for r in rows:
         k = r.get("source") or "Other"
