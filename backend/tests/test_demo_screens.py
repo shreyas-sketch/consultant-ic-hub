@@ -193,3 +193,31 @@ async def test_book_enquiry_with_only_a_name_scores_as_a_good_fit():
     assert pr["source"] == "Book"
     note = await get_db().notes.find_one({"project_id": pr["_id"], "text": {"$regex": "^Lead score"}})
     assert note["text"].startswith("Lead score 75/100") and "came from your book" in note["text"] and "has a company" in note["text"], note["text"]
+
+
+async def test_add_clients_to_a_practice_in_use_for_steps_15_to_17():
+    """Three made-up clients go into a practice already in use: two signed Level 1 and paid ₹4,00,000, one waiting after two follow-ups."""
+    c, ws, u, _ = await screen(2, "+919822310032")
+    before = await get_db().projects.count_documents({"workspace_id": ws["_id"]})
+    await L.add_clients(ws["_id"], u["_id"])
+    util.reset_clock()
+    prs = {p["name"]: p async for p in get_db().projects.find({"workspace_id": ws["_id"], "name": {"$regex": " — "}})}
+    assert await get_db().projects.count_documents({"workspace_id": ws["_id"]}) == before + 3
+    kav, imr, sun = prs["Kavita Rao — Rao Agro Exports"], prs["Imran Shaikh — Shaikh Cargo Movers"], prs["Sunil Patil — Patil Cold Storage"]
+    assert kav["source"] == "Book" and imr["source"] == "Referral"
+    for p, n in ((kav, 2), (imr, 3)):
+        assert p["journey"]["step"] == "start" and p["nudges"] == n
+        inv = await get_db().invoices.find_one({"project_id": p["_id"]})
+        assert inv["status"] == "paid" and sum(s["amount_paise"] for s in inv["schedule"]) == L.L1, inv
+        f = await get_db().client_files.find_one({"project_id": p["_id"]})
+        assert f["status"] == "completed" and f["chosen_level"] == 1
+        outs = [m async for m in get_db().messages.find({"project_id": p["_id"], "direction": "out"})]
+        assert len(outs) == 1 + n and all(m["to"].endswith("@resend.dev") for m in outs)
+    assert sun["journey"]["step"] == "agreement" and sun["nudges"] == 2 and not await get_db().invoices.find_one({"project_id": sun["_id"], "status": {"$ne": "draft"}})
+    # Nothing waits to be sent, and nothing is dated in the future.
+    assert not await get_db().outbound_queue.count_documents({"workspace_id": ws["_id"], "status": "pending"})
+    assert not await get_db().events.count_documents({"workspace_id": ws["_id"], "processed": False})
+    # Not twice.
+    import pytest
+    with pytest.raises(SystemExit):
+        await L.add_clients(ws["_id"], u["_id"])
