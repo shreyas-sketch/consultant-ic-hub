@@ -47,8 +47,8 @@ export default function Speaking() {
           )}
         </Loadable>
       </div>
-      <AddSheet open={add} onClose={() => { setAdd(false); q.refetch(); }} />
-      <OppSheet o={open} onClose={() => { setOpen(null); q.refetch(); }} />
+      <AddSheet key={add ? "add" : "closed"} open={add} onClose={() => { setAdd(false); q.refetch(); }} />
+      <OppSheet key={open?.id || "none"} o={open} onClose={() => { setOpen(null); q.refetch(); }} />
     </div>
   );
 }

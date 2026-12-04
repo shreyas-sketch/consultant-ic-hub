@@ -12,6 +12,7 @@ from app.core.events import log, notify
 from app.core.util import AppError, clean, new_id, not_found, now
 
 EXPIRE_DAYS = 7
+LIVE_PREVIEW = {"outreach.send_batch", "content.publish", "opportunities.send_pitch"}
 
 
 async def create_approval(ctx, action_name, args, preview, why, project_id=None, source="agent", agent=None,
@@ -72,6 +73,12 @@ async def approvals_list(ctx, p: ListIn):
         elif ctx.role not in perm.SEE_ALL:
             continue      # practice-wide items (book batch, content, pitches) are decided by Owners, Admins and Managers
         o = clean(r)
+        if r["status"] == "pending" and r["action"] in LIVE_PREVIEW:
+            # The thing itself may have been edited since it was prepared (a book note, the article, a pitch): show it as it is now.
+            from app.agents.employees import rich_preview
+            fresh = await rich_preview(ctx, r["action"], r.get("args"))
+            if fresh:
+                o["preview"] = {**(o.get("preview") or {}), **fresh}
         o["project_name"] = names.get(r.get("project_id"), "")
         out.append(o)
     return out
