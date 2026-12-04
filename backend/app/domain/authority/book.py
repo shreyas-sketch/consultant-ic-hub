@@ -35,7 +35,7 @@ async def connected_inbox(ctx):
 
 
 def through_resend() -> bool:
-    """Book notes may go through our own Resend account when no inbox is connected. Never while email is a stand-in."""
+    """Book notes and pitches may go through our own Resend account when no inbox is connected. Never while email is a stand-in."""
     from app.integrations import vendors
     return settings.BOOK_NOTES_VIA_RESEND and settings.EMAIL_PROVIDER == "resend" and vendors.mode("email") == "live"
 
@@ -313,7 +313,8 @@ async def outreach_update(ctx, p: NoteEdit):
     if p.body is not None:
         ch["body"] = as_html(p.body[:8000])
     if p.skip:
-        ch.update({"status": "skipped", "skip_reason": "Skipped by you"})
+        # Who skipped it: an employee's skip must not read as the consultant's own decision.
+        ch.update({"status": "skipped", "skip_reason": "Skipped by your Book and PR Manager" if str(ctx.actor or "").startswith("agent:") else "Skipped by you"})
     await ctx.data.outreach.update({"_id": o["_id"]}, ch)
     return clean(await ctx.data.outreach.get(o["_id"]))
 

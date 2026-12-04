@@ -2,7 +2,8 @@
 
 The consultant (or their team) keeps a list of events, podcasts and publications.
 The Book and PR Manager drafts a pitch for each and it waits for approval; then it
-goes by email from the consultant's own inbox and its status is tracked. Speaking
+goes by email from the consultant's own inbox (or, with none connected and
+BOOK_NOTES_VIA_RESEND on, through our Resend with replies routed back) and its status is tracked. Speaking
 requests that arrive through the speaking-request form join the same list.
 The Office never invents an opportunity: only what is added or received is on the list.
 """
@@ -76,20 +77,31 @@ async def opportunities_list(ctx, p: ListIn):
     return {"items": clean(rows), "counts": counts}
 
 
+def _sentence(text):
+    """The first sentence of something typed at setup, without its full stop ("" when there is none)."""
+    t = " ".join(str(text or "").split())
+    return re.split(r"(?<=[.!?])\s+", t)[0].rstrip(".!? ") if t else ""
+
+
+def _lower_first(t):
+    return t[:1].lower() + t[1:] if t[:2] != t[:2].upper() else t
+
+
 def pitch_for(ws, o):
     import html
     e = html.escape
     who = e(ws.get("profile", {}).get("consultant_name") or ws["name"])
     s = ws.get("setup") or {}
-    niche = e((s.get("ideal_client") or "business owners").rstrip("."))
-    problem = e((s.get("problem") or "").rstrip("."))
-    book = e((ws.get("book") or {}).get("title") or "")
+    niche = e(_lower_first(_sentence(s.get("ideal_client")) or "business owners"))
+    b = ws.get("book") or {}
+    book, blurb = e(b.get("title") or ""), e(_lower_first(_sentence(b.get("blurb"))))
     first = e((o.get("contact_name") or "").split(" ")[0] or "there")
     o = dict(o, name=e(o.get("name") or ""))
     what = {"event": "speak at", "podcast": "be a guest on", "publication": "write for"}[o["kind"]]
-    topic = f"why {problem[0].lower() + problem[1:]} — and what to do about it" if problem else "what I see working for my clients"
-    body = (f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:]}"
-            + (f" and wrote <b>{book}</b>" if book else "") + f". I'd love to {what} {o['name']}.</p>"
+    # The topic comes from the book's own line about itself; a setup answer is a person's words, not a talk title.
+    topic = f"{blurb}, from my book <b>{book}</b>" if book and blurb else "what I see working for my clients"
+    body = (f"<p>Hi {first},</p><p>I'm {who}. I work with {niche}."
+            + (f" I wrote <b>{book}</b>." if book else "") + f" I'd love to {what} {o['name']}.</p>"
             f"<p>A topic I could cover: {topic}. I'd bring real examples (anonymised) and practical steps your "
             + ("audience" if o["kind"] != "publication" else "readers") + " can use the same week.</p>"
             "<p>Happy to share an outline or a short bio. Would this be a fit?</p>"
@@ -133,7 +145,7 @@ async def opportunities_edit(ctx, p: PitchEdit):
 
 @action("opportunities.send_pitch", "external", IdIn, roles=STAFF, desc="Send a drafted pitch by email from your own connected inbox.")
 async def opportunities_send(ctx, p: IdIn):
-    from app.domain.authority.book import connected_inbox
+    from app.domain.authority.book import connected_inbox, through_resend
     from app.integrations import vendors
     o = await ctx.data.opportunities.get(p.id)
     if not o:
@@ -145,7 +157,7 @@ async def opportunities_send(ctx, p: IdIn):
     if not o.get("contact_email"):
         raise AppError("no_address", "Add the organiser's email to send the pitch.", 400)
     conn = await connected_inbox(ctx)
-    if not conn:
+    if not conn and not through_resend():
         raise AppError("no_inbox", "Connect your Gmail or Outlook first. Pitches go from your own inbox.", 400)
     # A pitch stuck "sending" (the worker stopped mid-send) can go again after 10 minutes.
     from datetime import timedelta
@@ -157,8 +169,10 @@ async def opportunities_send(ctx, p: IdIn):
         return clean(await ctx.data.opportunities.get(o["_id"]))
     ws = await ctx.ws()
     try:
+        # From your inbox; with none connected (and that switched on), through our own Resend, with replies routed back here.
         r = await vendors.email_send(ctx.ws_id, o["contact_email"], o["pitch"]["subject"], o["pitch"]["body"],
-                                     reply_to=None, from_name=ws.get("profile", {}).get("consultant_name") or ws["name"], connection=conn)
+                                     reply_to=None if conn else f"s-{o['_id']}@{settings.INBOUND_DOMAIN}",
+                                     from_name=ws.get("profile", {}).get("consultant_name") or ws["name"], connection=conn)
         ok = r.get("status") == "sent"
     except Exception:          # AppError from the provider, or a network error: the pitch goes back to drafted
         ok = False
