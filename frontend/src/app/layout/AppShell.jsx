@@ -15,16 +15,16 @@ export const useWs = () => useAct("workspace.get", {}, { staleTime: 60_000 });
 // The signed-in person's role in the current practice.
 export const useRole = () => { const me = useMe(); return (me.data?.workspaces || []).find((w) => w.id === me.data?.current)?.role; };
 
-// The engines, each with its employees, and under each employee the screens where its work is.
+// The three engines, and under each the screens where its work is (the employee who does it shows on hover).
 const ENGINE_NAV = [
-  ["authority", [["content_strategist", [["/content", "Content"]]], ["book_pr", [["/book", "Book"], ["/speaking", "Speaking"]]],
-    ["case_study", [["/proof", "Proof"]]]]],
-  ["revenue", [["lead", [["/projects?journey=enquiry", "Enquiries"]]], ["followup", [["/projects", "Pipeline"]]],
-    ["proposal", [["/projects?journey=proposal", "Proposals"]]], ["client_growth", [["/growth", "Levels and growth"]]],
-    ["collections", [["/payments", "Payments"]]]]],
-  ["success", [["engagement", [["/projects?journey=start", "Plans"]]], ["reporting", [["/projects?journey=delivery", "Weekly updates"]]],
-    ["meeting", [["/promises", "Promises"], ["/calendar", "Calendar"]]], ["research", [["/projects?journey=results", "Next problems"]]]]],
+  ["authority", [["/content", "Content", "content_strategist"], ["/book", "Book", "book_pr"], ["/speaking", "Speaking", "book_pr"], ["/proof", "Proof", "case_study"]]],
+  ["revenue", [["/projects?journey=enquiry", "Enquiries", "lead"], ["/projects", "Pipeline", "followup"], ["/projects?journey=proposal", "Proposals", "proposal"],
+    ["/growth", "Levels and growth", "client_growth"], ["/payments", "Payments", "collections"]]],
+  ["success", [["/projects?journey=start", "Plans", "engagement"], ["/projects?journey=delivery", "Weekly updates", "reporting"],
+    ["/promises", "Promises", "meeting"], ["/calendar", "Calendar", "meeting"], ["/projects?journey=results", "Next problems", "research"]]],
 ];
+// Screens already listed under an engine aren't listed again under Office (Projects is Pipeline, under Revenue).
+const IN_ENGINES = new Set(ENGINE_NAV.flatMap(([, pages]) => pages.map(([to]) => to)));
 // A link with a query (/projects?journey=start) is current only on that exact view, not on every /projects page.
 const here = (loc, to) => { const [p, q = ""] = to.split("?"); return loc.pathname === p && (loc.search.replace(/^\?/, "") === q); };
 const NAV = [
@@ -90,29 +90,25 @@ export function AppShell({ children }) {
         <nav className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
           {navTop.map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
           {!outsider && <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Your engines</div>}
-          {engineNav.map(([key, subs]) => {
+          {engineNav.map(([key, pages]) => {
             const E = ENGINES[key];
             return (
-              <div key={key}>
+              <div key={key} className="pb-2">
                 <NavItem to={`/engines/${key}`} label={E.short} Icon={E.icon} />
-                <div className="ml-[42px] space-y-1.5 pb-2 pt-0.5">
-                  {subs.map(([agent, pages]) => {
-                    const on = pages.some(([to]) => here(loc, to));
-                    return (
-                      <div key={agent} className="leading-tight">
-                        <NavLink to={pages[0][0]} className={cx("block text-[13.5px] font-medium", on ? "text-gold" : "text-ivory-70 hover:text-ivory")}>{employeeName(agent)}</NavLink>
-                        <div className="flex flex-wrap gap-x-2 text-[12px]">
-                          {pages.map(([to, l], i) => <NavLink key={to} to={to} className={cx(here(loc, to) ? "text-gold" : "text-ivory-35 hover:text-ivory")}>{i ? `· ${l}` : l}</NavLink>)}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <ul className="ml-[21px] border-l border-hairline pl-3">
+                  {pages.map(([to, label, agent]) => (
+                    <li key={to}>
+                      <NavLink to={to} title={`Done by your ${employeeName(agent)}`} aria-current={here(loc, to) ? "page" : undefined}
+                        className={cx("-ml-[13px] flex min-h-[36px] items-center border-l-2 pl-[11px] pr-2 text-[14.5px] font-medium",
+                          here(loc, to) ? "border-gold text-gold" : "border-transparent text-ivory-70 hover:border-ivory-35 hover:text-ivory")}>{label}</NavLink>
+                    </li>
+                  ))}
+                </ul>
               </div>
             );
           })}
           <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Office</div>
-          {NAV.slice(3).map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
+          {NAV.slice(3).filter(([to]) => outsider || !IN_ENGINES.has(to)).map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
           {u?.is_admin && <NavLink to="/admin" className="flex h-11 items-center gap-3 rounded-input px-3 text-[15px] font-bold text-ivory-70 hover:bg-panel-raised"><Shield size={18} /> Admin</NavLink>}
         </nav>
         <div className="mt-3 flex items-center gap-2 border-t border-hairline px-2 pt-3">
@@ -153,17 +149,15 @@ export function AppShell({ children }) {
       </nav>
 
       <Sheet open={menu} onClose={() => setMenu(false)} title="Menu">
-        {!outsider && <div className="mb-3 grid grid-cols-3 gap-2">
-          {engineNav.map(([key]) => { const E = ENGINES[key]; return (
-            <NavLink key={key} to={`/engines/${key}`} className="flex h-16 flex-col items-start justify-center gap-1 rounded-input border border-gold-deep px-3 text-[13px] font-bold"><E.icon size={16} className="text-gold" />{E.short}</NavLink>); })}
-        </div>}
-        <div className="mb-3 flex flex-wrap gap-2">
-          {engineNav.flatMap(([, subs]) => subs).map(([agent, pages]) => (
-            <NavLink key={agent} to={pages[0][0]} className="flex h-10 items-center rounded-full border border-hairline px-3 text-[14px] font-bold">{employeeName(agent)}</NavLink>
-          ))}
-        </div>
+        {engineNav.map(([key, pages]) => { const E = ENGINES[key]; return (
+          <div key={key} className="mb-4">
+            <NavLink to={`/engines/${key}`} className="mb-2 flex h-11 items-center gap-2 text-[16px] font-bold"><E.icon size={18} className="text-gold" />{E.short}</NavLink>
+            <div className="grid grid-cols-2 gap-2">
+              {pages.map(([to, label]) => <NavLink key={to} to={to} className="flex min-h-[48px] items-center rounded-input border border-hairline px-3 text-[15px] font-bold">{label}</NavLink>)}
+            </div>
+          </div>); })}
         <div className="grid grid-cols-2 gap-2">
-          {NAV.filter((n) => !PHONE.find((p) => p[0] === n[0]) && (n[0] !== "/promises" || outsider) && !(outsider && n[0] === "/employees")).map(([to, label, Icon]) => (
+          {NAV.filter((n) => !PHONE.find((p) => p[0] === n[0]) && (outsider || !IN_ENGINES.has(n[0])) && !(outsider && n[0] === "/employees")).map(([to, label, Icon]) => (
             <NavLink key={to} to={to} className="flex h-14 items-center gap-3 rounded-input border border-hairline px-3 font-bold"><Icon size={18} />{label}
               {to === "/approvals" && pending > 0 && <Chip tone="teal">{pending}</Chip>}</NavLink>
           ))}
