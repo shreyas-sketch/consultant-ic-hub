@@ -214,7 +214,7 @@ class Journey(Loader):
         at("2026-12-03 18:00")
         await self.do("findings.save", project_id=pid, round="before_end", items=[
             {"problem": p, "level": lvl, "source": {"kind": "note", "id": meetings[d]},
-             "evidence": f"Meeting of {int(d[8:])} {'November' if d[5:7] == '11' else 'December'}: “{p}.”"} for d, (p, lvl) in PROBLEMS.items()])
+             "evidence": f"{p}."} for d, (p, lvl) in PROBLEMS.items()])
         await self.run("research", f"Found 3 further problems at {company}, each with the meeting it came from.", "2026-12-03 18:01", pid)
         await self.step(await self.ctx.data.projects.get(pid), "delivery", "2026-09-28", stage="in_delivery",
                         dates={k: v.strftime("%Y-%m-%d %H:%M") for k, v in self.done_dates().items()})
