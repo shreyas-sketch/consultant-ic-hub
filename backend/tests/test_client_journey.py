@@ -68,3 +68,34 @@ async def test_ten_weeks_in_then_finished_on_one_real_client():
     row = await get_db().case_studies.find_one({"_id": cs["case_study"]})
     assert "62 to 24 hours" in " ".join(row.get("result_lines") or []) and row.get("status") != "published"
     assert (await act(c, "projects.get", {"id": pid}))["journey"]["step"] == "proof"
+
+
+async def test_a_made_up_client_ten_weeks_in_from_the_enquiry():
+    from app.demo.journey import mock_client
+    c, ws = await office_owner()
+    out = await mock_client(ws["id"], ws["owner_id"])
+    pid = out["project"]
+    pr = await act(c, "projects.get", {"id": pid})
+    assert pr["name"] == "Rahul Kapoor — Kapoor Distribution" and pr["journey"]["step"] == "delivery" and pr["booked"]
+    assert pr["created_at"].startswith("2026-09-24")
+    # Before week one: the reply, the call, the proposal signed by both, the paid invoice.
+    st = await act(c, "contracts.status", {"project_id": pid})
+    assert st[0]["waiting_for"] == [] and sorted(s["role"] for s in st[0]["signed"]) == ["client", "consultant"]
+    assert [i["status"] for i in pr["invoices"]] == ["paid"]
+    assert await get_db().sessions.count_documents({"project_id": pid, "status": "completed"}) == 1
+    assert await get_db().messages.find_one({"project_id": pid, "subject": "Re: your enquiry, Rahul"})
+    # Steps 18-22.
+    plan = await act(c, "plans.get", {"project_id": pid})
+    assert plan["start"] == "2026-09-28"
+    assert len(await act(c, "measures.list", {"project_id": pid})) == 3
+    assert {a["action"] for a in await pending(c, project_id=pid)} == {"updates.send"}      # no Level 2 unless asked
+    assert await get_db().alerts.find_one({"project_id": pid, "kind": "promise_due"})
+    rounds = await act(c, "findings.list", {"project_id": pid})
+    assert len([i for r in rounds for i in r["items"]]) == 3
+    # His email is Resend's test address: approving the update reaches no one real.
+    assert pr["contacts"][0]["email"].endswith("@resend.dev")
+    try:
+        await mock_client(ws["id"], ws["owner_id"])
+        raise AssertionError("added twice")
+    except SystemExit:
+        pass

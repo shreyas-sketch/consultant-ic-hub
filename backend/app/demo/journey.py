@@ -110,7 +110,7 @@ class Journey(Loader):
                                       {"$set": {"status": "completed", "ended_emitted": True}})
         return n
 
-    async def ten_weeks(self):
+    async def ten_weeks(self, real=True, next_level=True):
         from app.domain.journey.alerts import raise_alert
         from app.domain.success.updates import update_text, week_key
         pid, first, company = self.pid, self.first, self.company
@@ -123,7 +123,7 @@ class Journey(Loader):
         inv = await self.ctx.data.invoices.find_one({"project_id": pid, "status": "paid"})
         if not inv:
             raise SystemExit(f"Not yet: confirm {first}'s payment first (Payments, or the project's invoice).")
-        moved = await self.move_back()
+        moved = await self.move_back() if real else 0
         self.pr = await self.ctx.data.projects.get(pid)
         from app.domain.revenue.levels import practice_levels
         lv = {x["n"]: x for x in practice_levels(self.ws)}
@@ -218,6 +218,9 @@ class Journey(Loader):
         await self.run("research", f"Found 3 further problems at {company}, each with the meeting it came from.", "2026-12-03 18:01", pid)
         await self.step(await self.ctx.data.projects.get(pid), "delivery", "2026-09-28", stage="in_delivery",
                         dates={k: v.strftime("%Y-%m-%d %H:%M") for k, v in self.done_dates().items()})
+        if not next_level:
+            await self.ctx.data.projects.update({"_id": pid}, {"demo_journey": "ten_weeks", "last_activity_at": now()})
+            return {"moved_records": moved}
         # The next level: the moment, the words, the proposal and its fee in the forecast.
         how = (f"Start with the numbers: manual work from 62 to 29 hours a week, quotes from 48 to 7 hours. Then name the two problems "
                f"raised at the review meetings: invoices made by hand, and no daily numbers. Ask: “Would it help to fix these two next?” "
@@ -274,6 +277,109 @@ class Journey(Loader):
         return {"case_study": cs.get("id") or cs["_id"]}
 
 
+MOCK = {"name": "Rahul Kapoor", "role": "Managing Director", "company": "Kapoor Distribution", "source": "Book",
+        "enquiry": ("2026-09-24 11:20", "Hello Akshat, I read your book. We are a ₹40 crore FMCG distributor in Pune. My team spends half the week typing orders, "
+                                        "chasing payments and making reports by hand, and quotes take two days. Can we talk?"),
+        "call": ("2026-09-25 17:00", "2026-09-25 17:45"),
+        "notes": "First call with Rahul Kapoor, Managing Director, Kapoor Distribution, Pune. FMCG distribution, about ₹40 crore revenue, 35 people. "
+                 "The sales and back-office team spend about 62 hours a week on manual work: typing orders, chasing payments, building reports. "
+                 "Quotes take about 48 hours. Only about a third of enquiries are answered within an hour. "
+                 "Goal: halve the manual work and send quotes the same day, before the festive season ends. He decides. He wants to start on Monday.",
+        "intro": "You told me your team spends about 62 hours a week on manual work, quotes take two days, and only a third of enquiries "
+                 "are answered within an hour. You want to halve the manual work and send quotes the same day.",
+        "signed": "2026-09-26 18:10", "paid": "2026-09-28"}
+
+
+class Mock(Journey):
+    async def made_up(self, m=MOCK):
+        """The client from the enquiry to week one: the reply, the call, the proposal at three levels, both signatures, the payment."""
+        from app.agents.defs import score_lead
+        from app.core.events import log
+        from app.core.util import fmt_dt
+        from app.domain.documents.files import blocks_of, contract_hash, render_contract
+        if await self.ctx.data.projects.count({"name": f"{m['name']} — {m['company']}"}):
+            raise SystemExit(f"{m['name']} is already in this practice.")
+        when, text = m["enquiry"]
+        first = m["name"].split()[0]
+        pr = await self.lead(m["name"], m["role"], m["company"], m["source"], when, text, replied_min=3)
+        pid = pr["_id"]
+        await self.ctx.data.projects.update({"_id": pid}, {"name": f"{m['name']} — {m['company']}"})
+        c = await self.ctx.data.contacts.get(pr["contact_ids"][0])
+        score, _ = score_lead(c, text, m["source"])
+        await self.ctx.data.notes.insert({"project_id": pid, "text": f"Lead score {score}/100.", "shared": False, "actor": "agent:lead", "kind": "note"})
+        reply = (ist(when) + timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M")
+        await self.message(pr, "out", f"Re: your enquiry, {first}", f"<p>Hi {first},</p><p>Thank you for reaching out from {m['company']}. Could we do a short call? "
+                           f"Friday 25 September, 5:00 pm works for me, or pick any time from the link below.</p><p>Speak soon,<br>{self.me}</p>", reply, "agent:lead")
+        await self.run("lead", f"Scored {m['company']} {score}/100 and sent the first reply with call times, 3 minutes after the enquiry.", reply, pid)
+        start, end = m["call"]
+        await self.session(pr, start, end, "completed", title="Discovery call")
+        at(end)
+        n = await self.do("notes.add", project_id=pid, text=m["notes"])
+        await self.ctx.data.notes.update({"_id": n["id"]}, {"kind": "meeting"})
+        at((ist(end) + timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M"))
+        f = await self.do("proposals.three_levels", project_id=pid, intro=m["intro"])
+        sent = (ist(end) + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+        await self.ask("proposal", "files.send", {"id": f["id"], "channel": "email", "message": "Here is my proposal, with three levels to choose from."},
+                       f"Drafted the three-level proposal for {m['company']} on the day of the call.", sent, pid, done=True)
+        at(sent)
+        await self.ctx.data.client_files.update({"_id": f["id"]}, {"status": "sent", "sent_at": now(), "version": 1})
+        await log(self.ctx, pid, "file", f"Proposal sent to {m['name']}: three levels")
+        # He chose Level 1 and signed; you had signed by sending it.
+        at(m["signed"])
+        doc = await self.ctx.data.client_files.get(f["id"])
+        svc = next(b for _, b in blocks_of(doc["pages"], "services"))
+        lvl1 = next(i for i in svc["items"] if i.get("level") == 1)
+        await self.ctx.data.client_files.update({"_id": doc["_id"]}, {"selections": {svc["id"]: {lvl1["id"]: 1}}})
+        doc = await self.ctx.data.client_files.get(f["id"])
+        for _, blk in blocks_of(doc["pages"], "contract"):
+            h = contract_hash(await render_contract(self.ctx, doc, blk))
+            for s in blk.get("signers") or []:
+                t = ist(m["signed"]) if s["role"] == "client" else ist(sent)
+                await self.ctx.data.signatures.insert({
+                    "file_id": doc["_id"], "project_id": pid, "version": 1, "block_id": blk["id"], "signer_id": s["id"], "role": s["role"],
+                    "name": m["name"] if s["role"] == "client" else self.me, "phone": None, "email": c["email"] if s["role"] == "client" else None,
+                    "otp_verified": s["role"] == "client", "otp_channel": "email" if s["role"] == "client" else None, "ip": "", "device": "",
+                    "signed_at": t, "signed_at_ist": fmt_dt(t), "doc_hash": h, "method": "typed" if s["role"] == "client" else "on_send",
+                    "image_key": None, "status": "active"})
+            await self.ctx.data.client_files.update({"_id": doc["_id"]}, {f"signed_blocks.{blk['id']}": ist(m["signed"])})
+        await log(self.ctx, pid, "signature", f"Contract signed by {m['name']} (client)")
+        lv = (await self.ctx.ws())["levels"][0]
+        await self.ctx.data.client_files.update({"_id": doc["_id"]}, {"status": "completed", "completed_at": ist(m["signed"]), "chosen_level": 1})
+        await log(self.ctx, pid, "file", f"{m['name']} signed the proposal and chose Level 1 · {lv['name']} ({inr(lv['fee_paise'])})")
+        inv = await self.paid_level(await self.ctx.data.projects.get(pid), 1, [(m["paid"], True)])
+        doc = await self.ctx.data.client_files.get(f["id"])
+        for pg in doc["pages"]:
+            for b in pg["blocks"]:
+                if b["type"] == "invoice":
+                    await self.ctx.data.invoices.hard_delete({"_id": b.get("invoice_id"), "status": "draft"})
+                    b["invoice_id"] = inv["_id"]
+        await self.ctx.data.client_files.update({"_id": doc["_id"]}, {"pages": doc["pages"]})
+        await self.ctx.data.invoices.update({"_id": inv["_id"]}, {"file_id": doc["_id"]})
+        await self.run("collections", f"{inr(lv['fee_paise'])} from {m['company']} is marked as received.", m["paid"] + " 15:05", pid)
+        await self.step(await self.ctx.data.projects.get(pid), "start", m["paid"],
+                        {"enquiry": when[:10], "first_meeting": start[:10], "proposal": sent[:10], "agreement": m["signed"][:10]}, stage="advance_paid")
+        return pid
+
+
+async def mock_client(ws_id, user_id, next_level=False):
+    """A made-up client, ten weeks in: the enquiry came ten weeks ago, Level 1 is in its last week (steps 18-22)."""
+    from app.core import events
+    from app.core.context import Ctx
+    ctx = Ctx(ws_id=ws_id, user_id=user_id, role="owner")
+    events.LOADING_HISTORY = True
+    try:
+        j = Mock(ctx, "demo.consultantsoffice.ai", sink=True)      # his email is Resend's test address: what you approve reaches no one
+        from app.db import get_db
+        j.me = (await get_db().users.find_one({"_id": user_id}) or {}).get("name") or "Your consultant"
+        pid = await j.made_up()
+        await j.setup(pid)
+        out = await j.ten_weeks(real=False, next_level=next_level)
+        return dict(out, project=pid)
+    finally:
+        events.LOADING_HISTORY = False
+        util.reset_clock()
+
+
 async def client_journey(ws_id, user_id, pid, part):
     from app.core import events
     from app.core.context import Ctx
@@ -290,11 +396,25 @@ async def client_journey(ws_id, user_id, pid, part):
 
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--project", required=True)
-    ap.add_argument("--part", required=True, choices=["ten-weeks", "finished"])
+    ap.add_argument("--project", help="a real client's project id (with --part)")
+    ap.add_argument("--part", choices=["ten-weeks", "finished"])
+    ap.add_argument("--mock-client", action="store_true", help="add Rahul Kapoor, made up: enquiry ten weeks ago, Level 1 in its last week")
+    ap.add_argument("--next-level", action="store_true", help="with --mock-client: also the Level 2 moment, proposal and forecast (Part 5)")
     ap.add_argument("--confirm", required=True, help="the practice's address")
     a = ap.parse_args()
-    if not re.fullmatch(r"[a-f0-9]{32}", a.project):
+    if a.mock_client:
+        for v in settings.VENDORS:
+            os.environ[f"VENDOR_{v.upper()}"] = "fake"
+        from app import domain
+        from app.db import get_db
+        domain.load()
+        ws = await get_db().workspaces.find_one({"slug": a.confirm})
+        if not ws:
+            raise SystemExit(f"No practice at “{a.confirm}”.")
+        print(f"Adding {MOCK['name']} ({MOCK['company']}), ten weeks in, to “{ws['name']}”…")
+        print(await mock_client(ws["_id"], ws["owner_id"], a.next_level))
+        return
+    if not (a.project and a.part) or not re.fullmatch(r"[a-f0-9]{32}", a.project):
         raise SystemExit("--project is a project id (32 letters and digits).")
     for v in settings.VENDORS:
         os.environ[f"VENDOR_{v.upper()}"] = "fake"
