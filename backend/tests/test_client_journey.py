@@ -151,3 +151,32 @@ async def test_the_finished_case_study_has_nothing_left_to_check():
     assert r["gaps"] == ["There are no measured results yet. Add the client's numbers before publishing."]
     r = await act(c, "case_studies.update", {"id": cs["_id"], "result_lines": ["Quotes: 48 to 5 hours"]})
     assert r["gaps"] == []
+
+
+async def test_a_second_made_up_client_parts_4_to_6_with_her_own_name():
+    from app.demo.journey import client_journey, mock_client
+    c, ws = await office_owner()
+    me = (await get_db().users.find_one({"_id": ws["owner_id"]}))["name"].split()[0]
+    pid = (await mock_client(ws["id"], ws["owner_id"], next_level=True, who="neha"))["project"]
+    pr = await act(c, "projects.get", {"id": pid})
+    assert pr["name"] == "Neha Joshi — Joshi Industrial Supplies" and pr["source"] == "LinkedIn" and pr["journey"]["step"] == "delivery"
+    enquiry = await get_db().notes.find_one({"project_id": pid, "kind": "enquiry"})
+    assert enquiry["text"].startswith(f"Hello {me}, I saw your post on LinkedIn") and "Akshat" not in enquiry["text"]
+    assert pr["contacts"][0]["email"].endswith("@resend.dev")
+    assert await get_db().projects.find_one({"workspace_id": ws["id"], "name": "Joshi Industrial Supplies: Level 2"})
+    await client_journey(ws["id"], ws["owner_id"], pid, "finished")
+    assert (await act(c, "projects.get", {"id": pid}))["journey"]["step"] == "proof"
+    m = await act(c, "enquiries.monthly", {"months": 4})
+    assert {r["month"]: r["by_source"] for r in m["months"]}["2026-09"] == {"LinkedIn": 1}
+
+
+async def test_a_made_up_client_needs_the_practices_levels():
+    from app.demo.journey import mock_client
+    c, ws = await office_owner()
+    await get_db().workspaces.update_one({"_id": ws["id"]}, {"$set": {"levels": []}})
+    try:
+        await mock_client(ws["id"], ws["owner_id"], who="neha")
+        raise AssertionError("loaded without levels")
+    except SystemExit as e:
+        assert "Level" in str(e)
+    assert not await get_db().projects.count_documents({"workspace_id": ws["id"], "name": {"$regex": "^Neha"}})

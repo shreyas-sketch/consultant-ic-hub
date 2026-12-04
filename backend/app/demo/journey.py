@@ -292,7 +292,7 @@ class Journey(Loader):
 
 
 MOCK = {"name": "Rahul Kapoor", "role": "Managing Director", "company": "Kapoor Distribution", "source": "Book",
-        "enquiry": ("2026-09-24 11:20", "Hello Akshat, I read your book. We are a ₹40 crore FMCG distributor in Pune. My team spends half the week typing orders, "
+        "enquiry": ("2026-09-24 11:20", "Hello {me}, I read your book. We are a ₹40 crore FMCG distributor in Pune. My team spends half the week typing orders, "
                                         "chasing payments and making reports by hand, and quotes take two days. Can we talk?"),
         "call": ("2026-09-25 17:00", "2026-09-25 17:45"),
         "notes": "First call with Rahul Kapoor, Managing Director, Kapoor Distribution, Pune. FMCG distribution, about ₹40 crore revenue, 35 people. "
@@ -302,6 +302,19 @@ MOCK = {"name": "Rahul Kapoor", "role": "Managing Director", "company": "Kapoor 
         "intro": "You told me your team spends about 62 hours a week on manual work, quotes take two days, and only a third of enquiries "
                  "are answered within an hour. You want to halve the manual work and send quotes the same day.",
         "signed": "2026-09-26 18:10", "paid": "2026-09-28"}
+
+# A second made-up client for another practice: the same ten weeks and results, another person and business.
+NEHA = {"name": "Neha Joshi", "role": "Director", "company": "Joshi Industrial Supplies", "source": "LinkedIn",
+        "enquiry": ("2026-09-24 11:20", "Hello {me}, I saw your post on LinkedIn about manual work. We are a ₹40 crore industrial supplies distributor "
+                                        "in Nashik. My team spends half the week typing orders, chasing payments and making reports by hand, and quotes "
+                                        "take two days. Can we talk?"),
+        "call": ("2026-09-25 17:00", "2026-09-25 17:45"),
+        "notes": "First call with Neha Joshi, Director, Joshi Industrial Supplies, Nashik. Industrial supplies distribution, about ₹40 crore revenue, "
+                 "35 people. The problem: the sales and back-office team spend about 62 hours a week on manual work: typing orders, chasing payments, "
+                 "building reports. Quotes take about 48 hours. Only about a third of enquiries are answered within an hour. "
+                 "Goal: halve the manual work and send quotes the same day, before the year-end rush. Neha decides and wants to start on Monday.",
+        "intro": MOCK["intro"], "signed": "2026-09-26 18:10", "paid": "2026-09-28"}
+MOCKS = {"rahul": MOCK, "neha": NEHA}
 
 
 class Mock(Journey):
@@ -314,6 +327,7 @@ class Mock(Journey):
         if await self.ctx.data.projects.count({"name": f"{m['name']} — {m['company']}"}):
             raise SystemExit(f"{m['name']} is already in this practice.")
         when, text = m["enquiry"]
+        text = text.replace("{me}", (self.me or "there").split()[0])
         first = m["name"].split()[0]
         pr = await self.lead(m["name"], m["role"], m["company"], m["source"], when, text, replied_min=3)
         pid = pr["_id"]
@@ -375,7 +389,7 @@ class Mock(Journey):
         return pid
 
 
-async def mock_client(ws_id, user_id, next_level=False):
+async def mock_client(ws_id, user_id, next_level=False, who="rahul"):
     """A made-up client, ten weeks in: the enquiry came ten weeks ago, Level 1 is in its last week (steps 18-22)."""
     from app.core import events
     from app.core.context import Ctx
@@ -385,7 +399,9 @@ async def mock_client(ws_id, user_id, next_level=False):
         j = Mock(ctx, "demo.consultantsoffice.ai", sink=True)      # his email is Resend's test address: what you approve reaches no one
         from app.db import get_db
         j.me = (await get_db().users.find_one({"_id": user_id}) or {}).get("name") or "Your consultant"
-        pid = await j.made_up()
+        if len((await ctx.ws()).get("levels") or []) < 2:
+            raise SystemExit("Set Level 1 and Level 2 first (Settings → Levels): the proposal and the next level use them.")
+        pid = await j.made_up(MOCKS[who])
         await j.setup(pid)
         out = await j.ten_weeks(real=False, next_level=next_level)
         return dict(out, project=pid)
@@ -412,7 +428,8 @@ async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project", help="a real client's project id (with --part)")
     ap.add_argument("--part", choices=["ten-weeks", "next-level", "finished"])
-    ap.add_argument("--mock-client", action="store_true", help="add Rahul Kapoor, made up: enquiry ten weeks ago, Level 1 in its last week")
+    ap.add_argument("--mock-client", action="store_true", help="add a made-up client: enquiry ten weeks ago, Level 1 in its last week")
+    ap.add_argument("--who", choices=sorted(MOCKS), default="rahul", help="with --mock-client: Rahul Kapoor (Book) or Neha Joshi (LinkedIn)")
     ap.add_argument("--next-level", action="store_true", help="with --mock-client: also the Level 2 moment, proposal and forecast (Part 5)")
     ap.add_argument("--confirm", required=True, help="the practice's address")
     a = ap.parse_args()
@@ -425,8 +442,9 @@ async def main():
         ws = await get_db().workspaces.find_one({"slug": a.confirm})
         if not ws:
             raise SystemExit(f"No practice at “{a.confirm}”.")
-        print(f"Adding {MOCK['name']} ({MOCK['company']}), ten weeks in, to “{ws['name']}”…")
-        print(await mock_client(ws["_id"], ws["owner_id"], a.next_level))
+        m = MOCKS[a.who]
+        print(f"Adding {m['name']} ({m['company']}), ten weeks in, to “{ws['name']}”…")
+        print(await mock_client(ws["_id"], ws["owner_id"], a.next_level, a.who))
         return
     if not (a.project and a.part) or not re.fullmatch(r"[a-f0-9]{32}", a.project):
         raise SystemExit("--project is a project id (32 letters and digits).")
