@@ -213,13 +213,14 @@ def note_for(ws, book, c, custom=None):
     first_raw = (c.get("name") or "").split(" ")[0] or "there"
     first = e(first_raw)
     who = e(ws.get("profile", {}).get("consultant_name") or ws["name"])
-    niche = e((ws.get("setup") or {}).get("ideal_client") or "businesses like yours")
+    from app.domain.authority.speaking import _lower_first, _sentence
+    # One sentence of the setup answer, without its full stop: the note adds its own (it read "workflows.. I wrote").
+    niche = e(_lower_first(_sentence((ws.get("setup") or {}).get("ideal_client")) or "business owners"))
     subject = (custom or {}).get("subject") or f"A book for you, {first_raw}"
     # target_why is the consultant's private reason ("misses dispatch dates"): the employee may write from it, it is never pasted in.
     book = dict(book, title=e(book.get("title") or ""), blurb=e(book.get("blurb") or ""))
     body = as_html((custom or {}).get("body")) or (
-        f"<p>Hi {first},</p><p>I'm {who}. I work with {niche[0].lower() + niche[1:] if niche else 'business owners'}"
-        + ".</p>"
+        f"<p>Hi {first},</p><p>I'm {who}. I work with {niche}.</p>"
         f"<p>I wrote <b>{book.get('title')}</b>" + (f": {book['blurb'].rstrip('.')}" if book.get("blurb") else "") + ". "
         "I thought it might be useful to you, so here is a copy, with my compliments.</p>"
         "<p>No reply needed. If anything in it is worth a conversation, I'd be glad to hear from you.</p>"

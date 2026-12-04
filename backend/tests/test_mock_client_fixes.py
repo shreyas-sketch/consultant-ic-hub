@@ -121,3 +121,12 @@ async def test_plain_text_email_keeps_its_paragraphs():
     await act(c, "messages.send", {"project_id": pr["id"], "channel": "email", "subject": "Hello", "body": "Hi {{client.first_name}},\n\nSee you Friday."})
     m = await get_db().messages.find_one({"project_id": pr["id"], "subject": "Hello"})
     assert m["body_html"] == "<p>Hi Asha,</p><p>See you Friday.</p>"
+
+
+def test_a_book_note_uses_one_clean_sentence_of_the_setup_answer():
+    from app.domain.authority.book import note_for
+    ws = {"name": "Dani", "setup": {"ideal_client": "Business owners with 5 crore to 100 crore in revenue who are stuck in day-to-day operations. "
+                                                    "I help them optimize their operations using AI."}}
+    _, body = note_for(ws, {"title": "Capacity You Already Own", "blurb": "Why trucks wait."}, {"name": "Aaryab Shah"})
+    assert "I work with business owners with 5 crore to 100 crore in revenue who are stuck in day-to-day operations.</p>" in body
+    assert ".." not in body and "I help them" not in body
