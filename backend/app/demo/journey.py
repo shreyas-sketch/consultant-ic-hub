@@ -252,8 +252,10 @@ class Journey(Loader):
         if self.pr.get("demo_journey") != "ten_weeks":
             raise SystemExit("Load ten-weeks first (and only once): finished follows it.")
         at(TODAY + " 10:00")
-        for m, v in zip(await self.ctx.data.measures.find({"project_id": pid}, sort=[("created_at", 1)]), FINAL):
-            await self.do("measures.update", id=m["_id"], value=v, date=TODAY)
+        final = {name: v for (name, *_), v in zip(MEASURES, FINAL)}     # by name: the three were saved in the same second
+        for m in await self.ctx.data.measures.find({"project_id": pid}):
+            if m["name"] in final:
+                await self.do("measures.update", id=m["_id"], value=final[m["name"]], date=TODAY)
         await self.do("results.summarise", project_id=pid)
         cs = await self.ctx.child(actor="agent:case_study", user_id=None).data.case_studies.find_one({"project_id": pid})
         if not cs:
