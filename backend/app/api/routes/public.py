@@ -395,8 +395,9 @@ async def file_answers(tok: str, body: dict):
 
 
 async def _price_locked(ctx, f):
-    """The price is agreed once anyone has signed this version (re-sending a new version cancels the old signatures)."""
-    if await ctx.data.signatures.count({"file_id": f["_id"], "status": "active"}):
+    """The price is agreed once the client has signed this version (re-sending a new version cancels the old signatures).
+    The consultant's signature, given by sending, doesn't lock it: it is renewed on the words the client signs."""
+    if await ctx.data.signatures.count({"file_id": f["_id"], "status": "active", "$or": [{"role": "client"}, {"method": {"$ne": "on_send"}}]}):
         raise AppError("locked", "The package and price are fixed once the agreement is signed. "
                                  "Ask your consultant if you'd like to change it.", 409)
 

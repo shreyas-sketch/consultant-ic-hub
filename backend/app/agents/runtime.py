@@ -303,6 +303,13 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
                             cctx.first_reply_quiet = first_reply_quiet
                             cctx.first_reply_opt_in = True
                         out = await call(cctx, a.name, u.get("input") or {})
+                        if opt_in:
+                            # Sent without asking, as the practice chose: it still gets a card in Approved, marked so.
+                            from app.agents.employees import rich_preview
+                            from app.domain.workspace.approvals import record_auto_sent
+                            pv = await rich_preview(ctx, a.name, inp) or preview_for(a.name, inp)
+                            await record_auto_sent(ctx, a.name, inp, pv, "First reply to a new enquiry, sent on its own (your setting)",
+                                                   inp.get("project_id") or project_id, agent, f"{idem_prefix or run_id}:{u['id']}", out)
                     elif verdict == "approve":
                         from app.agents.employees import rich_preview
                         pv = await rich_preview(ctx, a.name, u.get("input") or {}) or preview_for(a.name, u.get("input") or {})
