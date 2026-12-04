@@ -242,7 +242,7 @@ async def rich_preview(ctx, name, args):
         if rows:
             names = ", ".join(r["name"] for r in rows[:8]) + (f" and {len(rows) - 8} more" if len(rows) > 8 else "")
             return {"channel": "email", "subject": f"Send {len(rows)} book note{'s' if len(rows) != 1 else ''} ({a.get('month')})",
-                    "summary": f"To: {names}. Edit or skip any note in Book before approving.", "body": rows[0]["body"]}
+                    "summary": f"To: {names}. Edit or skip any note in Book before approving. The first note is below.", "body": rows[0]["body"]}
     if name == "opportunities.send_pitch":
         o = await ctx.data.opportunities.get(a.get("id") or "")
         if o and o.get("pitch"):
