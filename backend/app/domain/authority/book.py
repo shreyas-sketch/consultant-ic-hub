@@ -47,6 +47,8 @@ class BookIn(P):
     link: Optional[str] = None
     blurb: Optional[str] = None
     upload_id: Optional[str] = None
+    note_subject: Optional[str] = None     # the practice's own note; empty goes back to the standard one
+    note_body: Optional[str] = None
 
 
 @action("book.get", "read", roles=STAFF, desc="The consultant's book: title, link, a line about it, and how outreach is going.")
@@ -83,6 +85,10 @@ async def book_save(ctx, p: BookIn):
         if p.upload_id and not await ctx.data.uploads.get(p.upload_id):
             raise not_found("That file")
         b["upload_id"] = p.upload_id or None
+    if p.note_subject is not None:
+        b["note_subject"] = p.note_subject.strip()[:200]
+    if p.note_body is not None:
+        b["note_body"] = p.note_body.strip()[:4000]
     await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"book": b}})
     ctx._ws = None
     await audit(ctx, "book.saved", None)
@@ -208,11 +214,42 @@ async def targets_update(ctx, p: TargetSet):
 
 # ---------------- the monthly batch ----------------
 
+TITLES = {"prof", "prof.", "dr", "dr.", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "shri", "smt", "smt."}
+
+
+def greeting_name(name):
+    """What follows "Hi": the first name, or the whole name when it starts with a title or initials
+    ("Prof Dr Muruga Poopathi Raja", "K Padmakar", "MP Singh"), so no one is greeted as "Hi K"."""
+    words = (name or "").split()
+    if not words:
+        return "there"
+    w = words[0]
+    if len(words) > 1 and (w.lower() in TITLES or len(w.rstrip(".")) == 1 or (w.isupper() and len(w) <= 3)):
+        return " ".join(words)
+    return w
+
+
+NOTE_FIELDS = ("{first_name}", "{book_title}", "{my_name}")
+
+
+def _fill(text, first, title, who):
+    return text.replace("{first_name}", first).replace("{book_title}", title).replace("{my_name}", who)
+
+
 def note_for(ws, book, c, custom=None):
     e = html.escape
-    first_raw = (c.get("name") or "").split(" ")[0] or "there"
+    first_raw = greeting_name(c.get("name"))
     first = e(first_raw)
-    who = e(ws.get("profile", {}).get("consultant_name") or ws["name"])
+    who_raw = ws.get("profile", {}).get("consultant_name") or ws["name"]
+    who = e(who_raw)
+    if (book.get("note_body") or "").strip():
+        # The practice's own note (Book page, "Your note") is sent as written, in place of the standard one or an
+        # employee's: plain text with {first_name}, {book_title} and {my_name}. It can still be edited note by note.
+        title = book.get("title") or ""
+        subject = _fill(book.get("note_subject") or "A book for you, {first_name}", first_raw, title, who_raw)
+        text = _fill(e(book["note_body"].replace("\r\n", "\n"), quote=False), first, e(title), who)
+        body = "".join("<p>" + x.strip().replace("\n", "<br>") + "</p>" for x in re.split(r"\n\s*\n", text) if x.strip())
+        return subject, body
     from app.domain.authority.speaking import _lower_first, _sentence
     # One sentence of the setup answer, without its full stop: the note adds its own (it read "workflows.. I wrote").
     niche = e(_lower_first(_sentence((ws.get("setup") or {}).get("ideal_client")) or "business owners"))
