@@ -4,11 +4,11 @@ import { BookOpen, Building2, HeartHandshake, TrendingUp } from "lucide-react";
 
 export const ENGINES = {
   authority: { key: "authority", name: "Your Authority Engine", short: "Authority", tagline: "Be seen", icon: BookOpen,
-    purpose: "The right people know your work before they meet you." },
+    purpose: "Get noticed by the right people", promise: "Every week", promiseText: "your ideas reach decision-makers in your field" },
   revenue: { key: "revenue", name: "Your Revenue Engine", short: "Revenue", tagline: "Be chosen", icon: TrendingUp,
-    purpose: "Every enquiry, lead, proposal, upgrade and renewal is followed through." },
+    purpose: "Turn enquiries into paying clients", promise: "Within 1 hour", promiseText: "every new enquiry gets a reply" },
   success: { key: "success", name: "Your Client Success Engine", short: "Client Success", tagline: "Be trusted", icon: HeartHandshake,
-    purpose: "Every client sees a result, so they say yes again." },
+    purpose: "Keep clients happy, so they stay and refer", promise: "Every Friday", promiseText: "each client sees how their work is going" },
   office: { key: "office", name: "Office", short: "Office", tagline: "Runs the practice", icon: Building2, purpose: "" },
 };
 export const ENGINE_KEYS = ["authority", "revenue", "success"];

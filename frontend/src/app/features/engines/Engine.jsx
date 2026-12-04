@@ -13,7 +13,7 @@ export default function Engine() {
   const E = ENGINES[key] || ENGINES.authority;
   return (
     <div>
-      <PageHeader kicker={E.tagline} title={E.name} sub={E.purpose} />
+      <PageHeader kicker={E.tagline} title={E.name} sub={E.promise ? `${E.purpose}. ${E.promise}, ${E.promiseText}.` : E.purpose} />
       <Loadable q={q} rows={6}>
         {(d) => (
           <div className="space-y-5">

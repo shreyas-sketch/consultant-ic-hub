@@ -10,11 +10,11 @@ This module is plain data plus lookup functions, so every layer can use it
 
 ENGINES = {
     "authority": {"key": "authority", "name": "Your Authority Engine", "short": "Authority", "tagline": "Be seen",
-                  "purpose": "The right people know your work before they meet you."},
+                  "purpose": "Get noticed by the right people", "promise": "Every week", "promise_text": "your ideas reach decision-makers in your field"},
     "revenue": {"key": "revenue", "name": "Your Revenue Engine", "short": "Revenue", "tagline": "Be chosen",
-                "purpose": "Every enquiry, lead, proposal, upgrade and renewal is followed through."},
+                "purpose": "Turn enquiries into paying clients", "promise": "Within 1 hour", "promise_text": "every new enquiry gets a reply"},
     "success": {"key": "success", "name": "Your Client Success Engine", "short": "Client Success", "tagline": "Be trusted",
-                "purpose": "Every client sees a result, so they say yes again."},
+                "purpose": "Keep clients happy, so they stay and refer", "promise": "Every Friday", "promise_text": "each client sees how their work is going"},
     "office": {"key": "office", "name": "Office", "short": "Office", "tagline": "Runs the practice",
                "purpose": "Settings, team, approvals and everything that keeps the practice running."},
 }
@@ -43,20 +43,20 @@ OUTCOMES = [
 # settings and limit keys); users only ever see the role name.
 EMPLOYEES = {
     # Authority
-    "content_strategist": ("Content Strategist", "authority", "Plans and drafts your weekly content in your niche"),
-    "book_pr": ("Book and PR Manager", "authority", "Gets your book and name to the right people, and pitches for speaking and writing"),
-    "case_study": ("Case Study Writer", "authority", "Turns every client result into published proof"),
+    "content_strategist": ("Content Strategist", "authority", "Writes a weekly post in your name"),
+    "book_pr": ("Book and PR Manager", "authority", "Sends your book to decision-makers"),
+    "case_study": ("Case Study Writer", "authority", "Turns results into success stories"),
     # Revenue
-    "lead": ("Lead Manager", "revenue", "Scores and answers every enquiry"),
-    "followup": ("Follow-up Executive", "revenue", "Stays with every lead until there is a yes or a no"),
-    "proposal": ("Proposal Specialist", "revenue", "Prepares three-level proposals the same day"),
-    "client_growth": ("Client Growth Manager", "revenue", "Spots the right moment to take a client to the next level"),
-    "collections": ("Accounts Manager", "revenue", "Renews retainers and collects fees on time"),
+    "lead": ("Lead Manager", "revenue", "Replies to every enquiry within the hour"),
+    "followup": ("Follow-up Executive", "revenue", "Follows up until they decide"),
+    "proposal": ("Proposal Specialist", "revenue", "Writes proposals the same day"),
+    "client_growth": ("Client Growth Manager", "revenue", "Spots when a client is ready for more"),
+    "collections": ("Accounts Manager", "revenue", "Sends invoices and reminders"),
     # Client Success
-    "engagement": ("Engagement Manager", "success", "Plans every client's work and keeps it on track"),
-    "research": ("Research Analyst", "success", "Studies the client's situation and finds the next problem"),
-    "meeting": ("Project Coordinator", "success", "Tracks every meeting, decision and promise"),
-    "reporting": ("Reporting Analyst", "success", "Shows the client their progress every week"),
+    "engagement": ("Engagement Manager", "success", "Makes a clear plan in week one"),
+    "research": ("Research Analyst", "success", "Finds the next problem to solve"),
+    "meeting": ("Project Coordinator", "success", "Tracks every promise you make"),
+    "reporting": ("Reporting Analyst", "success", "Sends updates every Friday"),
     # Office
     "daily_brief": ("Chief of Staff", "office", "Brings you what needs your decision each morning"),
     # Utilities (not employees)
