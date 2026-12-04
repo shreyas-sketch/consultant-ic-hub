@@ -179,7 +179,7 @@ async def test_full_booking_file_pick_sign_pay_confirm_on_a_phone():
     assert fs["status"] == "completed"
     ups = await act(c, "uploads.list", {"project_id": pr["id"]})
     assert any(u["kind"] == "signed_contract" for u in ups)
-    sig = fs["signatures"][0]
+    sig = next(x for x in fs["signatures"] if x["role"] == "client" and x["status"] == "active")
     assert sig["otp_verified"] and len(sig["doc_hash"]) == 64 and sig["signed_at_ist"].endswith("IST")
 
 
