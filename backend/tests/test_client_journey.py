@@ -1,0 +1,68 @@
+"""Parts 4-6 on one real client (app/demo/journey.py): ten weeks in, then finished."""
+from app.core.util import now
+from app.db import get_db
+from tests.conftest import act, client
+from tests.test_consultants_office import NOTES, approve, office_jobs, office_owner, pending
+from tests.test_core_loop import blk
+
+
+async def signed_and_paid(c):
+    pub = client()
+    r = await act(c, "prospects.add_after_meeting", {"name": "Aniket Rao", "phone": "9821033399", "email": "aniket@example.in",
+                                                     "company": "Titan Works", "source": "Website", "notes": NOTES})
+    pid = r["project"]["id"]
+    await office_jobs()
+    props = await pending(c, "files.send", pid)
+    await approve(c, props[0])
+    await office_jobs()
+    f = await act(c, "files.get", {"id": props[0]["args"]["id"]})
+    v = (await pub.get(f"/api/public/f/{f['token']}")).json()
+    _, svc = blk(v, "services")
+    lvl1 = next(i for i in svc["items"] if i.get("level") == 1)
+    assert (await pub.post(f"/api/public/f/{f['token']}/select", json={"block_id": svc["id"], "picks": {lvl1["id"]: 1}})).status_code == 200
+    _, con = blk(v, "contract")
+    await pub.post(f"/api/public/f/{f['token']}/otp")
+    assert (await pub.post(f"/api/public/f/{f['token']}/sign", json={"block_id": con["id"], "name": "Aniket Rao", "method": "typed", "code": "000000"})).status_code == 200
+    inv = blk((await pub.get(f"/api/public/f/{f['token']}")).json(), "invoice")[1]["invoice"]
+    for it in inv["schedule"]:
+        await act(c, "payments.confirm", {"invoice_id": inv["id"], "item_id": it["id"]})
+    await office_jobs()
+    return pid
+
+
+async def test_ten_weeks_in_then_finished_on_one_real_client():
+    from app.demo.journey import client_journey
+    c, ws = await office_owner()
+    pid = await signed_and_paid(c)
+    before = (await get_db().projects.find_one({"_id": pid}))["created_at"]
+    out = await client_journey(ws["id"], ws["owner_id"], pid, "ten-weeks")
+    pr = await act(c, "projects.get", {"id": pid})
+    assert (before - (await get_db().projects.find_one({"_id": pid}))["created_at"]).days == 70 and out["moved_records"] > 5
+    # 18: the plan and three measures from week one.
+    plan = await act(c, "plans.get", {"project_id": pid})
+    assert plan["status"] in ("approved", "published") and plan["start"] == "2026-09-28"
+    ms = await act(c, "measures.list", {"project_id": pid})
+    ms = ms.get("items", ms) if isinstance(ms, dict) else ms
+    assert len(ms) == 3 and {m["baseline"] for m in ms} == {62, 48, 35}
+    # 19: nine updates sent; this week's waits.
+    ups = await get_db().updates.find({"project_id": pid}).to_list(None)
+    assert sorted(u["status"] for u in ups).count("sent") == 9 and [u["status"] for u in ups].count("draft") == 1
+    waiting = {a["action"] for a in await pending(c, project_id=pid)}
+    assert {"updates.send", "files.send"} <= waiting
+    # 20: meetings, promises (yours due Monday, with its alert).
+    assert await get_db().notes.count_documents({"project_id": pid, "kind": "meeting", "text": {"$regex": "^Review meeting"}}) == 3
+    assert await get_db().alerts.find_one({"project_id": pid, "kind": "promise_due"})
+    # 22: the further problems.  23-24: the next level and its fee in the forecast.
+    fs = await act(c, "findings.list", {"project_id": pid})
+    rounds = fs.get("items", fs) if isinstance(fs, dict) else fs
+    assert len([i for r in rounds for i in r["items"]]) == 3 and all(i["source"]["kind"] == "note" for r in rounds for i in r["items"])
+    assert pr["journey"]["step"] == "delivery"
+    l2 = await get_db().projects.find_one({"_id": out["level_2_project"]})
+    assert l2["value_paise"] == 90000000 or l2["value_paise"] > 0
+    # Nothing was sent to the client by loading it.
+    assert not await get_db().messages.count_documents({"project_id": pid, "direction": "out", "created_at": {"$gte": now().replace(hour=0)}, "actor": {"$ne": "user"}, "kind": "update"})
+    # Finished: the case study in his numbers, ready to publish.
+    cs = await client_journey(ws["id"], ws["owner_id"], pid, "finished")
+    row = await get_db().case_studies.find_one({"_id": cs["case_study"]})
+    assert "62 to 24 hours" in " ".join(row.get("result_lines") or []) and row.get("status") != "published"
+    assert (await act(c, "projects.get", {"id": pid}))["journey"]["step"] == "proof"
