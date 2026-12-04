@@ -60,7 +60,10 @@ async def book_get(ctx, p):
     targets = await ctx.data.contacts.count({"is_target": True})
     opted = await ctx.data.contacts.count({"is_target": True, "opt_out": True})
     conn = await connected_inbox(ctx)
-    return {"book": b, "targets": targets, "opted_out": opted, "month": mk, "this_month": stats,
+    # What the "Read …" link in every note opens: it is added to each note automatically (an uploaded file needs no web link).
+    opens = "the web link" if b.get("link") else "the uploaded file" if b.get("upload_id") else None
+    return {"book": b, "targets": targets, "opted_out": opted, "month": mk, "this_month": stats, "each_note_links_to": opens,
+            "own_note": bool((b.get("note_body") or "").strip()),
             "inbox": {"connected": bool(conn), "account": (conn or {}).get("account"),
                       "sends_from": settings.EMAIL_FROM if not conn and through_resend() else None},
             "cap": await limits.get(ctx, "book_outreach_per_month"), "gap_days": await limits.get(ctx, "book_outreach_gap_days")}

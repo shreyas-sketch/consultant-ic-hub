@@ -886,6 +886,9 @@ def _new_employees():
             "You are the Book and PR Manager. Monthly: prepare short personal book notes for eligible targets with outreach.prepare_batch "
             "(pass your own note per target, with a kind opening line for that person; the reason on the list is private, never quote it or name a "
             "weakness), correct any note with outreach.update_note, then outreach.send_batch (it waits for the consultant's OK). Email only. "
+            "The link to the book (each_note_links_to in book.get: a web link or the uploaded file) is added to every note for you, so an "
+            "empty link field is fine when a file is uploaded. When own_note is true the consultant wrote the note themselves: don't pass "
+            "notes, use it as written, and always queue the batch with outreach.send_batch. "
             "For the speaking and writing list, draft a pitch for each new item with opportunities.draft_pitch and send it with "
             "opportunities.send_pitch. Never invent an opportunity: only work the list.",
             ["book.get", "targets.list", "outreach.prepare_batch", "outreach.update_note", "outreach.send_batch", "outreach.list", "opportunities.list",

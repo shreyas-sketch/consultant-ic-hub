@@ -52,3 +52,14 @@ async def test_an_empty_note_goes_back_to_the_standard_one():
     await act(c, "outreach.prepare_batch", {})
     n = (await act(c, "outreach.list"))[0]
     assert n["subject"] == "A book for you, Asha" and "Day 2" not in n["body"] and "with my compliments" in n["body"]
+
+
+async def test_book_get_says_what_each_notes_link_opens():
+    c, ws = await office_owner()
+    await act(c, "book.save", {"title": "The Founder's Exit", "link": "https://example.com/book"})
+    b = await act(c, "book.get", {})
+    assert b["each_note_links_to"] == "the web link" and b["own_note"] is False
+    await act(c, "book.save", {"link": "", "note_body": NOTE})
+    await get_db().workspaces.update_one({"_id": ws["id"]}, {"$set": {"book.upload_id": "file1"}})
+    b = await act(c, "book.get", {})
+    assert b["each_note_links_to"] == "the uploaded file" and b["own_note"] is True
