@@ -218,9 +218,21 @@ class Journey(Loader):
         await self.run("research", f"Found 3 further problems at {company}, each with the meeting it came from.", "2026-12-03 18:01", pid)
         await self.step(await self.ctx.data.projects.get(pid), "delivery", "2026-09-28", stage="in_delivery",
                         dates={k: v.strftime("%Y-%m-%d %H:%M") for k, v in self.done_dates().items()})
+        await self.ctx.data.projects.update({"_id": pid}, {"demo_journey": "ten_weeks", "last_activity_at": now()})
         if not next_level:
-            await self.ctx.data.projects.update({"_id": pid}, {"demo_journey": "ten_weeks", "last_activity_at": now()})
             return {"moved_records": moved}
+        self.pr = await self.ctx.data.projects.get(pid)
+        return dict(await self.next_level(), moved_records=moved)
+
+    async def next_level(self):
+        """Part 5 (steps 23-24): the moment for Level 2, the words to raise it, the proposal waiting for your OK, its fee in the forecast."""
+        from app.domain.revenue.levels import practice_levels
+        pid, first, company = self.pid, self.first, self.company
+        if self.pr.get("demo_journey") != "ten_weeks":
+            raise SystemExit("Load ten-weeks first: the next level follows it.")
+        if self.pr.get("demo_next_level") or await self.ctx.data.projects.count({"name": f"{company}: Level 2"}):
+            raise SystemExit(f"{first}'s next level is already loaded.")
+        l2 = {x["n"]: x for x in practice_levels(await self.ctx.ws())}.get(2) or {}
         # The next level: the moment, the words, the proposal and its fee in the forecast.
         how = (f"Start with the numbers: manual work from 62 to 29 hours a week, quotes from 48 to 7 hours. Then name the two problems "
                f"raised at the review meetings: invoices made by hand, and no daily numbers. Ask: “Would it help to fix these two next?” "
@@ -234,6 +246,8 @@ class Journey(Loader):
         await self.ask("client_growth", "files.send", {"id": nf["id"], "channel": "email", "message": f"Here is what I suggest next: Level 2 · {l2.get('name') or ''}."},
                        f"Level 1 is close to finished, so I drafted the Level 2 proposal ({inr(fee)}) and a note on how to raise it. It waits for your OK.",
                        TODAY + " 09:12", pid)
+        await self.run("client_growth", f"Level 1 at {company} is in its last week, with results in: the moment for Level 2. Drafted the proposal ({inr(fee)}) "
+                       f"and the words to raise it.", TODAY + " 09:12", pid)
         at(TODAY + " 09:15")
         stage = await self.ctx.data.stages.find_one({"key": "proposal_sent"})
         nxt = await self.do("projects.create", name=f"{company}: Level 2", contact_ids=self.pr["contact_ids"], value_paise=fee, source=self.pr.get("source") or "Website",
@@ -241,8 +255,8 @@ class Journey(Loader):
         await self.do("projects.set_revenue_spread", id=nxt["id"], value_paise=fee, expected_close="2027-01-15",
                       spread=[{"month": "2027-01", "amount_paise": fee // 2}, {"month": "2027-03", "amount_paise": fee - fee // 2}])
         await self.ctx.data.projects.update({"_id": nxt["id"]}, {"journey": {"step": "proposal", "status": "active", "steps": {}, "since": now()}, "tags": ["next level"]})
-        await self.ctx.data.projects.update({"_id": pid}, {"demo_journey": "ten_weeks", "last_activity_at": now()})
-        return {"moved_records": moved, "level_2_project": nxt["id"]}
+        await self.ctx.data.projects.update({"_id": pid}, {"demo_next_level": True, "last_activity_at": now()})
+        return {"level_2_project": nxt["id"], "fee": fee}
 
     def done_dates(self):
         j = (self.pr.get("journey") or {}).get("steps") or {}
@@ -388,7 +402,7 @@ async def client_journey(ws_id, user_id, pid, part):
     try:
         j = Journey(ctx, "demo.consultantsoffice.ai")
         await j.setup(pid)
-        return await (j.ten_weeks() if part == "ten-weeks" else j.finished())
+        return await {"ten-weeks": j.ten_weeks, "next-level": j.next_level, "finished": j.finished}[part]()
     finally:
         events.LOADING_HISTORY = False
         util.reset_clock()
@@ -397,7 +411,7 @@ async def client_journey(ws_id, user_id, pid, part):
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project", help="a real client's project id (with --part)")
-    ap.add_argument("--part", choices=["ten-weeks", "finished"])
+    ap.add_argument("--part", choices=["ten-weeks", "next-level", "finished"])
     ap.add_argument("--mock-client", action="store_true", help="add Rahul Kapoor, made up: enquiry ten weeks ago, Level 1 in its last week")
     ap.add_argument("--next-level", action="store_true", help="with --mock-client: also the Level 2 moment, proposal and forecast (Part 5)")
     ap.add_argument("--confirm", required=True, help="the practice's address")

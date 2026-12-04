@@ -99,3 +99,24 @@ async def test_a_made_up_client_ten_weeks_in_from_the_enquiry():
         raise AssertionError("added twice")
     except SystemExit:
         pass
+
+
+async def test_the_next_level_runs_on_its_own_after_ten_weeks():
+    from app.demo.journey import client_journey, mock_client
+    c, ws = await office_owner()
+    pid = (await mock_client(ws["id"], ws["owner_id"]))["project"]
+    out = await client_journey(ws["id"], ws["owner_id"], pid, "next-level")
+    # 23: the moment, the words, and the Level 2 proposal waiting for your OK.
+    pr = await act(c, "projects.get", {"id": pid})
+    assert pr["growth"]["due"]
+    assert any(n["text"].startswith("How to raise the next level") for n in pr["notes"])
+    props = [a for a in await pending(c, "files.send", pid) if a["employee"] == "Client Growth Manager"]
+    assert len(props) == 1 and out["fee"] > 0
+    # 24: its fee in the forecast, January and March.
+    l2 = await get_db().projects.find_one({"_id": out["level_2_project"]})
+    assert l2["value_paise"] == out["fee"] and [s["month"] for s in l2["revenue_spread"]] == ["2027-01", "2027-03"]
+    try:
+        await client_journey(ws["id"], ws["owner_id"], pid, "next-level")
+        raise AssertionError("loaded twice")
+    except SystemExit:
+        pass
