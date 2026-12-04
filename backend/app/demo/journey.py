@@ -282,7 +282,7 @@ MOCK = {"name": "Rahul Kapoor", "role": "Managing Director", "company": "Kapoor 
                                         "chasing payments and making reports by hand, and quotes take two days. Can we talk?"),
         "call": ("2026-09-25 17:00", "2026-09-25 17:45"),
         "notes": "First call with Rahul Kapoor, Managing Director, Kapoor Distribution, Pune. FMCG distribution, about ₹40 crore revenue, 35 people. "
-                 "The sales and back-office team spend about 62 hours a week on manual work: typing orders, chasing payments, building reports. "
+                 "The problem: the sales and back-office team spend about 62 hours a week on manual work: typing orders, chasing payments, building reports. "
                  "Quotes take about 48 hours. Only about a third of enquiries are answered within an hour. "
                  "Goal: halve the manual work and send quotes the same day, before the festive season ends. He decides. He wants to start on Monday.",
         "intro": "You told me your team spends about 62 hours a week on manual work, quotes take two days, and only a third of enquiries "
