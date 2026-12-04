@@ -38,7 +38,7 @@ export default function Proof() {
         </section>
         <Testimonials q={ts} />
       </div>
-      <CaseSheet c={open} onClose={() => { setOpen(null); cs.refetch(); ov.refetch(); }} />
+      <CaseSheet key={open?.id || "none"} c={open} onClose={() => { setOpen(null); cs.refetch(); ov.refetch(); }} />
     </div>
   );
 }

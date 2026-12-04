@@ -53,7 +53,7 @@ export default function Content() {
           </div>
         )}
       </Loadable>
-      <PieceSheet c={open} onClose={() => { setOpen(null); q.refetch(); }} />
+      <PieceSheet key={open?.id || "none"} c={open} onClose={() => { setOpen(null); q.refetch(); }} />
     </div>
   );
 }

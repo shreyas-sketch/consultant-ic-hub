@@ -109,7 +109,7 @@ function Batch({ month, onChange }) {
           </Card>
         )}
       </Loadable>
-      <NoteSheet n={open} onClose={() => { setOpen(null); q.refetch(); }} />
+      <NoteSheet key={open?.id || "none"} n={open} onClose={() => { setOpen(null); q.refetch(); }} />
     </div>
   );
 }
