@@ -63,6 +63,8 @@ async def test_ten_weeks_in_then_finished_on_one_real_client():
     assert not await get_db().messages.count_documents({"project_id": pid, "direction": "out", "created_at": {"$gte": now().replace(hour=0)}, "actor": {"$ne": "user"}, "kind": "update"})
     # Finished: the case study in his numbers, ready to publish.
     cs = await client_journey(ws["id"], ws["owner_id"], pid, "finished")
+    latest = {m["name"][:5]: m["latest"] for m in await act(c, "measures.list", {"project_id": pid})}
+    assert latest == {"Hours": 24, "Time ": 5, "Enqui": 91}, latest
     row = await get_db().case_studies.find_one({"_id": cs["case_study"]})
     assert "62 to 24 hours" in " ".join(row.get("result_lines") or []) and row.get("status") != "published"
     assert (await act(c, "projects.get", {"id": pid}))["journey"]["step"] == "proof"
