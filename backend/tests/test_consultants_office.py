@@ -463,6 +463,10 @@ async def test_first_reply_opt_in_sends_only_the_first_reply_without_approval_an
     pr = await act(c, "projects.get", {"id": out["project_id"]})
     assert pr["first_reply_at"] and "your setting" in pr["first_reply_how"]
     assert not await pending(c, "messages.send", out["project_id"])
+    # Nothing waits, but every message that went on its own has a card in Approved, marked so.
+    done = [a for a in await act(c, "approvals.list", {"status": "approved"}) if a["project_id"] == out["project_id"]]
+    assert done and all(a["auto"] and a["action"] == "messages.send" and a["employee"] == "Lead Manager" and a["delivered"] for a in done)
+    assert len(done) == await get_db().messages.count_documents({"project_id": out["project_id"], "direction": "out"})
     # Quiet hours: held for the morning unless the second setting is on.
     from app.core.util import IST
     advance_clock(hours=(22 - now().astimezone(IST).hour) % 24)

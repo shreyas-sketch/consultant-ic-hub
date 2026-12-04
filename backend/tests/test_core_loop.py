@@ -232,7 +232,9 @@ async def test_signed_contract_edited_and_reshared_cancels_signature_and_keeps_b
     out = await act(c, "files.send", {"id": f["id"]})
     assert any("cancelled" in x for x in out["changes"])
     full = await act(c, "files.get", {"id": f["id"]})
-    assert [s["status"] for s in full["signatures"]] == ["cancelled"]
+    # The client's signature is cancelled; the consultant signed the new version by sending it.
+    assert [(s["role"], s["status"]) for s in full["signatures"] if s["role"] == "client"] == [("client", "cancelled")]
+    assert [s["method"] for s in full["signatures"] if s["status"] == "active"] == ["on_send"]
     assert len(full["versions"]) == 2
     v2 = (await pub.get(f"/api/public/f/{f['token']}")).json()
     _, con2 = blk(v2, "contract")
@@ -355,3 +357,24 @@ async def test_due_on_receipt_is_not_overdue_the_same_day_but_is_the_next():
     advance_clock(days=1)
     groups = (await act(c, "payments.list_due", {"project_id": pr["id"]}))["groups"]
     assert [i["label"] for i in groups["overdue"]] == ["Milestone"]
+
+
+async def test_sending_signs_for_the_consultant_so_only_the_client_signs():
+    c, ws = await setup_owner()
+    pr, f = await sent_proposal(c, ws)
+    pub = client()
+    v = (await pub.get(f"/api/public/f/{f['token']}")).json()
+    _, con = blk(v, "contract")
+    assert [s["signed"] for s in con["signers"] if s["role"] == "consultant"] == [True]       # already there when the client opens it
+    st = await act(c, "contracts.status", {"project_id": pr["id"]})
+    assert st[0]["waiting_for"] == ["client"]
+    await pub.post(f"/api/public/f/{f['token']}/otp")
+    r = await pub.post(f"/api/public/f/{f['token']}/sign", json={"block_id": con["id"], "name": "Meera Iyer", "method": "typed", "code": "000000"})
+    assert r.status_code == 200, r.text
+    st = await act(c, "contracts.status", {"project_id": pr["id"]})
+    assert st[0]["waiting_for"] == [] and sorted(x["role"] for x in st[0]["signed"]) == ["client", "consultant"]
+    full = await act(c, "files.get", {"id": f["id"]})
+    active = [s for s in full["signatures"] if s["status"] == "active"]
+    assert len({s["doc_hash"] for s in active}) == 1          # both signatures cover the same words
+    tasks = await act(c, "tasks.list", {"project_id": pr["id"], "scope": "all"})
+    assert not any(t["title"].startswith("Countersign") and not t.get("done") for t in tasks)

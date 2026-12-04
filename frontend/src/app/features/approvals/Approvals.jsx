@@ -62,6 +62,7 @@ function Item({ a, onDone }) {
         {engine && a.engine !== "office" && <Chip>{engine.short}</Chip>}
         <span className="text-[13px] text-ivory-70">{a.why}</span>
         {a.project_name && <button onClick={() => nav(`/projects/${a.project_id}`)} className="text-[13px] font-bold text-gold">{a.project_name}</button>}
+        {a.auto && <Chip tone="gold">Sent on its own</Chip>}
         <span className="ml-auto text-[12px] text-ivory-35">{ago(a.created_at)}</span>
       </div>
       <div className="mt-3 rounded-input border border-hairline bg-bg/60 p-3">
