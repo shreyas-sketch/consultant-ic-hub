@@ -171,3 +171,21 @@ async def test_free_login_lets_the_same_phone_sign_up_from_nothing_and_refuses_s
     with pytest.raises(SystemExit):
         await free(phone, first["slug"], yes=True)
     _ = (c, c2)
+
+
+async def test_book_enquiry_with_only_a_name_scores_as_a_good_fit():
+    """Step 9: someone the book went to writes in from a new number (no company given): source Book, company known, scored a good fit."""
+    from tests.conftest import client, run_jobs
+    c, ws, u, _ = await screen(2, "+919822310022")
+    w = await get_db().workspaces.find_one({"_id": ws["_id"]})
+    form = await get_db().lead_forms.find_one({"workspace_id": ws["_id"]})
+    q = form["blocks"][1]["questions"][0]["id"]
+    r = await client().post(f"/api/public/{w['slug']}/form/{form['slug']}/submit", json={"contact": {"name": "Vikram Sharma", "phone": "98000 00888"}, "answers": {
+        q: "Hello Akshat, this is Vikram Sharma, Managing Director of Sharma Logistics in Pune. I read your book, and the chapter on "
+           "waiting time describes us exactly. We keep adding trucks and people, and our deliveries are still late. Can we talk this week?"}})
+    assert r.status_code == 200, r.text
+    await run_jobs()
+    pr = await get_db().projects.find_one({"workspace_id": ws["_id"]})
+    assert pr["source"] == "Book"
+    note = await get_db().notes.find_one({"project_id": pr["_id"], "text": {"$regex": "^Lead score"}})
+    assert note["text"].startswith("Lead score 75/100") and "came from your book" in note["text"] and "has a company" in note["text"], note["text"]
