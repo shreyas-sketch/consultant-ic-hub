@@ -20,7 +20,7 @@ const ENGINE_NAV = [
   ["authority", [["/content", "Content", "content_strategist"], ["/book", "Book", "book_pr"], ["/speaking", "Speaking", "book_pr"], ["/proof", "Proof", "case_study"]]],
   ["revenue", [["/projects?journey=enquiry", "Enquiries", "lead"], ["/projects", "Pipeline", "followup"], ["/projects?journey=proposal", "Proposals", "proposal"],
     ["/growth", "Levels and growth", "client_growth"], ["/payments", "Payments", "collections"]]],
-  ["success", [["/projects?journey=start", "Plans", "engagement"], ["/projects?journey=delivery", "Weekly updates", "reporting"],
+  ["success", [["/projects?journey=start", "Plans", "engagement"], ["/updates", "Weekly updates", "reporting"],
     ["/promises", "Promises", "meeting"], ["/calendar", "Calendar", "meeting"], ["/projects?journey=results", "Next problems", "research"]]],
 ];
 // Screens already listed under an engine aren't listed again under Office (Projects is Pipeline, under Revenue).

@@ -616,6 +616,30 @@ async def test_weekly_update_goes_after_approval_and_stays_in_the_portal():
     assert portal["updates"] and "Hiring scorecard" in portal["updates"][0]["text"]
 
 
+async def test_weekly_updates_screen_shows_who_got_which_update_and_the_reply():
+    from app.core.util import new_id
+    c, ws = await office_owner()
+    a = await act(c, "projects.create", {"name": "Shah Hardware", "contact": {"name": "Neel Shah", "email": "neel@shahhardware.in"}})
+    b = await act(c, "projects.create", {"name": "Joshi Textiles", "contact": {"name": "Meera Joshi", "email": "meera@joshitex.in"}})
+    ua = await act(c, "updates.send", {"id": (await act(c, "updates.draft", {"project_id": a["id"]}))["id"]})
+    await act(c, "updates.draft", {"project_id": b["id"]})                       # waits for the OK
+    th = await get_db().threads.find_one({"project_id": a["id"]})
+    await get_db().messages.insert_one({"_id": new_id(), "workspace_id": ws["id"], "thread_id": th["_id"], "project_id": a["id"],
+                                        "channel": "email", "direction": "in", "body_text": "Thanks, the scorecard looks good.",
+                                        "status": "received", "actor": "client", "created_at": now() + timedelta(hours=2), "deleted_at": None})
+    feed = await act(c, "updates.feed", {})
+    assert feed["total"] == 2 and feed["counts"] == {"sent": 1, "waiting": 1, "clients": 1}
+    row = next(i for i in feed["items"] if i["id"] == ua["id"])
+    assert row["project"] == "Shah Hardware" and row["contact"] == "Neel Shah" and row["sent_at"]
+    assert row["replies"] == 1 and [m["preview"] for m in row["conversation"]] == ["Thanks, the scorecard looks good."]
+    only = await act(c, "updates.feed", {"project_id": b["id"]})
+    assert only["total"] == 1 and only["items"][0]["status"] == "draft" and not only["items"][0]["conversation"]
+    assert (await act(c, "updates.feed", {"status": "sent"}))["total"] == 1
+    assert (await act(c, "updates.feed", {"until": "2000-01-01"}))["total"] == 0
+    assert (await act(c, "updates.feed", {"since": now().strftime("%Y-%m-%d")}))["total"] == 2
+    assert [i["status"] for i in feed["items"]] == ["sent", "draft"]           # sent ones by the day they went, drafts after
+
+
 async def test_plan_missing_seven_days_after_the_advance_alerts_once():
     c, ws = await office_owner()
     r = await act(c, "leads.create", {"name": "Farhan Ali", "email": "farhan@aliexports.com", "via": "manual"})
