@@ -167,6 +167,110 @@ async def updates_list(ctx, p: ListIn):
     return out
 
 
+class FeedIn(P):
+    project_id: Optional[str] = None
+    status: Optional[str] = None        # sent | draft | failed
+    since: Optional[str] = None         # ISO date or datetime
+    until: Optional[str] = None
+    skip: int = 0
+    limit: int = 30
+
+
+def _preview(m, n=320):
+    import re as _re
+    t = m.get("body_text") or _re.sub(r"<[^>]+>", " ", m.get("body_html") or "") or " ".join(map(str, m.get("wa_params") or []))
+    t = _re.sub(r"\s+", " ", t).strip()
+    return t[:n] + ("…" if len(t) > n else "")
+
+
+@action("updates.feed", "read", FeedIn, desc="Weekly updates across all clients: who received which update, when, and the conversation after it.")
+async def updates_feed(ctx, p: FeedIn):
+    # Only clients this person can see; the filter carries them so the count and the pages agree.
+    visible = {pr["_id"]: pr for pr in await ctx.data.projects.find(perm.visible_filter(ctx), projection={"name": 1, "contact_ids": 1})}
+    if p.project_id:
+        await perm.project(ctx, p.project_id)
+        ids = [p.project_id]
+    else:
+        ids = list(visible)
+    f = {"project_id": {"$in": ids}}
+    if p.status:
+        f["status"] = p.status
+    rng = {}
+    if p.since:
+        rng["$gte"] = aware(p.since)
+    if p.until:
+        u = aware(p.until)
+        rng["$lt"] = u + timedelta(days=1) if len(p.until) <= 10 else u      # a bare date includes that whole day
+    if rng:     # a sent update counts on the day it went; one not sent yet on the day it was drafted
+        f["$or"] = [{"sent_at": rng}, {"sent_at": None, "created_at": rng}]
+    limit = max(1, min(int(p.limit or 30), 100))
+    skip = max(0, int(p.skip or 0))
+    total = await ctx.data.updates.count(f)
+    rows = await ctx.data.updates.find(f, sort=[("sent_at", -1), ("created_at", -1)], skip=skip, limit=limit)
+
+    # Per-client totals, for the filter and the summary (all of the person's clients, not just this page).
+    per = {}
+    for r in await ctx.data.updates.find({"project_id": {"$in": list(visible)}}, projection={"project_id": 1, "status": 1, "sent_at": 1}):
+        c = per.setdefault(r["project_id"], {"project_id": r["project_id"], "sent": 0, "waiting": 0, "last_sent_at": None})
+        if r.get("status") == "sent":
+            c["sent"] += 1
+            if r.get("sent_at") and (not c["last_sent_at"] or aware(r["sent_at"]) > aware(c["last_sent_at"])):
+                c["last_sent_at"] = r["sent_at"]
+        elif r.get("status") == "draft":
+            c["waiting"] += 1
+    clients = sorted(({**c, "name": (visible.get(c["project_id"]) or {}).get("name", "")} for c in per.values()), key=lambda c: c["name"].lower())
+
+    # Contacts, and the conversation after each update: every message on that client's thread from the
+    # update until the client's next update (at most 14 days), the update's own email left out.
+    cids = {((visible.get(r["project_id"]) or {}).get("contact_ids") or [None])[0] for r in rows} - {None}
+    contacts = {c["_id"]: c for c in await ctx.data.contacts.find({"_id": {"$in": list(cids)}})} if cids else {}
+    nxt = {}
+    if rows:
+        times = {}
+        for u in await ctx.data.updates.find({"project_id": {"$in": list({r["project_id"] for r in rows})}, "status": "sent"},
+                                             projection={"project_id": 1, "sent_at": 1}):
+            if u.get("sent_at"):
+                times.setdefault(u["project_id"], []).append(aware(u["sent_at"]))
+        for r in rows:
+            later = [t for t in times.get(r["project_id"], []) if t > aware(r.get("sent_at") or r["created_at"])]
+            nxt[r["_id"]] = min(later) if later else None
+    convo = {}
+    if rows:
+        lo = min(aware(r.get("sent_at") or r["created_at"]) for r in rows) - timedelta(minutes=5)
+        hi = max(aware(r.get("sent_at") or r["created_at"]) for r in rows) + timedelta(days=14)
+        msgs = await ctx.data.messages.find({"project_id": {"$in": list({r["project_id"] for r in rows})},
+                                             "created_at": {"$gte": lo, "$lt": hi}, "status": {"$nin": ["draft"]}},
+                                            sort=[("created_at", 1)], limit=2000)
+        by_pr = {}
+        for m in msgs:
+            by_pr.setdefault(m["project_id"], []).append(m)
+        for r in rows:
+            start = aware(r.get("sent_at") or r["created_at"])
+            end = min(start + timedelta(days=14), nxt[r["_id"]] or start + timedelta(days=14))
+            own = r.get("message_id")
+            out = []
+            for m in by_pr.get(r["project_id"], []):
+                at = aware(m["created_at"])
+                if at < start - timedelta(minutes=5) or at >= end:
+                    continue
+                if m["_id"] == own or m.get("update_id") == r["_id"] or (m.get("kind") == "update" and m.get("direction") == "out"):
+                    continue
+                out.append({"id": m["_id"], "direction": m.get("direction"), "channel": m.get("channel"), "subject": m.get("subject") or "",
+                            "preview": _preview(m), "at": m["created_at"], "actor": m.get("actor") or ""})
+            convo[r["_id"]] = out
+    items = []
+    for r in rows:
+        pr = visible.get(r["project_id"]) or {}
+        c = contacts.get((pr.get("contact_ids") or [None])[0]) or {}
+        conv = convo.get(r["_id"], [])
+        items.append(clean({**r, "project": pr.get("name", ""), "contact": c.get("name") or "", "contact_first": c.get("first_name") or "",
+                            "conversation": conv[:8], "more_messages": max(0, len(conv) - 8),
+                            "replies": sum(1 for m in conv if m["direction"] == "in")}))
+    return {"items": items, "total": total, "skip": skip, "limit": limit, "clients": clean(clients),
+            "counts": {"sent": sum(c["sent"] for c in per.values()), "waiting": sum(c["waiting"] for c in per.values()),
+                       "clients": sum(1 for c in per.values() if c["sent"])}}
+
+
 async def projects_in_delivery(ctx):
     rows = []
     for pr in await ctx.data.projects.find({"archived": False, "journey.step": {"$in": ["delivery", "results", "next_level"]}}):

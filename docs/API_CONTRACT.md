@@ -314,6 +314,7 @@ Generated from the code by `scripts/gen_docs.py`. Do not edit by hand.
 | `time.update` | office | internal | everyone | `id`: string, `minutes`?: integer, `date`?: string, `note`?: string, `task_id`?: string, `service_id`?: string, `billable`?: boolean, `reason`?: string | Edit a time entry. Billed or locked time can't be edited. |
 | `time.week` | office | read | everyone | `week_start`?: string, `user_id`?: string | One person's week as a grid: projects and tasks down, days across. |
 | `updates.draft` | success | internal | admin, manager, member, owner | `project_id`: string | Draft this week's client update: done, next, waiting on the client, measures. |
+| `updates.feed` | success | read | everyone | `project_id`?: string, `status`?: string, `since`?: string, `until`?: string, `skip`?: integer, `limit`?: integer | Weekly updates across all clients: who received which update, when, and the conversation after it. |
 | `updates.list` | success | read | everyone | `project_id`?: string, `status`?: string | Weekly client updates, newest first. |
 | `updates.send` | success | external | admin, manager, member, owner | `id`: string, `channel`?: string, `text`?: string, `body`?: string | Send the weekly update to the client (email or WhatsApp); it stays in their portal. |
 | `uploads.list` | office | read | everyone | `project_id`: string | Files on a project: uploads, signed contracts, client uploads. |

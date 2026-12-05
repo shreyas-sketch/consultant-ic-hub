@@ -33,7 +33,7 @@ OUTCOMES = [
     {"n": 9, "engine": "revenue", "key": "next_level", "title": "Every client is taken to the next level at the right moment.", "link": "/growth"},
     {"n": 10, "engine": "revenue", "key": "fees_forecast", "title": "Fees arrive on time, and you know next quarter's income today.", "link": "/reports?tab=forecast"},
     {"n": 11, "engine": "success", "key": "plan_week_one", "title": "Every client has a plan and a measure of success in week one.", "link": "/projects?journey=start"},
-    {"n": 12, "engine": "success", "key": "weekly_progress", "title": "Every client sees progress every week, without asking.", "link": "/approvals"},
+    {"n": 12, "engine": "success", "key": "weekly_progress", "title": "Every client sees progress every week, without asking.", "link": "/updates"},
     {"n": 13, "engine": "success", "key": "promises_kept", "title": "Nothing you promised a client is ever missed.", "link": "/promises"},
     {"n": 14, "engine": "success", "key": "proven_results", "title": "Every result is proven in the client's own numbers.", "link": "/projects?journey=delivery"},
     {"n": 15, "engine": "success", "key": "next_problem", "title": "The next problem is found before the current work ends.", "link": "/projects?journey=results"},
