@@ -11,7 +11,8 @@ UTC = IST  # dates are stored aware; IST keeps the test readable
 async def seed():
     db = get_db()
     wid = new_id()
-    ws = {"_id": wid, "slug": "chirag-practice", "name": "Grayscope"}
+    ws = {"_id": wid, "slug": "chirag-practice", "name": "Grayscope",
+          "levels": [{"n": 1, "name": "Pilot", "monthly": False}, {"n": 3, "name": "Enterprise Legal Partner", "monthly": True}]}
     await db.workspaces.insert_one(ws)
 
     def doc(**k):
@@ -30,7 +31,9 @@ async def seed():
     await db.messages.insert_many([
         doc(project_id=ti["_id"], idempotency_key="m1", direction="in", body_text="We would like to go ahead with the Pilot.", body_html="<p>We would like to go ahead with the Pilot.</p>"),
         doc(project_id=ti["_id"], idempotency_key="m2", direction="out", body_text="Hello\n\nWarm regards,\nGrayscope", body_html="<p>Hello</p><p>Warm regards,\nGrayscope</p>")])
-    await db.approvals.insert_one(doc(status="pending", payload={"body": "Hi\n\nRegards,\nChirag Jhumkhawala\nGrayscope"}))
+    await db.approvals.insert_one(doc(status="pending", idempotency_key="a1", payload={"body": "Hi\n\nRegards,\nChirag Jhumkhawala\nGrayscope"}))
+    await db.approvals.insert_one(doc(status="pending", idempotency_key="a2", action="files.send",
+                                      preview={"body": "<ul><li>Level 1 · Pilot: ₹75,000</li><li>Level 3 · Enterprise Legal Partner: ₹1,50,000</li></ul>"}))
     await db.updates.insert_many([
         doc(project_id=ti["_id"], key="u1", status="sent", sent_at=datetime(2026, 12, 4, 17, tzinfo=UTC),
             text="This week (Diagnose): 14 circulars mapped to the playbook. Next: Map this week's circulars."),
@@ -65,7 +68,9 @@ async def test_dry_run_writes_nothing_and_apply_fixes_each_item_once():
     assert "Firm Rollout" in (await db.messages.find_one({"direction": "in", "project_id": ti["_id"]}))["body_text"]
     out = await db.messages.find_one({"direction": "out"})
     assert out["body_text"].endswith("Warm regards,\nChirag Jhumkhawala\nGrayscope")
-    assert (await db.approvals.find_one({}))["payload"]["body"].endswith("Warm regards,\nChirag Jhumkhawala\nGrayscope")
+    pv = (await db.approvals.find_one({"action": "files.send"}))["preview"]["body"]
+    assert "Pilot: ₹75,000</li>" in pv and "Enterprise Legal Partner: ₹1,50,000 a month</li>" in pv
+    assert (await db.approvals.find_one({"payload": {"$exists": True}}))["payload"]["body"].endswith("Warm regards,\nChirag Jhumkhawala\nGrayscope")
     tu = (await db.updates.find_one({"project_id": ti["_id"]}))["text"]
     assert tu == "This week (Delivery): 14 matters moved into casebooks. Next: Move this week's new matters into casebooks."
     au = (await db.updates.find_one({"project_id": apex["_id"]}))["text"]

@@ -14,6 +14,7 @@ What it fixes (numbers are the items in the fix list):
  42  Firm Rollout and Pilot updates talk about casebooks, not circulars (circulars are Level 3 work)
  43  updates for clients in delivery say "Delivery", not "Diagnose"
  44  six clients have replied to their latest weekly update
+ 16  the proposal waiting for your OK shows Level 3 as "₹1,50,000 a month"
  47  every email is signed "Warm regards, Chirag Jhumkhawala, Grayscope"
  17/18  half invoices are labelled "Advance (50%)" and "Balance (50%)", monthly ones by month
  48  open tasks due 7 Dec move to 9 Dec
@@ -129,6 +130,10 @@ class Fixer:
         await self.text_pass([c for c in TENANT_COLLECTIONS if c not in TEXT_SKIP], rename, "renamed Siddharth")
         # 47: one signature
         await self.text_pass(["messages", "approvals", "outbound_queue", "updates", "files", "client_files"], sign, "signature")
+        # 16: a monthly level's fee says "a month" in the proposal waiting for your OK
+        for lv in [x for x in self.ws.get("levels") or [] if x.get("monthly") and x.get("name")]:
+            pat = re.compile(rf"(Level {lv['n']} · {re.escape(lv['name'])}: ₹[\d,]+)(?![\d,]| a month)")
+            await self.text_pass(["approvals"], lambda s, pat=pat: pat.sub(r" a month", s), "monthly fee says a month", {"status": "pending"})
         # 40: gaps are a count
         await self.text_pass(["updates", "messages", "notes", "activity", "results", "meeting_notes"], gaps, "whole-number gaps")
         async for m in db.measures.find({"workspace_id": wid, "name": {"$regex": "compliance gaps", "$options": "i"}}):
