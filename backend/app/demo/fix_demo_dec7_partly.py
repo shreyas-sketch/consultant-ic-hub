@@ -81,7 +81,7 @@ class Partly:
             pid = p["_id"]
             await self.hide("messages", {"project_id": pid, "actor": "agent:client_growth", "subject": {"$regex": "^The next level for"}},
                             "next-level email taken away")
-            await self.hide("files", {"project_id": pid, "title": NEXT_FILE}, "next-level proposal taken away")
+            await self.hide("client_files", {"project_id": pid, "title": NEXT_FILE}, "next-level proposal taken away")
             await self.hide("activity", {"project_id": pid, "text": {"$regex": NEXT_WORDS.pattern, "$options": "i"}},
                             "next-level activity line taken away")
             await self.hide("agent_runs", {"project_id": pid, "agent": "client_growth"}, "Client Growth Manager entry taken away")
