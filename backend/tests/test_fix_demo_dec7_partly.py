@@ -29,11 +29,11 @@ async def seed():
         short = p["name"].split(" - ")[1]
         await db.messages.insert_one(doc(project_id=p["_id"], idempotency_key=f"n{short}", actor="agent:client_growth", direction="out",
                                          subject=f"The next level for {short}: Enterprise Legal Partner"))
-        await db.files.insert_one(doc(project_id=p["_id"], title="Next level: Enterprise Legal Partner", status="viewed"))
+        await db.client_files.insert_one(doc(project_id=p["_id"], title="Next level: Enterprise Legal Partner", status="viewed", token=new_id()))
         await db.activity.insert_one(doc(project_id=p["_id"], text="Client Growth Manager: Next-level proposal sent: Level 3"))
         await db.agent_runs.insert_one(doc(project_id=p["_id"], agent="client_growth", summary="Next-level proposal drafted"))
     await db.messages.insert_one(doc(project_id=zen["_id"], idempotency_key="u", actor="agent:reporting", direction="out", subject="Weekly update"))
-    await db.files.insert_one(doc(project_id=zen["_id"], title="Proposal: three ways to work together", status="completed"))
+    await db.client_files.insert_one(doc(project_id=zen["_id"], title="Proposal: three ways to work together", status="completed", token=new_id()))
     await db.invoices.insert_one(doc(project_id=mehra["_id"], title="Firm Support retainer - December",
                                      lines=[{"description": "Firm Support retainer - December"}]))
     return db, ws, zen, rm, mehra, mer
@@ -47,11 +47,11 @@ async def test_dry_run_writes_nothing_and_apply_fixes_each_item_once():
 
     await Partly(db, ws, apply=True).run()
     gone = lambda coll, pid: db[coll].count_documents({"project_id": pid, "deleted_at": {"$ne": None}})   # noqa: E731
-    for coll in ("messages", "files", "activity", "agent_runs"):
+    for coll in ("messages", "client_files", "activity", "agent_runs"):
         assert await gone(coll, zen["_id"]) == 1          # Zenith's next-level email, proposal, line and run: taken away
         assert await gone(coll, rm["_id"]) == 0           # Rao & Menon keeps its own
     assert (await db.messages.find_one({"idempotency_key": "u"}))["deleted_at"] is None
-    assert (await db.files.find_one({"title": "Proposal: three ways to work together"}))["deleted_at"] is None
+    assert (await db.client_files.find_one({"title": "Proposal: three ways to work together"}))["deleted_at"] is None
     assert (await db.projects.find_one({"_id": mer["_id"]}))["growth"]["note"] == "open compliance gaps from 40 to 14), then ask"
     inv = await db.invoices.find_one({})
     assert inv["title"] == "Firm Rollout support retainer - December" and inv["lines"][0]["description"].startswith("Firm Rollout support")
