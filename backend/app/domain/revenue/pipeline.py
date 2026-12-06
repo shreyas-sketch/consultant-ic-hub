@@ -249,6 +249,10 @@ async def forecast_by_quarter(ctx, p: QIn):
         r["total_paise"] = r["confirmed_paise"] + r["pipeline_paise"] + r["received_paise"]
         r["partial"] = r["month_count"] < 3
     rows = rows[: max(1, min(p.quarters, 5))]
+    # What came in since 1 April (the dashboard's "Received this financial year"), so the quarters add up to the year.
+    from app.domain.journey.dashboard import goal_progress
+    fy_got = (await goal_progress(ctx))["received_paise"]
+    this_q = rows[0]["received_paise"] if rows else 0
     nxt = next((r for r in rows if not r.get("current")), rows[0] if rows else None)
     if not nxt:
         summary = "No forecast yet."
@@ -257,7 +261,8 @@ async def forecast_by_quarter(ctx, p: QIn):
     else:
         summary = (f"Next quarter ({nxt['label']}, {nxt['months']}): {inr(nxt['confirmed_paise'])} confirmed, "
                    f"plus an estimated {inr(nxt['pipeline_paise'])} from the pipeline.")
-    return perm.strip_money(ctx, {"quarters": rows, "next": nxt, "summary": summary})
+    return perm.strip_money(ctx, {"quarters": rows, "next": nxt, "summary": summary,
+                                  "received_fy_paise": fy_got, "received_earlier_paise": max(fy_got - this_q, 0)})
 
 
 _ = (Optional, clean)

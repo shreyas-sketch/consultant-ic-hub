@@ -33,10 +33,11 @@ export default function Content() {
                 <Kicker>LinkedIn</Kicker>
                 <p className="mt-1 text-[14px] text-ivory-70">{d.linkedin.direct ? "Connected: approved pieces are posted for you." :
                   d.linkedin.connected ? "Connected, but direct posting is off right now: approved pieces are ready for you to copy and post." :
+                    d.posted_30d > 0 ? "You post from your own LinkedIn; what you post is recorded here with its date and link." :
                     "Not connected: approved pieces are ready for you to copy and post, with a reminder on the day."}</p>
               </div>
               <span className="tnum text-[14px]"><b className="text-gold">{d.posted_30d}</b> posted in 30 days</span>
-              {!d.linkedin.connected && <Button size="sm" onClick={() => nav("/settings/connections")}>Connect LinkedIn</Button>}
+              {!d.linkedin.connected && <Button size="sm" variant={d.posted_30d > 0 ? "quiet" : undefined} onClick={() => nav("/settings/connections")}>Connect LinkedIn</Button>}
               <Button size="sm" variant="ai" busy={busy} onClick={draftNow}>Draft this week's piece</Button>
             </Card>
             {!d.items.length ? <Empty title="No pieces yet" line="Your Content Strategist drafts a piece every Monday morning." /> : (

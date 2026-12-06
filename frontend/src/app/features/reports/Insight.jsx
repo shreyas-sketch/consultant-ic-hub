@@ -23,6 +23,10 @@ function Quarters() {
           </div>
         ))}
       </div>
+      {q.data.received_fy_paise > 0 && (
+        <p className="mt-3 text-[14px]">Received since 1 April: <b className="tnum text-gold">{inr(q.data.received_fy_paise)}</b>
+          <span className="text-ivory-70"> ({inr(q.data.received_earlier_paise, { short: true })} in the earlier quarters, {inr(q.data.received_fy_paise - q.data.received_earlier_paise, { short: true })} this quarter)</span></p>
+      )}
       <p className="mt-2 text-[13px] text-ivory-70">{q.data.summary}</p>
     </Card>
   );
