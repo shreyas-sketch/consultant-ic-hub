@@ -206,7 +206,7 @@ function Progress({ goal, levels, quarter, nav }) {
     <Card className="p-5">
       <Title right={g ? <span className="text-[17px] text-ivory/85">Your target for the year: <b className="tnum text-gold">{inr(g)}</b></span>
         : <More onClick={() => nav("/settings/profile")}>Set your target for the year</More>}>Money this financial year</Title>
-      <p className="-mt-2 mb-3 text-[15px] text-ivory-70">1 April to 31 March. Every money figure on this page and in Payments and Forecast uses this year.</p>
+      <p className="-mt-2 mb-3 text-[15px] text-ivory-70">Figures are for 1 April to 31 March unless marked otherwise.</p>
       <div className="flex h-5 w-full overflow-hidden rounded-full bg-hairline" role="img" aria-label="Received, confirmed and expected against your target for the year">
         <div className="h-full bg-gold" style={{ width: `${rec}%` }} />
         <div className="h-full bg-gold/55" style={{ width: `${conf}%` }} />
