@@ -64,7 +64,7 @@ export default function Home() {
         <Today today={d.today} nav={nav} />
       </div>
 
-      <Clients rows={d.clients} board={d.journey} nav={nav} />
+      <Clients rows={d.clients} board={d.journey} due={(d.attention.find((a) => a.kind === "next_level") || {}).count || 0} nav={nav} />
       {d.goal && <Progress goal={d.goal} levels={d.levels} quarter={d.quarter} nav={nav} />}
       <Engines rows={d.engines} nav={nav} />
 
@@ -135,8 +135,9 @@ function Today({ today, nav }) {
   );
 }
 
-function Clients({ rows, board, nav }) {
+function Clients({ rows, board, due, nav }) {
   const steps = (board?.steps || []).filter((s) => s.count);
+  const atStep = (steps.find((s) => s.key === "next_level") || {}).count || 0;
   return (
     <Card className="p-5">
       <Title right={<More onClick={() => nav("/projects")}>All clients and leads</More>}>Your clients</Title>
@@ -151,6 +152,13 @@ function Clients({ rows, board, nav }) {
               </button>
             ))}
           </div>
+          {due > atStep && (
+            // "Due for the next level" is a moment in the work, not a step: say where the others are, so the numbers agree.
+            <p className="mt-2 text-[14px] text-ivory-70">
+              {due} client{due !== 1 ? "s are" : " is"} due for the next level: {atStep ? `${atStep} at the Next level step, ` : ""}{due - atStep} still in Results or Retained.{" "}
+              <button className="underline hover:text-gold" onClick={() => nav("/growth")}>See them</button>
+            </p>
+          )}
         </div>
       )}
       {!rows.length && <p className="text-ivory/85">Clients show here once a contract is signed.</p>}
@@ -243,11 +251,14 @@ function Progress({ goal, levels, quarter, nav }) {
                 <div className="mt-2 flex items-center gap-1" aria-hidden>
                   {Array.from({ length: Math.max(want, have, 1) }).slice(0, 12).map((_, i) => <span key={i} className={cx("h-3 flex-1 rounded-full", i < have ? "bg-gold" : "bg-hairline")} />)}
                 </div>
-                <div className="tnum mt-2 text-[16px]">{plural(have, "client")} since 1 April{want ? `, target ${want}` : ""}</div>
+                <div className="tnum mt-2 text-[16px]">{plural(have, "client")} this year{want ? `, target ${want}` : ""}</div>
               </button>
             );
           })}
         </div>
+      )}
+      {levels?.levels?.length === 3 && (
+        <p className="mt-2 text-[14px] text-ivory-70">A level's clients this year: those who took it since 1 April, and those still at it who started earlier.</p>
       )}
     </Card>
   );

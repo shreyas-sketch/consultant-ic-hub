@@ -489,7 +489,15 @@ async def attention(ctx):
             if a["kind"] == "first_reply":
                 # Written when the wait passed 30 minutes; shown later it says how long it has waited by now, so text and time agree.
                 text = text.replace("waited over 30 minutes", f"waited {_waited(aware(a['at']) - timedelta(minutes=30))}")
-            items.append({"kind": "alert", "text": text, "link": a.get("link") or "/", "at": clean(a)["at"]})
+            at = clean(a)["at"]
+            if a["kind"] == "waited":
+                # "Waiting on you since 5 Dec": dated by the approval itself, not by when the alert was raised, and gone once it's handled.
+                ap = await ctx.data.approvals.get(str(a.get("key") or "").rsplit(":", 1)[-1])
+                if ap and ap.get("status") != "pending":
+                    continue
+                if ap:
+                    at = clean(ap)["created_at"]
+            items.append({"kind": "alert", "text": text, "link": a.get("link") or "/", "at": at})
     return items
 
 

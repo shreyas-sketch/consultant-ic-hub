@@ -45,6 +45,7 @@ export default function Growth() {
                   <div className="tnum text-[26px] font-extrabold text-gold">{v}</div><div className="text-[12px] text-ivory-35">since 1 April</div></div>
               ))}
             </div>
+            <p className="text-[13px] text-ivory-70">Entered and moved up count changes made since 1 April. A level's clients also include those still at it who started earlier, so the two need not add up.</p>
             <section>
               <Kicker className="mb-2">Next level due</Kicker>
               {!d.due.length ? <p className="text-ivory-70">No client is due right now.</p> : (
@@ -75,7 +76,7 @@ export default function Growth() {
               )}
             </Loadable>
             <section>
-              <Kicker className="mb-2">Clients by level</Kicker>
+              <Kicker className="mb-2">Every client, by level (all years)</Kicker>
               <Card className="p-0">
                 {d.clients.map((c) => (
                   <button key={c.id} onClick={() => nav(`/projects/${c.id}`)} className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3 text-left first:border-0 hover:bg-panel-raised">

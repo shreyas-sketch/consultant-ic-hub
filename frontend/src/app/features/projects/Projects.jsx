@@ -68,6 +68,10 @@ export default function Projects() {
 
       {journey && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Journey step: {STEP_LABEL[journey] || journey} ×</Chip></button></div>}
       {stage && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Stage: {stage.name} ×</Chip></button></div>}
+      {!journey && !stage && !pick && (
+        // The columns are stages of the paperwork and payments; the dashboard's journey counts the work. Say how they relate.
+        <p className="mb-3 text-[13px] text-ivory-70">Each column counts open projects at that stage. Enquiry is every open enquiry, from any month. In delivery is work under way, clients on a retainer included. Completed is finished work.</p>
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Segmented value={mode} onChange={setM} options={[{ value: "board", label: <span className="flex items-center gap-1"><Columns3 size={14} /> Board</span> }, { value: "table", label: <span className="flex items-center gap-1"><List size={14} /> Table</span> }]} />
         <div className="scroll-x flex gap-1">
