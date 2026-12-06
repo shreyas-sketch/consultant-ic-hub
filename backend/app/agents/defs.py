@@ -581,12 +581,14 @@ async def brief_data(ctx):
         items.append({"text": f"{new_leads} new lead{'s' if new_leads != 1 else ''} since yesterday", "link": "/projects", "kind": "lead"})
     overdue = []
     due_week = 0
+    wk0 = t0 - timedelta(days=t0.weekday())
     for inv in await ctx.data.invoices.find({"status": {"$in": ["sent", "partially_paid"]}}):
         for s in inv["schedule"]:
             st = item_state(s, inv)
             if st == "overdue":
                 overdue.append(s)
-            if s.get("due_date") and st != "paid" and aware(s["due_date"]) < now() + timedelta(days=7):
+            # This week is Monday to Sunday, the same week the calendar shows; what's overdue is counted on its own.
+            if s.get("due_date") and st not in ("paid", "overdue") and wk0 <= aware(s["due_date"]) < wk0 + timedelta(days=7):
                 due_week += s["amount_paise"] - s.get("paid_paise", 0)
     if overdue:
         items.append({"text": f"{len(overdue)} overdue payment{'s' if len(overdue) != 1 else ''}", "link": "/payments", "kind": "overdue"})

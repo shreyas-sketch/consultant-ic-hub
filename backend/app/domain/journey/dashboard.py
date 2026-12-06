@@ -78,7 +78,9 @@ async def authority_outcomes(ctx):
                 ([f"{chase} pitch{'es' if chase != 1 else ''} to follow up"] if chase else [])
         out.append(_o(4, ATTENTION, ", ".join(parts).capitalize() + ".", pitched))
     else:
-        out.append(_o(4, RUNNING, f"{pitched} pitched; {await ctx.data.opportunities.count({'status': 'accepted'})} accepted.", pitched))
+        accepted = await ctx.data.opportunities.count({"status": {"$in": ["accepted", "done"]}})
+        waiting = await ctx.data.opportunities.count({"status": "pitched"})
+        out.append(_o(4, RUNNING, f"{accepted} accepted" + (f"; {waiting} pitched, waiting for an answer." if waiting else "."), pitched))
     pc = await pace(ctx)
     if not pc["target"]:
         out.append(_o(5, NOT_SET_UP, f"{pc['count']} enquiries this month. Set a monthly target.", pc["count"]))
@@ -254,8 +256,8 @@ async def recent_work(ctx, engine=None, since=None, limit=20):
     for r in await ctx.data.agent_runs.find(f, sort=[("created_at", -1)], limit=limit * 2):
         if not (r.get("summary") or "").strip() or r["summary"].startswith(("Nothing", "No ")):
             continue
-        # The same employee saying the same thing again (the Chief of Staff's brief, rerun in the day) is listed once: the newest.
-        same = (r["agent"], r.get("project_id"), r["summary"].strip())
+        # The same employee saying the same thing again is listed once: the newest. The Chief of Staff's brief is listed once whatever it says.
+        same = ("daily_brief",) if r["agent"] == "daily_brief" else (r["agent"], r.get("project_id"), r["summary"].strip())
         if same in seen:
             continue
         seen.add(same)
@@ -302,7 +304,9 @@ async def engines_summary(ctx, p):
         st = engine_status(outcomes)
         rows.append({"key": k, "name": ENGINES[k]["name"], "tagline": ENGINES[k]["tagline"], "headline": headline, "status": st,
                      "status_label": STATUS_LABEL[st], "attention": sum(1 for o in outcomes if o["status"] == ATTENTION),
-                     "not_set_up": sum(1 for o in outcomes if o["status"] == NOT_SET_UP)})
+                     "not_set_up": sum(1 for o in outcomes if o["status"] == NOT_SET_UP),
+                     # Why it isn't Running, in the outcomes' own words, so the tile can be explained in a sentence.
+                     "reason": " ".join(o["detail"] for o in outcomes if o["status"] != RUNNING and o.get("detail")) or None})
     return perm.strip_money(ctx, rows)
 
 

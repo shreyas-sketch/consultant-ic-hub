@@ -285,6 +285,7 @@ function Engines({ rows, nav }) {
               <div className="mt-3 flex flex-wrap gap-2"><Chip tone={st.tone} className="text-[14px]">{st.label}</Chip>
                 {e.attention > 0 && e.status !== "needs_attention" && <Chip tone="gold" className="text-[14px]">{e.attention} to look at</Chip>}
                 {e.not_set_up > 0 && <Chip className="text-[14px]">{e.not_set_up} not set up</Chip>}</div>
+              {e.reason && e.status !== "running" && <p className="mt-2 text-[14px] text-ivory-70">{e.reason}</p>}
             </button>
           );
         })}
