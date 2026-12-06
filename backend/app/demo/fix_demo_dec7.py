@@ -133,7 +133,7 @@ class Fixer:
         # 16: a monthly level's fee says "a month" in the proposal waiting for your OK
         for lv in [x for x in self.ws.get("levels") or [] if x.get("monthly") and x.get("name")]:
             pat = re.compile(rf"(Level {lv['n']} · {re.escape(lv['name'])}: ₹[\d,]+)(?![\d,]| a month)")
-            await self.text_pass(["approvals"], lambda s, pat=pat: pat.sub(r" a month", s), "monthly fee says a month", {"status": "pending"})
+            await self.text_pass(["approvals"], lambda s, pat=pat: pat.sub(lambda m: m.group(1) + " a month", s), "monthly fee says a month", {"status": "pending"})
         # 40: gaps are a count
         await self.text_pass(["updates", "messages", "notes", "activity", "results", "meeting_notes"], gaps, "whole-number gaps")
         async for m in db.measures.find({"workspace_id": wid, "name": {"$regex": "compliance gaps", "$options": "i"}}):
