@@ -356,6 +356,31 @@ async def test_content_strategist_drafts_weekly_and_never_pretends_it_was_posted
     assert out["status"] == "ready_to_post"
 
 
+async def test_posts_already_on_linkedin_are_imported_once_in_the_week_they_went_out():
+    c, ws = await office_owner()
+    this = (await act(c, "content.list"))["this_week"]
+    # A piece posted by hand and marked posted, without its link, filed under a later week.
+    d = await act(c, "content.draft", {"week": "2027-W10", "title": "Spot the Fake Citation.", "body": "x"})
+    await get_db().content_pieces.update_one({"_id": d["id"]}, {"$set": {"status": "posted", "posted_at": now()}})
+    day = now() - timedelta(days=1)
+    posts = [{"url": "https://www.linkedin.com/feed/update/urn:li:activity:7534614100727795712/", "posted_at": day.isoformat(),
+              "body": "Spot the Fake Citation.\n\nThree Supreme Court authorities."},
+             {"url": "https://www.linkedin.com/feed/update/urn:li:activity:7534566552579522560/", "posted_at": day.isoformat(),
+              "body": "Shah Bano Never Said That.\n\nYou Asked"}]
+    assert await act(c, "content.import_posted", {"posts": posts}) == {"added": 1, "updated": 1}
+    assert await act(c, "content.import_posted", {"posts": posts}) == {"added": 0, "updated": 2}     # importing again changes nothing new
+    items = (await act(c, "content.list"))["items"]
+    got = {i["title"]: i for i in items}
+    assert set(got) == {"Spot the Fake Citation.", "Shah Bano Never Said That."}                # two posts in one week, both listed
+    spot = got["Spot the Fake Citation."]
+    assert spot["id"] == d["id"] and spot["post_url"].endswith("7534614100727795712/") and spot["body"] == "Three Supreme Court authorities."
+    assert spot["week"] <= this and spot["posted_how"] == "on LinkedIn"
+    # The week's slot is free again for the Content Strategist's own draft.
+    assert (await act(c, "content.draft", {"week": "2027-W10"}))["status"] == "draft"
+    r = await c.post("/api/a/content.import_posted", json={"posts": [{"url": "https://example.com/1234567890123456", "posted_at": day.isoformat(), "body": "x"}]})
+    assert r.status_code == 400
+
+
 async def test_case_study_anonymised_permission_to_name_and_public_proof_page():
     c, ws = await office_owner()
     pr = await act(c, "projects.create", {"name": "Joshi Clinics — audit", "contact": {"name": "Kavita Joshi", "email": "kavita@joshiclinics.in",

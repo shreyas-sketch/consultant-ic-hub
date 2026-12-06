@@ -12,7 +12,8 @@ const LABEL = { draft: ["Waiting for your OK", "teal"], ready_to_post: ["Ready t
 const label = (c, thisWeek) => (c.status === "draft" && c.week > thisWeek ? ["Draft", "muted"] : LABEL[c.status] || [c.status, "muted"]);
 
 export default function Content() {
-  const q = useAct("content.list", { weeks: 12 });
+  const [weeks, setWeeks] = useState(12);
+  const q = useAct("content.list", { weeks });
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const nav = useNavigate();
@@ -57,6 +58,9 @@ export default function Content() {
                     <span className="hidden shrink-0 md:block"><Chip tone={label(c, d.this_week)[1]}>{label(c, d.this_week)[0]}</Chip></span>
                   </button>
                 ))}
+                {d.earlier > 0 && (
+                  <div className="pt-2 text-center"><Button size="sm" onClick={() => setWeeks((w) => w + 12)}>Show earlier weeks ({d.earlier} more)</Button></div>
+                )}
               </div>
             )}
           </div>

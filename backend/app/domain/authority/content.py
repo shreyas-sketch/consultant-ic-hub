@@ -12,6 +12,7 @@ piece was posted unless LinkedIn accepted it or the consultant marked it.
 """
 import re
 from datetime import date as Date
+from datetime import datetime as DateTime
 from datetime import timedelta
 from typing import Optional
 
@@ -140,11 +141,14 @@ class ListIn(P):
 @action("content.list", "read", ListIn, roles=STAFF, desc="The content calendar: one piece a week, with its status and what was posted.")
 async def content_list(ctx, p: ListIn):
     this = week_of()
-    n = min(max(p.weeks, 1), 52)
-    # This week and the weeks before it, plus at most the next two weeks: pieces drafted far ahead stay out of the list,
-    # so what was actually posted is never pushed off the page by drafts for next spring.
+    n = min(max(p.weeks, 1), 104)
+    # This week and the n-1 weeks before it (every piece in them: a week can have several posts), plus at most the next
+    # two weeks: pieces drafted far ahead stay out of the list, so what was posted is never pushed off the page.
+    since = week_of(now().astimezone(IST).date() - timedelta(weeks=n - 1))
     ahead = await ctx.data.content_pieces.find({"week": {"$gt": this}}, sort=[("week", 1)], limit=2)
-    rows = list(reversed(ahead)) + await ctx.data.content_pieces.find({"week": {"$lte": this}}, sort=[("week", -1)], limit=n)
+    rows = list(reversed(ahead)) + await ctx.data.content_pieces.find({"week": {"$gte": since, "$lte": this}},
+                                                                      sort=[("week", -1), ("posted_at", -1)])
+    earlier = await ctx.data.content_pieces.count({"week": {"$lt": since}})
     for r in rows:
         # Labelled by the Monday of the week ("Week of 14 Dec"), not the ISO number, which runs 52, 53, 1 at the turn of the year.
         try:
@@ -155,7 +159,7 @@ async def content_list(ctx, p: ListIn):
     from app.integrations import vendors
     direct = bool(conn) and vendors.mode("linkedin") != "off" and bool(await limits.get(ctx, "linkedin_posting"))
     since = now() - timedelta(days=30)
-    return {"items": clean(rows), "this_week": this, "linkedin": {"connected": bool(conn), "direct": direct},
+    return {"items": clean(rows), "this_week": this, "earlier": earlier, "linkedin": {"connected": bool(conn), "direct": direct},
             "posted_30d": await ctx.data.content_pieces.count({"status": "posted", "posted_at": {"$gte": since}})}
 
 
@@ -246,6 +250,62 @@ async def content_mark_posted(ctx, p: PostedIn):
     await ctx.data.content_pieces.update({"_id": c["_id"]}, {"status": "posted", "posted_at": now(), "posted_how": "by you",
                                                              "post_url": url or None})
     return clean(await ctx.data.content_pieces.get(c["_id"]))
+
+
+class ImportedPost(P):
+    url: str
+    body: str
+    posted_at: str
+
+
+class ImportIn(P):
+    posts: list[ImportedPost]
+
+
+def _norm_title(t):
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+@action("content.import_posted", "internal", ImportIn, roles=STAFF, agent_ok=False,
+        desc="Record posts already on LinkedIn (their text, link and the time they went out), so the calendar shows what was really posted.")
+async def content_import_posted(ctx, p: ImportIn):
+    """Each post is kept once, by its link: importing again updates it. A piece already in the calendar with the same
+    title and no link (posted by hand and marked posted) becomes that post, in the week it actually went out."""
+    if len(p.posts) > 300:
+        raise AppError("invalid", "Import at most 300 posts at a time.", 400)
+    added = updated = 0
+    for post in p.posts:
+        url = post.url.strip()
+        m = re.match(r"^https://www\.linkedin\.com/.*?(\d{15,})", url)
+        if not m:
+            raise AppError("invalid", f"That is not a LinkedIn post link: {url[:80]}", 400)
+        try:
+            at = aware(DateTime.fromisoformat(post.posted_at.replace("Z", "+00:00")))
+        except ValueError:
+            raise AppError("invalid", "The posted time looks like 2026-12-04T10:37:00Z.", 400)
+        # The post's first line is its headline; the rest is the body.
+        head, _, rest = post.body.strip().partition("\n")
+        title = (head.strip() or "LinkedIn post")[:120]
+        body = (rest.strip() or title)[:3000]
+        wk = week_of(at.astimezone(IST).date())
+        key = f"{ctx.ws_id}:li:{m.group(1)}"
+        fields = {"week": wk, "key": key, "title": title, "body": body, "channel": "linkedin", "status": "posted",
+                  "planned_for": at.astimezone(IST).date().isoformat(), "posted_at": at, "posted_how": "on LinkedIn", "post_url": url}
+        same = await ctx.data.content_pieces.find_one({"key": key}) or await ctx.data.content_pieces.find_one({"post_url": url})
+        if not same:
+            want = _norm_title(title)
+            for c in await ctx.data.content_pieces.find({"status": "posted", "post_url": None}):
+                if want and _norm_title(c.get("title")) == want:
+                    same = c
+                    break
+        if same:
+            await ctx.data.content_pieces.update({"_id": same["_id"]}, fields)
+            updated += 1
+        else:
+            await ctx.data.content_pieces.insert(dict(fields, sources=["LinkedIn"], drafted_by=ctx.actor))
+            added += 1
+    await audit(ctx, "content.imported", None, {"added": added, "updated": updated})
+    return {"added": added, "updated": updated}
 
 
 async def due_to_post(ctx):
