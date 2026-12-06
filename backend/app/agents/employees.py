@@ -277,7 +277,10 @@ async def rich_preview(ctx, name, args):
             pr = await ctx.data.projects.get(f.get("project_id") or "") or {}
             c = await ctx.data.contacts.get((pr.get("contact_ids") or [""])[0]) or {}
             who = c.get("name") or pr.get("name") or "the client"
-            lines = "".join(f"<li>{html.escape(it['name'])}: {inr(it.get('price_paise') or 0)}</li>" for it in items)
+            from app.domain.revenue.levels import practice_levels
+            monthly = {lv["n"] for lv in practice_levels(await ctx.ws()) if lv.get("monthly")}     # "₹1,50,000 a month", as everywhere else
+            lines = "".join(f"<li>{html.escape(it['name'])}: {inr(it.get('price_paise') or 0)}{' a month' if it.get('level') in monthly else ''}</li>"
+                            for it in items)
             return {"channel": a.get("channel", "email"), "file_id": f["_id"],
                     "subject": f"Send the proposal to {who}" + (f": {len(items)} levels" if len(items) > 1 else ""),
                     "body": (f"<p>{html.escape(a['message'])}</p>" if a.get("message") else "") + f"<ul>{lines}</ul>"}

@@ -8,6 +8,8 @@ import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, 
 
 const LABEL = { draft: ["Waiting for your OK", "teal"], ready_to_post: ["Ready to post", "gold"], posted: ["Posted", "gold"], skipped: ["Skipped", "muted"],
   posting: ["Posting", "teal"] };
+// A draft for a later week isn't waiting for anything yet: only this week's (or an earlier one) asks for your OK.
+const label = (c, thisWeek) => (c.status === "draft" && c.week > thisWeek ? ["Draft", "muted"] : LABEL[c.status] || [c.status, "muted"]);
 
 export default function Content() {
   const q = useAct("content.list", { weeks: 12 });
@@ -40,12 +42,12 @@ export default function Content() {
               <div className="space-y-2">
                 {d.items.map((c) => (
                   <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                    <span className="w-20 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : `Week ${Number(c.week.slice(6))}`}</span>
+                    <span className="w-24 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : c.week_label || `Week ${Number(c.week.slice(6))}`}</span>
                       <span className="block text-[13px] text-ivory-70">{date(c.planned_for)}</span></span>
                     <span className="min-w-0 flex-1">
-                      <span className="mb-1 block md:hidden"><Chip tone={(LABEL[c.status] || ["", "muted"])[1]}>{(LABEL[c.status] || [c.status])[0]}</Chip></span>
+                      <span className="mb-1 block md:hidden"><Chip tone={label(c, d.this_week)[1]}>{label(c, d.this_week)[0]}</Chip></span>
                       <b className="block">{c.title}</b><span className="line-clamp-2 text-[14px] text-ivory-70">{c.body}</span></span>
-                    <span className="hidden shrink-0 md:block"><Chip tone={(LABEL[c.status] || ["", "muted"])[1]}>{(LABEL[c.status] || [c.status])[0]}</Chip></span>
+                    <span className="hidden shrink-0 md:block"><Chip tone={label(c, d.this_week)[1]}>{label(c, d.this_week)[0]}</Chip></span>
                   </button>
                 ))}
               </div>

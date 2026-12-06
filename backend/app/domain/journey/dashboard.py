@@ -142,7 +142,7 @@ async def revenue_outcomes(ctx):
         out.append(_o(10, RUNNING, (f"Next quarter: {inr(q['confirmed_paise'])} confirmed." if q and not ctx.hide_money else "Fees are on time."),
                       None if ctx.hide_money else (q or {}).get("confirmed_paise")))
     goal = await goal_progress(ctx)
-    headline = {"label": "Received this year", "value": None if ctx.hide_money else goal["received_paise"],
+    headline = {"label": "Received this financial year", "value": None if ctx.hide_money else goal["received_paise"],
                 "of": None if ctx.hide_money else goal["goal_paise"] or None, "money": True,
                 "text": None if ctx.hide_money else inr(goal["received_paise"])}
     return out, headline
@@ -198,7 +198,7 @@ async def success_outcomes(ctx):
                       else f"{found} reviews done so far.", review))
     health = await client_health(ctx)
     on_track = sum(1 for h in health.values() if h == "on_track")
-    headline = {"label": "Clients on track", "value": on_track, "of": len(health) or None,
+    headline = {"label": "Active clients on track", "value": on_track, "of": len(health) or None,
                 "text": f"{on_track} of {len(health)}" if health else "0"}
     return out, headline
 
@@ -250,9 +250,15 @@ async def recent_work(ctx, engine=None, since=None, limit=20):
     vis = None if ctx.role in perm.SEE_ALL else {x["_id"] for x in await ctx.data.projects.find(perm.visible_filter(ctx), projection={"_id": 1})}
     out = []
     names = {}
+    seen = set()
     for r in await ctx.data.agent_runs.find(f, sort=[("created_at", -1)], limit=limit * 2):
         if not (r.get("summary") or "").strip() or r["summary"].startswith(("Nothing", "No ")):
             continue
+        # The same employee saying the same thing again (the Chief of Staff's brief, rerun in the day) is listed once: the newest.
+        same = (r["agent"], r.get("project_id"), r["summary"].strip())
+        if same in seen:
+            continue
+        seen.add(same)
         if vis is not None and r.get("project_id") not in vis:
             continue
         if r.get("project_id") and r["project_id"] not in names:
@@ -419,6 +425,16 @@ async def active_clients(ctx):
     return out
 
 
+def _waited(since):
+    mins = max(0, int((now() - since).total_seconds() // 60))
+    if mins < 60:
+        return f"{mins} minutes"
+    if mins < 48 * 60:
+        h = mins // 60
+        return f"over {h} hour{'s' if h != 1 else ''}"
+    return f"over {mins // 1440} days"
+
+
 async def attention(ctx):
     items = []
     outsider = ctx.role == "collaborator"
@@ -466,7 +482,11 @@ async def attention(ctx):
         if a["kind"] in ("stuck", "waited", "plan_missing", "first_reply", "proposal_eod", "promise_due"):
             if a.get("project_id") and a["project_id"] not in pids:
                 continue
-            items.append({"kind": "alert", "text": a["text"], "link": a.get("link") or "/", "at": clean(a)["at"]})
+            text = a["text"]
+            if a["kind"] == "first_reply":
+                # Written when the wait passed 30 minutes; shown later it says how long it has waited by now, so text and time agree.
+                text = text.replace("waited over 30 minutes", f"waited {_waited(aware(a['at']) - timedelta(minutes=30))}")
+            items.append({"kind": "alert", "text": text, "link": a.get("link") or "/", "at": clean(a)["at"]})
     return items
 
 

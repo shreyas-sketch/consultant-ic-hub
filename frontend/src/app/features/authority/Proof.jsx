@@ -26,7 +26,7 @@ export default function Proof() {
               <div className="space-y-2">
                 {rows.map((c) => (
                   <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                    <span className="min-w-0 flex-1"><b className="block">{c.title}</b><span className="block text-[13px] text-ivory-70">{c.client_label} · {c.project_name}</span>
+                    <span className="min-w-0 flex-1"><b className="block">{c.title}</b><span className="block text-[13px] text-ivory-70">{c.client_label}{c.anonymised === false && c.project_name ? ` · ${c.project_name}` : ""}</span>
                       {c.gaps?.length > 0 && c.status === "draft" && <span className="mt-1 block text-[13px] text-gold">{c.gaps.length} thing{c.gaps.length !== 1 ? "s" : ""} to check before publishing</span>}</span>
                     <span className="flex shrink-0 flex-col items-end gap-1"><Chip tone={c.status === "published" ? "gold" : "teal"}>{c.status === "published" ? "Published" : "Draft"}</Chip>
                       <span className="text-[12px] text-ivory-35">{PERM[c.named_permission] || "Anonymised"}</span></span>

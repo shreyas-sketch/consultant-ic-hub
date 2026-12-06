@@ -139,12 +139,23 @@ class ListIn(P):
 
 @action("content.list", "read", ListIn, roles=STAFF, desc="The content calendar: one piece a week, with its status and what was posted.")
 async def content_list(ctx, p: ListIn):
-    rows = await ctx.data.content_pieces.find({}, sort=[("week", -1)], limit=min(max(p.weeks, 1), 52))
+    this = week_of()
+    n = min(max(p.weeks, 1), 52)
+    # This week and the weeks before it, plus at most the next two weeks: pieces drafted far ahead stay out of the list,
+    # so what was actually posted is never pushed off the page by drafts for next spring.
+    ahead = await ctx.data.content_pieces.find({"week": {"$gt": this}}, sort=[("week", 1)], limit=2)
+    rows = list(reversed(ahead)) + await ctx.data.content_pieces.find({"week": {"$lte": this}}, sort=[("week", -1)], limit=n)
+    for r in rows:
+        # Labelled by the Monday of the week ("Week of 14 Dec"), not the ISO number, which runs 52, 53, 1 at the turn of the year.
+        try:
+            r["week_label"] = f"Week of {week_monday(r['week']).day} {week_monday(r['week']):%b}"
+        except (ValueError, TypeError):
+            r["week_label"] = None
     conn = await ctx.data.connections.find_one({"provider": "linkedin"})
     from app.integrations import vendors
     direct = bool(conn) and vendors.mode("linkedin") != "off" and bool(await limits.get(ctx, "linkedin_posting"))
     since = now() - timedelta(days=30)
-    return {"items": clean(rows), "this_week": week_of(), "linkedin": {"connected": bool(conn), "direct": direct},
+    return {"items": clean(rows), "this_week": this, "linkedin": {"connected": bool(conn), "direct": direct},
             "posted_30d": await ctx.data.content_pieces.count({"status": "posted", "posted_at": {"$gte": since}})}
 
 

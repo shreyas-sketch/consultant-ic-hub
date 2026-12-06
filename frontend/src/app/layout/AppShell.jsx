@@ -18,15 +18,15 @@ export const useRole = () => { const me = useMe(); return (me.data?.workspaces |
 // The three engines, and under each the screens where its work is (the employee who does it shows on hover).
 const ENGINE_NAV = [
   ["authority", [["/content", "Content", "content_strategist"], ["/book", "Book", "book_pr"], ["/speaking", "Speaking", "book_pr"], ["/proof", "Proof", "case_study"]]],
-  ["revenue", [["/projects?journey=enquiry", "Enquiries", "lead"], ["/projects", "Pipeline", "followup"], ["/projects?journey=proposal", "Proposals", "proposal"],
+  ["revenue", [["/projects?journey=enquiry", "Enquiries", "lead"], ["/projects", "Pipeline", "followup"], ["/projects?stage=Proposal sent", "Proposals", "proposal"],
     ["/growth", "Levels and growth", "client_growth"], ["/payments", "Payments", "collections"]]],
   ["success", [["/projects?journey=start", "Plans", "engagement"], ["/updates", "Weekly updates", "reporting"],
-    ["/promises", "Promises", "meeting"], ["/calendar", "Calendar", "meeting"], ["/projects?journey=results", "Next problems", "research"]]],
+    ["/promises", "Promises", "meeting"], ["/calendar", "Calendar", "meeting"], ["/growth?view=next-problems", "Next problems", "research"]]],
 ];
 // Screens already listed under an engine aren't listed again under Office (Projects is Pipeline, under Revenue).
 const IN_ENGINES = new Set(ENGINE_NAV.flatMap(([, pages]) => pages.map(([to]) => to)));
 // A link with a query (/projects?journey=start) is current only on that exact view, not on every /projects page.
-const here = (loc, to) => { const [p, q = ""] = to.split("?"); return loc.pathname === p && (loc.search.replace(/^\?/, "") === q); };
+const here = (loc, to) => { const [p, q = ""] = to.split("?"); return loc.pathname === p && (decodeURIComponent(loc.search.replace(/^\?/, "")) === q); };
 const NAV = [
   ["/", "Dashboard", Home], ["/approvals", "Approvals", CheckCircle2], ["/employees", "Employees", Sparkles],
   ["/projects", "Projects", LayoutGrid], ["/contacts", "Contacts", Users], ["/inbox", "Inbox", InboxIcon],
