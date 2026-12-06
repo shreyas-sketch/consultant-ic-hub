@@ -333,7 +333,12 @@ async def test_content_strategist_drafts_weekly_and_never_pretends_it_was_posted
     p1 = (await act(c, "content.list"))["items"][0]
     assert p1["status"] == "ready_to_post" and not p1["posted_at"]            # copy and post: not posted until you say so
     await act(c, "content.mark_posted", {"id": p1["id"], "url": "https://www.linkedin.com/feed/update/123"})
-    assert (await act(c, "content.list"))["items"][0]["status"] == "posted"
+    posted = (await act(c, "content.list"))["items"][0]
+    assert posted["status"] == "posted"
+    # Correcting the link later keeps the day it was posted.
+    await act(c, "content.mark_posted", {"id": p1["id"], "url": "https://www.linkedin.com/feed/update/456"})
+    again = (await act(c, "content.list"))["items"][0]
+    assert again["post_url"].endswith("/456") and again["posted_at"] == posted["posted_at"]
     # With LinkedIn connected (fake mode), approving posts it and records the link LinkedIn gave back.
     await get_db().connections.insert_one({"_id": "li", "workspace_id": ws["id"], "provider": "linkedin", "user_id": me, "account": "Priya",
                                            "tokens": "", "deleted_at": None})

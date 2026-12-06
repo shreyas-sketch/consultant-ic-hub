@@ -1,7 +1,7 @@
 // Outcome 2: decision-makers in your niche see your thinking every week.
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { Copy } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { date } from "@/shared/lib/format";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Textarea, toast } from "@/app/ui";
@@ -43,10 +43,17 @@ export default function Content() {
                 {d.items.map((c) => (
                   <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
                     <span className="w-24 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : c.week_label || `Week ${Number(c.week.slice(6))}`}</span>
-                      <span className="block text-[13px] text-ivory-70">{date(c.planned_for)}</span></span>
+                      <span className="block text-[13px] text-ivory-70">{c.status === "posted" && c.posted_at ? `Posted ${date(c.posted_at)}` : date(c.planned_for)}</span></span>
                     <span className="min-w-0 flex-1">
                       <span className="mb-1 block md:hidden"><Chip tone={label(c, d.this_week)[1]}>{label(c, d.this_week)[0]}</Chip></span>
-                      <b className="block">{c.title}</b><span className="line-clamp-2 text-[14px] text-ivory-70">{c.body}</span></span>
+                      <b className="block">{c.title}</b><span className="line-clamp-2 text-[14px] text-ivory-70">{c.body}</span>
+                      {c.status === "posted" && c.post_url && (
+                        // The proof it went out: the post itself, on LinkedIn.
+                        <span role="link" tabIndex={0} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-gold hover:underline"
+                          onClick={(e) => { e.stopPropagation(); window.open(c.post_url, "_blank", "noopener"); }}
+                          onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); window.open(c.post_url, "_blank", "noopener"); } }}>
+                          See it on LinkedIn<ExternalLink size={13} aria-hidden /></span>
+                      )}</span>
                     <span className="hidden shrink-0 md:block"><Chip tone={label(c, d.this_week)[1]}>{label(c, d.this_week)[0]}</Chip></span>
                   </button>
                 ))}
@@ -87,6 +94,12 @@ function PieceSheet({ c, onClose }) {
         {["ready_to_post", "draft"].includes(c.status) && <Button size="sm" icon={Copy} onClick={() => { navigator.clipboard?.writeText(`${c.title}\n\n${c.body}`); toast("Copied. Paste it into LinkedIn."); }}>Copy</Button>}
         {c.status !== "posted" && c.status !== "skipped" && <Button size="sm" variant="quiet" onClick={() => run("content.update", { skip: true })}>Skip this week</Button>}
       </div>
+      {c.status === "posted" && !c.post_url && (
+        <Field className="mt-4" label="Add the link to the post, so it shows where it went out.">
+          <div className="flex gap-2"><Input placeholder="https://www.linkedin.com/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <Button size="sm" variant="primary" onClick={() => run("content.mark_posted", { url })}>Save the link</Button></div>
+        </Field>
+      )}
       {c.status === "ready_to_post" && (
         <Field className="mt-4" label="Posted it? Paste the link (optional) and mark it posted.">
           <div className="flex gap-2"><Input placeholder="https://www.linkedin.com/…" value={url} onChange={(e) => setUrl(e.target.value)} />

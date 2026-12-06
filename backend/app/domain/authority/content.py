@@ -237,6 +237,12 @@ async def content_mark_posted(ctx, p: PostedIn):
     url = p.url.strip()
     if url and not re.match(r"^https?://", url):
         raise AppError("invalid", "The link should start with https://", 400)
+    if c.get("status") == "posted":
+        # Already posted: this only adds (or corrects) the link. The day it was posted stays as it was.
+        if not url:
+            raise AppError("invalid", "Paste the link to the post.", 400)
+        await ctx.data.content_pieces.update({"_id": c["_id"]}, {"post_url": url})
+        return clean(await ctx.data.content_pieces.get(c["_id"]))
     await ctx.data.content_pieces.update({"_id": c["_id"]}, {"status": "posted", "posted_at": now(), "posted_how": "by you",
                                                              "post_url": url or None})
     return clean(await ctx.data.content_pieces.get(c["_id"]))
