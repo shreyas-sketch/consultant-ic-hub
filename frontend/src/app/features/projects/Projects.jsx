@@ -26,11 +26,15 @@ export default function Projects() {
   const [createOpen, setCreateOpen] = useState(false);
   const dq = useDebounced(f.q, 250);
   const journey = sp.get("journey") || undefined;
+  const stages = ws.data?.stages || [];
+  // A menu link can name a pipeline stage (Proposals opens "Proposal sent"): matched by name, as stage ids differ per practice.
+  const stageName = sp.get("stage") || "";
+  const stage = stageName ? stages.find((s) => s.name.toLowerCase() === stageName.toLowerCase()) : null;
   const body = { ...f, q: dq, sort, type: f.type || undefined, source: f.source || undefined, tag: f.tag || undefined, waiting_on_client: f.waiting_on_client || undefined,
-    journey_step: journey, archived: sp.get("archived") === "1" ? true : f.archived };
+    // A practice without a stage of that name falls back to the matching journey step.
+    journey_step: journey || (stageName && !stage ? "proposal" : undefined), stage_id: stage?.id, archived: sp.get("archived") === "1" ? true : f.archived };
   const q = useAct("projects.search", body, { keepPreviousData: true });
   const refresh = useRefresh();
-  const stages = ws.data?.stages || [];
   const st = ws.data?.settings || {};
   const pick = sp.get("pick");
   const setM = (m) => { setMode(m); try { localStorage.setItem("pv-mode", m); } catch { /* storage may be off */ } };
@@ -63,6 +67,7 @@ export default function Projects() {
           {canLead && <Button variant="primary" size="sm" icon={Plus} onClick={() => setNewOpen(true)}>New lead</Button>}</>} />
 
       {journey && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Journey step: {STEP_LABEL[journey] || journey} ×</Chip></button></div>}
+      {stage && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Stage: {stage.name} ×</Chip></button></div>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Segmented value={mode} onChange={setM} options={[{ value: "board", label: <span className="flex items-center gap-1"><Columns3 size={14} /> Board</span> }, { value: "table", label: <span className="flex items-center gap-1"><List size={14} /> Table</span> }]} />
         <div className="scroll-x flex gap-1">
@@ -80,7 +85,7 @@ export default function Projects() {
       </div>
 
       <Loadable q={q} rows={5} empty={<Empty title="No projects here yet" line="Add a lead, import a CSV, or share a lead form." action={<Button variant="primary" onClick={() => setNewOpen(true)}>Add a lead</Button>} />}>
-        {(d) => mode === "board" && !f.archived ? <Board d={d} stages={stages} onMove={refresh} /> : (
+        {(d) => mode === "board" && !f.archived ? <Board d={d} stages={stages} onMove={refresh} filtered={!!(journey || stage)} /> : (
           <Table d={d} stages={stages} cols={cols} setCols={setCols} sort={sort} setSort={setSort} sel={sel} setSel={setSel} onOpen={(id) => nav(`/projects/${id}`)} />
         )}
       </Loadable>
@@ -102,7 +107,7 @@ export default function Projects() {
   );
 }
 
-function Board({ d, stages, onMove }) {
+function Board({ d, stages, onMove, filtered }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }));
   const [local, setLocal] = useState({});
   const items = d.items.map((p) => ({ ...p, stage_id: local[p.id] || p.stage_id }));
@@ -119,7 +124,9 @@ function Board({ d, stages, onMove }) {
   return (
     <DndContext sensors={sensors} onDragEnd={end}>
       <div className="scroll-x -mx-4 flex gap-3 px-4 pb-4 md:mx-0 md:px-0">
-        {stages.map((s) => <Column key={s.id} s={s} count={d.stage_counts[s.id] ?? 0} items={items.filter((p) => p.stage_id === s.id)} />)}
+        {/* A filtered view (a journey step or a stage) shows only the columns that hold its cards, never a row of empty columns. */}
+        {(filtered ? stages.filter((s) => items.some((p) => p.stage_id === s.id)) : stages).map((s) => (
+          <Column key={s.id} s={s} count={filtered ? items.filter((p) => p.stage_id === s.id).length : d.stage_counts[s.id] ?? 0} items={items.filter((p) => p.stage_id === s.id)} />))}
       </div>
     </DndContext>
   );
@@ -141,6 +148,9 @@ function Column({ s, items, count }) {
 
 function ProjectCard({ p }) {
   const nav = useNavigate();
+  // A monthly level's value is a year of its fee: say so ("₹18 L a year"), so it reads with "₹1,50,000 a month" elsewhere.
+  const levels = useAct("levels.get", {}, { staleTime: 300000 }).data?.levels || [];
+  const lv = levels.find((l) => (p.level && l.n === p.level) || (!p.level && l.name === p.type));
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: p.id });
   const style = transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 20 } : undefined;
   return (
@@ -149,7 +159,7 @@ function ProjectCard({ p }) {
       <div className="truncate font-bold">{p.name}</div>
       <div className="mt-0.5 truncate text-[13px] text-ivory-70">{p.contacts?.[0]?.name || "No client yet"}</div>
       <div className="mt-2 flex items-center gap-2">
-        {p.value_paise > 0 && <span className="tnum text-[13px] font-bold text-gold">{inr(p.value_paise, { short: true })}</span>}
+        {p.value_paise > 0 && <span className="tnum text-[13px] font-bold text-gold">{inr(p.value_paise, { short: true })}{lv?.monthly ? " a year" : ""}</span>}
         {p.booked && <Chip tone="gold">Booked</Chip>}
         {p.source && <span className="truncate text-[12px] text-ivory-35">{p.source}</span>}
         <span className="ml-auto text-[12px] text-ivory-35">{ago(p.last_activity_at)}</span>

@@ -927,8 +927,14 @@ async def payments_list_due(ctx, p: ListDue):
                                "late_fee_paise": s.get("late_fee_paise", 0), "claim_id": s.get("claim_id"),
                                "due_date": aware(s["due_date"]).isoformat() if s.get("due_date") else None,
                                "paid_at": aware(s["paid_at"]).isoformat() if s.get("paid_at") else None})
+    # "Paid" is this financial year (since 1 April), the same year as "Received" on the dashboard and the forecast.
+    from app.domain.revenue.levels import fy_start
+    start = fy_start()
+    paid_all = groups["paid"]
+    groups["paid"] = [i for i in paid_all if i["paid_at"] and aware(i["paid_at"]) >= start]
     totals = {k: sum(i["amount_paise"] - (i["paid_paise"] if k != "paid" else 0) for i in v) for k, v in groups.items()}
     totals["paid"] = sum(i["paid_paise"] for i in groups["paid"])
+    totals["paid_all"] = sum(i["paid_paise"] for i in paid_all)
     stale = await ctx.data.payment_claims.find({"status": "pending", "created_at": {"$lt": now() - timedelta(days=2)}})
     return perm.strip_money(ctx, {"groups": groups, "totals_paise": totals, "stale_claims": clean(stale)})
 

@@ -99,7 +99,7 @@ function Story({ p, ms, onTab }) {
           {nextProposal || p.growth?.due ? (
             <>
               <p>
-                {nextLv ? <>Level {nextLv.n}, {nextLv.name}{nextLv.fee_paise ? <>: <b className="tnum text-gold">{inr(nextLv.fee_paise)}</b></> : null}.</> : "The next level is due."}
+                {nextLv ? <>Level {nextLv.n}, {nextLv.name}{nextLv.fee_paise ? <>: <b className="tnum text-gold">{inr(nextLv.fee_paise)}{nextLv.monthly ? " a month" : ""}</b></> : null}.</> : "The next level is due."}
                 {nextProposal ? " The proposal is written and waiting for your OK." : ""}
               </p>
               {p.growth?.note && (

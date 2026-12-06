@@ -214,8 +214,7 @@ async def active_clients_at(ctx, n):
 
 async def clients_at_this_year(ctx, n):
     """Seats are a yearly target (they add up to the yearly goal): clients who took this level since 1 April, or are at it now."""
-    t = now().astimezone(IST)
-    start = t.replace(year=t.year if t.month >= 4 else t.year - 1, month=4, day=1, hour=0, minute=0, second=0, microsecond=0)
+    start = fy_start()
     pids = {e["project_id"] for e in await ctx.data.level_events.find({"to": n, "at": {"$gte": start}}, projection={"project_id": 1})}
     pids |= {p["_id"] for p in await active_clients_at(ctx, n)}
     who = set()
@@ -423,13 +422,20 @@ async def growth_list(ctx, p):
     return {"clients": rows, "due": [r for r in rows if (r["growth"] or {}).get("due")], **lv, "stats": await growth_stats(ctx)}
 
 
-async def growth_stats(ctx, days=365):
-    since = now() - timedelta(days=days)
+def fy_start():
+    """1 April of the current Indian financial year: the one year every count on the levels screens uses."""
+    t = now().astimezone(IST)
+    return t.replace(year=t.year if t.month >= 4 else t.year - 1, month=4, day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+async def growth_stats(ctx, days=None):
+    # The same year as the seats ("clients this year"), so the two sets of numbers can be read together.
+    since = now() - timedelta(days=days) if days else fy_start()
     ev = await ctx.data.level_events.find({"at": {"$gte": since}})
     return {k: sum(1 for e in ev if e["kind"] == k) for k in ("entered", "moved_up", "stayed")}
 
 
-@action("growth.stats", "read", roles=STAFF, desc="How many clients entered, moved up and stayed in the last 12 months.")
+@action("growth.stats", "read", roles=STAFF, desc="How many clients entered, moved up and stayed this financial year (since 1 April).")
 async def growth_stats_action(ctx, p):
     return await growth_stats(ctx)
 

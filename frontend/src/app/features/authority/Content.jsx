@@ -40,7 +40,7 @@ export default function Content() {
               <div className="space-y-2">
                 {d.items.map((c) => (
                   <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                    <span className="w-20 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : `Week ${Number(c.week.slice(6))}`}</span>
+                    <span className="w-20 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : c.week_label || `Week ${Number(c.week.slice(6))}`}</span>
                       <span className="block text-[13px] text-ivory-70">{date(c.planned_for)}</span></span>
                     <span className="min-w-0 flex-1">
                       <span className="mb-1 block md:hidden"><Chip tone={(LABEL[c.status] || ["", "muted"])[1]}>{(LABEL[c.status] || [c.status])[0]}</Chip></span>

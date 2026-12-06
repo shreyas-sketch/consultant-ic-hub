@@ -1,5 +1,6 @@
 // Outcomes 8 and 9: three levels, and every client taken to the next level at the right moment.
-import { useNavigate } from "react-router";
+import { useEffect, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { act, useAct } from "@/shared/api";
 import { ago, inr } from "@/shared/lib/format";
 import { STEP_LABEL } from "@/app/lib/office";
@@ -9,6 +10,8 @@ export default function Growth() {
   const q = useAct("growth.list");
   const f = useAct("findings.list", { status: "to_review" });
   const nav = useNavigate();
+  const [sp] = useSearchParams();
+  const next = sp.get("view") === "next-problems";
   return (
     <div>
       <PageHeader kicker="Revenue · Outcomes 8 and 9" title="Every client to" accent="the next level"
@@ -39,7 +42,7 @@ export default function Growth() {
             <div className="grid grid-cols-3 gap-3">
               {[["Entered", d.stats.entered], ["Moved up", d.stats.moved_up], ["Stayed", d.stats.stayed]].map(([l, v]) => (
                 <div key={l} className="rounded-card border border-hairline bg-panel p-3"><div className="text-[12px] uppercase tracking-[0.14em] text-ivory-70">{l}</div>
-                  <div className="tnum text-[26px] font-extrabold text-gold">{v}</div><div className="text-[12px] text-ivory-35">last 12 months</div></div>
+                  <div className="tnum text-[26px] font-extrabold text-gold">{v}</div><div className="text-[12px] text-ivory-35">since 1 April</div></div>
               ))}
             </div>
             <section>
@@ -58,6 +61,7 @@ export default function Growth() {
                 </div>
               )}
             </section>
+            {next && <NextProblems />}
             <Loadable q={f}>
               {(rows) => rows.length > 0 && (
                 <section>
@@ -86,5 +90,31 @@ export default function Growth() {
         )}
       </Loadable>
     </div>
+  );
+}
+
+// "Next problems" in the menu: every further problem found for a client, newest first, linked to the client.
+function NextProblems() {
+  const q = useAct("findings.list", {});
+  const nav = useNavigate();
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.scrollIntoView({ block: "start" }); }, []);
+  return (
+    <section ref={ref}>
+      <Kicker className="mb-2">Next problems</Kicker>
+      <Loadable q={q}>
+        {(rows) => {
+          const found = rows.filter((r) => (r.items || []).some((i) => i.status !== "dismissed"));
+          return !found.length ? <p className="text-ivory-70">No further problems found yet. They are listed here when a client's work is close to finished.</p> : (
+            <div className="space-y-2">{found.map((r) => (
+              <button key={r.id} onClick={() => nav(`/projects/${r.project_id}?tab=research`)} className="block w-full rounded-card border border-hairline bg-panel p-3 text-left hover:border-gold-deep">
+                <b>{r.project_name}</b> <span className="text-[13px] text-ivory-70">· {r.round === "midway" ? "found midway" : "found before the end"}</span>
+                <ul className="mt-1 list-disc pl-5 text-[14px] text-ivory/85">{r.items.filter((i) => i.status !== "dismissed").map((i, k) => <li key={k}>{i.problem}</li>)}</ul>
+              </button>
+            ))}</div>
+          );
+        }}
+      </Loadable>
+    </section>
   );
 }

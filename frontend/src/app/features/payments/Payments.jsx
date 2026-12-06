@@ -6,7 +6,7 @@ import { useRole, useWs } from "@/app/layout/AppShell";
 import { Button, Card, Chip, Empty, Field, Input, Loadable, PageHeader, Segmented, Select, Sheet, Tabs, cx, toast } from "@/app/ui";
 import { InvoiceCard } from "@/app/features/projects/Project";
 
-const G = [["overdue", "Overdue", "text-alert"], ["processing", "Processing", "text-ivory-70"], ["upcoming", "Upcoming", "text-ivory-35"], ["paid", "Paid", "text-gold"]];
+const G = [["overdue", "Overdue", "text-alert"], ["processing", "Processing", "text-ivory-70"], ["upcoming", "Upcoming", "text-ivory-35"], ["paid", "Paid since 1 April", "text-gold"]];
 
 export default function Payments() {
   const [sp, setSp] = useSearchParams();
