@@ -47,7 +47,8 @@ class NotDone:
         db, wid = self.db, self.wid
 
         # 24: the monthly enquiry target
-        if not int(((self.ws.get("settings") or {}).get("enquiry_target_month") or 0)):
+        cur = await db.workspaces.find_one({"_id": wid}) or {}
+        if not int(((cur.get("settings") or {}).get("enquiry_target_month") or 0)):
             self.note(f"monthly enquiry target set to {TARGET}")
             if self.apply:
                 await db.workspaces.update_one({"_id": wid}, {"$set": {"settings.enquiry_target_month": TARGET, "updated_at": now()}})
