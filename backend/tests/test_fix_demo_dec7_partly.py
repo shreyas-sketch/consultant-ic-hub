@@ -29,11 +29,11 @@ async def seed():
         short = p["name"].split(" - ")[1]
         await db.messages.insert_one(doc(project_id=p["_id"], idempotency_key=f"n{short}", actor="agent:client_growth", direction="out",
                                          subject=f"The next level for {short}: Enterprise Legal Partner"))
-        await db.client_files.insert_one(doc(project_id=p["_id"], title="Next level: Enterprise Legal Partner", status="viewed"))
+        await db.client_files.insert_one(doc(project_id=p["_id"], title="Next level: Enterprise Legal Partner", status="viewed", token=new_id()))
         await db.activity.insert_one(doc(project_id=p["_id"], text="Client Growth Manager: Next-level proposal sent: Level 3"))
         await db.agent_runs.insert_one(doc(project_id=p["_id"], agent="client_growth", summary="Next-level proposal drafted"))
     await db.messages.insert_one(doc(project_id=zen["_id"], idempotency_key="u", actor="agent:reporting", direction="out", subject="Weekly update"))
-    await db.client_files.insert_one(doc(project_id=zen["_id"], title="Proposal: three ways to work together", status="completed"))
+    await db.client_files.insert_one(doc(project_id=zen["_id"], title="Proposal: three ways to work together", status="completed", token=new_id()))
     await db.invoices.insert_one(doc(project_id=mehra["_id"], title="Firm Support retainer - December",
                                      lines=[{"description": "Firm Support retainer - December"}]))
     return db, ws, zen, rm, mehra, mer
