@@ -221,6 +221,9 @@ function Progress({ goal, levels, quarter, nav }) {
           </div>
         ))}
       </div>
+      {goal.received_12m_paise > 0 && (
+        <p className="mt-4 text-[17px]">Received in the last 12 months: <b className="tnum text-gold">{inr(goal.received_12m_paise)}</b></p>
+      )}
       {quarter?.next && (
         <button onClick={() => nav("/reports?tab=forecast")} className="mt-5 flex min-h-[52px] w-full items-center gap-3 rounded-input bg-panel-raised px-4 py-3 text-left">
           <span className="min-w-0 flex-1">Next quarter ({quarter.next.months}): <b className="tnum text-gold">{inr(quarter.next.confirmed_paise)}</b> confirmed

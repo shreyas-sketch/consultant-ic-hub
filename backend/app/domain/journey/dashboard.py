@@ -320,6 +320,9 @@ async def goal_progress(ctx):
     received = sum(r["amount_paise"] for r in await ctx.data.ledger.find({"type": "payment", "project_id": {"$in": vis}, "created_at": {"$gte": fy_start}}))
     refunds = sum(r["amount_paise"] for r in await ctx.data.ledger.find({"type": "refund", "project_id": {"$in": vis}, "created_at": {"$gte": fy_start}}))
     received -= refunds
+    # Also the last 12 months, shown under the year's figure and labelled as such ("Received in the last 12 months").
+    y_ago = now() - timedelta(days=365)
+    received_12m = sum(r["amount_paise"] for r in await ctx.data.ledger.find({"type": "payment", "project_id": {"$in": vis}, "created_at": {"$gte": y_ago}}))         - sum(r["amount_paise"] for r in await ctx.data.ledger.find({"type": "refund", "project_id": {"$in": vis}, "created_at": {"$gte": y_ago}}))
     confirmed = forecast = 0
     if await limits.value(ctx.ws_id, "forecast_reports"):
         from app.domain.analytics.insight import FcIn, forecast_get
@@ -333,7 +336,7 @@ async def goal_progress(ctx):
         except AppError:
             pass
     pct = lambda v: round(100 * v / goal) if goal else None   # noqa: E731
-    return {"goal_paise": goal, "fy": fy_of(t), "received_paise": received, "confirmed_paise": confirmed, "forecast_paise": forecast,
+    return {"goal_paise": goal, "fy": fy_of(t), "received_paise": received, "received_12m_paise": received_12m, "confirmed_paise": confirmed, "forecast_paise": forecast,
             "received_pct": pct(received), "confirmed_pct": pct(received + confirmed), "forecast_pct": pct(received + confirmed + forecast)}
 
 
