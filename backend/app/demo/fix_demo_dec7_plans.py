@@ -28,10 +28,10 @@ PLAYBOOKS = "Custom compliance playbooks built"
 # level: [(phase, starts at, ends at, [(milestone, falls at)])], as fractions of the plan from its start to its end.
 TEMPLATES = {
     1: [("Set up", 0.0, 0.15, [("Kickoff and Grayscope workspace for up to 5 lawyers", 0.0), ("Onboarding session held", 0.1)]),
-        ("Live matters", 0.15, 0.8, [("First matters researched and drafted in Grayscope", 0.3), ("Citation check on every filing", 0.6)]),
+        ("Live matters", 0.15, 0.8, [("First matters researched and drafted in Grayscope", 0.3), ("Citation check in use on filings", 0.6)]),
         ("Review", 0.8, 1.0, [("Pilot results reviewed with the partners", 1.0)])],
     2: [("Set up", 0.0, 0.1, [("Kickoff and access for up to 25 lawyers", 0.0), ("Templates and precedents loaded", 0.08)]),
-        ("Casebooks", 0.1, 0.4, [("Team training done", 0.2), ("Every live matter in a casebook", 0.4)]),
+        ("Casebooks", 0.1, 0.4, [("Team training done", 0.2), ("Casebooks in use on live matters", 0.4)]),
         ("Contract review", 0.4, 0.75, [("Mid-point review", 0.5), ("Contract review and redlining in daily use", 0.65)]),
         ("Knowledge base", 0.75, 1.0, [("Firm knowledge base live", 0.85), ("Year-end results and renewal", 1.0)])],
     3: [("Onboarding", 0.0, 0.1, [("Kickoff and access to policies and contracts", 0.0), ("Policies and contracts loaded", 0.08)]),
@@ -74,6 +74,12 @@ def build(level, start, end, today, playbooks_day=None, levels=None):
     return phases, scope
 
 
+# Milestones are ticked when their day has passed, so none claims a result the measures may not show (Bansal Gupta's
+# casebooks are at 32%): the wording first used, and what replaces it.
+RENAMED = {"Every live matter in a casebook": "Casebooks in use on live matters",
+           "Citation check on every filing": "Citation check in use on filings"}
+
+
 class Plans:
     def __init__(self, db, ws, apply):
         self.db, self.ws, self.apply, self.wid = db, ws, apply, ws["_id"]
@@ -88,6 +94,12 @@ class Plans:
         today = now().astimezone(IST).date()
         async for plan in db.plans.find({"workspace_id": wid, "deleted_at": None}):
             if plan.get("template") == MARK:
+                phases = [dict(ph, milestones=[dict(m, title=RENAMED.get(m["title"], m["title"])) for m in ph.get("milestones", [])])
+                          for ph in plan.get("phases", [])]
+                if phases != plan.get("phases"):
+                    self.note("milestone reworded")
+                    if self.apply:
+                        await db.plans.update_one({"_id": plan["_id"]}, {"$set": {"phases": phases, "updated_at": now()}})
                 continue
             p = await db.projects.find_one({"_id": plan["project_id"], "workspace_id": wid, "deleted_at": None})
             start, end = day_of(plan.get("start")), day_of(plan.get("end"))
