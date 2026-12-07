@@ -36,7 +36,8 @@ class OppIn(P):
     organiser: str = ""
     contact_name: str = ""
     contact_email: str = ""
-    url: str = ""
+    url: str = ""          # a link about it: the article, the episode, the post about the talk
+    website: Optional[str] = None   # the event's, podcast's or publication's own website (left as it is when not sent)
     audience: str = ""
     date: Optional[str] = None
     notes: str = ""
@@ -52,9 +53,17 @@ async def opportunities_save(ctx, p: OppIn):
     email = p.contact_email.strip().lower()
     if email and not re.match(r"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$", email):
         raise AppError("invalid", "That email address doesn't look right.", 400)
+    links = {}
+    for k in ("url", "website"):
+        v = (getattr(p, k) or "").strip()
+        if v and not re.match(r"^https?://", v):
+            v = "https://" + v
+        links[k] = v[:300]
     doc = {"kind": p.kind, "name": p.name.strip()[:160], "organiser": p.organiser.strip()[:120], "contact_name": p.contact_name.strip()[:80],
-           "contact_email": email, "url": p.url.strip()[:300], "audience": p.audience.strip()[:200], "date": (p.date or "")[:10] or None,
-           "notes": p.notes.strip()[:2000]}
+           "contact_email": email, "url": links["url"], "audience": p.audience.strip()[:200],
+           "date": (p.date or "")[:10] or None, "notes": p.notes.strip()[:2000]}
+    if p.website is not None or not p.id:
+        doc["website"] = links["website"]
     if p.id:
         o = await ctx.data.opportunities.get(p.id)
         if not o:

@@ -53,8 +53,10 @@ export default function Speaking() {
   );
 }
 
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+
 function AddSheet({ open, onClose, o }) {
-  const [f, setF] = useState(o || { kind: "event", name: "", organiser: "", contact_name: "", contact_email: "", url: "", audience: "", date: "", notes: "" });
+  const [f, setF] = useState(o || { kind: "event", name: "", organiser: "", contact_name: "", contact_email: "", url: "", website: "", audience: "", date: "", notes: "" });
   const s = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
     <Sheet open={open} onClose={onClose} title={o ? "Edit" : "Add to your list"}>
@@ -64,7 +66,8 @@ function AddSheet({ open, onClose, o }) {
         <Input placeholder="Organiser" value={f.organiser} onChange={s("organiser")} />
         <div className="grid grid-cols-2 gap-2"><Input placeholder="Contact name" value={f.contact_name} onChange={s("contact_name")} /><Input placeholder="Contact email" type="email" value={f.contact_email} onChange={s("contact_email")} /></div>
         <div className="grid grid-cols-2 gap-2"><Input placeholder="Audience" value={f.audience} onChange={s("audience")} /><Input type="date" value={f.date || ""} onChange={s("date")} /></div>
-        <Input placeholder="Link" value={f.url} onChange={s("url")} />
+        <Input placeholder="Website (the event's, podcast's or publication's own site)" value={f.website || ""} onChange={s("website")} />
+        <Input placeholder="Link (the article, episode or post about it)" value={f.url} onChange={s("url")} />
         <Textarea rows={3} placeholder="Notes" value={f.notes} onChange={s("notes")} />
         <Button variant="primary" className="w-full" onClick={async () => { try { await act("opportunities.save", f); toast("Saved"); onClose(); } catch (e) { toast(e.message, "error"); } }}>Save</Button>
       </div>
@@ -85,6 +88,12 @@ function OppSheet({ o, onClose }) {
   return (
     <Sheet open={!!o} onClose={onClose} title={o.name} wide>
       <p className="text-[14px] text-ivory-70">{KIND[o.kind]} · {[o.organiser, o.contact_name, o.contact_email].filter(Boolean).join(" · ")}</p>
+      {(o.website || o.url) && (
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px]">
+          {o.website && <a className="font-bold text-gold hover:underline" href={o.website} target="_blank" rel="noreferrer">Website: {host(o.website)}</a>}
+          {o.url && <a className="font-bold text-gold hover:underline" href={o.url} target="_blank" rel="noreferrer">{o.status === "accepted" ? "See it" : "Link"}: {host(o.url)}</a>}
+        </p>
+      )}
       {o.notes && <p className="mt-2 whitespace-pre-wrap text-[14px]">{o.notes}</p>}
       {o.pitch ? (
         <Card className="mt-3">

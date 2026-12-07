@@ -8,7 +8,7 @@ import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, greeting, inr, plural, time, todayLabel } from "@/shared/lib/format";
 import { useMe, useRole } from "@/app/layout/AppShell";
 import { ENGINES, HEALTH, STATUS } from "@/app/lib/office";
-import { Button, Card, Chip, ErrorCard, Meter, SkeletonList, cx, toast } from "@/app/ui";
+import { Button, Card, Chip, ErrorCard, Meter, Sheet, SkeletonList, cx, toast } from "@/app/ui";
 
 /** A section title: plain words, large enough to find from across the table. */
 function Title({ children, right, ai }) {
@@ -192,6 +192,37 @@ function Clients({ rows, board, due, nav }) {
   );
 }
 
+// The clients this year's money came from, each with the levels they took and what each brought in.
+function EarnedFrom({ open, onClose, data }) {
+  const total = (c) => (c.steps || []).reduce((a, x) => a + (x.paise || 0), 0);
+  const clients = [...data.clients].sort((a, b) => total(b) - total(a));
+  return (
+    <Sheet open={open} onClose={onClose} title={`${inr(data.total_paise)} from ${plural(clients.length, "client")}`} wide>
+      <p className="text-[15px] text-ivory-70">Received since 1 April, client by client, with each level they took on the way.</p>
+      <div className="mt-3 space-y-2">
+        {clients.map((c) => (
+          <div key={c.name} className="rounded-input border border-hairline p-3">
+            <div className="flex items-baseline gap-2"><b className="min-w-0 flex-1 break-words">{c.name}</b><b className="tnum text-gold">{inr(total(c))}</b></div>
+            {c.contact && <div className="text-[13px] text-ivory-70">{c.contact}</div>}
+            <div className="mt-2 flex flex-wrap items-center gap-1 text-[13px]">
+              {(c.steps || []).map((x, i) => (
+                <span key={i} className="inline-flex items-center gap-1">{i > 0 && <ChevronRight size={13} className="text-ivory-35" aria-hidden />}
+                  <Chip tone={x.level === 3 ? "gold" : x.level ? "teal" : "muted"}>{x.label}</Chip></span>
+              ))}
+            </div>
+            <div className="mt-2 space-y-0.5 text-[13px] text-ivory-70">
+              {(c.steps || []).map((x, i) => (
+                <div key={i} className="flex gap-2"><span className="min-w-0 flex-1">{x.label}{x.when ? ` · ${x.when}` : ""}</span><span className="tnum">{inr(x.paise)}</span></div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-right text-[15px]">Total: <b className="tnum text-gold">{inr(data.total_paise)}</b></p>
+    </Sheet>
+  );
+}
+
 const Fact = ({ label, children }) => (
   <span className="min-w-0">
     <span className="block text-[15px] text-ivory-70">{label}</span>
@@ -200,6 +231,7 @@ const Fact = ({ label, children }) => (
 );
 
 function Progress({ goal, levels, quarter, nav }) {
+  const [from, setFrom] = useState(false);
   const g = goal.goal_paise || 0;
   const seg = (v) => (g ? Math.max(0, Math.min(100, (100 * v) / g)) : 0);
   const rec = seg(goal.received_paise);
@@ -226,9 +258,14 @@ function Progress({ goal, levels, quarter, nav }) {
             <div className="flex items-center gap-2 text-[16px] font-bold"><span className={cx("h-3 w-3 shrink-0 rounded-full", c)} aria-hidden />{l}</div>
             <div className="tnum mt-1 break-words text-[26px] font-extrabold leading-tight md:text-[28px]">{inr(v)}</div>
             <div className="text-[15px] text-ivory-70">{what}</div>
+            {l === "Received" && goal.earned_from && (
+              <button onClick={() => setFrom(true)} className="mt-1 inline-flex min-h-[36px] items-center gap-1 text-[15px] font-bold text-gold hover:underline">
+                From {plural(goal.earned_from.clients.length, "client")}<ChevronRight size={16} aria-hidden /></button>
+            )}
           </div>
         ))}
       </div>
+      {goal.earned_from && <EarnedFrom open={from} onClose={() => setFrom(false)} data={goal.earned_from} />}
       {goal.received_12m_paise > 0 && (
         <p className="mt-4 text-[17px]">Received in the last 12 months: <b className="tnum text-gold">{inr(goal.received_12m_paise)}</b></p>
       )}
