@@ -40,11 +40,6 @@ export default function Growth() {
                 })}
               </div>
             )}
-            {d.paying && (
-              <p className="text-[14px] text-ivory-70">The {d.paying.count} clients who paid since 1 April, by each level they took. A client who moved up counts at
-                each level, so the three add up to more than {d.paying.count}{d.paying.retainer ? `; ${d.paying.retainer} also went on to a monthly retainer` : ""}.
-                The same {d.paying.count} as "earned from just {d.paying.count} clients" on the dashboard.</p>
-            )}
             <section>
               <Kicker className="mb-2">Next level due</Kicker>
               {!d.due.length ? <p className="text-ivory-70">No client is due right now.</p> : (
