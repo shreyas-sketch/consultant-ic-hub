@@ -1,19 +1,49 @@
 // Outcome 2: decision-makers in your niche see your thinking every week.
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
+import { keepPreviousData } from "@tanstack/react-query";
 import { Copy, ExternalLink } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { date } from "@/shared/lib/format";
-import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Textarea, toast } from "@/app/ui";
+import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, toast } from "@/app/ui";
 
 const LABEL = { draft: ["Waiting for your OK", "teal"], ready_to_post: ["Ready to post", "gold"], posted: ["Posted", "gold"], skipped: ["Skipped", "muted"],
-  posting: ["Posting", "teal"] };
-// A draft for a later week isn't waiting for anything yet: only this week's (or an earlier one) asks for your OK.
-const label = (c, thisWeek) => (c.status === "draft" && c.week > thisWeek ? ["Draft", "muted"] : LABEL[c.status] || [c.status, "muted"]);
+  posting: ["Posting", "teal"], approved: ["Approved", "gold"] };
+// A draft asks for your OK when its approval is waiting in Approvals, or its week has come (the server says which, as needs_ok).
+// A draft for a later week with nothing waiting is just a draft.
+const label = (c) => (c.status === "draft" && !c.needs_ok ? ["Draft", "muted"] : LABEL[c.status] || [c.status, "muted"]);
+
+// The tabs: every piece is in exactly one of them (All is the calendar, week by week).
+const TABS = [
+  ["all", "All"],
+  ["needs_ok", "Needs your OK"],
+  ["drafts", "Drafts"],
+  ["ready", "Ready to post"],
+  ["posted", "Posted"],
+  ["skipped", "Skipped"],
+];
+const EMPTY = {
+  needs_ok: ["Nothing needs your OK", "When your Content Strategist drafts a piece, it waits here and in Approvals until you approve it."],
+  drafts: ["No drafts for later weeks", "Pieces drafted ahead of their week show here until their week comes."],
+  ready: ["Nothing ready to post", "An approved piece waits here for you to copy and post, then mark it posted."],
+  posted: ["Nothing posted yet", "Every piece that goes out is recorded here, with its date and a link to the post."],
+  skipped: ["Nothing skipped", "Weeks you skip show here."],
+};
+const NOTE = {
+  needs_ok: "Open one to read it, edit it or approve it. Each also waits in Approvals.",
+  drafts: "Drafted ahead of their week. Each asks for your OK when its week comes.",
+  ready: "Approved. Copy each, post it on LinkedIn, then mark it posted with its link.",
+  posted: "Everything that went out, newest first.",
+};
 
 export default function Content() {
   const [weeks, setWeeks] = useState(12);
-  const q = useAct("content.list", { weeks });
+  const [limit, setLimit] = useState(50);
+  const [sp, setSp] = useSearchParams();
+  const tab = TABS.some(([v]) => v === sp.get("tab")) ? sp.get("tab") : "all";
+  const setTab = (v) => { setLimit(50); setSp(v === "all" ? {} : { tab: v }, { replace: true }); };
+  // The page stays put while another tab loads (the list dims), so the tabs never jump.
+  const q = useAct("content.list", tab === "all" ? { weeks } : { tab, limit }, { placeholderData: keepPreviousData });
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const nav = useNavigate();
@@ -40,14 +70,26 @@ export default function Content() {
               {!d.linkedin.connected && <Button size="sm" variant={d.posted_30d > 0 ? "quiet" : undefined} onClick={() => nav("/settings/connections")}>Connect LinkedIn</Button>}
               <Button size="sm" variant="ai" busy={busy} onClick={draftNow}>Draft this week's piece</Button>
             </Card>
-            {!d.items.length ? <Empty title="No pieces yet" line="Your Content Strategist drafts a piece every Monday morning." /> : (
-              <div className="space-y-2">
+            <div>
+              <Tabs value={tab} onChange={setTab}
+                tabs={TABS.filter(([v]) => v !== "skipped" || d.counts?.skipped || tab === "skipped")
+                  .map(([value, l]) => ({ value, label: l, count: value === "all" ? null : d.counts?.[value] }))} />
+              {NOTE[tab] && d.items.length > 0 && (
+                <div className="-mt-1 mb-3 flex flex-wrap items-center gap-2">
+                  <p className="flex-1 text-[14px] text-ivory-70">{NOTE[tab]}</p>
+                  {tab === "needs_ok" && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Open Approvals</Button>}
+                </div>
+              )}
+            </div>
+            {!d.items.length ? (tab === "all" ? <Empty title="No pieces yet" line="Your Content Strategist drafts a piece every Monday morning." />
+              : <Empty title={EMPTY[tab][0]} line={EMPTY[tab][1]} />) : (
+              <div className={q.isPlaceholderData ? "space-y-2 opacity-60" : "space-y-2"}>
                 {d.items.map((c) => (
                   <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
                     <span className="w-24 shrink-0"><span className="block text-[12px] uppercase tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : c.week_label || `Week ${Number(c.week.slice(6))}`}</span>
                       <span className="block text-[13px] text-ivory-70">{c.status === "posted" && c.posted_at ? `Posted ${date(c.posted_at)}` : date(c.planned_for)}</span></span>
                     <span className="min-w-0 flex-1">
-                      <span className="mb-1 block md:hidden"><Chip tone={label(c, d.this_week)[1]}>{label(c, d.this_week)[0]}</Chip></span>
+                      <span className="mb-1 block md:hidden"><Chip tone={label(c)[1]}>{label(c)[0]}</Chip></span>
                       <b className="block">{c.title}</b><span className="line-clamp-2 text-[14px] text-ivory-70">{c.body}</span>
                       {c.status === "posted" && c.post_url && (
                         // The proof it went out: the post itself, on LinkedIn.
@@ -56,11 +98,14 @@ export default function Content() {
                           onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); window.open(c.post_url, "_blank", "noopener"); } }}>
                           See it on LinkedIn<ExternalLink size={13} aria-hidden /></span>
                       )}</span>
-                    <span className="hidden shrink-0 md:block"><Chip tone={label(c, d.this_week)[1]}>{label(c, d.this_week)[0]}</Chip></span>
+                    <span className="hidden shrink-0 md:block"><Chip tone={label(c)[1]}>{label(c)[0]}</Chip></span>
                   </button>
                 ))}
-                {d.earlier > 0 && (
+                {tab === "all" && d.earlier > 0 && (
                   <div className="pt-2 text-center"><Button size="sm" onClick={() => setWeeks((w) => w + 12)}>Show earlier weeks ({d.earlier} more)</Button></div>
+                )}
+                {tab !== "all" && d.more > 0 && (
+                  <div className="pt-2 text-center"><Button size="sm" onClick={() => setLimit((n) => n + 50)}>Show more ({d.more} more)</Button></div>
                 )}
               </div>
             )}
