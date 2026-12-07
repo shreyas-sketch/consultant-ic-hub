@@ -141,7 +141,9 @@ async def pipeline(ctx, f: Filters):
 async def payments(ctx, f: Filters):
     await need_level(ctx, "advanced")
     projects = {p["_id"]: p for p in await ctx.data.projects.find(pfilter(ctx, Filters(type=f.type, tag=f.tag, source=f.source, owner_id=f.owner_id)))}
-    rows = await _payments(ctx, list(projects))
+    # The From and To dates choose which payments count (To is the whole of that day). Without them: every payment, all time.
+    rows = await _payments(ctx, list(projects), aware(f.date_from) if f.date_from else None,
+                           aware(f.date_to) + timedelta(days=1) if f.date_to else None)
     monthly, by_type, by_owner = defaultdict(int), defaultdict(int), defaultdict(int)
     for r in rows:
         v = r["amount_paise"] if r["type"] == "payment" else -r["amount_paise"]
@@ -149,26 +151,21 @@ async def payments(ctx, f: Filters):
         p = projects.get(r["project_id"], {})
         by_type[p.get("type") or "Not set"] += v
         by_owner[p.get("owner_id") or "—"] += v
-    forecast = defaultdict(int)
-    for inv in await ctx.data.invoices.find({"project_id": {"$in": list(projects)}, "status": {"$in": ["sent", "partially_paid"]}}):
-        for s in inv["schedule"]:
-            if s["status"] != "paid":
-                key = month_key(s["due_date"]) if s.get("due_date") else "No date yet"
-                forecast[key] += s["amount_paise"] - s.get("paid_paise", 0)
-    for r in await ctx.data.recurring_invoices.find({"active": True, "project_id": {"$in": list(projects)}}):
-        amt = sum(int(l.get("qty", 1) * l.get("price_paise", 0)) for l in r["lines"])
-        t = now().astimezone(IST)
-        for i in range(1, 4):
-            mm = (t.month - 1 + i) % 12 + 1
-            yy = t.year + (t.month - 1 + i) // 12
-            forecast[f"{yy}-{mm:02d}"] += amt
+    # The money already agreed for this month and the next three: the same calculation as the Forecast tab's "confirmed" and
+    # the dashboard (unpaid invoices, overdue counted this month; retainers; monthly invoices), for the projects in the filter.
+    from app.domain.analytics.insight import confirmed_by_month, month_add, month_of
+    months = [month_add(month_of(now()), i) for i in range(4)]
+    confirmed, _, undated, _ = await confirmed_by_month(ctx, list(projects), months)
+    forecast = {mk: confirmed[mk] for mk in months if confirmed[mk]}
+    if undated:
+        forecast["No date yet"] = undated
     from app.db import get_db
     names = {u["_id"]: u.get("name") or u["phone"] for u in await get_db().users.find({"_id": {"$in": list(by_owner)}}).to_list(None)}
     return {"monthly": [{"month": k, "paise": v} for k, v in sorted(monthly.items())],
             "by_type": [{"type": k, "paise": v} for k, v in sorted(by_type.items(), key=lambda x: -x[1])],
             "by_owner": [{"owner": names.get(k, k), "paise": v} for k, v in sorted(by_owner.items(), key=lambda x: -x[1])],
             "forecast": [{"month": k, "paise": v} for k, v in sorted(forecast.items())],
-            "forecast_note": "Assumption: every scheduled payment arrives on its due date, and retainers continue."}
+            "forecast_note": "Money already agreed: unpaid invoices on their due dates (overdue ones this month), retainers and monthly invoices. The same figures as the Forecast tab's confirmed column."}
 
 
 def to_csv(rows, cols):

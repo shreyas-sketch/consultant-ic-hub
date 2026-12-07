@@ -112,17 +112,14 @@ class FcIn(P):
     months: int = 6
 
 
-@action("forecast.get", "read", FcIn,
-        desc="Money expected over the next 6 or 12 months: confirmed (agreed invoices, retainers) and pipeline (weighted estimate), kept apart.")
-async def forecast_get(ctx, p: FcIn):
-    await limits.require(ctx, "forecast_reports")
-    n = 12 if p.months >= 12 else 6
-    first = month_of(now())
-    months = [month_add(first, i) for i in range(n)]
+async def confirmed_by_month(ctx, vis, months):
+    """Money already agreed, by month: unpaid invoice schedule items (issued, and drafts on booked projects; overdue counts
+    this month), active retainers' future periods, and monthly invoices. The one calculation behind the Forecast tab, the
+    dashboard's "Confirmed" and the Sales tab's forecast, so they always agree. vis: the projects to count."""
+    first = months[0]
     confirmed = defaultdict(int)
     detail = defaultdict(list)
     undated = 0
-    vis = [x["_id"] for x in await ctx.data.projects.find(perm.visible_filter(ctx), projection={"_id": 1})]
     covered = set()
     # 1. Agreed invoice schedule items (issued invoices, and drafts on booked projects).
     booked = {x["_id"] for x in await ctx.data.projects.find({"_id": {"$in": vis}, "booked": True}, projection={"_id": 1})}
@@ -177,6 +174,18 @@ async def forecast_get(ctx, p: FcIn):
                 continue
             confirmed[mk] += amt
             detail[mk].append({"kind": "monthly", "label": "Monthly invoice", "amount_paise": amt})
+    return confirmed, detail, undated, ongoing
+
+
+@action("forecast.get", "read", FcIn,
+        desc="Money expected over the next 6 or 12 months: confirmed (agreed invoices, retainers) and pipeline (weighted estimate), kept apart.")
+async def forecast_get(ctx, p: FcIn):
+    await limits.require(ctx, "forecast_reports")
+    n = 12 if p.months >= 12 else 6
+    first = month_of(now())
+    months = [month_add(first, i) for i in range(n)]
+    vis = [x["_id"] for x in await ctx.data.projects.find(perm.visible_filter(ctx), projection={"_id": 1})]
+    confirmed, detail, undated, ongoing = await confirmed_by_month(ctx, vis, months)
     # Pipeline: open opportunities x win chance.
     stages = {s["_id"]: s for s in await ctx.data.stages.find({})}
     pipeline = defaultdict(int)
