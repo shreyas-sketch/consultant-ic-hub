@@ -4,12 +4,14 @@ export function inr(paise, { short = false, sign = false } = {}) {
   const neg = paise < 0;
   const r = Math.abs(paise) / 100;
   let s;
-  if (short && r >= 1e7) s = `₹${trim(r / 1e7)} Cr`;
+  // Crores to two decimals (₹1,12,00,000 is "₹1.12 Cr", not "₹1.1 Cr": a tenth of a crore is ₹10 lakh), as the server writes them;
+  // lakhs to one. Trailing zeros go: ₹2,50,00,000 is "₹2.5 Cr".
+  if (short && r >= 1e7) s = `₹${trim(r / 1e7, 2)} Cr`;
   else if (short && r >= 1e5) s = `₹${trim(r / 1e5)} L`;
   else s = "₹" + r.toLocaleString("en-IN", { minimumFractionDigits: Math.abs(paise) % 100 ? 2 : 0, maximumFractionDigits: 2 });
   return (neg ? "-" : sign && paise > 0 ? "+" : "") + s;
 }
-const trim = (n) => (Math.round(n * 10) / 10).toString();
+const trim = (n, places = 1) => (Math.round(n * 10 ** places) / 10 ** places).toString();
 
 export const rupeesToPaise = (v) => {
   const n = Number(String(v ?? "").replace(/[₹,\s]/g, ""));
