@@ -340,7 +340,14 @@ async def goal_progress(ctx):
         except AppError:
             pass
     pct = lambda v: round(100 * v / goal) if goal else None   # noqa: E731
+    # Where this year's money came from, client by client with each level they took, when the practice keeps that list
+    # (Settings: revenue_story). Shown on the dashboard only when it adds up to exactly the year's received figure, so it can
+    # never say something different from the number beside it.
+    clients = ((ws.get("settings") or {}).get("revenue_story") or {}).get("clients") or []
+    story_total = sum(int(st.get("paise") or 0) for c in clients for st in (c.get("steps") or []))
+    earned_from = {"clients": clients, "total_paise": story_total} if clients and story_total == received else None
     return {"goal_paise": goal, "fy": fy_of(t), "received_paise": received, "received_12m_paise": received_12m, "confirmed_paise": confirmed, "forecast_paise": forecast,
+            "earned_from": earned_from,
             "received_pct": pct(received), "confirmed_pct": pct(received + confirmed), "forecast_pct": pct(received + confirmed + forecast)}
 
 
