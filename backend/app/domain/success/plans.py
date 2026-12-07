@@ -70,10 +70,12 @@ async def proposal_terms(ctx, pr) -> dict:
     return {"file_id": None, "picked": [], "start": None, "end": None, "level": None}
 
 
-PHASES = [("Diagnose", 0.0, 0.2, ["Kickoff call and access to numbers", "Current-state review shared"]),
-          ("Design", 0.2, 0.45, ["Options and priorities agreed"]),
-          ("Implement", 0.45, 0.9, ["First changes live", "Mid-point review"]),
-          ("Review", 0.9, 1.0, ["Results summary and next steps"])]
+# (phase, starts at, ends at, [(milestone, falls at)]): fractions of the whole engagement. Each milestone has its own day:
+# the kickoff is on the first day, the mid-point review half way through, not every milestone on its phase's last day.
+PHASES = [("Diagnose", 0.0, 0.2, [("Kickoff call and access to numbers", 0.0), ("Current-state review shared", 0.2)]),
+          ("Design", 0.2, 0.45, [("Options and priorities agreed", 0.45)]),
+          ("Implement", 0.45, 0.9, [("Mid-point review", 0.5), ("First changes live", 0.7)]),
+          ("Review", 0.9, 1.0, [("Results summary and next steps", 1.0)])]
 
 METRIC_WORDS = [
     (r"revenue|turnover|sales|business|top ?line", "Yearly revenue", "money"),
@@ -177,14 +179,12 @@ async def build_plan_draft(ctx, pr):
     if not end:
         gaps.append({"field": "end", "question": "When should the work finish? The agreement has no end date."})
     phases = []
+    dated = bool(start and end and end > start)
+    span = (end - start).days if dated else 0
+    at = lambda f: (start + timedelta(days=int(span * f))).isoformat() if dated else None   # noqa: E731
     for name, a, b, ms in PHASES:
-        ps = pe = None
-        if start and end and end > start:
-            span = (end - start).days
-            ps = (start + timedelta(days=int(span * a))).isoformat()
-            pe = (start + timedelta(days=int(span * b))).isoformat()
-        phases.append({"name": name, "start": ps, "end": pe,
-                       "milestones": [{"title": m, "due": pe, "done": False} for m in ms]})
+        phases.append({"name": name, "start": at(a), "end": at(b),
+                       "milestones": [{"title": m, "due": at(f), "done": False} for m, f in ms]})
     picked = terms["picked"]
     scope = "; ".join(f"{i['name']}" + (f" — {i['desc']}" if i.get("desc") else "") for i in picked) if picked else None
     if not scope:
