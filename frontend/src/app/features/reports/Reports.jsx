@@ -107,18 +107,24 @@ function Pipeline({ body }) {
 
 function Sales({ body }) {
   const q = useAct("reports.payments", body);
+  // Say which payments these are: the dates picked above, or all time (not this financial year, which Overview shows).
+  const period = body.date_from || body.date_to
+    ? `${body.date_from ? date(body.date_from) : "the start"} to ${body.date_to ? date(body.date_to) : "today"}` : "all time";
   return (
     <Loadable q={q}>
-      {(d) => (
+      {(d) => {
+        const total = d.monthly.reduce((a, r) => a + r.paise, 0);
+        return (
         <div className="space-y-4">
-          <Card><Kicker className="mb-3">Money received by month</Kicker><Bars rows={d.monthly} label={(r) => r.month} value={(r) => r.paise} /></Card>
-          <Card><Kicker className="mb-3">Forecast from payment schedules</Kicker><Bars rows={d.forecast} label={(r) => r.month} value={(r) => r.paise} /><Disclaimer>{d.forecast_note}</Disclaimer></Card>
+          <Card><Kicker className="mb-3">Money received by month · {period}: {inr(total)}</Kicker><Bars rows={d.monthly} label={(r) => r.month} value={(r) => r.paise} /></Card>
+          <Card><Kicker className="mb-3">Money already agreed, by month</Kicker><Bars rows={d.forecast} label={(r) => r.month} value={(r) => r.paise} /><Disclaimer>{d.forecast_note}</Disclaimer></Card>
           <div className="grid gap-4 md:grid-cols-2">
-            <Card><Kicker className="mb-3">By project type</Kicker><Bars rows={d.by_type} label={(r) => r.type} value={(r) => r.paise} /></Card>
-            <Card><Kicker className="mb-3">By team member</Kicker><Bars rows={d.by_owner} label={(r) => r.owner} value={(r) => r.paise} /></Card>
+            <Card><Kicker className="mb-3">Received by project type · {period}</Kicker><Bars rows={d.by_type} label={(r) => r.type} value={(r) => r.paise} /></Card>
+            <Card><Kicker className="mb-3">Received by team member · {period}</Kicker><Bars rows={d.by_owner} label={(r) => r.owner} value={(r) => r.paise} /></Card>
           </div>
         </div>
-      )}
+        );
+      }}
     </Loadable>
   );
 }
