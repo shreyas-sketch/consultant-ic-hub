@@ -870,3 +870,18 @@ async def test_content_tabs_put_every_piece_in_one_tab_and_count_them():
     first = await act(c, "content.list", {"tab": "needs_ok", "limit": 1})
     assert len(first["items"]) == 1 and first["more"] == cal["counts"]["needs_ok"] - 1
     assert (await act(c, "content.list", {"tab": "nonsense"}))["tab"] == "all"
+
+
+async def test_plan_milestones_each_fall_on_their_own_day():
+    c, ws = await office_owner()
+    pr = await act(c, "projects.create", {"name": "Shah Exports — rollout", "contact": {"name": "Neel Shah", "email": "neel@shahexports.in"}})
+    await get_db().projects.update_one({"_id": pr["id"]}, {"$set": {"start_date": "2026-07-01", "end_date": "2027-07-01"}})
+    plan = await act(c, "plans.draft", {"project_id": pr["id"]})
+    due = {m["title"]: m["due"] for ph in plan["phases"] for m in ph["milestones"]}
+    assert plan["start"] == "2026-07-01" and plan["end"] == "2027-07-01"
+    assert due["Kickoff call and access to numbers"] == "2026-07-01"           # the first day, not the end of Diagnose
+    assert due["Mid-point review"] == "2026-12-30"                             # half way through the year
+    assert due["Results summary and next steps"] == "2027-07-01"
+    for ph in plan["phases"]:                                                  # every milestone falls inside its phase
+        assert all(ph["start"] <= m["due"] <= ph["end"] for m in ph["milestones"])
+    assert sorted(due.values()) == [m["due"] for ph in plan["phases"] for m in ph["milestones"]]   # in date order

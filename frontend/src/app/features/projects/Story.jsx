@@ -33,7 +33,8 @@ function Story({ p, ms, onTab }) {
   const start = plan?.start ? new Date(`${plan.start}T00:00:00+05:30`) : null;
   const end = plan?.end ? new Date(`${plan.end}T00:00:00+05:30`) : null;
   const week = start ? Math.max(1, Math.ceil((today - start) / (7 * 864e5))) : null;
-  const weeks = start && end ? Math.max(1, Math.ceil((end - start) / (7 * 864e5))) : null;
+  // A year is 52 weeks, not 53 (365 days is 52.1 weeks); a 30-day pilot is 4.
+  const weeks = start && end ? Math.max(1, Math.round((end - start) / (7 * 864e5))) : null;
 
   const sent = ups.filter((u) => u.status === "sent").length;
   const draft = waiting.find((a) => a.action === "updates.send");
