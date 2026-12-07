@@ -57,6 +57,11 @@ async def test_dashboard_shows_from_n_clients_only_when_it_matches_received():
     await get_db().workspaces.update_one({"_id": ws["id"]}, {"$set": {"settings.revenue_story": story}})
     d = await act(c, "dashboard.get")
     assert d["goal"]["received_paise"] == 0 and d["goal"]["earned_from"]["clients"][0]["name"] == "Kestrel Payments"
+    # The levels count the same clients: each level they took (here one Pilot), on the dashboard and on Levels and growth.
+    assert d["levels"]["seats"] == {"1": 1, "2": 0, "3": 0} and d["levels"]["paying"]["names"]["1"] == ["Kestrel Payments"]
+    g = await act(c, "growth.list")
+    assert g["seats"] == d["levels"]["seats"] and g["paying"]["count"] == 1
     story["clients"][0]["steps"][0]["paise"] = 7_500_000                         # no longer adds up to what was received
     await get_db().workspaces.update_one({"_id": ws["id"]}, {"$set": {"settings.revenue_story": story}})
-    assert (await act(c, "dashboard.get"))["goal"]["earned_from"] is None
+    d = await act(c, "dashboard.get")
+    assert d["goal"]["earned_from"] is None and d["levels"]["paying"] is None     # back to every client at each level
