@@ -35,7 +35,7 @@ async def seed():
         await db.measures.insert_many([
             doc(project_id=p["_id"], name=HOURS, baseline=6, target=3, updates=[{"date": "2026-04-16", "value": 5}, {"date": "2026-04-30", "value": 3}]),
             doc(project_id=p["_id"], name=CITES, baseline=40, target=100, updates=[{"date": "2026-04-16", "value": 60}, {"date": "2026-04-30", "value": 100}])])
-        await db.updates.insert_one(doc(project_id=p["_id"], text="Where we stand: Hours of research per matter at 5 (target 3); "
+        await db.updates.insert_one(doc(project_id=p["_id"], key=new_id(), text="Where we stand: Hours of research per matter at 5 (target 3); "
                                         "Filings with every citation checked at 60% (target 100%).",
                                         measures=[{"name": HOURS, "latest": 5, "target": 3}, {"name": CITES, "latest": "60%", "target": "100%"}]))
         await db.case_studies.insert_one(doc(project_id=p["_id"], title="A firm went from 40% to 100% of filings with every citation checked",
