@@ -118,10 +118,19 @@ def level_label(ws, n):
 async def levels_get(ctx, p):
     ws = await ctx.ws()
     targets = (ws.get("settings") or {}).get("level_targets") or {}
-    seats = {}
-    for n in (1, 2, 3):
-        seats[str(n)] = await clients_at_this_year(ctx, n)
-    return {"levels": practice_levels(ws), "targets": {str(k): int(v) for k, v in targets.items()}, "seats": seats}
+    out = {"levels": practice_levels(ws), "targets": {str(k): int(v) for k, v in targets.items()}, "paying": None}
+    from app.domain.journey.dashboard import paying_clients
+    story = await paying_clients(ctx)
+    if story:
+        # The clients this year's money came from (the dashboard's "earned from N clients"): each level they took since
+        # 1 April. A client who moved up counts at each level, so the three can add up to more than N.
+        took = {str(n): [c["name"] for c in story if any(st.get("level") == n for st in c.get("steps") or [])] for n in (1, 2, 3)}
+        out["seats"] = {k: len(v) for k, v in took.items()}
+        out["paying"] = {"count": len(story), "names": took,
+                         "retainer": sum(1 for c in story if any(st.get("level") is None for st in c.get("steps") or []))}
+        return out
+    out["seats"] = {str(n): await clients_at_this_year(ctx, n) for n in (1, 2, 3)}
+    return out
 
 
 class LevelsIn(P):

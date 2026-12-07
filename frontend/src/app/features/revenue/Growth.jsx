@@ -33,19 +33,18 @@ export default function Growth() {
                       <p className="text-[13px] text-ivory-70">{lv.gets}</p>
                       <div className="tnum mt-1 font-bold text-gold">{lv.fee_paise === null ? "—" : inr(lv.fee_paise)}{lv.monthly ? " a month" : ""}</div>
                       <div className="mt-3 flex items-center gap-1">{Array.from({ length: Math.max(want, have, 1) }).slice(0, 12).map((_, i) => <span key={i} className={cx("h-2.5 flex-1 rounded-full", i < have ? "bg-gold" : "bg-hairline")} />)}</div>
-                      <div className="mt-1 text-[13px] text-ivory-70">{have}{want ? ` of ${want} seats` : ` client${have !== 1 ? "s" : ""}`}</div>
+                      <div className="mt-1 text-[13px] text-ivory-70">{have}{want ? ` of ${want} seats` : ` client${have !== 1 ? "s" : ""}`}{d.paying ? " since 1 April" : ""}</div>
+                      {d.paying?.names?.[String(lv.n)]?.length > 0 && <p className="mt-1 text-[13px] text-ivory-35">{d.paying.names[String(lv.n)].join(", ")}</p>}
                     </Card>
                   );
                 })}
               </div>
             )}
-            <div className="grid grid-cols-3 gap-3">
-              {[["Entered", d.stats.entered], ["Moved up", d.stats.moved_up], ["Stayed", d.stats.stayed]].map(([l, v]) => (
-                <div key={l} className="rounded-card border border-hairline bg-panel p-3"><div className="text-[12px] uppercase tracking-[0.14em] text-ivory-70">{l}</div>
-                  <div className="tnum text-[26px] font-extrabold text-gold">{v}</div><div className="text-[12px] text-ivory-35">since 1 April</div></div>
-              ))}
-            </div>
-            <p className="text-[13px] text-ivory-70">Entered and moved up count changes made since 1 April. A level's clients also include those still at it who started earlier, so the two need not add up.</p>
+            {d.paying && (
+              <p className="text-[14px] text-ivory-70">The {d.paying.count} clients who paid since 1 April, by each level they took. A client who moved up counts at
+                each level, so the three add up to more than {d.paying.count}{d.paying.retainer ? `; ${d.paying.retainer} also went on to a monthly retainer` : ""}.
+                The same {d.paying.count} as "earned from just {d.paying.count} clients" on the dashboard.</p>
+            )}
             <section>
               <Kicker className="mb-2">Next level due</Kicker>
               {!d.due.length ? <p className="text-ivory-70">No client is due right now.</p> : (

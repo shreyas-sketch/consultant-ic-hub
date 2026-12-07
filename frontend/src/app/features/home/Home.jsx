@@ -59,13 +59,15 @@ export default function Home() {
         </Card>
       )}
 
+      {/* The year's money first: received, confirmed, expected, and where it came from. */}
+      {d.goal && <Progress goal={d.goal} levels={d.levels} quarter={d.quarter} nav={nav} />}
+
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Attention items={d.attention} nav={nav} />
         <Today today={d.today} nav={nav} />
       </div>
 
       <Clients rows={d.clients} board={d.journey} due={(d.attention.find((a) => a.kind === "next_level") || {}).count || 0} nav={nav} />
-      {d.goal && <Progress goal={d.goal} levels={d.levels} quarter={d.quarter} nav={nav} />}
       <Engines rows={d.engines} nav={nav} />
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
@@ -321,7 +323,9 @@ function Progress({ goal, levels, quarter, nav }) {
         </div>
       )}
       {levels?.levels?.length === 3 && (
-        <p className="mt-2 text-[14px] text-ivory-70">A level's clients this year: those who took it since 1 April, and those still at it who started earlier.</p>
+        <p className="mt-2 text-[14px] text-ivory-70">{levels.paying
+          ? `Of the ${levels.paying.count} clients who paid since 1 April, how many took each level. A client who moved up counts at each level it took${levels.paying.retainer ? `; ${levels.paying.retainer} also went on to a monthly retainer` : ""}.`
+          : "A level's clients this year: those who took it since 1 April, and those still at it who started earlier."}</p>
       )}
     </Card>
   );

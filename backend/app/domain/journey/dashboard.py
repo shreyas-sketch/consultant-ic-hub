@@ -312,6 +312,30 @@ async def engines_summary(ctx, p):
 
 # ---------------- the dashboard ----------------
 
+def story_if_matches(ws, received):
+    """The practice's list of the clients this year's money came from (settings.revenue_story), only when it adds up to
+    exactly what was received: then the dashboard and the levels screens use it, and never say something different."""
+    clients = ((ws.get("settings") or {}).get("revenue_story") or {}).get("clients") or []
+    total = sum(int(st.get("paise") or 0) for c in clients for st in (c.get("steps") or []))
+    return clients if clients and total == received else None
+
+
+async def received_this_fy(ctx):
+    """Payments less refunds since 1 April on the projects this person can see: goal_progress's "received"."""
+    from datetime import datetime
+    t = now().astimezone(IST)
+    fy_start = datetime(t.year if t.month >= 4 else t.year - 1, 4, 1, tzinfo=IST)
+    vis = [x["_id"] for x in await ctx.data.projects.find(perm.visible_filter(ctx), projection={"_id": 1})]
+    f = {"project_id": {"$in": vis}, "created_at": {"$gte": fy_start}}
+    return (sum(r["amount_paise"] for r in await ctx.data.ledger.find(dict(f, type="payment")))
+            - sum(r["amount_paise"] for r in await ctx.data.ledger.find(dict(f, type="refund"))))
+
+
+async def paying_clients(ctx):
+    """story_if_matches for this practice and this financial year's received figure."""
+    return story_if_matches(await ctx.ws(), await received_this_fy(ctx))
+
+
 async def goal_progress(ctx):
     """Progress to your yearly number (Indian financial year): received, confirmed, forecast."""
     from datetime import datetime
@@ -343,9 +367,8 @@ async def goal_progress(ctx):
     # Where this year's money came from, client by client with each level they took, when the practice keeps that list
     # (Settings: revenue_story). Shown on the dashboard only when it adds up to exactly the year's received figure, so it can
     # never say something different from the number beside it.
-    clients = ((ws.get("settings") or {}).get("revenue_story") or {}).get("clients") or []
-    story_total = sum(int(st.get("paise") or 0) for c in clients for st in (c.get("steps") or []))
-    earned_from = {"clients": clients, "total_paise": story_total} if clients and story_total == received else None
+    clients = story_if_matches(ws, received)
+    earned_from = {"clients": clients, "total_paise": received} if clients else None
     return {"goal_paise": goal, "fy": fy_of(t), "received_paise": received, "received_12m_paise": received_12m, "confirmed_paise": confirmed, "forecast_paise": forecast,
             "earned_from": earned_from,
             "received_pct": pct(received), "confirmed_pct": pct(received + confirmed), "forecast_pct": pct(received + confirmed + forecast)}
