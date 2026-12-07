@@ -192,6 +192,35 @@ function Clients({ rows, board, due, nav }) {
   );
 }
 
+// The year's received figure, said plainly as the work of a few clients, and how they got there.
+function EarnedBanner({ data, onOpen }) {
+  const n = data.clients.length;
+  const paths = {};
+  for (const c of data.clients) {
+    const k = (c.steps || []).map((x) => x.label).join(" → ");
+    paths[k] = (paths[k] || 0) + 1;
+  }
+  const rows = Object.entries(paths).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
+  return (
+    <button onClick={onOpen} className="mt-5 block w-full rounded-card border-2 border-gold bg-gold/10 p-5 text-left hover:bg-gold/15">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="tnum text-[26px] font-extrabold leading-tight text-gold md:text-[30px]">{inr(data.total_paise)}</span>
+        <span className="text-[20px] font-bold md:text-[22px]">earned from just {plural(n, "client")}</span>
+      </div>
+      <p className="mt-1 text-[16px] text-ivory/85">Since 1 April, every rupee received came from these {n}. Each moved up a level, or stayed on a retainer:</p>
+      <div className="mt-3 grid gap-2 md:grid-cols-2">
+        {rows.map(([path, count]) => (
+          <div key={path} className="flex items-start gap-2 text-[15px]">
+            <b className="tnum shrink-0 text-gold">{count} ×</b><span className="min-w-0">{path}</span>
+          </div>
+        ))}
+      </div>
+      <span className="mt-4 inline-flex min-h-[40px] items-center gap-1 rounded-full bg-gold px-4 text-[15px] font-extrabold text-ink">
+        See the {n} clients<ChevronRight size={17} aria-hidden /></span>
+    </button>
+  );
+}
+
 // The clients this year's money came from, each with the levels they took and what each brought in.
 function EarnedFrom({ open, onClose, data }) {
   const total = (c) => (c.steps || []).reduce((a, x) => a + (x.paise || 0), 0);
@@ -258,13 +287,10 @@ function Progress({ goal, levels, quarter, nav }) {
             <div className="flex items-center gap-2 text-[16px] font-bold"><span className={cx("h-3 w-3 shrink-0 rounded-full", c)} aria-hidden />{l}</div>
             <div className="tnum mt-1 break-words text-[26px] font-extrabold leading-tight md:text-[28px]">{inr(v)}</div>
             <div className="text-[15px] text-ivory-70">{what}</div>
-            {l === "Received" && goal.earned_from && (
-              <button onClick={() => setFrom(true)} className="mt-1 inline-flex min-h-[36px] items-center gap-1 text-[15px] font-bold text-gold hover:underline">
-                From {plural(goal.earned_from.clients.length, "client")}<ChevronRight size={16} aria-hidden /></button>
-            )}
           </div>
         ))}
       </div>
+      {goal.earned_from && <EarnedBanner data={goal.earned_from} onOpen={() => setFrom(true)} />}
       {goal.earned_from && <EarnedFrom open={from} onClose={() => setFrom(false)} data={goal.earned_from} />}
       {goal.received_12m_paise > 0 && (
         <p className="mt-4 text-[17px]">Received in the last 12 months: <b className="tnum text-gold">{inr(goal.received_12m_paise)}</b></p>
