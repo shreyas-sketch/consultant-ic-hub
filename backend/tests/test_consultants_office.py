@@ -833,3 +833,40 @@ async def test_opt_out_page_and_public_routes_refuse_unknown_tokens():
     assert (await pub.get("/api/public/optout/nope")).status_code == 404
     assert (await pub.get("/api/public/b/nope", follow_redirects=False)).status_code == 404
     assert (await pub.get("/api/public/no-such-practice/proof")).status_code == 404
+
+
+async def test_content_tabs_put_every_piece_in_one_tab_and_count_them():
+    from app.core.util import new_id
+    c, ws = await office_owner()
+    start = await act(c, "content.list")
+    this, base = start["this_week"], start["counts"]
+    now_draft = await act(c, "content.draft", {"week": this, "title": "This week", "body": "x"})
+    await get_db().content_pieces.update_one({"_id": now_draft["id"]}, {"$set": {"status": "draft"}})
+    later = await act(c, "content.draft", {"week": "2099-W10", "title": "Later, nothing waiting", "body": "x"})
+    asked = await act(c, "content.draft", {"week": "2099-W11", "title": "Later, waiting in Approvals", "body": "x"})
+    await get_db().approvals.insert_one({"_id": new_id(), "workspace_id": ws["id"], "action": "content.publish", "args": {"id": asked["id"]},
+                                         "status": "pending", "created_at": now(), "deleted_at": None})
+    posted = await act(c, "content.draft", {"week": "2099-W12", "title": "Posted", "body": "x"})
+    await get_db().content_pieces.update_one({"_id": posted["id"]}, {"$set": {"status": "posted", "posted_at": now()}})
+    ready = await act(c, "content.draft", {"week": "2099-W13", "title": "Ready", "body": "x"})
+    await get_db().content_pieces.update_one({"_id": ready["id"]}, {"$set": {"status": "ready_to_post"}})
+    skipped = await act(c, "content.draft", {"week": "2099-W14", "title": "Skipped", "body": "x"})
+    await act(c, "content.update", {"id": skipped["id"], "skip": True})
+
+    cal = await act(c, "content.list")
+    assert cal["tab"] == "all"
+    tabs = ("needs_ok", "drafts", "ready", "posted", "skipped")
+    lists = {t: await act(c, "content.list", {"tab": t, "limit": 500}) for t in tabs}
+    ids = {t: {i["id"] for i in lists[t]["items"]} for t in tabs}
+    # Each tab lists exactly what it counts, and no piece is in two tabs.
+    assert all(len(ids[t]) == cal["counts"][t] for t in tabs)
+    assert sum(len(v) for v in ids.values()) == len(set().union(*ids.values()))
+    assert {now_draft["id"], asked["id"]} <= ids["needs_ok"] and later["id"] in ids["drafts"] and ready["id"] in ids["ready"]
+    assert posted["id"] in ids["posted"] and skipped["id"] in ids["skipped"]
+    assert cal["counts"]["drafts"] - base["drafts"] == 1 and cal["counts"]["skipped"] - base["skipped"] == 1
+    ok = {i["id"]: i for i in lists["needs_ok"]["items"]}
+    assert ok[asked["id"]]["approval_id"] and ok[asked["id"]]["needs_ok"] and ok[now_draft["id"]]["needs_ok"]
+    assert not {i["id"]: i for i in lists["drafts"]["items"]}[later["id"]]["needs_ok"]
+    first = await act(c, "content.list", {"tab": "needs_ok", "limit": 1})
+    assert len(first["items"]) == 1 and first["more"] == cal["counts"]["needs_ok"] - 1
+    assert (await act(c, "content.list", {"tab": "nonsense"}))["tab"] == "all"

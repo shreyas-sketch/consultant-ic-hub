@@ -136,20 +136,58 @@ async def content_draft(ctx, p: DraftIn):
 
 class ListIn(P):
     weeks: int = 8
+    tab: Optional[str] = None      # all (the calendar, by week) | needs_ok | drafts | ready | posted | skipped
+    limit: int = 50                # for a tab other than "all": how many pieces to return
 
 
-@action("content.list", "read", ListIn, roles=STAFF, desc="The content calendar: one piece a week, with its status and what was posted.")
+READY = ["approved", "ready_to_post", "posting"]
+
+
+def tab_filters(this, waiting):
+    """What each tab on the Content page holds. A draft needs your OK when its approval is waiting in Approvals, or when its
+    week has come (an older draft with no approval still asks for a decision). A draft for a later week with no approval
+    waiting is just a draft. Every piece is in exactly one of these."""
+    return {
+        "needs_ok": {"status": "draft", "$or": [{"_id": {"$in": waiting}}, {"week": {"$lte": this}}]},
+        "drafts": {"status": "draft", "_id": {"$nin": waiting}, "week": {"$gt": this}},
+        "ready": {"status": {"$in": READY}},
+        "posted": {"status": "posted"},
+        "skipped": {"status": "skipped"},
+    }
+
+
+TAB_SORT = {"needs_ok": [("week", 1)], "drafts": [("week", 1)], "ready": [("planned_for", 1)],
+            "posted": [("posted_at", -1), ("week", -1)], "skipped": [("week", -1)]}
+
+
+@action("content.list", "read", ListIn, roles=STAFF,
+        desc="The content calendar: one piece a week, with its status and what was posted. With tab: only the pieces that "
+             "need your OK, drafts for later weeks, ready to post, posted, or skipped.")
 async def content_list(ctx, p: ListIn):
     this = week_of()
-    n = min(max(p.weeks, 1), 104)
-    # This week and the n-1 weeks before it (every piece in them: a week can have several posts), plus at most the next
-    # two weeks: pieces drafted far ahead stay out of the list, so what was posted is never pushed off the page.
-    since = week_of(now().astimezone(IST).date() - timedelta(weeks=n - 1))
-    ahead = await ctx.data.content_pieces.find({"week": {"$gt": this}}, sort=[("week", 1)], limit=2)
-    rows = list(reversed(ahead)) + await ctx.data.content_pieces.find({"week": {"$gte": since, "$lte": this}},
-                                                                      sort=[("week", -1), ("posted_at", -1)])
-    earlier = await ctx.data.content_pieces.count({"week": {"$lt": since}})
+    waiting_by_piece = {(a.get("args") or {}).get("id"): a["_id"]
+                        for a in await ctx.data.approvals.find({"status": "pending", "action": "content.publish"}, limit=1000)}
+    waiting = [k for k in waiting_by_piece if k]
+    filters = tab_filters(this, waiting)
+    counts = {k: await ctx.data.content_pieces.count(f) for k, f in filters.items()}
+    tab = p.tab if p.tab in filters else "all"
+    earlier = more = 0
+    if tab == "all":
+        n = min(max(p.weeks, 1), 104)
+        # This week and the n-1 weeks before it (every piece in them: a week can have several posts), plus at most the next
+        # two weeks: pieces drafted far ahead stay out of the list, so what was posted is never pushed off the page.
+        since = week_of(now().astimezone(IST).date() - timedelta(weeks=n - 1))
+        ahead = await ctx.data.content_pieces.find({"week": {"$gt": this}}, sort=[("week", 1)], limit=2)
+        rows = list(reversed(ahead)) + await ctx.data.content_pieces.find({"week": {"$gte": since, "$lte": this}},
+                                                                          sort=[("week", -1), ("posted_at", -1)])
+        earlier = await ctx.data.content_pieces.count({"week": {"$lt": since}})
+    else:
+        lim = min(max(p.limit, 1), 500)
+        rows = await ctx.data.content_pieces.find(filters[tab], sort=TAB_SORT[tab], limit=lim)
+        more = max(0, counts[tab] - len(rows))
     for r in rows:
+        r["approval_id"] = waiting_by_piece.get(r["_id"])
+        r["needs_ok"] = r.get("status") == "draft" and (bool(r["approval_id"]) or r.get("week", "") <= this)
         # Labelled by the Monday of the week ("Week of 14 Dec"), not the ISO number, which runs 52, 53, 1 at the turn of the year.
         try:
             r["week_label"] = f"Week of {week_monday(r['week']).day} {week_monday(r['week']):%b}"
@@ -159,7 +197,8 @@ async def content_list(ctx, p: ListIn):
     from app.integrations import vendors
     direct = bool(conn) and vendors.mode("linkedin") != "off" and bool(await limits.get(ctx, "linkedin_posting"))
     since = now() - timedelta(days=30)
-    return {"items": clean(rows), "this_week": this, "earlier": earlier, "linkedin": {"connected": bool(conn), "direct": direct},
+    return {"items": clean(rows), "this_week": this, "tab": tab, "counts": counts, "earlier": earlier, "more": more,
+            "linkedin": {"connected": bool(conn), "direct": direct},
             "posted_30d": await ctx.data.content_pieces.count({"status": "posted", "posted_at": {"$gte": since}})}
 
 
