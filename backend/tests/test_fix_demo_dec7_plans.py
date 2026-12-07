@@ -61,3 +61,23 @@ async def test_dry_run_writes_nothing_and_apply_rewrites_each_plan_once():
     again = Plans(db, ws, apply=True)
     await again.run()
     assert again.counts == {}
+
+
+async def test_plans_already_rewritten_get_the_new_wording_once():
+    from app.demo.fix_demo_dec7_plans import MARK
+    db = get_db()
+    wid = new_id()
+    ws = {"_id": wid, "slug": "chirag-practice", "name": "Grayscope", "levels": LEVELS}
+    await db.workspaces.insert_one(ws)
+    old = [{"name": "Casebooks", "start": "2026-08-18", "end": "2026-12-06",
+            "milestones": [{"title": "Every live matter in a casebook", "due": "2026-12-06", "done": True},
+                           {"title": "Team training done", "due": "2026-09-24", "done": True}]}]
+    pid = new_id()
+    await db.plans.insert_one({"_id": pid, "workspace_id": wid, "project_id": new_id(), "status": "approved", "template": MARK,
+                               "phases": old, "deleted_at": None})
+    await Plans(db, ws, apply=True).run()
+    titles = [m["title"] for m in (await db.plans.find_one({"_id": pid}))["phases"][0]["milestones"]]
+    assert titles == ["Casebooks in use on live matters", "Team training done"]
+    again = Plans(db, ws, apply=True)
+    await again.run()
+    assert again.counts == {}
