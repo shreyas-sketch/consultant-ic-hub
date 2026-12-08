@@ -239,6 +239,7 @@ async def followup_plan(ctx, pack, trigger, instruction, project_id, chat):
         p = await ctx.data.projects.get(f["project_id"])
         if p and not p.get("archived") and not f.get("signed_blocks"):
             targets[p["_id"]] = ("unsigned", p, f)
+    from app.agents import compose
     calls = []
     for pid, t in list(targets.items())[:8]:
         if await ctx.data.approvals.find_one({"project_id": pid, "status": "pending", "agent": "followup"}):
@@ -247,20 +248,58 @@ async def followup_plan(ctx, pack, trigger, instruction, project_id, chat):
         if max_nudges and int(p.get("nudges") or 0) >= max_nudges:
             continue   # had its nudges: the follow-up rule closes it if there's still no reply
         c = await _contact(ctx, p)
-        if not c or not c.get("email"):
+        if not c:
             continue
         v = await build(ctx, p, c)
+        last = await ctx.data.messages.find({"project_id": pid}, sort=[("created_at", -1)], limit=4)
+        thread = chr(10).join(f"{'Client' if m['direction'] == 'in' else 'You'}: {(m.get('body_text') or m.get('subject') or '')[:400]}" for m in reversed(last))
         if t[0] == "quiet":
-            body = f"<p>Hi {v['client.first_name']},</p><p>Just checking in — is this still something you'd like help with? Happy to find a time: {v.get('booking.link', '')}</p>"
-            subj = "Still keen to chat?"
+            task = ("Write a short, kind follow-up to someone who enquired and then went quiet. Remind them in one line of what they "
+                    "wanted help with (from the conversation), and ask one easy question that's simple to answer. No pressure, no guilt.")
+            fb, subj, tail = ["Just checking in. Is this still something you'd like help with? Happy to find a time for a short call."],\
+                "Still keen to chat?", f"Pick a time here: {v.get('booking.link', '')}"
         elif t[0] == "unopened":
-            body = f"<p>Hi {v['client.first_name']},</p><p>I sent over \"{t[2]['title']}\" a couple of days ago — here's the link again: {client_base(ws)}/f/{t[2]['token']}</p>"
-            subj = f"Re: {t[2]['title']}"
+            task = (f"Write a short note: you sent them \"{t[2]['title']}\" a couple of days ago and want to make sure it reached them. "
+                    "One line on what's in it for them. No pressure.")
+            fb, subj, tail = [f"I sent over \"{t[2]['title']}\" a couple of days ago. Sharing the link again below."],\
+                f"Re: {t[2]['title']}", f"Here it is: {client_base(ws)}/f/{t[2]['token']}"
         else:
-            body = f"<p>Hi {v['client.first_name']},</p><p>Any questions on \"{t[2]['title']}\"? If it looks good, you can sign and get started here: {client_base(ws)}/f/{t[2]['token']}</p>"
-            subj = "Ready to get started?"
-        calls.append(("messages.send", {"project_id": pid, "channel": "email", "subject": subj, "body": body}))
+            task = (f"Write a short note: they opened \"{t[2]['title']}\" but haven't signed. Offer to answer questions. If cost may be "
+                    "the worry, offer to start with a smaller first stage, never a discount.")
+            fb, subj, tail = [f"Any questions on \"{t[2]['title']}\"? If it looks good, you can sign and get started from the link below."],\
+                "Ready to get started?", f"You can sign here: {client_base(ws)}/f/{t[2]['token']}"
+        w = await compose.write(ctx, task, facts={"client_first_name": v["client.first_name"], "project": p["name"]}, client_text=thread,
+                                max_words=80, forbid_times=True, fallback={"subject": subj, "paragraphs": fb})
+        args = await reply_args(ctx, p, c, v["client.first_name"], w["subject"], w["paragraphs"], tail)
+        if args:
+            calls.append(("messages.send", args))
     return calls, f"Found {len(calls)} conversation{'s' if len(calls) != 1 else ''} that need a nudge and drafted each one." if calls else "No one needs a nudge today."
+
+
+async def reply_args(ctx, pr, c, first, subject, paragraphs, tail="", sign=True):
+    """messages.send for this client on the channel they use: where they wrote to us (Instagram, the consultant's own
+    WhatsApp), else email, else WhatsApp. `tail` is a link line added after the checked words. None if we can't reach them."""
+    from app.agents import compose
+    route = (pr.get("reply_route") or {}).get("channel")
+    own = await ctx.data.connections.find_one({"provider": "whatsapp_own"})
+    plain = " ".join(paragraphs) + (f" {tail}" if tail else "")
+    if route == "instagram":
+        return {"project_id": pr["_id"], "channel": "instagram", "body": f"Hi {first}, {plain}"}
+    if own and (c or {}).get("phone") and (route == "whatsapp" or not c.get("email")):
+        return {"project_id": pr["_id"], "channel": "whatsapp", "body": f"Hi {first}, {plain}"}
+    if (c or {}).get("email"):
+        name = (await build_name(ctx))
+        return {"project_id": pr["_id"], "channel": "email", "subject": subject,
+                "body": f"<p>Hi {html.escape(first)},</p>" + compose.as_html(paragraphs) + (f"<p>{html.escape(tail)}</p>" if tail else "")
+                        + (f"<p>Best,<br>{html.escape(name)}</p>" if sign and name else "")}
+    if (c or {}).get("phone"):
+        return {"project_id": pr["_id"], "channel": "whatsapp", "wa_template": "general_update", "wa_params": [first, plain]}
+    return None
+
+
+async def build_name(ctx):
+    ws = await ctx.ws()
+    return (ws.get("profile") or {}).get("consultant_name") or ""
 
 
 # ---------------- Meeting agent ----------------
@@ -390,7 +429,7 @@ async def what_we_heard(ctx, pr):
     c = await _contact(ctx, pr)
     try:
         data, res = await llm.complete_json(
-            "small", "You write the 'What I heard' paragraph at the top of a consultant's proposal. The client reads it.",
+            "large", "You write the 'What I heard' paragraph at the top of a consultant's proposal. The client reads it.",
             f"<call_notes>{src[:6000]}</call_notes>\nWrite 2 or 3 short sentences to {((c or {}).get('name') or 'the client').split()[0]}, in the consultant's "
             "voice, saying what they heard: the problem in the client's words, the numbers the client shared, and what the client wants. "
             "Plain words, no jargon, nothing that is not in the notes, no greeting, no fees. Return JSON {\"heard\": \"...\"}.",
@@ -521,16 +560,22 @@ async def collections_plan(ctx, pack, trigger, instruction, project_id, chat):
             continue
         v = await build(ctx, pr, c)
         link = f"{client_base(ws)}/i/{inv['token']}"
+        due = fmt_dt(s['due_date']).split(',')[0]
         if days <= 7:
-            body = f"<p>Hi {v['client.first_name']},</p><p>A gentle reminder that {inr(amount)} ({s['label']}) was due on {fmt_dt(s['due_date']).split(',')[0]}. You can pay by UPI here: {link}</p><p>Thank you!</p>"
+            tone, fb = "a gentle, friendly reminder", [f"A gentle reminder that {inr(amount)} ({s['label']}) was due on {due}. Thank you!"]
         elif days <= 21:
-            body = f"<p>Hi {v['client.first_name']},</p><p>{inr(amount)} for {s['label']} is now {days} days overdue. Could you clear it this week? Pay here: {link}</p><p>If there's an issue, just reply and we'll sort it out.</p>"
+            tone, fb = "a clear, polite reminder asking them to pay this week, and saying they can reply if there's an issue",                 [f"{inr(amount)} for {s['label']} is now {days} days overdue. Could you clear it this week? If there's an issue, just reply and we'll sort it out."]
         else:
-            body = f"<p>Hi {v['client.first_name']},</p><p>{inr(amount)} has been outstanding for {days} days. Please pay by this Friday ({link}) or let me know a date that works, so we can keep the work moving.</p>"
-        args = {"project_id": pr["_id"], "channel": "email" if c.get("email") else "whatsapp"}
-        if c.get("email"):
-            args.update(subject=f"Payment reminder: {inr(amount)}", body=body)
-        else:
+            tone, fb = "a firm but respectful note asking them to pay by Friday or give a date, so the work can keep moving",                 [f"{inr(amount)} has been outstanding for {days} days. Please pay by this Friday or let me know a date that works, so we can keep the work moving."]
+        from app.agents import compose
+        w = await compose.write(ctx, f"Write {tone} about a payment that is {days} days late. Mention the amount and what it is for. "
+                                     "Never threaten, never mention late fees unless given, never apologise for asking.",
+                                facts={"amount": inr(amount), "for": s["label"], "due_on": due, "days_late": days, "client_first_name": v["client.first_name"]},
+                                max_words=70, fallback={"subject": f"Payment reminder: {inr(amount)}", "paragraphs": fb})
+        args = await reply_args(ctx, pr, c, v["client.first_name"], w["subject"], w["paragraphs"], f"You can pay by UPI here: {link}")
+        if not args:
+            continue
+        if args.get("wa_template"):
             args.update(wa_template="payment_reminder", wa_params=[v["client.first_name"], inr(amount), link])
         calls.append(("messages.send", args))
     s = (f"Drafted {len(calls)} payment reminder{'s' if len(calls) != 1 else ''}" if calls else "No new reminders: every overdue payment already has one waiting, or nothing is overdue") \
@@ -588,6 +633,12 @@ async def brief_data(ctx):
     n_appr = await ctx.data.approvals.count({"status": "pending"})
     if n_appr:
         items.append({"text": f"{n_appr} thing{'s' if n_appr != 1 else ''} waiting for your OK", "link": "/approvals", "kind": "approval"})
+    # The consultant's own plan (the 90-day plan and first actions from their brief became tasks at kick-off).
+    mine = await ctx.data.tasks.find({"audience": {"$ne": "client"}, "done": False, "project_id": None,
+                                      "due_at": {"$lt": t0 + timedelta(days=8)}}, sort=[("due_at", 1)], limit=20)
+    if mine:
+        more = f" (and {len(mine) - 1} more this week)" if len(mine) > 1 else ""
+        items.append({"text": f"Your plan this week: {mine[0]['title'].rstrip('.')}{more}", "link": "/tasks", "kind": "task"})
     from app.domain.journey.alerts import recent_alerts
     for a in await recent_alerts(ctx, hours=24, limit=3):
         if a["kind"] in ("stuck", "waited", "plan_missing", "first_reply", "proposal_eod", "promise_due", "enquiries_low", "step_ready"):
@@ -854,6 +905,12 @@ async def chat_plan(ctx, pack, trigger, instruction, project_id, chat):
     return [], "How can I help?"
 
 
+def _on_its_own(trigger, rounds):
+    """Scheduled and event runs follow the plan (who to write to is decided in code; Claude writes the words, checked).
+    A run the consultant starts by hand with an instruction goes to the model with the tools."""
+    return (trigger or {}).get("kind") != "by_hand"
+
+
 AGENTS = {
     "setup": AgentDef("setup", "Setup", "You interview a new consultant and build their account.", [], "draft", "large",
                       wakes_on="First login"),
@@ -869,7 +926,7 @@ AGENTS = {
                          "and write one short nudge for each. Each quarter you write one fresh message to lost leads marked No budget or "
                          "No reply, with leads.revive.",
                          ["projects.search", "projects.get", "files.list", "files.status", "messages.send", "client_tasks.remind",
-                          "budgets.get", "retainers.statement", "leads.revive"], plan=followup_plan,
+                          "budgets.get", "retainers.statement", "leads.revive"], plan=followup_plan, scripted=_on_its_own,
                          why_text="Morning follow-up check", wakes_on="Every morning, 8:00 IST"),
     "meeting": AgentDef("meeting", "Project Coordinator",
                         "You are the Project Coordinator. Before a session: write a one-page prep brief as a note. After: turn the transcript into a summary, decisions and "
@@ -890,7 +947,7 @@ AGENTS = {
                             "You are the Accounts Manager. For overdue payments, pick the right tone by how late and how large, draft the reminder, and flag possible "
                             "disputes to the consultant instead of chasing. At month end, draft invoices for unbilled time.",
                             ["payments.list_due", "invoices.get", "messages.send", "time.unbilled", "invoices.add_unbilled_time", "invoices.send"],
-                            plan=collections_plan, why_text="Overdue payment", wakes_on="Payment overdue, and daily"),
+                            plan=collections_plan, scripted=_on_its_own, why_text="Overdue payment", wakes_on="Payment overdue, and daily"),
     "daily_brief": AgentDef("daily_brief", "Chief of Staff", "Bring the consultant what needs their decision each morning: three priorities, "
                             "money due this week, what changed, and every alert since yesterday.",
                             [], "read_only", plan=brief_plan, after=brief_after, wakes_on="Every morning", uses_model=False),

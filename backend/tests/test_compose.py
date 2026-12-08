@@ -100,3 +100,22 @@ async def test_every_employee_run_is_given_the_consultants_tone(monkeypatch):
     await get_db().workspaces.update_one({"_id": ws_id}, {"$set": {"setup.tone": "Warm, Hinglish is fine"}})
     pack = await context_pack(system_ctx(ws_id), pid)
     assert pack["practice"]["tone"] == "Warm, Hinglish is fine"
+
+
+async def test_a_quiet_whatsapp_lead_is_nudged_on_whatsapp_in_the_consultants_voice(monkeypatch):
+    from datetime import timedelta
+    from app.core.util import now
+    c = (await office_owner("+919822200611"))[0]
+    out = await act(c, "leads.create", {"name": "Sana Mehta", "phone": "+919811100611", "message": "Need help with hiring"})
+    pid = out.get("project_id") or out["project"]["id"]
+    ws_id = (await get_db().projects.find_one({"_id": pid}))["workspace_id"]
+    await get_db().workspaces.update_one({"_id": ws_id}, {"$set": {"setup.brief": {"pricing_rules": ["Trade scope, never discount"]}}})
+    await get_db().connections.insert_one({"_id": "wa_own_611", "workspace_id": ws_id, "user_id": None, "provider": "whatsapp_own", "deleted_at": None})
+    await get_db().projects.update_one({"_id": pid}, {"$set": {"last_activity_at": now() - timedelta(days=5)}})
+    await get_db().approvals.delete_many({"project_id": pid})
+    seen = _live(monkeypatch, [{"subject": "Hiring", "paragraphs": ["You mentioned hiring was slowing you down. Is that still the main worry?"]}])
+    await run_agent(ws_id, "followup", trigger={"kind": "schedule"})
+    ap = await get_db().approvals.find_one({"project_id": pid, "agent": "followup", "action": "messages.send"})
+    assert ap and ap["args"]["channel"] == "whatsapp" and "wa_template" not in ap["args"]
+    assert ap["args"]["body"].startswith("Hi Sana, You mentioned hiring") and "Pick a time here:" in ap["args"]["body"]
+    assert any("never discount" in s for s, _ in seen)        # the brief's pricing rule reaches the writer

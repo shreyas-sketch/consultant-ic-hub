@@ -119,6 +119,30 @@ def pitch_for(ws, o):
             "body": body}
 
 
+async def written_pitch(ctx, ws, o):
+    """The pitch in the consultant's voice, from their brief and this opportunity; the template above if the AI can't."""
+    import html
+    from app.agents import compose
+    base = pitch_for(ws, o)
+    b = (ws.get("setup") or {}).get("brief") or {}
+    if not b:
+        return base
+    who = (ws.get("profile") or {}).get("consultant_name") or ws["name"]
+    first = (o.get("contact_name") or "").split(" ")[0] or "there"
+    what = {"event": "speaking at", "podcast": "being a guest on", "publication": "writing for"}[o["kind"]]
+    w = await compose.write(
+        ctx, f"Write a short pitch to the organiser about {what} {o.get('name')}. Say who you help in one line, then propose one "
+             "specific talk or article title and 2 or 3 things the audience would take away, drawn from your method, the problems your "
+             "clients describe and your outcomes. End by offering an outline or a short bio. Never name a client.",
+        facts={"opportunity": o.get("name"), "kind": o["kind"], "about_it": o.get("notes") or o.get("topic") or "",
+               "headline": b.get("headline"), "method": b.get("method"), "outcomes": b.get("outcomes"),
+               "client_problems": [x.get("quote") for x in b.get("problems") or []], "book": (ws.get("book") or {}).get("title")},
+        max_words=170, size="large", fallback={"subject": base["subject"], "paragraphs": []})
+    if w["by"] != "ai":
+        return base
+    return {"subject": w["subject"], "body": f"<p>Hi {html.escape(first)},</p>" + compose.as_html(w["paragraphs"]) + f"<p>Warmly,<br>{html.escape(who)}</p>"}
+
+
 class IdIn(P):
     id: str
 
@@ -156,7 +180,7 @@ async def opportunities_draft(ctx, p: IdIn):
     if o["status"] in ("pitched", "accepted", "done"):
         return clean(o)
     ws = await ctx.ws()
-    await ctx.data.opportunities.update({"_id": o["_id"]}, {"pitch": dict(pitch_for(ws, o), drafted_by=ctx.actor, drafted_at=now()),
+    await ctx.data.opportunities.update({"_id": o["_id"]}, {"pitch": dict(await written_pitch(ctx, ws, o), drafted_by=ctx.actor, drafted_at=now()),
                                                             "status": "pitch_drafted", "follow_up_on": o.get("follow_up_on") or follow_up_from(now())})
     from app.core import events
     if ctx.actor == "user" and not events.LOADING_HISTORY:
