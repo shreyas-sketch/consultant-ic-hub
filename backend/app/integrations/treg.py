@@ -56,8 +56,34 @@ async def _record(ws_id, endpoint, feature, cost_micro, call_id, ok, served_by="
 
 
 async def call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fake=None, query: dict = None, method="POST",
-               max_cost_usd: float = 0.25, idem: str = None, user_id: str = None) -> dict:
-    """{"output": ..., "cost_micro": int, "billed_paise": int, "call_id": str}. `fake` is the answer in fake mode."""
+               max_cost_usd: float = 0.25, idem: str = None, user_id: str = None, trace=None, ask: str = "", preview=None, lane: str = "") -> dict:
+    """{"output": ..., "cost_micro": int, "billed_paise": int, "call_id": str}. `fake` is the answer in fake mode.
+    With a `trace` (research_runs.Trace) the lookup is shown live: `ask` is what was asked in plain words, and
+    `preview(output)` turns the answer into cards for the screen."""
+    if trace is None:
+        return await _call(ws_id, endpoint, body, feature=feature, fake=fake, query=query, method=method, max_cost_usd=max_cost_usd,
+                           idem=idem, user_id=user_id)
+    from app.domain.authority.research_runs import TOOL_LABELS
+    sid = await trace.step("call", TOOL_LABELS.get(endpoint, endpoint), tool=TOOL_LABELS.get(endpoint, endpoint), endpoint=endpoint, query=ask[:200])
+    try:
+        r = await _call(ws_id, endpoint, body, feature=feature, fake=fake, query=query, method=method, max_cost_usd=max_cost_usd,
+                        idem=idem, user_id=user_id)
+    except AppError as e:
+        await trace.end(sid, status="failed", error=e.message)
+        raise
+    await trace.end(sid, provider="test mode" if r.get("fake") else (r.get("served_by") or "").split(".")[0], cost_micro=r["cost_micro"])
+    if preview:
+        try:
+            items = preview(r["output"])
+        except Exception:
+            items = []
+        if items:
+            await trace.found(f"{len(items)} found", items, lane=lane)
+    return r
+
+
+async def _call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fake=None, query: dict = None, method="POST",
+                max_cost_usd: float = 0.25, idem: str = None, user_id: str = None) -> dict:
     b = await research_budget(ws_id)
     if b["cap_paise"] is not None and b["spent_paise"] >= b["cap_paise"]:
         raise AppError("limit", "This month's research allowance is used up. It resets on the 1st, or ask us to raise it.", 402,
@@ -92,9 +118,10 @@ async def call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fa
         if code in _TAG_LIMITS:
             raise AppError("limit", "Today's research allowance for your practice is used up. It resets at 5:30 am.", 402)
         raise AppError("research_failed", "Research isn't available right now. Please try again in a few minutes.", 502)
-    billed = await _record(ws_id, endpoint, feature, cost, call_id, True, served_by=r.headers.get("X-Treg-Served-By", ""), user_id=user_id)
+    served = r.headers.get("X-Treg-Served-By", "") or endpoint
+    billed = await _record(ws_id, endpoint, feature, cost, call_id, True, served_by=served, user_id=user_id)
     out = j.get("output", j) if isinstance(j, dict) else j
-    return {"output": out, "cost_micro": cost, "billed_paise": billed, "call_id": call_id, "fake": False}
+    return {"output": out, "cost_micro": cost, "billed_paise": billed, "call_id": call_id, "fake": False, "served_by": served}
 
 
 # ---------------- admin: treg's own ledger, for reconciliation and caps ----------------

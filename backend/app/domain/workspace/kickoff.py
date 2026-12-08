@@ -106,8 +106,10 @@ async def kickoff(ctx, ev):
               lambda n: f"Turned your 90-day plan and first actions into {n} dated tasks.")
     from app.domain.authority.prospecting import build
 
-    try:
-        await build(ctx)         # the Research Analyst writes its own note to the team feed
+    from app.domain.authority.prospecting import _summary
+    from app.domain.authority.research_runs import start
+    try:                          # shown live in the Research view, and on the Brain
+        await start(ctx, "research", "Finding 20 target companies from your brief", lambda tr: build(ctx, tr), _summary, wait=True)
     except AppError as e:
         await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [],
                                           "cost_paise": 0, "summary": f"Couldn't build your target list yet: {e.message}"})

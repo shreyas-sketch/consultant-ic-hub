@@ -9,7 +9,7 @@ import asyncio
 import json
 import re
 from app.core import limits
-from app.core.util import AppError, now
+from app.core.util import AppError, clean, now
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.integrations import llm, treg
 
@@ -87,17 +87,19 @@ async def search_queries(ctx, brief: dict) -> list:
 
 
 PICK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["picks"], "properties": {"picks": {"type": "array", "items": {
-    "type": "object", "additionalProperties": False, "required": ["i", "why"], "properties": {"i": {"type": "integer"}, "why": {"type": "string"}}}}}}
+    "type": "object", "additionalProperties": False, "required": ["i", "fit", "why"],
+    "properties": {"i": {"type": "integer"}, "fit": {"type": "integer"}, "why": {"type": "string"}}}}}}
 
 
 async def pick(ctx, brief: dict, cands: list) -> list:
     """Claude keeps the companies that fit the niche, best first, each with one plain line why. Never invents a company."""
-    fake = {"picks": [{"i": i, "why": c.get("segment", "")} for i, c in enumerate(cands[:N])]}
+    fake = {"picks": [{"i": i, "fit": 90 - 3 * i, "why": c.get("segment", "")} for i, c in enumerate(cands[:N])]}
     who = {k: (brief.get("who") or {}).get(k) for k in ("segments", "buyers", "company_size", "locations")}
     keep_apart = {"constraints": brief.get("constraints"), "never_claim": brief.get("never_claim"), "stop_saying": brief.get("stop_saying")}
     data, res = await llm.complete_json(
         "large", "You are a research analyst for an independent consultant. From a list of companies found by a search, keep the ones "
-                 "that fit the consultant's niche, best fit first, at most 20. For each give its index i and one short line why it fits, "
+                 "that fit the consultant's niche, best fit first, at most 20. For each give its index i, fit (0 to 100, how well it fits the "
+                 "niche) and one short line why it fits, "
                  "from what is listed and general knowledge of the company; no numbers you are not sure of. Leave out companies that "
                  "do not fit (wrong industry, too small, a vendor rather than a buyer), and never the consultant's own current or former "
                  "employer or anyone the brief says they must keep separate from (see constraints and never_claim).",
@@ -110,7 +112,7 @@ async def pick(ctx, brief: dict, cands: list) -> list:
         i = p.get("i")
         if isinstance(i, int) and 0 <= i < len(cands) and i not in seen:
             seen.add(i)
-            out.append(dict(cands[i], why=str(p.get("why") or "")[:200]))
+            out.append(dict(cands[i], why=str(p.get("why") or "")[:200], fit=max(0, min(100, int(p.get("fit") or 0)))))
     return out[:N]
 
 
@@ -146,22 +148,60 @@ def _fake_people(domain, title):
     return {"people": [{"name": f"Test Person {domain.split('.')[0][-1:]}", "title": title, "profile_url": ""}]}
 
 
-async def build(ctx) -> dict:
+class _NoTrace:
+    """Stands in when nobody is watching (tests, the sync action)."""
+    async def step(self, *a, **k):
+        return ""
+
+    async def end(self, *a, **k):
+        pass
+
+    async def found(self, *a, **k):
+        pass
+
+
+def _company_cards(out):
+    rows = [company_row(r) for r in (out or {}).get("companies") or []]
+    from app.domain.authority.research_runs import favicon
+    return [{"title": c["name"], "sub": " · ".join(x for x in (c["domain"], c["industry"], c["size"], c["location"]) if x),
+             "image": favicon(c["domain"]), "url": f"https://{c['domain']}" if c["domain"] else ""} for c in rows if c["name"]]
+
+
+def _people_cards(company):
+    def cards(out):
+        rows = [person_row(r) for r in (out or {}).get("people") or []]
+        return [{"title": p["name"], "sub": " · ".join(x for x in (p["title"], company) if x), "avatar": p["name"], "url": p["linkedin"]}
+                for p in rows if p["name"]]
+    return cards
+
+
+async def build(ctx, trace=None) -> dict:
+    from app.domain.authority.research_runs import favicon
+    tr = trace or _NoTrace()
     ws = await ctx.ws()
     brief = (ws.get("setup") or {}).get("brief")
     if not brief:
         raise AppError("no_brief", "Upload your niche document first, so I know who to look for.", 409)
+    sid = await tr.step("think", "Reading your brief and writing the company searches")
     qs = await search_queries(ctx, brief)
+    await tr.end(sid, chips=[q["q"] for q in qs])
     cands, seen = [], set()
+    uid = getattr(ctx, "user_id", None)
     for q in qs:
         r = await treg.call(ctx.ws_id, "treg.companies.search", {"q": q["q"], **({"country": q["country"]} if q["country"] else {}), "limit": 15},
-                            feature="target_list", fake=_fake_companies(q), user_id=getattr(ctx, "user_id", None))
+                            feature="target_list", fake=_fake_companies(q), user_id=uid, trace=trace, ask=q["q"], preview=_company_cards,
+                            lane="scanned")
         for row in (r["output"] or {}).get("companies") or []:
             c = company_row(row)
             if c["name"] and c["domain"] and c["domain"] not in seen:
                 seen.add(c["domain"])
                 cands.append(dict(c, segment=q["segment"]))
+    sid = await tr.step("think", f"Checking which of {len(cands)} companies fit your niche")
     picked = await pick(ctx, brief, cands) if cands else []
+    await tr.end(sid)
+    await tr.found(f"{len(picked)} companies fit", [{"title": c["name"], "sub": c["why"], "image": favicon(c["domain"]),
+                                                     "url": f"https://{c['domain']}", "badge": c.get("segment", ""), "score": c.get("fit")} for c in picked],
+                   badge="shortlist", lane="shortlist")
     titles = [short_title(b) for b in (brief.get("who") or {}).get("buyers") or [] if short_title(b)][:2] or ["Chief Executive Officer"]
     sem = asyncio.Semaphore(5)
 
@@ -170,7 +210,8 @@ async def build(ctx) -> dict:
             for t in titles:
                 try:
                     r = await treg.call(ctx.ws_id, "treg.people.search", {"company_domain": c["domain"], "title": t, "limit": 2},
-                                        feature="target_list", fake=_fake_people(c["domain"], t), user_id=getattr(ctx, "user_id", None))
+                                        feature="target_list", fake=_fake_people(c["domain"], t), user_id=uid, trace=trace,
+                                        ask=f"{t} at {c['name']}", preview=_people_cards(c["name"]), lane="people")
                 except AppError as e:
                     if e.code == "limit":
                         raise
@@ -181,15 +222,24 @@ async def build(ctx) -> dict:
                     return ps
             return []
     found = await asyncio.gather(*(people(c) for c in picked))
+    sid = await tr.step("think", "Keeping the people who could buy your work")
     rows = await keep_buyers(ctx, brief, [dict(c, people=ps) for c, ps in zip(picked, found)])
+    await tr.end(sid)
     lst = await ctx.data.prospect_lists.insert({"status": "ready", "rows": rows, "queries": [q["q"] for q in qs], "titles": titles,
-                                                "brief_version": (ws.get("setup") or {}).get("brief_version"), "at": now(),
-                                                "by": getattr(ctx, "user_id", None)})
+                                                "brief_version": (ws.get("setup") or {}).get("brief_version"), "at": now(), "by": uid})
     named = sum(1 for r in rows if r["people"])
-    await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [], "cost_paise": 0,
-                                      "summary": f"Found {len(rows)} target companies from your brief, {named} with named decision-makers. "
-                                                 "Review them in Authority › Targets.", "user_id": getattr(ctx, "user_id", None)})
-    return {"id": lst["_id"], "rows": rows, "queries": lst["queries"], "titles": titles}
+    await tr.found(f"Your target list: {len(rows)} companies, {named} with a named decision-maker",
+                   [{"title": p["name"], "sub": f"{p['title']} · {r['name']}", "avatar": p["name"], "url": p["linkedin"],
+                     "image": favicon(r["domain"])} for r in rows for p in r["people"]], badge="result", lane="result")
+    if trace is None:
+        await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [], "cost_paise": 0,
+                                          "summary": f"Found {len(rows)} target companies from your brief, {named} with named decision-makers. "
+                                                     "Review them in Authority › Book › Find targets.", "user_id": uid})
+    return {"id": lst["_id"], "rows": rows, "queries": lst["queries"], "titles": titles, "named": named}
+
+
+def _summary(out):
+    return f"Found {len(out['rows'])} target companies, {out['named']} with a named decision-maker."
 
 
 @action("prospects.build", "internal", roles=STAFF, agent_ok=False,
@@ -198,12 +248,21 @@ async def prospects_build(ctx, p):
     return await build(ctx)
 
 
+@action("prospects.start", "internal", roles=STAFF, agent_ok=False,
+        desc="Start finding target companies in the background; watch it with research.run.")
+async def prospects_start(ctx, p):
+    from app.domain.authority.research_runs import start
+    rid = await start(ctx, "research", "Finding 20 target companies from your brief", lambda tr: build(ctx, tr), _summary)
+    return {"run_id": rid}
+
+
 @action("prospects.latest", "read", roles=STAFF, desc="The latest target-company list.")
 async def prospects_latest(ctx, p):
     lst = await ctx.data.prospect_lists.find_one({}, sort=[("at", -1)])
     if not lst:
         return {"list": None}
-    return {"list": {"id": lst["_id"], "rows": lst["rows"], "queries": lst.get("queries"), "titles": lst.get("titles"), "at": lst["at"]}}
+    return {"list": {"id": lst["_id"], "rows": lst["rows"], "queries": lst.get("queries"), "titles": lst.get("titles"),
+                     "at": clean({"at": lst["at"]})["at"]}}
 
 
 class AddIn(P):

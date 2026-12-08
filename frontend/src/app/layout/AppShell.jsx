@@ -32,7 +32,7 @@ const ENGINE_NAV = [
     ["/promises", "Promises", "meeting"], ["/growth?view=next-problems", "Next problems", "research"]]],
 ];
 const OFFICE = [
-  ["/employees", "Employees", Sparkles], ["/contacts", "Contacts", Users], ["/tasks", "Tasks", CheckSquare], ["/promises", "Promises", Handshake],
+  ["/employees", "Employees", Sparkles], ["/research", "Research", Search], ["/contacts", "Contacts", Users], ["/tasks", "Tasks", CheckSquare], ["/promises", "Promises", Handshake],
   ["/files", "Files and templates", FileText], ["/automations", "Automations", Workflow], ["/time", "Time", Clock],
   ["/retainers", "Retainers", Repeat], ["/estimates", "Estimates", Calculator], ["/reports", "Reports", BarChart3],
 ];

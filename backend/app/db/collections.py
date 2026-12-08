@@ -21,7 +21,7 @@ TENANT_COLLECTIONS = [
     "alerts", "outreach", "content_pieces", "case_studies", "testimonials", "opportunities", "plans", "measures", "updates",
     "findings", "delivery_docs", "results", "level_events",
     # HVC event: the Practice Brief (drafts, versions, proposed changes)
-    "briefs", "tool_usage", "prospect_lists",
+    "briefs", "tool_usage", "prospect_lists", "research_runs", "research_steps",
     # the brain's live activity: employees starting, handing on and finishing work (app/agents/activity.py)
     "agent_events",
 ]

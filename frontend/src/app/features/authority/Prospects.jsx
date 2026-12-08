@@ -4,16 +4,18 @@ import { useState } from "react";
 import { ExternalLink, Search, UserPlus } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { ago } from "@/shared/lib/format";
-import { Button, Card, Chip, Empty, Kicker, Loadable, ThinkingDots, toast } from "@/app/ui";
+import { Button, Card, Chip, Empty, Kicker, Loadable, toast } from "@/app/ui";
+import ResearchRun from "@/app/features/research/ResearchRun";
 
 export default function Prospects({ onAdded }) {
   const q = useAct("prospects.latest");
   const [busy, setBusy] = useState(false);
+  const [runId, setRunId] = useState(null);
   const [adding, setAdding] = useState("");
   async function build() {
     setBusy(true);
-    try { const r = await act("prospects.build"); toast(`Found ${r.rows.length} companies that fit your brief.`, "ai"); q.refetch(); }
-    catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+    try { setRunId((await act("prospects.start")).run_id); }
+    catch (e) { toast(e.message, "error"); setBusy(false); }
   }
   async function add(list, row, person) {
     const k = `${row}:${person}`;
@@ -32,7 +34,7 @@ export default function Prospects({ onAdded }) {
               <p className="text-[14px] text-ivory-70">{list ? `${list.rows.length} companies that fit your brief, found ${ago(list.at)}. Searched: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each. Nothing is sent to anyone."}</p></div>
             <Button variant="ai" icon={Search} busy={busy} onClick={build}>{list ? "Search again" : "Find 20 target companies"}</Button>
           </Card>
-          {busy && <p className="flex items-center gap-2 font-mono text-[13px] text-teal"><ThinkingDots /> Searching companies and their decision-makers. About a minute.</p>}
+          {runId && <ResearchRun id={runId} onDone={() => { setBusy(false); q.refetch(); }} />}
           {list && !list.rows.length && <Empty title="No companies found this time" line="Sharpen “Who you serve” in Settings › Practice brief, then search again." />}
           {list?.rows.map((r, i) => (
             <Card key={r.domain} className="space-y-2">

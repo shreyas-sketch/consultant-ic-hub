@@ -117,11 +117,12 @@ async def test_the_team_starts_its_first_work_once_the_brief_is_confirmed(monkey
     c, *_ = await onboarded(monkeypatch, phone="+919822200406")
     await run_jobs()
     ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
-    runs = {r["agent"]: r for r in await get_db().agent_runs.find({"workspace_id": ws["_id"], "trigger.kind": {"$in": ["brief", "brief_kickoff"]}}).to_list(None)}
+    runs = {r["agent"]: r for r in await get_db().agent_runs.find({"workspace_id": ws["_id"], "trigger.kind": {"$in": ["brief", "brief_kickoff", "research"]}}).to_list(None)}
     assert {"setup", "case_study", "research"} <= set(runs)
     cs = await get_db().case_studies.find({"workspace_id": ws["_id"], "source": "brief"}).to_list(None)
     assert len(cs) == 1 and cs[0]["status"] == "draft" and cs[0]["result_lines"] == ["~US$8M"]
     assert await get_db().prospect_lists.count_documents({"workspace_id": ws["_id"]}) == 1
+    assert (await get_db().research_runs.find_one({"workspace_id": ws["_id"]}))["status"] == "done"   # watchable in the Research view
     await run_jobs()                                                  # runs once per practice
     assert await get_db().prospect_lists.count_documents({"workspace_id": ws["_id"]}) == 1
 
@@ -134,3 +135,28 @@ async def test_admin_sees_research_spend_per_practice(monkeypatch):
     r = (await admin.get("/api/admin/research-cost")).json()
     assert any(i["workspace_id"] == ws and i["calls"] == 1 for i in r["items"])
     assert "error" in r["treg_ledger"]                               # no org id in tests: says so instead of failing
+
+
+async def test_research_is_shown_step_by_step_and_on_the_brain(monkeypatch):
+    import asyncio
+    c, *_ = await onboarded(monkeypatch, phone="+919822200408")
+    rid = (await act(c, "prospects.start"))["run_id"]
+    for _ in range(100):                                              # the run works in the background; the screen polls
+        r = await act(c, "research.run", {"id": rid})
+        if r["run"]["status"] != "running":
+            break
+        await asyncio.sleep(0.02)
+    assert r["run"]["status"] == "done" and r["run"]["summary"].startswith("Found")
+    kinds = [s["kind"] for s in r["steps"]]
+    assert kinds[0] == "think" and "call" in kinds and kinds[-1] == "found"
+    calls = [s for s in r["steps"] if s["kind"] == "call"]
+    assert calls[0]["tool"] == "Company search" and calls[0]["provider"] == "test mode" and calls[0]["status"] == "done"
+    assert calls[0]["query"] and isinstance(calls[0]["ms"], int)
+    cards = next(s for s in r["steps"] if s["kind"] == "found")["items"]
+    assert cards[0]["title"] and cards[0]["image"].startswith("https://www.google.com/s2/favicons")
+    later = await act(c, "research.run", {"id": rid, "after": r["cursor"]})
+    assert later["steps"] == []                                       # nothing is sent twice once it's finished
+    ev = await act(c, "brain.activity", {"limit": 10})
+    assert {"started", "finished"} <= {e["kind"] for e in ev["events"] if e["agent"] == "research"}
+    other = await login("+919822200498", "Other")
+    await act(other, "research.run", {"id": rid}, status=404)
