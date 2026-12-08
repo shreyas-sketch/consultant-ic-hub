@@ -20,6 +20,8 @@ TENANT_COLLECTIONS = [
     # Consultant's Office
     "alerts", "outreach", "content_pieces", "case_studies", "testimonials", "opportunities", "plans", "measures", "updates",
     "findings", "delivery_docs", "results", "level_events",
+    # HVC event: the Practice Brief (drafts, versions, proposed changes)
+    "briefs",
 ]
 
 # Collections with no workspace_id (global by design).

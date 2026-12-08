@@ -4,10 +4,11 @@ import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { act, fileToDataUrl, get, post, useAct, useRefresh } from "@/shared/api";
 import { dt, titleCase } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
+import BriefScreen from "@/app/features/brief/Brief";
 import { ChecklistsSection, ConnectedApps, RatesSection, WinChances } from "@/app/features/settings/SettingsRates";
 import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, PageHeader, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
 
-const SECTIONS = [["profile", "Practice"], ["office", "Office rules"], ["levels", "Levels"], ["branding", "Client pages"], ["invoice", "Invoices and payment"], ["rates", "Services and rates"], ["pipeline", "Pipeline"],
+const SECTIONS = [["brief", "Practice brief"], ["profile", "Practice"], ["office", "Office rules"], ["levels", "Levels"], ["branding", "Client pages"], ["invoice", "Invoices and payment"], ["rates", "Services and rates"], ["pipeline", "Pipeline"],
   ["checklists", "Checklists"], ["lists", "Lists and fields"],
   ["team", "Team"], ["forms", "Lead forms"], ["connections", "Connected accounts"], ["messages", "Messages"], ["connector", "AI connector"], ["audit", "Audit log"]];
 
@@ -25,6 +26,7 @@ export default function Settings() {
         <Loadable q={ws}>
           {(w) => (
             <div className="min-w-0 space-y-4">
+              {section === "brief" && <BriefScreen />}
               {section === "profile" && <Profile w={w} />}
               {section === "office" && <OfficeRules w={w} />}
               {section === "levels" && <LevelsSection />}

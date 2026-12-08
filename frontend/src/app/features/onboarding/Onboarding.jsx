@@ -5,7 +5,45 @@ import { Sparkles } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { inr } from "@/shared/lib/format";
 import { Wordmark } from "@/app/layout/AppShell";
-import { Button, Card, Kicker, ThinkingDots, toast } from "@/app/ui";
+import { Button, Card, Field, Input, Kicker, ThinkingDots, toast } from "@/app/ui";
+import { BriefCard, UploadDoc } from "@/app/features/brief/Brief";
+
+/** The short questions the niche document doesn't answer. Placeholders come from the interview's own questions. */
+const GAPS = [["call", "How long is your first call, and which days and hours suit you?"],
+  ["payment", "How do you like to be paid, and what's your UPI ID?"], ["tone", "How should messages sound: warm and casual, or formal?"]];
+
+/** Setup from the niche document: upload, check what was understood, answer three questions, build. */
+function DocSetup({ qs, onDone, onQuestions }) {
+  const [draft, setDraft] = useState(null);
+  const [ans, setAns] = useState({});
+  const [busy, setBusy] = useState(false);
+  const ph = Object.fromEntries(qs.map((q) => [q.id, q.placeholder]));
+  const labels = Object.fromEntries((draft?.fields || []).map((f) => [f.field, f.label]));
+  async function build() {
+    setBusy(true);
+    try { onDone(await act("brief.confirm", { draft_id: draft.draft_id, answers: ans })); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
+  if (!draft) return (
+    <Card ai className="space-y-3">
+      <p className="text-[15px]">Upload the <b>Niche Recommendation</b> from your coach (PDF or .md). I'll read every page and set up your practice from it: who you serve, the problems in your clients' words, your offers and prices, your method, and what you never say.</p>
+      <UploadDoc onRead={setDraft} />
+      <p className="text-[13px] text-ivory-35">Don't have it? <button className="font-bold text-gold hover:underline" onClick={onQuestions}>Answer 10 short questions instead.</button></p>
+    </Card>
+  );
+  return (
+    <div className="space-y-4">
+      <div><div className="kicker kicker-ai">Here's what I understood</div>
+        <p className="text-[14px] text-ivory-70">Check it. Nothing goes to any client. You can change anything later in Settings › Practice brief, in your own words or with AI.</p></div>
+      <BriefCard brief={draft.brief} labels={labels} />
+      <Card className="space-y-3">
+        <div className="text-[15px] font-bold">Three things your document doesn't say</div>
+        {GAPS.map(([id, q]) => <Field key={id} label={q}><Input value={ans[id] || ""} placeholder={ph[id]} onChange={(e) => setAns({ ...ans, [id]: e.target.value })} /></Field>)}
+        <Button variant="ai" busy={busy} onClick={build}>Build my practice from this</Button>
+        {busy && <p className="flex items-center gap-2 font-mono text-[13px] text-teal"><ThinkingDots /> Building your services, levels, booking page and first templates…</p>}
+      </Card>
+    </div>
+  );
+}
 
 /** The first-run experience is a short setup interview, not an empty dashboard. */
 export default function Onboarding() {
@@ -16,6 +54,7 @@ export default function Onboarding() {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const [mode, setMode] = useState("doc");
   const nav = useNavigate();
   const qc = useQueryClient();
   const end = useRef(null);
@@ -44,15 +83,16 @@ export default function Onboarding() {
         <div className="min-w-0">
           <div className="kicker kicker-ai">Setup · about 10 minutes</div>
           <h1 className="mt-1 text-[28px] font-extrabold tracking-[-0.02em]">Let's set up <span className="text-teal">your practice</span></h1>
-          <p className="mt-1 font-light text-ivory-70">Answer {qs.length} short questions. I'll build your services, pipeline, first templates, booking page and follow-ups. Nothing goes to any client.</p>
+          <p className="mt-1 font-light text-ivory-70">{mode === "doc" ? "Start from your niche document." : `Answer ${qs.length} short questions.`} I'll build your services, pipeline, first templates, booking page and follow-ups. Nothing goes to any client.</p>
+          {mode === "doc" && !done && <div className="mt-6"><DocSetup qs={qs} onDone={async (r) => { await qc.invalidateQueries(); setDone(r); }} onQuestions={() => setMode("questions")} /></div>}
           <div className="mt-6 space-y-4">
-            {qs.slice(0, i + 1).map((qn, k) => (
+            {mode === "questions" && qs.slice(0, i + 1).map((qn, k) => (
               <div key={qn.id} className="space-y-2">
                 <div className="border-l-2 border-teal pl-3 font-mono text-[15px]">{qn.q}</div>
                 {answers[qn.id] && k < i && <div className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-[16px_16px_4px_16px] bg-panel-raised px-4 py-2.5 font-mono text-[14px]">{answers[qn.id]}</div>}
               </div>
             ))}
-            {!done && !busy && qs[i] && (
+            {mode === "questions" && !done && !busy && qs[i] && (
               <form onSubmit={(e) => { e.preventDefault(); next(); }} className="space-y-2">
                 <textarea autoFocus rows={["offers", "levels"].includes(qs[i].id) ? 4 : 2} className="ai w-full rounded-input border border-hairline bg-panel px-3.5 py-3 font-mono text-[15px] focus:border-teal focus:outline-none"
                   placeholder={qs[i].placeholder} value={text} onChange={(e) => setText(e.target.value)}

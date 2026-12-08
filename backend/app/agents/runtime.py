@@ -91,6 +91,15 @@ async def context_pack(ctx, project_id=None):
                          "how_they_sell": ws.get("setup", {}).get("how_they_sell"),
                          "tone": ws.get("setup", {}).get("tone") or "warm but professional"},
             "today": fmt_dt(now())}
+    b = (ws.get("setup") or {}).get("brief")
+    if b:       # the Practice Brief: what every employee writes, prices and plans from
+        pack["practice"]["brief"] = {
+            "positioning": b.get("positioning"), "headline": b.get("headline"), "who": b.get("who"),
+            "problems_in_clients_words": [p.get("quote") for p in b.get("problems") or []],
+            "offers": [{k: o.get(k) for k in ("name", "stage", "what", "price", "monthly")} for o in b.get("offers") or []],
+            "method": b.get("method"), "outcomes": b.get("outcomes"), "proof": [p.get("title") for p in b.get("proof") or []],
+            "pricing_rules": b.get("pricing_rules"), "constraints": b.get("constraints"),
+            "never_say": b.get("stop_saying"), "never_claim": b.get("never_claim")}
     if project_id:
         pr = await ctx.data.projects.get(project_id)
         if pr:
