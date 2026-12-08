@@ -78,6 +78,12 @@ async def start(ctx, agent: str, title: str, kind: str, wait=False) -> str:
     from app.agents.activity import record
     if kind not in KINDS:
         raise ValueError(f"unknown research kind {kind}")
+    if not wait:
+        # Already running for this practice (pressed twice, or pressed while the kick-off's run goes): watch that one.
+        # Two at once found the same companies twice and paid twice (staging, 8 Dec).
+        busy = await ctx.data.research_runs.find_one({"kind": kind, "status": "running"}, sort=[("started_at", -1)])
+        if busy:
+            return busy["_id"]
     run = await ctx.data.research_runs.insert({"agent": agent, "title": title[:200], "status": "running", "started_at": now(),
                                                "by": getattr(ctx, "user_id", None), "kind": kind, "attempts": 0,
                                                "claimed_until": None, "claimed_by": None})

@@ -254,14 +254,14 @@ async def test_research_runs_in_the_worker_and_a_cut_off_run_is_started_again_on
     from app.workers.jobs import j_research_stale
     from app.workers.research import drain
     db = get_db()
-    ctx = system_ctx("w")
+    ctx = system_ctx("w-runner")
     monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "_quick", "_quick_summary"))
     rid = await research_runs.start(ctx, "research", "Finding targets", "prospects")
     run = await db.research_runs.find_one({"_id": rid})
     assert run["status"] == "running" and run["attempts"] == 0 and run["claimed_until"] is None    # queued, nothing done in the request
     # A worker took it, wrote a step, and died: its lease ran out.
     await db.research_runs.update_one({"_id": rid}, {"$set": {"attempts": 1, "claimed_by": "dead", "claimed_until": now() - timedelta(seconds=1)}})
-    await db.research_steps.insert_one({"_id": "s1", "workspace_id": "w", "run_id": rid, "seq": 1, "kind": "call", "label": "Company search",
+    await db.research_steps.insert_one({"_id": "s1", "workspace_id": "w-runner", "run_id": rid, "seq": 1, "kind": "call", "label": "Company search",
                                         "status": "running", "at": now()})
     assert await drain("w2") == 1
     run = await db.research_runs.find_one({"_id": rid})
@@ -270,9 +270,10 @@ async def test_research_runs_in_the_worker_and_a_cut_off_run_is_started_again_on
     assert [s["seq"] for s in steps] == [1, 2, 3] and steps[0]["status"] == "failed" and steps[0]["error"] == "Interrupted"
     assert steps[1]["label"].startswith("Picking this up again")
     # Out of attempts and its worker gone: closed at once, not left 'working'. A run a worker still holds is left alone.
-    gone = await research_runs.start(ctx, "research", "Finding targets", "prospects")
+    # (Each in its own practice: one practice runs one search of a kind at a time.)
+    gone = await research_runs.start(system_ctx("w-gone"), "research", "Finding targets", "prospects")
     await db.research_runs.update_one({"_id": gone}, {"$set": {"attempts": 2, "claimed_by": "dead", "claimed_until": now() - timedelta(seconds=1)}})
-    held = await research_runs.start(ctx, "research", "Finding targets", "prospects")
+    held = await research_runs.start(system_ctx("w-held"), "research", "Finding targets", "prospects")
     await db.research_runs.update_one({"_id": held}, {"$set": {"attempts": 1, "claimed_by": "alive", "claimed_until": now() + timedelta(seconds=60),
                                                                "started_at": now() - timedelta(minutes=40)}})
     assert await drain("w3") == 0 and await j_research_stale() == 1

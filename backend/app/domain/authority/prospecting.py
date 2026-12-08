@@ -539,6 +539,21 @@ async def build(ctx, trace=None) -> dict:
             "book": book, "book_ready": book_ready(ws)}
 
 
+async def sync_latest_list(ctx) -> dict:
+    """People on the latest target list who were never looked up go onto the Book and PR list now: lists made before
+    this was automatic (staging, 8 Dec), or people the list kept while the target list was full. Already-checked people
+    cost nothing."""
+    lst = await ctx.data.prospect_lists.find_one({}, sort=[("at", -1)])
+    if not lst:
+        return {"added": 0}
+    rows = [r for r in lst.get("rows") or [] if any(not (p.get("contact_id") or p.get("email_missing") or p.get("moved")) for p in r["people"])]
+    if not rows:
+        return {"added": 0}
+    out = await to_book_list(ctx, rows)
+    await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})       # rows were updated in place
+    return out
+
+
 def book_ready(ws) -> bool:
     b = (ws or {}).get("book") or {}
     return bool(b.get("title") and (b.get("link") or b.get("upload_id")))

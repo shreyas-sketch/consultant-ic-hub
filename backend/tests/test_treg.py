@@ -408,3 +408,28 @@ async def test_people_whose_email_is_at_another_company_are_set_apart_unless_it_
     assert first["contact_id"] and first["email"] == "a@parentgroup.com"                              # same group: on the list
     assert second["moved"] and second["now_at"] == "otherbank.com" and not second.get("contact_id")   # moved: set apart
     assert out["book"]["moved"] == 1
+
+
+async def test_a_list_made_before_the_book_list_was_automatic_is_caught_up_when_notes_are_drafted(monkeypatch):
+    """Staging, 8 Dec: lists built before the change had nobody on the Book and PR list, so there was nothing to draft."""
+    c, *_ = await onboarded(monkeypatch, phone="+919822200414")
+    from app.domain.authority import prospecting
+    async def off(ctx, rows, trace=None):
+        return {"added": 0, "no_email": 0, "moved": 0, "off": False, "full": False}
+    real = prospecting.to_book_list
+    monkeypatch.setattr(prospecting, "to_book_list", off)              # the old behaviour: the list only
+    await act(c, "prospects.build")
+    assert (await act(c, "targets.list"))["total"] == 0
+    monkeypatch.setattr(prospecting, "to_book_list", real)
+    await act(c, "book.save", {"title": "The Catch-up Book", "link": "https://example.com/book"})
+    ws = await get_db().workspaces.find_one({"book.title": "The Catch-up Book"})
+    assert await get_db().events.find_one({"workspace_id": ws["_id"], "type": "outreach.due"})   # the book alone starts it
+    out = await act(c, "outreach.prepare_batch", {})
+    assert out["made"] > 0 and (await act(c, "targets.list"))["total"] == out["made"]
+
+
+async def test_pressing_find_while_a_search_runs_watches_that_search(monkeypatch):
+    c, *_ = await onboarded(monkeypatch, phone="+919822200415")
+    a = (await act(c, "prospects.start"))["run_id"]
+    b = (await act(c, "prospects.start"))["run_id"]
+    assert a == b

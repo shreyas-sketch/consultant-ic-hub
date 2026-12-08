@@ -100,7 +100,7 @@ async def book_save(ctx, p: BookIn):
     await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"book": b}})
     ctx._ws = None
     await audit(ctx, "book.saved", None)
-    if not was_ready and await eligible_targets(ctx, 1):      # the book is in: the people waiting for it get their notes
+    if not was_ready and book_ready(await ctx.ws()):         # the book is in: everyone found so far gets a note
         await book_notes_due(ctx)
     return await book_get(ctx, None)
 
@@ -373,6 +373,8 @@ async def outreach_prepare(ctx, p: BatchIn):
     book = book_of(ws)
     if not book.get("title") or not (book.get("link") or book.get("upload_id")):
         raise AppError("no_book", "Add your book's title and a link or file first.", 400)
+    from app.domain.authority.prospecting import sync_latest_list
+    await sync_latest_list(ctx)          # anyone on the target list not yet on the Book and PR list joins it first
     mk = month_key()
     cap = await limits.get(ctx, "book_outreach_per_month") or 0
     used = await ctx.data.outreach.count({"month": mk, "status": {"$nin": ["skipped"]}})
