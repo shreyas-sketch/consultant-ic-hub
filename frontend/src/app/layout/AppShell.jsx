@@ -3,7 +3,6 @@ import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap } from "lucide-react";
 import { ENGINES, employeeName } from "@/app/lib/office";
-import { INK_COLOUR } from "@/app/features/brain/people";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
 import { BASE } from "@/shared/replay";
@@ -19,9 +18,12 @@ export const useRole = () => { const me = useMe(); return (me.data?.workspaces |
 
 // ---------- what's where ----------
 // Five places you use every day, the three engines (each opens to its screens), and the rest of the office, folded.
+// What a business owner uses: their day, what needs them, their team, clients and conversations, and the two things
+// the team makes for them (posts and research). Everything else is reached from an employee's page or from search.
 const MAIN = [
-  ["/", "Home", Brain], ["/approvals", "Needs you", CheckCircle2], ["/projects", "Clients", LayoutGrid],
-  ["/inbox", "Inbox", InboxIcon], ["/calendar", "Calendar", CalendarDays], ["/payments", "Money", Receipt],
+  ["/", "Today", Brain], ["/approvals", "Needs your OK", CheckCircle2], ["/agents", "Your team", Sparkles],
+  ["/projects", "Clients", LayoutGrid], ["/inbox", "Inbox", InboxIcon], ["/calendar", "Calendar", CalendarDays],
+  ["/content", "Content", ImagePlus], ["/research", "Research", Search], ["/payments", "Money", Receipt],
 ];
 // The three engines, and under each the screens where its work is (the employee who does it shows on hover).
 const ENGINE_NAV = [
@@ -36,7 +38,7 @@ const OFFICE = [
   ["/files", "Files and templates", FileText], ["/automations", "Automations", Workflow], ["/time", "Time", Clock],
   ["/retainers", "Retainers", Repeat], ["/estimates", "Estimates", Calculator], ["/reports", "Reports", BarChart3],
 ];
-const PHONE = [["/", "Home", Brain], ["/projects", "Clients", LayoutGrid], ["/approvals", "Needs you", CheckCircle2], ["/inbox", "Inbox", InboxIcon]];
+const PHONE = [["/", "Today", Brain], ["/approvals", "Needs you", CheckCircle2], ["/agents", "Team", Sparkles], ["/inbox", "Inbox", InboxIcon]];
 // A link with a query (/projects?journey=start) is current only on that exact view, not on every /projects page.
 const here = (loc, to) => { const [p, q = ""] = to.split("?"); return loc.pathname === p && (decodeURIComponent(loc.search.replace(/^\?/, "")) === q); };
 const under = (loc, to) => (to === "/" ? loc.pathname === "/" : here(loc, to) || (!to.includes("?") && loc.pathname.startsWith(to) && !loc.search));
@@ -202,7 +204,6 @@ export function AppShell({ children }) {
   );
 }
 
-const engineOf = (l) => (ENGINE_NAV.find(([, pages]) => pages.some(([to]) => here(l, to))) || [])[0] || (l.pathname.startsWith("/engines/") ? l.pathname.split("/")[2] : null);
 
 /** Where you are, in two parts: the area and the page. */
 function whereAmI(loc) {
@@ -218,12 +219,8 @@ function whereAmI(loc) {
 }
 
 function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette, places }) {
-  const [openE, setOpenE] = useState(() => engineOf(loc));
-  const [officeOpen, setOffice] = useState(() => OFFICE.some(([to]) => loc.pathname.startsWith(to)));
   const [acct, setAcct] = useState(false);
-  useEffect(() => { const e = engineOf(loc); if (e) setOpenE(e); }, [loc.pathname, loc.search]); // eslint-disable-line
-  const main = outsider ? MAIN.filter(([to]) => to !== "/payments") : MAIN;
-  const officeLinks = outsider ? OFFICE.filter(([to]) => to !== "/employees") : OFFICE;
+  const main = outsider ? MAIN.filter(([to]) => !["/payments", "/agents", "/research", "/content"].includes(to)) : MAIN;
   return (
     <div className="flex h-full flex-col">
       <div className="px-4 pb-3 pt-5">
@@ -245,42 +242,10 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
             count={to === "/approvals" && pending > 0 ? pending : null} />
         ))}
         <Places places={places} loc={loc} />
-        {!outsider && (
-          <>
-            <p className="px-3 pb-1 pt-6 text-[13px] font-bold text-ivory-35">Engines</p>
-            {ENGINE_NAV.map(([key, pages]) => {
-              const E = ENGINES[key];
-              const isOpen = openE === key;
-              return (
-                <div key={key}>
-                  <div className={cx("group relative flex h-10 items-center rounded-full pr-1", loc.pathname === `/engines/${key}` ? "bg-panel-raised" : "hover:bg-panel-raised")}>
-                    <NavLink to={`/engines/${key}`} className={cx("flex h-full min-w-0 flex-1 items-center gap-3 pl-3 pt-0.5 text-[15px] font-bold", loc.pathname === `/engines/${key}` ? "text-gold" : "text-ivory-70 hover:text-ivory")}>
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: INK_COLOUR[key] }} aria-hidden />{E.short}</NavLink>
-                    <button onClick={() => setOpenE(isOpen ? null : key)} className="grid h-7 w-7 place-items-center rounded-md text-ivory-35 hover:bg-hairline hover:text-ivory" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} ${E.short} screens`}>
-                      <ChevronDown size={15} className={cx("transition", !isOpen && "-rotate-90")} /></button>
-                  </div>
-                  {isOpen && (
-                    <ul className="mb-1 ml-[16px] border-l-2 border-hairline pl-2">
-                      {pages.map(([to, label, agent]) => (
-                        <li key={to}>
-                          <NavLink to={to} title={`Done by your ${employeeName(agent)}`} aria-current={here(loc, to) ? "page" : undefined}
-                            className={cx("flex h-9 items-center rounded-full px-3 pt-0.5 text-[14.5px]", here(loc, to) ? "bg-panel-raised font-bold text-gold" : "font-semibold text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>{label}</NavLink>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </>
-        )}
-        <button onClick={() => setOffice(!officeOpen)} className="flex w-full items-center gap-1 px-3 pb-1 pt-6 text-[13px] font-bold text-ivory-35 hover:text-ivory" aria-expanded={officeOpen}>
-          Office<ChevronDown size={13} className={cx("transition", !officeOpen && "-rotate-90")} aria-hidden />
-        </button>
-        {officeOpen && officeLinks.map(([to, label, Icon]) => <SideLink key={to} to={to} on={under(loc, to)} Icon={Icon} label={label} />)}
       </nav>
       <div className="border-t border-hairline px-2.5 py-2.5">
-        <SideLink to="/settings" on={loc.pathname.startsWith("/settings")} Icon={Cog} label="Settings" />
+        {!outsider && <SideLink to="/settings/brief" on={loc.pathname === "/settings/brief"} Icon={NotebookPen} label="Your brief" />}
+        <SideLink to="/settings" on={loc.pathname.startsWith("/settings") && loc.pathname !== "/settings/brief"} Icon={Cog} label="Settings" />
         {u?.is_admin && <SideLink to="/admin" on={false} Icon={Shield} label="Admin" />}
         <div className="relative mt-1">
           <button onClick={() => setAcct(!acct)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-panel-raised" aria-expanded={acct}>

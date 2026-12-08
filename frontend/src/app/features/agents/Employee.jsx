@@ -61,12 +61,12 @@ export default function Employee() {
             <header className="flex flex-wrap items-start gap-4">
               <span className={cx("grid h-14 w-14 shrink-0 place-items-center rounded-full", person?.engine === "authority" ? "text-[#151B42]" : "text-white")}
                 style={{ background: INK_COLOUR[person?.engine || "office"] }}><Icon size={24} aria-hidden /></span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-[220px]">
                 <h1 className="display text-[30px] font-medium leading-tight">{a.label}</h1>
                 <p className="mt-1 max-w-[62ch] text-[15px] text-ivory-70">{a.role}.</p>
                 <p className="mt-1 text-[13.5px] text-ivory-70">Works: {a.wakes_on}.</p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                 {start && a.enabled && <Button variant="ai" busy={busy} onClick={go}>{start.label}</Button>}
                 {person?.link && <Link to={person.link} className="inline-flex h-10 items-center gap-1 rounded-input border border-hairline px-3 text-[14px] font-semibold hover:bg-panel-raised">
                   Open {WORK[key] || "their work"} <ArrowRight size={15} aria-hidden /></Link>}

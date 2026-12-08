@@ -101,7 +101,7 @@ async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
 async def ensure_webhooks():
     """Ask Unipile to send our events here (once, at setup). The URL carries our shared hook secret, as every hook does."""
     url = f"{settings.APP_URL}/api/hooks/unipile/event?secret={settings.HOOK_SECRET}"
-    for w in (await _call("GET", "/webhooks/endpoints")).get("items") or []:
+    for w in (lambda j: j.get("data") or j.get("items") or [])(await _call("GET", "/webhooks/endpoints")):
         if str(w.get("url") or "").split("?")[0] == url.split("?")[0]:
             return [w.get("id")]
     j = await _call("POST", "/webhooks/endpoints/", json={"url": url, "trigger_events": EVENTS, "description": "Consultant's Office"})

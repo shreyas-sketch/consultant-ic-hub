@@ -1142,8 +1142,13 @@ _ = (build, session_values, limits, clean)
 async def unipile_event(body: dict):
     """Every Unipile event: {type, account_id, payload}. New messages go to the enquiry hub; status changes keep the
     connection's state (and tell the consultant when WhatsApp drops). Unipile waits 5 s, so nothing slow happens here."""
-    typ, acc = str(body.get("type") or ""), body.get("account_id")
-    pl = body.get("payload") if isinstance(body.get("payload"), dict) else {}
+    account = body.get("account") if isinstance(body.get("account"), dict) else {}
+    typ, acc = str(body.get("type") or body.get("event") or ""), body.get("account_id") or account.get("id")
+    pl = next((body[k] for k in ("payload", "data", "message") if isinstance(body.get(k), dict)), {})
+    # The shape only (never the text): what Unipile sent, so a change on their side is visible in the logs.
+    logging.getLogger("app.unipile").info("unipile event", extra={"fields": {
+        "type": typ, "keys": sorted(body)[:12], "payload_keys": sorted(pl)[:20], "group": "@g.us" in str(pl.get("chat_id") or ""),
+        "has_text": bool(str(pl.get("text") or "").strip()), "own": bool(pl.get("is_sender"))}})
     if not isinstance(acc, str):
         return {"ok": True}
     db = get_db()
