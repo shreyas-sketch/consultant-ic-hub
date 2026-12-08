@@ -1110,8 +1110,11 @@ async def meetbot_hook(body: dict):
     """The notetaker (Recall.ai) tells us the transcript is ready: transcript.done, with the bot in data.bot.id.
     The Project Coordinator then writes the call up from it. Recall waits 15 s for an answer, so that runs after we reply."""
     import asyncio
-    ev = body.get("event") or ""
-    bot = body.get("bot_id") or ((body.get("data") or {}).get("bot") or {}).get("id")
+    ev = str(body.get("event") or "")
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    bot = body.get("bot_id") or (data.get("bot") if isinstance(data.get("bot"), dict) else {}).get("id")
+    if not isinstance(bot, str):
+        return {"ok": True}
     if ev and ev not in ("transcript.done", "recording.done", "bot.done"):
         return {"ok": True}
     s = await get_db().sessions.find_one({"notetaker.bot_id": bot}) if bot else None
@@ -1153,8 +1156,8 @@ async def unipile_account(body: dict):
     """Unipile's hosted page tells us a WhatsApp was linked (notify_url). `name` carries "<workspace>:<user>"."""
     from app.core.util import new_id
     status = str(body.get("status") or body.get("message") or "").upper()
-    ws, user = _unipile_owner(body.get("name") or "")
-    acc = body.get("account_id")
+    ws, user = _unipile_owner(str(body.get("name") or ""))
+    acc = body.get("account_id") if isinstance(body.get("account_id"), str) else None
     if not (ws and acc and status in ("CREATION_SUCCESS", "RECONNECTED", "OK", "")):
         return {"ok": True, "linked": False}
     db = get_db()
@@ -1181,8 +1184,10 @@ async def unipile_fake_link(name: str = ""):
 @hooks.post("/unipile/status")
 async def unipile_status(body: dict):
     """The WhatsApp session changed. Anything but OK: the consultant is told to link it again (no messages arrive until then)."""
-    st = body.get("AccountStatus") or body
+    st = body.get("AccountStatus") if isinstance(body.get("AccountStatus"), dict) else body
     acc, msg = st.get("account_id"), str(st.get("message") or st.get("status") or "").upper()
+    if not isinstance(acc, str):
+        return {"ok": True}
     db = get_db()
     conn = await db.connections.find_one({"provider": "whatsapp_own", "unipile_account_id": acc, "deleted_at": None})
     if not conn:
@@ -1203,18 +1208,21 @@ async def unipile_message(body: dict):
     from app.integrations import unipile
     if (body.get("event") or "message_received") != "message_received" or (body.get("account_type") or "WHATSAPP") != "WHATSAPP":
         return {"ok": True}
+    if not isinstance(body.get("account_id"), str):
+        return {"ok": True, "matched": 0}
     conn = await get_db().connections.find_one({"provider": "whatsapp_own", "unipile_account_id": body.get("account_id"), "deleted_at": None})
     if not conn:
         return {"ok": True, "matched": 0}
-    sender = body.get("sender") or {}
-    if body.get("is_sender") or (sender.get("attendee_provider_id") and sender.get("attendee_provider_id") == (body.get("account_info") or {}).get("user_id")):
+    sender = body.get("sender") if isinstance(body.get("sender"), dict) else {}
+    info = body.get("account_info") if isinstance(body.get("account_info"), dict) else {}
+    if body.get("is_sender") or (sender.get("attendee_provider_id") and sender.get("attendee_provider_id") == info.get("user_id")):
         return {"ok": True, "own": True}
     if body.get("is_group") or "@g.us" in str(body.get("provider_chat_id") or ""):
         return {"ok": True, "group": True}        # groups are never answered by an employee
-    phone = norm_phone(unipile.phone_of(sender.get("attendee_provider_id") or ""))
+    phone = norm_phone(unipile.phone_of(str(sender.get("attendee_provider_id") or "")))
     text = str(body.get("message") or "")[:5000]
     if not text.strip():
         return {"ok": True}
-    out = await intake(cctx(conn["workspace_id"]), "whatsapp", body.get("message_id") or "", text, name=sender.get("attendee_name") or "",
+    out = await intake(cctx(conn["workspace_id"]), "whatsapp", str(body.get("message_id") or ""), text, name=str(sender.get("attendee_name") or ""),
                        phone=phone, route={"chat_id": body.get("chat_id")})
     return {"ok": True, **{k: v for k, v in out.items() if k in ("lead", "filed", "suggested", "skipped")}}
