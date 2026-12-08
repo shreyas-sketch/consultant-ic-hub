@@ -10,6 +10,7 @@ revised document. Each of these only *proposes*; nothing changes until the consu
 is a new version, so undo always works. The AI may reword and reorder, but it may not add facts: a number that is not
 in the brief or in the consultant's own words is refused, in code, whatever the model says.
 """
+import asyncio
 import base64
 import binascii
 import json
@@ -60,6 +61,13 @@ SCHEMA = _obj({
     "keywords": _arr(S),
     "sources": _arr(_obj({"field": S, "page": I})),
 })
+
+# The whole brief is too big for one fixed-shape answer (the API refuses the grammar), so the document is read in three
+# parts at once, each with its own `sources`, and merged.
+_PARTS = [["consultant_name", "practice_name", "headline", "positioning", "stop_saying", "who", "problems", "outcomes", "sponsor_sentence", "keywords"],
+          ["offers", "method", "proof", "never_claim", "pricing_rules"],
+          ["self_scores", "constraints", "targets", "plan_90", "first_actions"]]
+READ_SCHEMAS = [_obj({k: SCHEMA["properties"][k] for k in keys + ["sources"]}) for keys in _PARTS]
 
 # The fields a consultant sees and can change, in the order they're shown.
 FIELDS = [
@@ -172,13 +180,21 @@ async def read_document(ctx, data_url: str, name: str) -> dict:
         doc = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(body).decode()}}
     else:
         doc = {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": body[:400_000]}}
-    prompt = [doc, {"type": "text", "text": "Fill in the Practice Brief from this document."}]
-    data, res = await llm.complete_json("large", READ_SYSTEM, prompt, _fake_brief(kind, body, name), max_tokens=12000,
-                                        strict=True, schema=SCHEMA, effort="high", timeout=300)
-    await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
-    if not data:
+    fake = _fake_brief(kind, body, name)
+
+    async def part(sch):
+        prompt = [doc, {"type": "text", "text": "Fill in these parts of the Practice Brief from this document."}]
+        return await llm.complete_json("large", READ_SYSTEM, prompt, {k: fake[k] for k in sch["properties"]}, max_tokens=8000,
+                                       strict=True, schema=sch, effort="high", timeout=300)
+    got = await asyncio.gather(*(part(s) for s in READ_SCHEMAS))
+    await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), sum(r.get("cost_paise", 0) for _, r in got))
+    if not all(d for d, _ in got):
         raise AppError("ai_failed", "I couldn't read that document. Try again, or upload the PDF version.", 502)
-    return normalise(data)
+    merged = {}
+    for d, _ in got:
+        merged.update({k: v for k, v in d.items() if k != "sources"})
+        merged.setdefault("sources", []).extend(d.get("sources") or [])
+    return normalise(merged)
 
 
 # ---------------- versions ----------------

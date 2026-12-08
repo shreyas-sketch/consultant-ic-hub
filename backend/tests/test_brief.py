@@ -54,8 +54,8 @@ def model(monkeypatch, *, brief=None, changes=None, options=None):
 
     async def cj(size, system, prompt, fake, max_tokens=2000, strict=False, schema=None, effort=None, timeout=120):
         seen.append({"schema": schema, "prompt": prompt, "effort": effort, "size": size})
-        if schema is B.SCHEMA:
-            return copy.deepcopy(brief), {"cost_paise": 20}
+        if any(schema is s for s in B.READ_SCHEMAS):
+            return {k: copy.deepcopy(brief[k]) for k in schema["properties"]}, {"cost_paise": 20}
         if schema is B.CHANGE_SCHEMA:
             return changes, {"cost_paise": 5}
         if schema is B.OPTIONS_SCHEMA:
@@ -84,7 +84,9 @@ async def test_markdown_document_reads_into_a_draft_without_the_ai():
 
 async def test_pdf_is_read_by_the_large_model_and_builds_the_account(monkeypatch):
     c, d, out, seen = await onboarded(monkeypatch)
-    read = next(s for s in seen if s["schema"] is B.SCHEMA)
+    reads = [s for s in seen if any(s["schema"] is r for r in B.READ_SCHEMAS)]
+    assert len(reads) == 3                                     # the document is read in three parts at once
+    read = reads[0]
     assert read["size"] == "large" and read["effort"] == "high" and read["prompt"][0]["type"] == "document"
     assert read["prompt"][0]["source"]["media_type"] == "application/pdf"
     assert out["version"] == 1

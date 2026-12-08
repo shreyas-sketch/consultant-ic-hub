@@ -40,7 +40,7 @@ export function Value({ field, v }) {
 
 /** The brief, field by field. With `onEdit`, simple fields can be changed by hand; with `onWrite`, any field by AI. */
 export function BriefCard({ brief, labels, onEdit, onWrite, hideEmpty }) {
-  const page = (f) => (brief.sources || []).find((s) => s.field === f)?.page;
+  const page = (f) => (brief.sources || []).find((s) => s.field === f || s.field.startsWith(`${f}.`))?.page;
   return (
     <div className="space-y-3">
       {SHOWN.filter((f) => labels[f] && !(hideEmpty && isEmpty(brief[f]))).map((f) => (
