@@ -114,6 +114,7 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
   - It first moves everyone from the last 10 target lists onto the Book and PR list (`prospecting.sync_lists`; each person is looked up once).
   - Then, with the book in, the Book and PR Manager runs scripted (its plan, not the model). On staging (8 Dec) the model-led run saw an empty list and stopped.
   - The plan is: draft the notes, then put `outreach.send_batch` up for approval.
+  - Nothing needs a button. The `book_sweep` job (every 15 min, `book.notes_due`) queues the run for any practice whose recent lists have people not yet looked up, or, with the book in, people due a note within the month's cap. It skips a practice whose run is already queued, and one whose research allowance is spent. "Draft notes now" is only a shortcut.
   - A second request while one is queued joins it (`start(..., join="queued")`). Target searches join a running search (`join="running"`), so pressing the button during the kick-off doesn't pay twice.
   - The Book and PR Manager's `outreach.prepare_batch` asks Claude (`book.write_notes`, 8 per call) for each note in the practice's tone. Any note it can't write falls back to the standard one.
   - The batch waits for one OK; on Auto it goes straight out.

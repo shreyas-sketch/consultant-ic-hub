@@ -381,6 +381,34 @@ async def j_book_monthly():
     return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
 
 
+async def j_book_sweep():
+    """Every 15 minutes: any practice whose book flow has something left to do (people on its target lists not yet on
+    the Book and PR list, or people due a note this month with the book in) gets it done, with no button to press:
+    accounts made before the flow was automatic, a book added later, a lookup that failed, a new month. Only practices
+    with target lists or a book are looked at, and only queries until one has work."""
+    from app.domain.authority.book import notes_due
+    from app.domain.authority.research_runs import start
+    db = get_db()
+    ids = set(await db.prospect_lists.distinct("workspace_id", {"deleted_at": None}))
+    ids |= set(await db.workspaces.distinct("_id", {"book.title": {"$nin": [None, ""]}, "read_only": {"$ne": True}}))
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(ws_id):
+        async with sem:
+            try:
+                ctx = system_ctx(ws_id)
+                why = await notes_due(ctx)
+                if not why:
+                    return 0
+                await start(ctx, "book_pr", "Adding people to your Book and PR list" if why == "people to add" else "Drafting book notes",
+                            "book_notes", join="queued")
+                return 1
+            except Exception:
+                log.exception("book sweep failed for workspace %s", ws_id)
+                return 0
+    return sum(await asyncio.gather(*(one(w) for w in ids)))
+
+
 async def j_revive_quarterly():
     """In the first week of each quarter: one fresh message to lost leads (No budget / No reply), once per quarter."""
     from pymongo.errors import DuplicateKeyError
@@ -602,6 +630,7 @@ JOBS = {
     "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
     "inbox_finder": (j_inbox_finder, "every 3 min", "New messages in connected inboxes and Instagram, into the enquiry hub"),
     "connection_health": (j_connection_health, "every 15 min", "Show connected accounts that stopped working as Disconnected, and say so once"),
+    "book_sweep": (j_book_sweep, "every 15 min", "Finish any practice's book flow left undone: people onto the Book and PR list, then this month's notes"),
     "research_stale": (j_research_stale, "every 2 min", "Close research a restart cut off, so it never shows 'working' forever"),
     "notetaker": (j_notetaker, "every 2 min", "Write up calls once the notetaker's transcript is ready"),
     "housekeeping": (j_housekeeping, "hourly", "Expire approvals, clean codes"),
@@ -659,7 +688,7 @@ def start_scheduler():
             "sessions": IntervalTrigger(minutes=1), "money": IntervalTrigger(hours=1), "recurring": CronTrigger(hour=9, minute=5),
             "project_dates": CronTrigger(hour=7, minute=30), "daily_brief": CronTrigger(hour=7, minute=45),
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
-            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
+            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "book_sweep": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),

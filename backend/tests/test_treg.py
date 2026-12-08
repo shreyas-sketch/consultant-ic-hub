@@ -452,3 +452,34 @@ async def test_pressing_find_while_a_search_runs_watches_that_search(monkeypatch
     a = (await act(c, "prospects.start"))["run_id"]
     b = (await act(c, "prospects.start"))["run_id"]
     assert a == b
+
+
+async def test_an_account_left_behind_catches_up_by_itself_with_no_button(monkeypatch):
+    """Staging, 8 Dec: lists built before the change and a book saved before the flow was automatic. The sweep finds
+    the work and does it: everyone onto the Book and PR list, the notes drafted, the batch up for one OK. Then nothing
+    more to do: a second sweep starts nothing."""
+    from app.domain.authority import prospecting
+    from app.workers.jobs import j_book_sweep
+    c, *_ = await onboarded(monkeypatch, phone="+919822200416")
+    async def off(ctx, rows, trace=None):
+        return {"added": 0, "no_email": 0, "moved": 0, "off": False, "full": False}
+    real = prospecting.to_book_list
+    monkeypatch.setattr(prospecting, "to_book_list", off)
+    await act(c, "prospects.build")
+    monkeypatch.setattr(prospecting, "book_notes_due", lambda ctx: _none())       # the old book.save: no flow started
+    await act(c, "book.save", {"title": "The Left-behind Book", "link": "https://example.com/book"})
+    monkeypatch.setattr(prospecting, "to_book_list", real)
+    ws = await get_db().workspaces.find_one({"book.title": "The Left-behind Book"})
+    assert await j_book_sweep() >= 1
+    await run_research()
+    assert await get_db().contacts.count_documents({"workspace_id": ws["_id"], "is_target": True}) > 0
+    n = await get_db().outreach.count_documents({"workspace_id": ws["_id"], "status": "draft"})
+    assert n == await get_db().contacts.count_documents({"workspace_id": ws["_id"], "is_target": True})
+    assert await get_db().approvals.find_one({"workspace_id": ws["_id"], "action": "outreach.send_batch", "status": "pending"})
+    from app.core.context import system_ctx
+    from app.domain.authority.book import notes_due
+    assert await notes_due(system_ctx(ws["_id"])) == ""                                # nothing left: the sweep leaves it alone
+
+
+async def _none():
+    return None

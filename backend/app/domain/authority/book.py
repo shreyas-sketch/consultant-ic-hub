@@ -374,7 +374,11 @@ async def outreach_prepare(ctx, p: BatchIn):
     if not book.get("title") or not (book.get("link") or book.get("upload_id")):
         raise AppError("no_book", "Add your book's title and a link or file first.", 400)
     from app.domain.authority.prospecting import sync_latest_list
-    await sync_latest_list(ctx)          # anyone on the target list not yet on the Book and PR list joins it first
+    try:
+        await sync_latest_list(ctx)      # anyone on the target list not yet on the Book and PR list joins it first
+    except AppError as e:
+        if e.code != "limit":            # the month's research allowance is spent: draft for whoever is on the list
+            raise
     mk = month_key()
     cap = await limits.get(ctx, "book_outreach_per_month") or 0
     used = await ctx.data.outreach.count({"month": mk, "status": {"$nin": ["skipped"]}})
@@ -576,7 +580,12 @@ async def notes_run(ctx, trace=None) -> dict:
     from app.domain.authority.prospecting import _NoTrace, book_ready, sync_lists
     tr = trace or _NoTrace()
     sid = await tr.step("think", "Adding the people from your target lists to your Book and PR list")
-    synced = await sync_lists(ctx, trace)
+    try:
+        synced = await sync_lists(ctx, trace)
+    except AppError as e:
+        if e.code != "limit":
+            raise
+        synced = {"added": 0, "limit": True}  # the research allowance is spent: the rest join next month
     await tr.end(sid)
     out = {"synced": synced, "book": book_ready(await ctx.ws()), "made": 0, "waiting": 0, "agent": ""}
     if out["book"]:
@@ -598,6 +607,8 @@ async def notes_run(ctx, trace=None) -> dict:
 def _notes_summary(out):
     s = out.get("synced") or {}
     head = (f"Added {s['added']} {'person' if s['added'] == 1 else 'people'} to your Book and PR list. " if s.get("added") else "")
+    if s.get("limit"):
+        head += "This month's research allowance is used up, so the rest of your target list joins next month. "
     if not out.get("book"):
         return head + "Add your book on the Book page, and each person on your list gets a note with it."
     if out.get("made") and out.get("waiting"):
@@ -607,6 +618,29 @@ def _notes_summary(out):
     if out.get("sent"):
         return head + "This month's notes have gone out."
     return head + (out.get("agent") or "No one on your list is due a note this month.")
+
+
+async def notes_due(ctx) -> str:
+    """Why this practice's book flow should run now, or "": people on its recent target lists not yet looked up, or
+    (with the book in) people on the Book and PR list due a note this month, within the month's cap."""
+    from app.domain.authority.prospecting import book_ready
+    from app.integrations import treg
+    if not await limits.get(ctx, "book_outreach"):
+        return ""
+    if await ctx.data.research_runs.find_one({"kind": "book_notes", "status": "running"}):
+        return ""                          # one is queued or running: it will see everything
+    for lst in await ctx.data.prospect_lists.find({}, sort=[("at", -1)], limit=10):
+        if any(not (p.get("contact_id") or p.get("email_missing") or p.get("moved")) for r in lst.get("rows") or [] for p in r["people"]):
+            if (await treg.research_budget(ctx.ws_id))["state"] != "reached":
+                return "people to add"
+            break
+    if book_ready(await ctx.ws()):
+        mk = month_key()
+        cap = await limits.get(ctx, "book_outreach_per_month") or 0
+        room = cap - await ctx.data.outreach.count({"month": mk, "status": {"$nin": ["skipped"]}})
+        if room > 0 and await eligible_targets(ctx, 1):
+            return "notes to draft"
+    return ""
 
 
 class DraftIn(P):
