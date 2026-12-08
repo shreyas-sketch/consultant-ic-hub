@@ -72,3 +72,27 @@ https://consultant-ic-hub-staging.up.railway.app (own database). Merged into `ma
 - Webhooks `transcript.done` / `bot.done` (data.bot.id); signing `webhook-id/-timestamp/-signature`, HMAC-SHA256 of `id.timestamp.body`, secret `whsec_...`.
 - Transcript: `GET /bot/{id}/` -> recordings[0].media_shortcuts.transcript.data.download_url (presigned, no auth) -> [{participant{name}, words[{text}]}].
 - $0.50/h + $0.15/h transcription, first 5 h free.
+
+## 6. Status (8 Dec 2026, evening)
+Built and tested on `event/hvc`: research view in plain words (white Neel UI, no costs or vendor names on screen),
+enquiry hub (all channels), Unipile WhatsApp (own number), Composio Gmail/Outlook/Google Calendar/Instagram, Recall.ai
+notetaker write-up, Content Strategist studio (niche research, three posts, pictures). Next: owner approvals on
+WhatsApp, the remaining employees' upgrades, a guided connect flow, the 50-practice load test.
+
+## 7. Setting up each tool on staging (Railway > unique-adventure > staging, both web and worker)
+| Tool | Variables | Then |
+|---|---|---|
+| Unipile | `VENDOR_UNIPILE=live`, `UNIPILE_DSN` (e.g. api8.unipile.com:13851), `UNIPILE_API_KEY` | Admin: `POST /api/admin/unipile/webhooks` once. Each consultant: Settings > Connected accounts > Your WhatsApp (scan the QR). |
+| Composio | `VENDOR_GMAIL=composio`, `VENDOR_OUTLOOK=composio`, `VENDOR_GCAL=composio`, `VENDOR_OUTLOOK_CAL=composio`, `VENDOR_INSTAGRAM=composio` (`COMPOSIO_API_KEY` is set) | Instagram must be a Business or Creator account linked to a Facebook Page. Optional: `COMPOSIO_AUTH_CONFIGS` JSON for our own branded sign-in apps. |
+| Recall.ai | `VENDOR_MEETBOT=live`, `MEETBOT_API_URL=https://us-west-2.recall.ai/api/v1`, `MEETBOT_API_KEY` | Recall dashboard > Webhooks: `https://consultant-ic-hub-staging.up.railway.app/api/hooks/meetbot?secret=<HOOK_SECRET>`, event `transcript.done`. |
+| treg.to | `TREG_TOKEN` (set), `VENDOR_TREG=live` (set), optional `TREG_ORG_ID`, `TREG_MARKUP_PCT` | — |
+
+## 8. treg.to cost plan (after the system works end to end)
+Measured: a target list ran $0.28–0.39 (one run reported at about $1 including retries and email lookups); a content
+week $0.018 plus images ($0.005 each). The target list is the cost to cut:
+- Search people for the top 10 companies only (not 20), one title first, the second only if empty.
+- `X-Treg-Route-Waterfall: 0` on people search, so a miss doesn't pay several providers in a row.
+- Pin the free/cheap providers that answered well (quickenrich/dropleads people search are free) before routed fallbacks.
+- Cache company and people lookups across practices for 30 days (many consultants share segments at HVC).
+- Emails only on "Add to my list" (already so). Kick-off list limited to 10; "Search again" for more.
+- Per-practice daily cap at treg (`POST /api/admin/research-cost/cap`) as the hard stop.

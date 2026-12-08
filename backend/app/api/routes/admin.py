@@ -322,6 +322,17 @@ async def research_cap(body: TregCapIn, admin=Depends(get_admin)):
     return {"ok": True}
 
 
+@router.post("/unipile/webhooks")
+async def unipile_webhooks(admin=Depends(get_admin)):
+    """Once, after UNIPILE_DSN and UNIPILE_API_KEY are set: ask Unipile to send new WhatsApp messages and account changes here."""
+    from app.integrations import unipile
+    if not unipile.live():
+        raise AppError("not_configured", "Set VENDOR_UNIPILE=live, UNIPILE_DSN and UNIPILE_API_KEY first.", 409)
+    ids = await unipile.ensure_webhooks()
+    await change(admin, "unipile.webhooks", None, ids)
+    return {"ok": True, "webhooks": ids}
+
+
 class KillIn(BaseModel):
     agent: str
     off: bool
