@@ -29,6 +29,11 @@ export default function Employees() {
                 <span className="tnum text-[14px]"><b className="text-teal">{inr(d.budget.spent_paise)}</b> <span className="text-ivory-70">of {inr(d.budget.cap_paise)}</span></span></div>
               <div className="mt-2"><Meter pct={d.budget.pct} ai /></div>
               <p className="mt-2 text-[13px] text-ivory-70">One budget for the whole office. At 80% you get a notice; at 100% your employees pause until next month.</p>
+              {ws.data?.research_budget && <div className="mt-3 border-t border-hairline pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2"><Kicker ai>Research data this month</Kicker>
+                  <span className="tnum text-[14px]"><b className="text-teal">{inr(ws.data.research_budget.spent_paise)}</b> <span className="text-ivory-70">of {inr(ws.data.research_budget.cap_paise)} · {ws.data.research_budget.calls} lookups</span></span></div>
+                <div className="mt-2"><Meter pct={ws.data.research_budget.pct} ai /></div>
+                <p className="mt-2 text-[13px] text-ivory-70">Company, people and email lookups and post research, paid per lookup. At 100% lookups pause until next month.</p></div>}
             </Card>
             {["authority", "revenue", "success", "office"].map((eng) => {
               const list = d.agents.filter((a) => a.engine === eng && !a.utility);

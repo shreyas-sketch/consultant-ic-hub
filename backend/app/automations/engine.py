@@ -485,6 +485,9 @@ async def handle_event(ev):
     await addon_hooks(ctx, ev, project)
     # Consultant's Office: the client journey, levels, growth moments, proof and speaking requests.
     await office_hooks(ctx, ev, project)
+    if ev["type"] == "brief.ready":
+        from app.domain.workspace.kickoff import kickoff
+        await kickoff(ctx, ev)
     # Meeting agent: prep before, notes after.
     if ev["type"] in ("session.scheduled", "session.starting", "session.ended") and pid:
         from app.agents.runtime import AgentOff, run_agent

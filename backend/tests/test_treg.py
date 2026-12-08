@@ -1,0 +1,136 @@
+"""treg.to: every call tagged per practice, metered and capped; the target list and the team's first work after the brief."""
+import pytest
+
+from conftest import act, login, run_jobs
+from app.core import limits, settings
+from app.core.util import AppError
+from app.db import get_db
+from app.integrations import treg
+from test_brief import model, onboarded
+
+
+class Resp:
+    def __init__(self, status=200, body=None, headers=None):
+        self.status_code, self._b, self.headers = status, body or {}, headers or {}
+
+    def json(self):
+        return self._b
+
+
+def http(monkeypatch, resp):
+    """treg live, with the HTTP answer canned; returns what was sent."""
+    sent = []
+    monkeypatch.setattr(treg, "live", lambda: True)
+    monkeypatch.setattr(settings, "TREG_TOKEN", "tok_test")
+
+    class C:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def request(self, method, url, params=None, json=None, headers=None):
+            sent.append({"method": method, "url": url, "json": json, "headers": headers})
+            return resp
+
+        get = None
+    monkeypatch.setattr(treg.httpx, "AsyncClient", C)
+    return sent
+
+
+async def _ws(phone="+919822200401"):
+    c = await login(phone, "Asha Rao")
+    return c, (await act(c, "workspace.get"))["id"]
+
+
+async def test_fake_mode_records_the_call_and_charges_nothing():
+    c, ws = await _ws()
+    r = await treg.call(ws, "treg.companies.search", {"q": "x"}, feature="target_list", fake={"companies": []})
+    assert r["fake"] and r["billed_paise"] == 0
+    row = await get_db().tool_usage.find_one({"workspace_id": ws})
+    assert row["feature"] == "target_list" and row["fake"] and (await limits.usage(ws))["research_calls"] == 1
+
+
+async def test_a_live_call_is_tagged_with_the_practice_and_billed_in_paise(monkeypatch):
+    c, ws = await _ws("+919822200402")
+    monkeypatch.setattr(settings, "TREG_MARKUP_PCT", 20.0)
+    sent = http(monkeypatch, Resp(200, {"output": {"people": [{"name": "A"}]}}, {"X-Treg-Cost-Micro": "2000", "X-Treg-Call-Id": "call_1"}))
+    r = await treg.call(ws, "treg.people.search", {"company_domain": "x.com"}, feature="target_list", max_cost_usd=0.05, idem="k1")
+    h = sent[0]["headers"]
+    assert h["X-Treg-Token"] == "tok_test" and f"customer={ws}" in h["X-Treg-Meta"] and "feature=target_list" in h["X-Treg-Meta"]
+    assert h["X-Treg-Route-Max-Cost"] == "0.0500" and h["Idempotency-Key"] == "k1" and "Authorization" not in h
+    assert r["output"]["people"][0]["name"] == "A" and r["cost_micro"] == 2000
+    assert r["billed_paise"] == round(2000 / 1e6 * settings.USD_TO_INR * 100 * 1.2)        # $0.002 at ₹85, plus 20%
+    row = await get_db().tool_usage.find_one({"workspace_id": ws, "call_id": "call_1"})
+    assert row["cost_micro"] == 2000 and row["billed_paise"] == r["billed_paise"]
+    u = await limits.usage(ws)
+    assert u["research_cost_micro"] == 2000 and u["research_cost_paise"] == r["billed_paise"]
+
+
+async def test_treg_refusals_are_explained_without_leaking_our_account(monkeypatch):
+    c, ws = await _ws("+919822200403")
+    http(monkeypatch, Resp(429, {"error": "tag_spend_cap_reached", "dim": "customer"}, {"X-Treg-Error": "1"}))
+    with pytest.raises(AppError) as e:
+        await treg.call(ws, "treg.people.search", {}, feature="target_list")
+    assert e.value.code == "limit"
+    http(monkeypatch, Resp(402, {"error": "insufficient_balance", "balance_micro": 5, "topup_url": "https://treg.to/topup"}, {"X-Treg-Error": "1"}))
+    with pytest.raises(AppError) as e:
+        await treg.call(ws, "treg.people.search", {}, feature="target_list")
+    assert e.value.code == "research_failed" and "balance" not in e.value.message and "treg" not in e.value.message.lower()
+
+
+async def test_the_monthly_allowance_stops_calls_before_they_are_made(monkeypatch):
+    c, ws = await _ws("+919822200404")
+    await limits._inc(ws, {"research_cost_paise": 60000})            # over the ₹500 default
+    sent = http(monkeypatch, Resp(200, {}))
+    with pytest.raises(AppError) as e:
+        await treg.call(ws, "treg.people.search", {}, feature="target_list")
+    assert e.value.code == "limit" and not sent
+    b = (await act(c, "workspace.get"))["research_budget"]
+    assert b["state"] == "reached"
+
+
+async def test_target_list_from_the_brief_and_adding_a_person(monkeypatch):
+    c, *_ = await onboarded(monkeypatch, phone="+919822200405")
+    out = await act(c, "prospects.build")
+    assert out["rows"] and all(r["domain"] and r["people"] for r in out["rows"])
+    assert out["queries"][0] == "Oilfield services companies in India" and out["titles"] == ["Head of delivery"]
+    lst = (await act(c, "prospects.latest"))["list"]
+    r = await act(c, "prospects.add_target", {"list_id": lst["id"], "row": 0, "person": 0})
+    assert r["added"] and r["email"].endswith(lst["rows"][0]["domain"])
+    t = await act(c, "targets.list")
+    assert t["total"] == 1 and t["items"][0]["company"] == lst["rows"][0]["name"]
+    again = await act(c, "prospects.add_target", {"list_id": lst["id"], "row": 0, "person": 0})
+    assert again["contact_id"] == r["contact_id"]                    # no second lookup, no second charge
+    other = await login("+919822200499", "Other")
+    await act(other, "prospects.add_target", {"list_id": lst["id"], "row": 0, "person": 0}, status=404)
+    assert (await act(other, "prospects.latest"))["list"] is None
+    u = await act(c, "research.usage")
+    assert u["calls"] >= 3 and {x["feature"] for x in u["recent"]} >= {"target_list", "email_find"}
+
+
+async def test_the_team_starts_its_first_work_once_the_brief_is_confirmed(monkeypatch):
+    c, *_ = await onboarded(monkeypatch, phone="+919822200406")
+    await run_jobs()
+    ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
+    runs = {r["agent"]: r for r in await get_db().agent_runs.find({"workspace_id": ws["_id"], "trigger.kind": {"$in": ["brief", "brief_kickoff"]}}).to_list(None)}
+    assert {"setup", "case_study", "research"} <= set(runs)
+    cs = await get_db().case_studies.find({"workspace_id": ws["_id"], "source": "brief"}).to_list(None)
+    assert len(cs) == 1 and cs[0]["status"] == "draft" and cs[0]["result_lines"] == ["~US$8M"]
+    assert await get_db().prospect_lists.count_documents({"workspace_id": ws["_id"]}) == 1
+    await run_jobs()                                                  # runs once per practice
+    assert await get_db().prospect_lists.count_documents({"workspace_id": ws["_id"]}) == 1
+
+
+async def test_admin_sees_research_spend_per_practice(monkeypatch):
+    c, ws = await _ws("+919822200407")
+    await treg.call(ws, "treg.companies.search", {}, feature="target_list", fake={})
+    admin = await login("+919899999991", "Staff")
+    await get_db().users.update_one({"phone": "+919899999991"}, {"$set": {"is_admin": True}})
+    r = (await admin.get("/api/admin/research-cost")).json()
+    assert any(i["workspace_id"] == ws and i["calls"] == 1 for i in r["items"])
+    assert "error" in r["treg_ledger"]                               # no org id in tests: says so instead of failing

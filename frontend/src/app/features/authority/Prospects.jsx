@@ -1,0 +1,60 @@
+// The Research Analyst's target list: companies that fit the brief, with the named decision-makers at each.
+// A work email is looked up (and paid for) only when the consultant adds a person to their list.
+import { useState } from "react";
+import { ExternalLink, Search, UserPlus } from "lucide-react";
+import { act, useAct } from "@/shared/api";
+import { ago } from "@/shared/lib/format";
+import { Button, Card, Chip, Empty, Kicker, Loadable, ThinkingDots, toast } from "@/app/ui";
+
+export default function Prospects({ onAdded }) {
+  const q = useAct("prospects.latest");
+  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState("");
+  async function build() {
+    setBusy(true);
+    try { const r = await act("prospects.build"); toast(`Found ${r.rows.length} companies that fit your brief.`, "ai"); q.refetch(); }
+    catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
+  async function add(list, row, person) {
+    const k = `${row}:${person}`;
+    setAdding(k);
+    try {
+      const r = await act("prospects.add_target", { list_id: list.id, row, person });
+      toast(r.added ? `Added, with ${r.email}.` : r.message, r.added ? "ok" : "ai"); q.refetch(); r.added && onAdded?.();
+    } catch (e) { toast(e.message, "error"); } finally { setAdding(""); }
+  }
+  return (
+    <Loadable q={q}>
+      {({ list }) => (
+        <div className="space-y-3">
+          <Card ai className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0"><Kicker ai>Research Analyst</Kicker>
+              <p className="text-[14px] text-ivory-70">{list ? `${list.rows.length} companies that fit your brief, found ${ago(list.at)}. Searched: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each. Nothing is sent to anyone."}</p></div>
+            <Button variant="ai" icon={Search} busy={busy} onClick={build}>{list ? "Search again" : "Find 20 target companies"}</Button>
+          </Card>
+          {busy && <p className="flex items-center gap-2 font-mono text-[13px] text-teal"><ThinkingDots /> Searching companies and their decision-makers. About a minute.</p>}
+          {list && !list.rows.length && <Empty title="No companies found this time" line="Sharpen “Who you serve” in Settings › Practice brief, then search again." />}
+          {list?.rows.map((r, i) => (
+            <Card key={r.domain} className="space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="min-w-0"><b className="text-[16px]">{r.name}</b> <span className="text-[13px] text-ivory-35">{r.domain}</span>
+                  <p className="text-[14px] text-ivory-70">{r.why}</p></div>
+                {r.segment && <Chip tone="teal">{r.segment}</Chip>}
+              </div>
+              {r.people.length === 0 && <p className="text-[13px] text-ivory-35">No decision-maker found by title. Try their LinkedIn page.</p>}
+              {r.people.map((p, j) => (
+                <div key={j} className="flex items-center gap-3 border-t border-hairline pt-2">
+                  <span className="min-w-0 flex-1"><b className="block truncate text-[14px]">{p.name}</b><span className="block truncate text-[13px] text-ivory-70">{[p.title, p.location].filter(Boolean).join(" · ")}</span></span>
+                  {p.linkedin && <a href={p.linkedin} target="_blank" rel="noreferrer noopener" className="text-ivory-35 hover:text-gold" aria-label={`${p.name} on LinkedIn`}><ExternalLink size={16} /></a>}
+                  {p.contact_id ? <Chip tone="gold">On your list</Chip> : p.email_missing ? <Chip>No email found</Chip>
+                    : <Button size="sm" icon={UserPlus} busy={adding === `${i}:${j}`} onClick={() => add(list, i, j)}>Add to my list</Button>}
+                </div>
+              ))}
+            </Card>
+          ))}
+          {list && <p className="text-[12px] text-ivory-35">Adding a person looks up their work email (a small research charge). Check the list before your book notes go out.</p>}
+        </div>
+      )}
+    </Loadable>
+  );
+}

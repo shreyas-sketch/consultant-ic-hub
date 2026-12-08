@@ -280,6 +280,48 @@ async def ai_cost():
             "agent_names": {k: __import__("app.core.engines", fromlist=["x"]).employee_name(k) for k in limits.AGENT_KEYS}}
 
 
+@router.get("/research-cost")
+async def research_cost(days: int = 30):
+    """Research data (treg.to) per practice this month, what we bill, and treg's own ledger to check it against.
+    treg tags every call customer=<workspace>; unattributed spend at treg should stay at zero."""
+    from app.integrations import treg
+    db = get_db()
+    rows = await db.usage.find({"month": month_key()}).to_list(None)
+    wsn = {w["_id"]: w["name"] for w in await db.workspaces.find({}, {"name": 1}).to_list(None)}
+    items = sorted([{"workspace_id": r["workspace_id"], "name": wsn.get(r["workspace_id"], ""),
+                     "calls": (r.get("counts") or {}).get("research_calls", 0),
+                     "cost_micro": (r.get("counts") or {}).get("research_cost_micro", 0),
+                     "billed_paise": (r.get("counts") or {}).get("research_cost_paise", 0)}
+                    for r in rows if (r.get("counts") or {}).get("research_calls")], key=lambda x: -x["cost_micro"])
+    out = {"month": month_key(), "items": items, "total_cost_micro": sum(i["cost_micro"] for i in items),
+           "total_billed_paise": sum(i["billed_paise"] for i in items), "markup_pct": settings.TREG_MARKUP_PCT,
+           "usd_to_inr": settings.USD_TO_INR, "live": treg.live()}
+    try:
+        led = await treg.ledger_by_customer(days)
+        ours = {i["workspace_id"] for i in items}
+        out["treg_ledger"] = {"days": days, "total_micro": led.get("total_micro"), "unattributed_micro": led.get("unattributed_micro"),
+                              "rows": [dict(r, name=wsn.get(r.get("value"), ""), known=r.get("value") in ours) for r in led.get("rows") or []]}
+    except AppError as e:
+        out["treg_ledger"] = {"error": e.message}
+    return out
+
+
+class TregCapIn(BaseModel):
+    usd_per_day: float
+    workspace_id: Optional[str] = None
+
+
+@router.post("/research-cost/cap")
+async def research_cap(body: TregCapIn, admin=Depends(get_admin)):
+    """A daily cap at treg itself, for every practice or one, on top of the monthly allowance we enforce."""
+    from app.integrations import treg
+    if not 0 < body.usd_per_day <= 100:
+        raise AppError("invalid", "Pick a daily cap between $0.01 and $100.", 400)
+    await treg.set_daily_cap(body.usd_per_day, body.workspace_id)
+    await change(admin, f"treg.daily_cap.{body.workspace_id or 'default'}", None, body.usd_per_day)
+    return {"ok": True}
+
+
 class KillIn(BaseModel):
     agent: str
     off: bool

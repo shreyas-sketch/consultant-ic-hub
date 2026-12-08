@@ -429,6 +429,8 @@ async def brief_confirm(ctx, p: ConfirmIn):
     out = await build_account(ctx, answers_from(brief, p.answers))
     await ctx.data.briefs.update({"_id": d["_id"]}, {"status": "used"})
     v = await save_version(ctx, brief, "From your niche document", d.get("source"))
+    from app.core.events import emit
+    await emit(ctx, "brief.ready", {"version": v["version"]})       # the team starts its first work (kickoff.py)
     await ctx.data.agent_runs.insert({"agent": "setup", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [], "cost_paise": 0,
                                       "summary": f"Read your niche document and built the account: {', '.join(out['templates'])}.",
                                       "user_id": ctx.user_id})

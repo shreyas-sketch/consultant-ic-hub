@@ -6,6 +6,7 @@ import { act, fileToDataUrl, parseCsv, post, useAct, useRefresh } from "@/shared
 import { date } from "@/shared/lib/format";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, cx, toast } from "@/app/ui";
 import { sanitize } from "@/shared/lib/safeHtml";
+import Prospects from "@/app/features/authority/Prospects";
 
 const STATUS_TONE = { draft: "teal", sent: "gold", opened: "gold", replied: "gold", skipped: "muted", failed: "muted" };
 
@@ -31,9 +32,10 @@ export default function Book() {
             {!d.inbox.connected && !d.inbox.sends_from && <Card className="border-gold-deep"><b>Connect your inbox to send.</b> <span className="text-ivory-70">Book notes go only from your own Gmail or Outlook, because WhatsApp doesn't allow cold messages.</span>
               <div className="mt-2"><Button size="sm" onClick={() => (location.href = "/settings/connections")}>Connect Gmail or Outlook</Button></div></Card>}
             <p className="text-[13px] text-ivory-35">Up to {d.cap} notes a month. Nobody gets a second note within {d.gap_days} days. Anyone who opts out is never written to again ({d.opted_out} so far).</p>
-            <Tabs value={tab} onChange={setTab} tabs={[{ value: "batch", label: "This month's notes" }, { value: "targets", label: "Your list", count: d.targets }]} />
+            <Tabs value={tab} onChange={setTab} tabs={[{ value: "batch", label: "This month's notes" }, { value: "targets", label: "Your list", count: d.targets }, { value: "find", label: "Find targets" }]} />
             {tab === "batch" && <Batch month={d.month} onChange={() => q.refetch()} />}
             {tab === "targets" && <Targets onChange={() => q.refetch()} />}
+            {tab === "find" && <Prospects onAdded={() => q.refetch()} />}
           </div>
         )}
       </Loadable>

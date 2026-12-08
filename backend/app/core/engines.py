@@ -103,6 +103,7 @@ _ACTION_PREFIX = [
     ("lead_forms.", "authority"), ("outreach.", "authority"), ("book.", "authority"), ("targets.", "authority"),
     ("content.", "authority"), ("case_studies.", "authority"), ("proof.", "authority"), ("opportunities.", "authority"),
     ("enquiries.", "authority"), ("testimonials.", "authority"),
+    ("prospects.build", "authority"), ("prospects.latest", "authority"), ("prospects.add_target", "authority"),
     ("leads.", "revenue"), ("prospects.", "revenue"), ("projects.", "revenue"), ("contacts.", "revenue"), ("tags.", "revenue"),
     ("files.", "revenue"), ("templates.", "revenue"), ("contracts.", "revenue"), ("invoices.", "revenue"),
     ("payments.", "revenue"), ("promo.", "revenue"), ("recurring.", "revenue"), ("estimates.", "revenue"),
@@ -144,6 +145,7 @@ EVENT_ENGINE = {
     "update.sent": "success", "case_study.published": "authority", "outreach.replied": "authority",
     "growth.next_level_due": "revenue", "client.level_changed": "revenue", "promise.due_soon": "success",
     "enquiry.first_replied": "revenue", "opportunity.received": "authority",
+    "brief.ready": "office",
 }
 
 STARTER_ENGINE = {"new_enquiry": "revenue", "after_discovery": "revenue", "proposal_not_viewed": "revenue",

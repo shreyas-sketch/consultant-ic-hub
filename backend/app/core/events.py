@@ -17,6 +17,8 @@ EVENT_TYPES = [
     "journey.step_started", "journey.step_completed", "plan.approved", "measure.updated", "result.recorded",
     "research.findings_ready", "update.sent", "case_study.published", "outreach.replied", "growth.next_level_due",
     "client.level_changed", "promise.due_soon", "enquiry.first_replied", "opportunity.received",
+    # HVC event: the Practice Brief is in place, so the team starts its first work
+    "brief.ready",
 ]
 
 

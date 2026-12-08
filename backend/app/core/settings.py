@@ -94,7 +94,7 @@ USD_TO_INR_NOTE = "Prices above assume about ₹85 per US$. Check the current pr
 # Vendor modes: live | fake | off. QA_MODE forces fake.
 VENDORS = [
     "ai", "whatsapp", "sms", "email", "gmail", "outlook", "gcal", "outlook_cal",
-    "meet", "zoom", "meetbot", "enrich", "storage", "dns", "linkedin",
+    "meet", "zoom", "meetbot", "enrich", "storage", "dns", "linkedin", "treg",
 ]
 
 
@@ -103,6 +103,12 @@ def vendor_mode(name: str) -> str:
         return "fake"
     return os.getenv(f"VENDOR_{name.upper()}", "fake").strip().lower()
 
+
+# treg.to: pay-per-call business data, social search and image models (see integrations/treg.py).
+TREG_TOKEN = os.getenv("TREG_TOKEN", "")
+TREG_ORG_ID = os.getenv("TREG_ORG_ID", "")          # only for reading treg's ledger and setting its caps
+TREG_MARKUP_PCT = float(os.getenv("TREG_MARKUP_PCT", "0"))   # what we add on top of treg's cost when billing a practice
+USD_TO_INR = float(os.getenv("USD_TO_INR", "85"))
 
 # Provider keys (only read in live mode)
 AISENSY_API_KEY = os.getenv("AISENSY_API_KEY", "")
