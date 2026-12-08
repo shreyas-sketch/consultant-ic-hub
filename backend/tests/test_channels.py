@@ -121,3 +121,34 @@ async def test_webhooks_need_the_secret(monkeypatch):
     monkeypatch.setattr(settings, "HOOK_SECRET", "s3cret-hook")
     assert (await client().post("/api/hooks/unipile/message", json={})).status_code == 401
     assert (await client().post("/api/hooks/unipile/account", json={})).status_code == 401
+
+
+async def test_the_notetakers_transcript_is_written_up_when_recall_says_it_is_ready(monkeypatch):
+    import asyncio
+    from app.agents.runtime import run_agent
+    from app.core.util import now
+    from app.integrations import vendors
+    c, _ = await office_owner("+919822200506")
+    out = await act(c, "leads.create", {"name": "Kiran Rao", "email": "kiran@firm.example", "message": "Need help with collections"})
+    pid = out.get("project_id") or out["project"]["id"]
+    ws_id = (await get_db().projects.find_one({"_id": pid}))["workspace_id"]
+    await get_db().sessions.insert_one({"_id": "s-recall", "workspace_id": ws_id, "project_id": pid, "title": "Call", "start": now(), "end": now(),
+                                        "status": "confirmed", "notetaker": {"status": "scheduled", "bot_id": "bot-1"}})
+    ready = {"text": ""}
+
+    async def transcript(bot):
+        return ready["text"]
+    monkeypatch.setattr(vendors, "meetbot_transcript", transcript)
+    r = await run_agent(ws_id, "meeting", trigger={"kind": "event", "event": "session.ended", "payload": {"session_id": "s-recall"}}, project_id=pid)
+    assert "on its way" in r["summary"]                                     # no 'add your notes' task while Recall is working
+    assert not await get_db().tasks.find_one({"workspace_id": ws_id, "title": {"$regex": "Add your notes"}})
+    ready["text"] = "Kiran Rao: We lose 40 days on collections.\nAsha: Could you share the aging report by Friday?"
+    body = {"event": "transcript.done", "data": {"bot": {"id": "bot-1", "metadata": {}}, "transcript": {"id": "t1"}}}
+    assert (await client().post("/api/hooks/meetbot", json=body)).status_code == 200
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        if await get_db().meeting_notes.find_one({"project_id": pid}):
+            break
+    assert await get_db().meeting_notes.find_one({"project_id": pid})
+    await client().post("/api/hooks/meetbot", json=body)                    # Recall retries: written up once
+    assert (await get_db().sessions.find_one({"_id": "s-recall"}))["notetaker"]["written"] is True

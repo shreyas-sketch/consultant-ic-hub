@@ -1102,13 +1102,39 @@ async def email_events(body: dict):
     return {"ok": True}
 
 
+_notetaker_tasks = set()
+
+
 @hooks.post("/meetbot")
 async def meetbot_hook(body: dict):
-    """The meeting-bot provider tells us a transcript is ready."""
-    bot = body.get("bot_id")
-    s = await get_db().sessions.find_one({"notetaker.bot_id": bot})
-    if s:
-        await get_db().sessions.update_one({"_id": s["_id"]}, {"$set": {"notetaker.transcript_ready": True}})
+    """The notetaker (Recall.ai) tells us the transcript is ready: transcript.done, with the bot in data.bot.id.
+    The Project Coordinator then writes the call up from it. Recall waits 15 s for an answer, so that runs after we reply."""
+    import asyncio
+    ev = body.get("event") or ""
+    bot = body.get("bot_id") or ((body.get("data") or {}).get("bot") or {}).get("id")
+    if ev and ev not in ("transcript.done", "recording.done", "bot.done"):
+        return {"ok": True}
+    s = await get_db().sessions.find_one({"notetaker.bot_id": bot}) if bot else None
+    if not s:
+        return {"ok": True}
+    got = await get_db().sessions.update_one({"_id": s["_id"], "notetaker.written": {"$ne": True}},
+                                              {"$set": {"notetaker.transcript_ready": True, "notetaker.written": True}})
+    if got.modified_count and s.get("project_id"):
+        async def write_up():
+            from app.agents.runtime import AgentOff, run_agent
+            try:
+                text = await vendors.meetbot_transcript(bot)
+                if text:
+                    await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended",
+                                                                           "payload": {"session_id": s["_id"], "transcript": text}},
+                                    project_id=s["project_id"], idem_prefix=f"notetaker:{bot}")
+            except AgentOff:
+                pass
+            except Exception:
+                logging.getLogger("app.hooks").exception("call write-up from the notetaker failed")
+        t = asyncio.create_task(write_up())
+        _notetaker_tasks.add(t)
+        t.add_done_callback(_notetaker_tasks.discard)
     return {"ok": True}
 
 

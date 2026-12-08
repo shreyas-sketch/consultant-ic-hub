@@ -324,6 +324,9 @@ async def meeting_plan(ctx, pack, trigger, instruction, project_id, chat):
     transcript = (trigger.get("payload") or {}).get("transcript")
     if not transcript and s and (s.get("notetaker") or {}).get("bot_id"):
         transcript = await vendors.meetbot_transcript(s["notetaker"]["bot_id"])
+        if not transcript and not (s.get("notetaker") or {}).get("written"):
+            # The notetaker was on the call; its transcript takes a few minutes. The write-up follows when it's ready.
+            return [], "The notetaker's transcript is on its way; I'll write the call up as soon as it arrives."
     if not transcript:
         return [("tasks.create", {"title": f"Add your notes from the call with {c['name'] if c else 'the client'}", "project_id": pr["_id"],
                                   "due_at": (now() + timedelta(hours=4)).isoformat()})], "No recording yet, so I added a task to capture notes."

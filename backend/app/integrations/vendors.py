@@ -521,10 +521,16 @@ async def meetbot_join(ws_id, meeting_url, bot_name, join_at):
             return {"status": "refused", "bot_id": None}
         d = await _log("meetbot", ws_id, url=meeting_url, bot_name=bot_name, join_at=aware(join_at).isoformat())
         return {"status": "scheduled", "bot_id": d["_id"]}
+    # Recall.ai (docs read 8 Dec 2026): a scheduled bot (join_at at least 10 minutes ahead), Recall's own transcription,
+    # and our workspace in metadata (strings only). It tells us transcript.done by webhook (/api/hooks/meetbot).
+    body = {"meeting_url": meeting_url, "bot_name": bot_name, "metadata": {"workspace_id": str(ws_id or "")},
+            "recording_config": {"transcript": {"provider": {"recallai_streaming": {}}}}}
+    if aware(join_at) > now() + timedelta(minutes=10):
+        body["join_at"] = aware(join_at).isoformat()
     async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(f"{settings.MEETBOT_API_URL}/bot", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"},
-                         json={"meeting_url": meeting_url, "bot_name": bot_name, "join_at": aware(join_at).isoformat()})
+        r = await c.post(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"}, json=body)
     if r.status_code >= 300:
+        log.warning("notetaker refused", extra={"fields": {"status": r.status_code, "reply": r.text[:300]}})
         return {"status": "refused", "bot_id": None}
     return {"status": "scheduled", "bot_id": r.json().get("id")}
 
@@ -542,12 +548,36 @@ Consultant: Could you share last year's P&L and your monthly sales numbers by Fr
 
 
 async def meetbot_transcript(bot_id):
+    """The call as plain lines, 'Name: what they said'. Recall keeps the transcript behind a short-lived download link
+    on the bot's recording (recordings[].media_shortcuts.transcript.data.download_url, fetched without our key)."""
     if mode("meetbot") == "fake":
         return FAKE_TRANSCRIPT
     async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.get(f"{settings.MEETBOT_API_URL}/bot/{bot_id}/transcript",
-                        headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
-    return r.text if r.status_code < 300 else ""
+        r = await c.get(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/{bot_id}/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
+        if r.status_code >= 300:
+            return ""
+        url = None
+        for rec in r.json().get("recordings") or []:
+            url = ((((rec.get("media_shortcuts") or {}).get("transcript") or {}).get("data")) or {}).get("download_url")
+            if url:
+                break
+        if not url:
+            return ""
+        t = await c.get(url)
+    if t.status_code >= 300:
+        return ""
+    return recall_lines(t.json())
+
+
+def recall_lines(parts) -> str:
+    """Recall's transcript JSON ([{participant: {name}, words: [{text}]}, ...]) as 'Name: text' lines, in order."""
+    out = []
+    for p in parts or []:
+        name = ((p.get("participant") or {}).get("name") or "Speaker").strip()
+        text = " ".join(w.get("text", "") for w in p.get("words") or []).strip()
+        if text:
+            out.append(f"{name}: {text}")
+    return "\n".join(out)
 
 
 # ---------------- Inbox lead finder (read connected inbox) ----------------
