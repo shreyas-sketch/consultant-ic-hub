@@ -115,6 +115,9 @@ USD_TO_INR = float(os.getenv("USD_TO_INR", "85"))
 UNIPILE_DSN = os.getenv("UNIPILE_DSN", "").strip()          # e.g. api8.unipile.com:13851
 UNIPILE_API_KEY = os.getenv("UNIPILE_API_KEY", "").strip()
 
+# Accounts that can be connected through Composio instead of our own OAuth apps.
+COMPOSIO_VENDORS = ("linkedin", "gmail", "outlook", "gcal", "outlook_cal", "instagram")
+
 # Provider keys (only read in live mode)
 AISENSY_API_KEY = os.getenv("AISENSY_API_KEY", "")
 
@@ -232,11 +235,12 @@ def problems() -> list:
     if not HOOK_SECRET and any(vendor_mode(v) == "live" for v in ("whatsapp", "email", "gmail", "outlook", "meetbot")):
         out.append("HOOK_SECRET must be set when WhatsApp, email or the notetaker is live (it protects /api/hooks/*).")
     for v in VENDORS:
-        allowed = ("live", "fake", "off", "composio") if v == "linkedin" else ("live", "fake", "off")
+        allowed = ("live", "fake", "off", "composio") if v in COMPOSIO_VENDORS else ("live", "fake", "off")
         if vendor_mode(v) not in allowed:
             out.append(f"VENDOR_{v.upper()} must be {', '.join(allowed[:-1])} or {allowed[-1]}.")
-    if vendor_mode("linkedin") == "composio" and not COMPOSIO_API_KEY:
-        out.append("VENDOR_LINKEDIN=composio needs COMPOSIO_API_KEY (Composio dashboard → Settings → API keys).")
+    for v in COMPOSIO_VENDORS:
+        if vendor_mode(v) == "composio" and not COMPOSIO_API_KEY:
+            out.append(f"VENDOR_{v.upper()}=composio needs COMPOSIO_API_KEY (Composio dashboard → Settings → API keys).")
     return out
 
 
