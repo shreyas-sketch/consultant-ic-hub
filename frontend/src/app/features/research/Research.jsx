@@ -15,7 +15,7 @@ export default function Research() {
   return (
     <div>
       <PageHeader ai kicker="Research" title="What your employees" accent="looked up"
-        sub="Every company, person, post and image search, as it happened: what was asked, which source answered, how long it took and what it cost." />
+        sub="Watch your employees research: who they looked for, what they found, and why it fits you. Replay any of it." />
       <Loadable q={q} empty={<Empty title="No research yet" line="Once your brief is in, the Research Analyst starts on your target list." />}>
         {(d) => !d.runs.length ? <Empty title="No research yet" line="Once your brief is in, the Research Analyst starts on your target list." /> : (
           <div className="grid gap-4 lg:grid-cols-[300px_1fr]">

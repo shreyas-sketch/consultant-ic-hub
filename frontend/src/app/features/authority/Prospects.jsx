@@ -31,7 +31,7 @@ export default function Prospects({ onAdded }) {
         <div className="space-y-3">
           <Card ai className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0"><Kicker ai>Research Analyst</Kicker>
-              <p className="text-[14px] text-ivory-70">{list ? `${list.rows.length} companies that fit your brief, found ${ago(list.at)}. Searched: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each. Nothing is sent to anyone."}</p></div>
+              <p className="text-[14px] text-ivory-70">{list ? `${list.rows.length} companies that fit your brief, found ${ago(list.at)}. Looked for: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each. Nothing is sent to anyone."}</p></div>
             <Button variant="ai" icon={Search} busy={busy} onClick={build}>{list ? "Search again" : "Find 20 target companies"}</Button>
           </Card>
           {runId && <ResearchRun id={runId} onDone={() => { setBusy(false); q.refetch(); }} />}
@@ -54,7 +54,7 @@ export default function Prospects({ onAdded }) {
               ))}
             </Card>
           ))}
-          {list && <p className="text-[12px] text-ivory-35">Adding a person looks up their work email (a small research charge). Check the list before your book notes go out.</p>}
+          {list && <p className="text-[12px] text-ivory-35">Adding a person finds their work email. Check the list before your book notes go out.</p>}
         </div>
       )}
     </Loadable>

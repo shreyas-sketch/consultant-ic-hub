@@ -1,5 +1,5 @@
-// Research you can watch, in the style of a recorded agent run: a pipeline of stages, big counters that tick up,
-// lanes that fill with logos, people and fit scores, the sources lighting up, and a live log of every lookup.
+// Research you can watch, in the style of a recorded agent run: what the employee is doing, step by step, counters
+// that tick up, and lanes that fill with logos, people and fit scores. Plain words only: no costs, providers or tools.
 // Data: research.run (backend/app/domain/authority/research_runs.py). Steps arrive in batches; they are revealed one
 // by one so the work reads as it happened. Replay plays a finished run again from the start.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -11,10 +11,13 @@ import { Chip, cx } from "@/app/ui";
 
 const TOOL_ICON = { "Company search": Building2, "People search": Users, "Work email finder": Mail, "Company news": Newspaper,
   "YouTube search": Youtube, "LinkedIn post search": Search, "Image generation (GPT Image)": ImageIcon };
+// What each lookup is called on screen: what the employee is doing, never the tool or the provider behind it.
+const DOING = { "Company search": "Looking for companies", "People search": "Finding the decision-makers", "Work email finder": "Finding the work email",
+  "Company news": "Reading the company's news", "YouTube search": "Watching what's popular on YouTube", "LinkedIn post search": "Reading what's working on LinkedIn",
+  "Image generation (GPT Image)": "Designing the image" };
+const doing = (s) => (s.kind === "call" ? DOING[s.tool] || "Looking it up" : s.label);
 const LANES = { scanned: "Scanned", shortlist: "Shortlisted", people: "Decision-makers", result: "Your list", posts: "Posts", videos: "Videos", images: "Images" };
 
-const rupees = (micro) => (micro ? `₹${((micro / 1e6) * 85).toFixed(micro < 120000 ? 2 : 0)}` : "₹0");
-const secs = (ms) => (ms == null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 const initials = (n) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
 /** A number that counts up to its value. */
@@ -95,17 +98,16 @@ function LogLine({ s, last }) {
   const Icon = s.kind === "think" ? Sparkles : TOOL_ICON[s.tool] || Search;
   const run = s.status === "running";
   return (
-    <div className="rise flex items-start gap-2 py-0.5 font-mono text-[12px] leading-5">
+    <div className="rise flex items-start gap-2 py-0.5 text-[13px] leading-5">
       <Icon size={13} className={cx("mt-1 shrink-0", s.kind === "think" ? "text-teal" : "text-ivory-70")} />
       <span className="min-w-0 flex-1">
-        <span className="text-ivory">{s.label}</span>
-        {s.query && <span className="text-ivory-70"> “{s.query}”</span>}
+        <span className="text-ivory">{doing(s)}</span>
+        {s.query && <span className="text-ivory-70"> · {s.query}</span>}
         {s.chips?.length > 0 && <span className="text-teal"> → {s.chips.join(" · ")}</span>}
         {run && last && <span className="ml-1 inline-block h-3 w-1.5 animate-pulse bg-teal align-middle" />}
       </span>
       <span className="shrink-0 text-ivory-35">
-        {run ? "…" : s.status === "failed" ? <X size={13} className="inline text-alert" /> : <>
-          {s.provider && <span className="text-ivory-70">{s.provider} · </span>}{secs(s.ms)}{s.kind === "call" && ` · ${rupees(s.cost_micro)}`} <Check size={12} className="inline text-teal" /></>}
+        {run ? "…" : s.status === "failed" ? <X size={13} className="inline text-alert" /> : <Check size={13} className="inline text-teal" />}
       </span>
     </div>
   );
@@ -169,14 +171,11 @@ export default function ResearchRun({ id, onDone }) {
     if (lanes.has("result")) lanes.delete("people");             // the buyer check replaces the raw people found
     const stages = [];
     for (const s of shown) {
-      const name = s.kind === "call" ? s.tool : s.kind === "think" ? s.label : null;
+      const name = s.kind === "found" ? null : doing(s);
       if (name && stages[stages.length - 1] !== name) { if (!stages.includes(name)) stages.push(name); }
     }
-    const current = shown.length ? (shown[shown.length - 1].kind === "call" ? shown[shown.length - 1].tool : shown[shown.length - 1].label) : null;
-    const providers = {};
-    calls.forEach((c) => { if (c.provider) providers[c.provider] = (providers[c.provider] || 0) + 1; });
-    return { shown, calls, lanes, stages, current, providers, cost: calls.reduce((n, s) => n + (s.cost_micro || 0), 0),
-             found: [...lanes.values()].reduce((n, l) => n + l.length, 0) };
+    const current = shown.length ? doing(shown[shown.length - 1]) : null;
+    return { shown, calls, lanes, stages, current };
   }, [steps, visible]);
 
   if (!run) return <div className="rounded-frame border border-hairline bg-panel p-6 text-teal">Starting…</div>;
@@ -198,11 +197,9 @@ export default function ResearchRun({ id, onDone }) {
       </div>
 
       <div className="flex flex-wrap gap-x-7 gap-y-3 border-y border-hairline py-3">
-        <Stat label="lookups" value={view.calls.length} live={working} />
-        <Stat label="results found" value={view.found} live={working} />
-        <Stat label="sources used" value={Object.keys(view.providers).length} live={working} />
-        <Stat label="seconds" value={elapsed} fmt={(x) => x.toFixed(1)} live={working} />
-        <Stat label="cost" value={view.cost} fmt={(x) => rupees(x)} live={working} />
+        {[...view.lanes.entries()].map(([k, items]) => <Stat key={k} label={(LANES[k] || k).toLowerCase()} value={items.length} live={working} />)}
+        {!view.lanes.size && <Stat label="found so far" value={0} live={working} />}
+        <Stat label="seconds" value={elapsed} fmt={(x) => x.toFixed(0)} live={working} />
       </div>
 
       {view.stages.length > 0 && (
@@ -222,22 +219,9 @@ export default function ResearchRun({ id, onDone }) {
         </div>
       )}
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_260px]">
-        <div ref={log} className="max-h-[260px] overflow-y-auto rounded-card border border-hairline bg-bg px-3 py-2">
-          {view.shown.filter((s) => s.kind !== "found").map((s, i, a) => <LogLine key={s.seq} s={s} last={i === a.length - 1} />)}
-          {working && <div className="font-mono text-[12px] text-teal">▍</div>}
-        </div>
-        <div className="rounded-card border border-hairline p-3">
-          <div className="mb-2 text-[11px] uppercase tracking-[0.12em] text-ivory-35">Sources that answered</div>
-          <div className="flex flex-wrap gap-1.5">
-            {Object.entries(view.providers).sort((a, b) => b[1] - a[1]).map(([name, n]) => (
-              <span key={name} className="rise inline-flex items-center gap-1.5 rounded-full border border-hairline bg-panel px-2 py-1 font-mono text-[11.5px]">
-                <span className="grid h-4 w-4 place-items-center rounded-full bg-teal/20 text-[9px] font-bold text-teal">{name[0]?.toUpperCase()}</span>{name}<b className="text-teal">×{n}</b>
-              </span>
-            ))}
-            {!Object.keys(view.providers).length && <span className="text-[12px] text-ivory-35">waiting for the first lookup</span>}
-          </div>
-        </div>
+      <div ref={log} className="max-h-[240px] overflow-y-auto rounded-card border border-hairline bg-bg px-3 py-2">
+        {view.shown.filter((s) => s.kind !== "found").map((s, i, a) => <LogLine key={s.seq} s={s} last={i === a.length - 1} />)}
+        {working && <div className="text-[12px] text-teal">▍</div>}
       </div>
       {!working && run.summary && <p className="rise text-[15px] font-semibold">{run.summary} <Chip tone="gold">{run.status === "done" ? "Done" : "Stopped"}</Chip></p>}
     </div>

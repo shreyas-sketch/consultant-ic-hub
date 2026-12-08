@@ -150,8 +150,8 @@ async def test_research_is_shown_step_by_step_and_on_the_brain(monkeypatch):
     kinds = [s["kind"] for s in r["steps"]]
     assert kinds[0] == "think" and "call" in kinds and kinds[-1] == "found"
     calls = [s for s in r["steps"] if s["kind"] == "call"]
-    assert calls[0]["tool"] == "Company search" and calls[0]["provider"] == "test mode" and calls[0]["status"] == "done"
-    assert calls[0]["query"] and isinstance(calls[0]["ms"], int)
+    assert calls[0]["tool"] == "Company search" and calls[0]["status"] == "done" and calls[0]["query"]
+    assert not {"provider", "endpoint", "ms", "cost_micro"} & set(calls[0]) and "cost_micro" not in r["run"]   # nothing internal reaches the screen
     cards = next(s for s in r["steps"] if s["kind"] == "found")["items"]
     assert cards[0]["title"] and cards[0]["image"].startswith("https://www.google.com/s2/favicons")
     later = await act(c, "research.run", {"id": rid, "after": r["cursor"]})

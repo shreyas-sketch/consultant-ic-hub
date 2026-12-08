@@ -28,10 +28,6 @@ export default function Employees() {
             <div className="flex items-baseline justify-between gap-3 text-[13px]"><span className="font-semibold">AI budget this month</span>
               <span className="tnum"><b>{inr(q.data.budget.spent_paise)}</b> <span className="text-ivory-70">of {inr(q.data.budget.cap_paise)}</span></span></div>
             <div className="mt-2"><Meter pct={q.data.budget.pct} ai /></div>
-            {ws.data?.research_budget && <>
-              <div className="mt-3 flex items-baseline justify-between gap-3 text-[13px]"><span className="font-semibold">Research data</span>
-                <span className="tnum"><b>{inr(ws.data.research_budget.spent_paise)}</b> <span className="text-ivory-70">of {inr(ws.data.research_budget.cap_paise)} · {ws.data.research_budget.calls} lookups</span></span></div>
-              <div className="mt-2"><Meter pct={ws.data.research_budget.pct} ai /></div></>}
           </div>
         )} />
       <Loadable q={q}>

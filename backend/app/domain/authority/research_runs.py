@@ -97,8 +97,9 @@ async def start(ctx, agent: str, title: str, work, summary_of=lambda out: "", wa
 
 
 def _step_out(s):
-    return {k: s.get(k) for k in ("seq", "kind", "label", "status", "tool", "endpoint", "provider", "query", "ms", "cost_micro", "items",
-                                  "badge", "chips", "error", "lane")}
+    # What the consultant may see: what was done and found. Providers, tool ids, timings and costs stay on the server
+    # (Admin > research cost has the money).
+    return {k: s.get(k) for k in ("seq", "kind", "label", "status", "tool", "query", "items", "badge", "chips", "error", "lane")}
 
 
 class RunIn(P):
@@ -114,7 +115,7 @@ async def research_run(ctx, p: RunIn):
     steps = await ctx.data.research_steps.find({"run_id": run["_id"], "seq": {"$gt": p.after}}, sort=[("seq", 1)], limit=200)
     # A step still running is sent again on the next poll, so the screen sees it finish.
     upto = min([s["seq"] - 1 for s in steps if s.get("status") == "running"] or [max([s["seq"] for s in steps] or [p.after])])
-    r = clean({k: run.get(k) for k in ("agent", "title", "status", "started_at", "finished_at", "summary", "cost_micro")})
+    r = clean({k: run.get(k) for k in ("agent", "title", "status", "started_at", "finished_at", "summary")})
     return {"run": r | {"id": run["_id"]},
             "steps": [_step_out(s) for s in steps], "cursor": upto}
 
@@ -122,5 +123,5 @@ async def research_run(ctx, p: RunIn):
 @action("research.runs", "read", roles=STAFF, desc="Recent research runs.")
 async def research_runs(ctx, p):
     rows = await ctx.data.research_runs.find({}, sort=[("started_at", -1)], limit=30)
-    return {"runs": [clean({k: r.get(k) for k in ("agent", "title", "status", "started_at", "finished_at", "summary", "cost_micro")}) | {"id": r["_id"]}
+    return {"runs": [clean({k: r.get(k) for k in ("agent", "title", "status", "started_at", "finished_at", "summary")}) | {"id": r["_id"]}
                      for r in rows]}
