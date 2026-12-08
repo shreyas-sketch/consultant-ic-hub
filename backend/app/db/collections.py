@@ -32,4 +32,5 @@ GLOBAL_COLLECTIONS = [
     "admin_changes", "admin_settings", "job_locks", "job_runs", "vendor_log", "client_sessions",
     "domains", "oauth_clients", "oauth_requests", "oauth_codes", "oauth_tokens", "oauth_states",
     "schema_migrations", "login_failures",
+    "send_pacing",      # the next send time per own WhatsApp number, shared by every process (integrations/unipile.py)
 ]

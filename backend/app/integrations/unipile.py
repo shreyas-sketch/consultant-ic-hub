@@ -23,7 +23,6 @@ from app.core.util import AppError, now
 log = logging.getLogger("app.unipile")
 BASE = "https://api.unipile.com/v2"
 GAP_S = 15                    # seconds between two sends from one number (Unipile: avoid intervals under 10-20 s)
-_last_send = {}               # account_id -> monotonic time of the last send in this process
 EVENTS = ["message.new", "account.add", "account.reconnect", "account.remove", "account.status.running",
           "account.status.disconnected", "account.status.errored"]
 
@@ -89,14 +88,42 @@ def is_group(chat_id: str) -> bool:
     return "@g.us" in (chat_id or "")
 
 
+async def send_slot(account: str) -> float:
+    """Book this number's next send time and return the seconds to wait for it: GAP_S after the last one booked, across
+    every process (web on approve, the worker for scheduled sends). The booking is a compare-and-swap on one row
+    (`send_pacing`), so two processes never get the same slot."""
+    from pymongo.errors import DuplicateKeyError
+
+    from app.core.util import aware
+    from app.db import get_db
+    db, key = get_db(), f"whatsapp_own:{account}"
+    for _ in range(20):
+        row = await db.send_pacing.find_one({"_id": key})
+        t = now()
+        slot = max(t, aware(row["next_at"])) if row else t
+        nxt = slot + timedelta(seconds=GAP_S)
+        if row:
+            got = (await db.send_pacing.update_one({"_id": key, "next_at": row["next_at"]}, {"$set": {"next_at": nxt}})).modified_count
+        else:
+            try:
+                await db.send_pacing.insert_one({"_id": key, "next_at": nxt})
+                got = 1
+            except DuplicateKeyError:
+                got = 0
+        if got:
+            return max(0.0, (slot - t).total_seconds())
+    log.warning("whatsapp pacing row busy; waiting a full gap")
+    return float(GAP_S)
+
+
 async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
     """Send from the consultant's own number: in the chat the client wrote in when we know it, else to their number."""
     account = conn.get("unipile_account_id")
     if not live():
         return {"status": "sent", "provider_id": f"fake-{int(time.time() * 1000)}", "via": "whatsapp_own"}
-    wait = GAP_S - (time.monotonic() - _last_send.get(account, 0))
+    wait = await send_slot(account)
     if wait > 0:
-        await asyncio.sleep(wait)          # ponytail: per-process pacing; a shared lock (Mongo) if we run more than one worker
+        await asyncio.sleep(wait)
     if chat_id:
         j = await _call("POST", f"/{account}/chats/{chat_id}/messages/send", json={"text": text})
     else:
@@ -104,7 +131,6 @@ async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
         if linked and now() - linked.replace(tzinfo=now().tzinfo) < timedelta(hours=24):
             raise AppError("too_soon", "Your WhatsApp was linked less than a day ago. To keep the number safe, new chats start tomorrow.", 409)
         j = await _call("POST", f"/{account}/chats/send", json={"users_ids": wa_id(phone), "text": text})
-    _last_send[account] = time.monotonic()
     return {"status": "sent", "provider_id": j.get("message_id"), "chat_id": j.get("chat_id") or chat_id, "via": "whatsapp_own"}
 
 

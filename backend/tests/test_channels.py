@@ -372,3 +372,18 @@ async def test_the_inbox_check_marks_a_composio_account_that_needs_renewing(monk
     answers["err"] = False
     await j_inbox_finder()                                                              # reads again: shown as connected
     assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "ok"
+
+
+def test_a_chat_reply_awaiting_approval_is_named_for_its_channel():
+    from app.agents.runtime import preview_for
+    assert preview_for("messages.send", {"channel": "instagram", "body": "Hi"})["subject"] == "Instagram message"
+    assert preview_for("messages.send", {"channel": "whatsapp", "body": "Hi"})["subject"] == "WhatsApp message"
+    assert preview_for("messages.send", {"channel": "whatsapp", "wa_template": "general_update"})["subject"] == "general_update"
+    assert preview_for("messages.send", {"channel": "email", "subject": "Next steps"})["subject"] == "Next steps"
+
+
+async def test_whatsapp_sends_from_one_number_are_spaced_across_processes():
+    from app.integrations import unipile
+    waits = [await unipile.send_slot("acc1") for _ in range(3)]     # three processes asking at once get three slots
+    assert waits[0] == 0 and abs(waits[1] - unipile.GAP_S) < 1 and abs(waits[2] - 2 * unipile.GAP_S) < 1
+    assert await unipile.send_slot("acc2") == 0                       # another number has its own pace

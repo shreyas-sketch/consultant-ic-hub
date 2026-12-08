@@ -187,7 +187,9 @@ def preview_for(action_name, args, result_hint=None):
     if action_name == "team.update_role":
         return {"subject": f"Change a team member's role to {args.get('role', '?')}", "summary": json.dumps(args, default=str)[:300]}
     if action_name == "messages.send":
-        return {"channel": args.get("channel", "email"), "subject": args.get("subject") or (args.get("wa_template") or "WhatsApp message"),
+        ch = args.get("channel", "email")      # chat replies (Instagram, own WhatsApp) have no subject: name the channel they go on
+        return {"channel": ch, "subject": args.get("subject") or args.get("wa_template")
+                or {"instagram": "Instagram message", "whatsapp": "WhatsApp message"}.get(ch, "Email"),
                 "body": args.get("body") or " · ".join(map(str, args.get("wa_params", [])))}
     if action_name == "files.send":
         return {"channel": args.get("channel", "email"), "subject": "Send client file", "file_id": args.get("id"), "body": args.get("message", "")}
