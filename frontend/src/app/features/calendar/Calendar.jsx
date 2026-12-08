@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { ChevronLeft, ChevronRight, Copy, Plus, Trash2, Video } from "lucide-react";
 import { act, useAct } from "@/shared/api";
@@ -67,7 +67,7 @@ export default function Calendar() {
       )}
       {tab === "types" && <SessionTypes />}
       {tab === "availability" && <Overview />}
-      <BookSheet open={book} onClose={() => setBook(false)} />
+      <BookSheet open={book} onClose={() => setBook(false)} contactId={sp.get("contact") || undefined} />
     </div>
   );
 }
@@ -156,12 +156,14 @@ function Overview() {
   );
 }
 
-function BookSheet({ open, onClose }) {
+/** Book a session. contactId fills in who it's with (from a client's page or ⌘K). */
+export function BookSheet({ open, onClose, contactId }) {
   const types = useAct("session_types.list", {}, { enabled: open });
   const contacts = useAct("contacts.search", { limit: 200 }, { enabled: open });
   const [tid, setTid] = useState("");
   const [cid, setCid] = useState("");
   const [slot, setSlot] = useState("");
+  useEffect(() => { if (open && contactId) setCid(contactId); }, [open, contactId]);
   const from = useMemo(() => new Date().toISOString(), [open]);
   const slots = useAct("availability.find_slots", { session_type_id: tid, date_from: from }, { enabled: !!tid });
   return (

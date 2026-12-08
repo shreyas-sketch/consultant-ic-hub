@@ -461,6 +461,14 @@ async def dispatch(limit=300):
 
 
 async def handle_event(ev):
+    # Employees started while handling this event were set off by whoever caused it: a handoff on the brain
+    # when that was another employee (app/agents/activity.py).
+    from app.agents.activity import caused_by
+    with caused_by(ev.get("actor")):
+        await _handle_event(ev)
+
+
+async def _handle_event(ev):
     ctx = system_ctx(ev["workspace_id"])
     pid = ev.get("project_id")
     project = await ctx.data.projects.get(pid) if pid else None

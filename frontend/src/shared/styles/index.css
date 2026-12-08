@@ -1,51 +1,128 @@
-@import "@fontsource-variable/manrope";
+@import "@fontsource/martel-sans/400.css";
+@import "@fontsource/martel-sans/600.css";
+@import "@fontsource/martel-sans/700.css";
+@import "@fontsource/martel-sans/800.css";
+@import "@fontsource/rozha-one/400.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Consultant app: dark only. "A boardroom at night, not a tech launch." */
+/* Neel: indigo ink on white paper, with haldi (turmeric) and madder from block print. One set of names
+   (tailwind.config.js), values "r g b" so Tailwind's /alpha works. The names are kept from the first version:
+   "ivory" is the text colour, "gold" the primary action (now neel indigo), "teal" the employees' work. */
 :root {
-  --bg: #14151a; --panel: #1e2027; --panel-raised: #262932; --hairline: #2a2d36;
-  --ivory: #f2eee6; --ivory-70: rgba(242, 238, 230, 0.7); --ivory-35: rgba(242, 238, 230, 0.35);
-  --gold: #c9a84c; --gold-light: #f0d98a; --gold-deep: #8f7635; --teal: #2ed3b7; --teal-ink: #0e2b26; --alert: #e0533d;
+  --c-bg: 249 250 253;            /* the page: paper with a breath of indigo */
+  --c-panel: 255 255 255;         /* cards, sheets, the header */
+  --c-panel-raised: 238 240 250;  /* indigo wash: hover, quiet buttons, wells */
+  --c-hairline: 221 224 240;      /* borders */
+  --c-ivory: 21 27 66;            /* text: indigo-black */
+  --a-70: 0.72; --a-35: 0.52;     /* secondary and quiet text */
+  --c-gold: 35 48 138;            /* neel: primary actions, links, money */
+  --c-gold-light: 231 162 26;     /* haldi: what needs you, the current tab */
+  --c-gold-deep: 143 152 204;     /* faded indigo */
+  --c-teal: 18 110 120;           /* the employees' work */
+  --c-teal-ink: 255 255 255;
+  --c-rose: 168 68 58;            /* madder */
+  --c-alert: 178 46 36;
+  --c-on-fill: 255 255 255;       /* text on an indigo or teal fill */
+  --c-shadow: 21 27 66;
+  color-scheme: light;
+}
+[data-theme="night"] {
+  --c-bg: 20 21 26; --c-panel: 30 32 39; --c-panel-raised: 38 41 50; --c-hairline: 42 45 54;
+  --c-ivory: 242 238 230; --a-70: 0.7; --a-35: 0.42;
+  --c-gold: 201 168 76; --c-gold-light: 240 217 138; --c-gold-deep: 143 118 53;
+  --c-teal: 46 211 183; --c-teal-ink: 14 43 38; --c-rose: 242 170 189; --c-alert: 224 83 61;
+  --c-on-fill: 20 21 26; --c-shadow: 0 0 0;
   color-scheme: dark;
 }
-html, body { background: var(--bg); color: var(--ivory); font-family: "Manrope Variable", Manrope, Inter, system-ui, sans-serif; }
-body {
-  background-image:
-    radial-gradient(ellipse 1400px 1000px at 0% 0%, #1e2027 0%, rgba(30, 32, 39, 0.3) 50%, transparent 80%);
-  background-attachment: fixed; min-height: 100vh; -webkit-font-smoothing: antialiased;
-}
-body::before {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: 0.045;
-  background-image: linear-gradient(var(--ivory) 1px, transparent 1px), linear-gradient(90deg, var(--ivory) 1px, transparent 1px);
-  background-size: 48px 48px; -webkit-mask-image: radial-gradient(ellipse at 30% 0%, #000 0%, transparent 70%);
-  mask-image: radial-gradient(ellipse at 30% 0%, #000 0%, transparent 70%);
-}
+
+html, body { background: rgb(var(--c-bg)); color: rgb(var(--c-ivory)); font-family: "Martel Sans", system-ui, sans-serif; }
+body { min-height: 100vh; -webkit-font-smoothing: antialiased; }
 #root { position: relative; z-index: 1; }
 * { min-width: 0; }
 input, select, textarea, button { font: inherit; }
 input, select, textarea { font-size: 16px; }
 input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 input[type="number"] { -moz-appearance: textfield; }
-:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
-.ai :focus-visible, .ai:focus-visible { outline-color: var(--teal); }
+:focus-visible { outline: 2px solid rgb(var(--c-gold)); outline-offset: 2px; border-radius: 8px; }
+.ai :focus-visible, .ai:focus-visible { outline-color: rgb(var(--c-teal)); }
 .tnum { font-variant-numeric: tabular-nums; }
-.kicker { font-size: 12px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
-.kicker-ai { color: var(--teal); }
-.rise { animation: rise 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.kicker { font-size: 13px; font-weight: 600; color: rgb(var(--c-ivory) / var(--a-70)); }
+.kicker-ai { color: rgb(var(--c-teal)); }
+.display { font-family: "Rozha One", Georgia, serif; font-weight: 400 !important; font-synthesis: none; letter-spacing: 0; }
+.rise { animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.slide-in { animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (min-width: 768px) { .slide-in { animation-name: slidein; } }
+@keyframes slidein { from { opacity: 0.6; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 .pulse-dot { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
-.skeleton { background: linear-gradient(90deg, #1e2027 0%, #262932 50%, #1e2027 100%); background-size: 200% 100%; animation: sk 1.4s linear infinite; border-radius: 10px; }
+.skeleton { background: linear-gradient(90deg, rgb(var(--c-panel-raised)) 0%, rgb(var(--c-hairline)) 50%, rgb(var(--c-panel-raised)) 100%); background-size: 200% 100%; animation: sk 1.4s linear infinite; border-radius: 10px; }
 @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .rise, .pulse-dot, .skeleton { animation: none !important; } * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .rise, .slide-in, .pulse-dot, .skeleton { animation: none !important; } * { transition: none !important; } }
 .scroll-x { overflow-x: auto; scrollbar-width: none; } .scroll-x::-webkit-scrollbar { display: none; }
+.thin-scroll { scrollbar-width: thin; scrollbar-color: rgb(var(--c-hairline)) transparent; }
 .prose-dark h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 8px; }
 .prose-dark h2 { font-size: 20px; font-weight: 800; margin: 12px 0 6px; } .prose-dark h3 { font-size: 16px; font-weight: 700; margin: 10px 0 4px; }
 .prose-dark p { margin: 6px 0; line-height: 1.6; } .prose-dark ul { list-style: disc; padding-left: 20px; } .prose-dark ol { list-style: decimal; padding-left: 20px; }
-.prose-dark table { width: 100%; border-collapse: collapse; } .prose-dark td, .prose-dark th { border-bottom: 1px solid var(--hairline); padding: 6px 4px; text-align: left; }
+.prose-dark table { width: 100%; border-collapse: collapse; } .prose-dark td, .prose-dark th { border-bottom: 1px solid rgb(var(--c-hairline)); padding: 6px 4px; text-align: left; }
 .ProseMirror { outline: none; min-height: 80px; }
-.ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--ivory-35); float: left; height: 0; pointer-events: none; }
+.ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: rgb(var(--c-ivory) / var(--a-35)); float: left; height: 0; pointer-events: none; }
+
+/* ---------- the Brain stage: always at night, whatever the theme ---------- */
+.brain-stage { background: radial-gradient(ellipse 70% 60% at 50% 52%, #142030 0%, #0E1118 62%); color: #EDEAE3; }
+.brain-stage .muted { color: rgba(237, 234, 227, 0.62); }
+.brain-stage .quiet { color: rgba(237, 234, 227, 0.42); }
+.bnode { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px;
+  border-radius: 999px; background: rgba(14, 17, 24, 0.82); border: 1px solid rgba(237, 234, 227, 0.12); color: #EDEAE3;
+  font-size: 13px; font-weight: 600; white-space: nowrap; transition: border-color .2s, background .2s, opacity .3s; backdrop-filter: blur(4px); }
+.bnode[data-side="l"] { flex-direction: row-reverse; padding: 4px 4px 4px 10px; }
+.bnode:hover, .bnode[aria-pressed="true"] { border-color: var(--c); background: rgba(20, 26, 36, 0.95); }
+.bnode .dot { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; color: #0E1118; background: var(--c); flex-shrink: 0; }
+.bnode.off { opacity: 0.45; } .bnode.off .dot { background: #3a4150; color: #EDEAE3; }
+.bnode.got .dot { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 30%, transparent); }
+.bnode .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #F0D98A; color: #0E1118; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.byou { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 999px;
+  background: #F0D98A; color: #0E1118; font-weight: 800; font-size: 14px; box-shadow: 0 0 0 6px rgba(240, 217, 138, 0.12); }
+.byou .dot { width: 30px; height: 30px; border-radius: 999px; background: #0E1118; color: #F0D98A; display: grid; place-items: center; }
+.byou.got { box-shadow: 0 0 0 12px rgba(240, 217, 138, 0.22); transition: box-shadow .4s; }
+/* On the ring the icon sits on its spot and the name grows away from the brain. */
+[data-ring="1"] .bnode[data-side="r"] { transform: translate(-18px, -50%); }
+[data-ring="1"] .bnode[data-side="l"] { transform: translate(calc(18px - 100%), -50%); }
+[data-compact="1"] .bnode .name { display: none; }
+[data-compact="1"] .bnode { padding: 3px; }
+[data-compact="1"] .byou { font-size: 13px; }
+.bfeed li { animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.bknow { transition: color .25s, background .25s; }
+.bknow.sent { color: #EDEAE3; background: rgba(63, 230, 200, 0.1); }
+.bknow.sent .bk-dot { background: #3fe6c8; box-shadow: 0 0 10px #3fe6c8; }
+@media (prefers-reduced-motion: reduce) { .bfeed li { animation: none; } }
+
+/* ---------- Neel: the brain printed in indigo, and the office stamp (Home) ---------- */
+.sk-neel { --neel: #23308A; --neel-soft: #8F98CC; --neel-wash: #EEF0FA; --haldi: #E7A21A; --madder: #A8443A; --ink: #151B42; }
+.sk-neel .bnode { background: #fff; border: 1.5px solid var(--neel); color: var(--neel); font-weight: 700; font-size: 13px; backdrop-filter: none; }
+.sk-neel .bnode:hover, .sk-neel .bnode[aria-pressed="true"] { background: var(--neel-wash); border-color: var(--neel); }
+.sk-neel .bnode .dot { color: #fff; }
+.sk-neel .bnode[style*="#E7A21A"] .dot { color: var(--ink); }
+.sk-neel .bnode .badge { background: var(--haldi); color: var(--ink); }
+.sk-neel .bnode.off .dot { background: #D8DBEA; color: var(--neel); }
+/* live: an employee at work wears their engine's colour round the pill; one handing work on flashes */
+.bnode.working { border-color: var(--c) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
+.bnode.working .name::after { content: " · working"; font-weight: 600; opacity: .7; }
+.bnode.sent .dot { box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 28%, transparent); transition: box-shadow .3s; }
+@media (prefers-reduced-motion: no-preference) {
+  .bnode.working .dot { animation: bwork 1.6s ease-in-out infinite; }
+  @keyframes bwork { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 25%, transparent); } }
+}
+.sk-neel .byou { background: var(--haldi); color: var(--ink); box-shadow: 0 0 0 6px rgba(231, 162, 26, 0.18); }
+.sk-neel .byou .dot { background: var(--ink); color: var(--haldi); }
+.sk-neel .byou .whitespace-nowrap { background: var(--ink); color: #FFE3A3; }
+.slip { position: relative; background: #fff; border: 1.5px solid #23308A; border-top: 2px dashed #8F98CC; border-radius: 0 0 3px 3px; box-shadow: 4px 4px 0 #EEF0FA; }
+.stamp { position: absolute; right: 18px; top: 18px; transform: rotate(-9deg); border: 3px double #A8443A; color: #A8443A; border-radius: 10px;
+  padding: 2px 14px 0; font-family: "Rozha One", serif; font-size: 30px; line-height: 1.3; opacity: 0.88; mix-blend-mode: multiply; pointer-events: none; }
+.stamp-press { animation: stamp-press 0.38s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+@keyframes stamp-press { 0% { transform: rotate(-9deg) scale(1.9); opacity: 0; } 60% { opacity: 0.95; } 100% { transform: rotate(-9deg) scale(1); opacity: 0.88; } }
+@media (prefers-reduced-motion: reduce) { .stamp-press { animation: none; } }

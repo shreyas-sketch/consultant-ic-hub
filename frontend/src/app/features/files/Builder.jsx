@@ -1,3 +1,4 @@
+import "@fontsource-variable/manrope"; // the client document keeps its own typeface
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
@@ -113,7 +114,7 @@ function Editor({ initial, isTpl, reload }) {
             <Input className="max-w-xs" value={page.button} onChange={(e) => setPage({ ...page, button: e.target.value })} placeholder="Button text" />
             {pages.length > 1 && <button className="text-[13px] font-bold text-alert" onClick={() => { if (confirm("Delete this page?")) { change(pages.filter((_, i) => i !== pi)); setPi(0); } }}>Delete page</button>}
           </div>
-          <div className="rounded-frame bg-paper p-4 text-ink shadow-float md:p-8" style={{ fontFamily: "Manrope Variable, Manrope, sans-serif" }}>
+          <div className="rounded-frame bg-paper p-4 text-[#14151A] shadow-float md:p-8" style={{ fontFamily: "Manrope Variable, Manrope, sans-serif" }}>
             <AddBetween onClick={() => { setAddAt(0); setPanel("add"); }} />
             {page.blocks.map((b, i) => (
               <div key={b.id}>
@@ -176,7 +177,7 @@ function BlockPreview({ b, ws, invoice, pages }) {
     case "video": return <div className="grid h-40 place-items-center rounded-lg bg-[#EFEBE2] text-[#8a8579]">{b.url || "Video link"}</div>;
     case "divider": return <hr className="border-[#E6E1D6]" />;
     case "spacer": return <div className="h-8" />;
-    case "company": return <div><div className="text-[12px] font-bold uppercase tracking-[0.2em]" style={{ color: "#8F7635" }}>{pr.practice_name || ws?.name}</div><div className="text-[13px] text-[#5A5D66]">{[pr.email, pr.phone, pr.website].filter(Boolean).join(" · ")}</div></div>;
+    case "company": return <div><div className="text-[12px] font-bold tracking-[0.2em]" style={{ color: "#8F7635" }}>{pr.practice_name || ws?.name}</div><div className="text-[13px] text-[#5A5D66]">{[pr.email, pr.phone, pr.website].filter(Boolean).join(" · ")}</div></div>;
     case "questions": return <div className="space-y-2">{(b.questions || []).map((q) => <div key={q.id}><div className="text-[14px] font-bold">{q.label}{q.required ? " *" : ""}</div><div className="mt-1 h-10 rounded-lg border border-[#E6E1D6] bg-white" /></div>)}{!b.questions?.length && <span className="text-[#8a8579]">Add questions</span>}</div>;
     case "services": return <div className="grid gap-2 md:grid-cols-2">{(b.items || []).map((i) => <div key={i.id} className="rounded-xl border border-[#E6E1D6] bg-white p-3"><div className="font-bold">{i.name}</div><div className="text-[13px] text-[#5A5D66]">{i.desc}</div><div className="mt-1 font-extrabold" style={{ color: "#8F7635" }}>{inr(i.price_paise)}{i.kind === "addon" ? " · add-on" : ""}</div></div>)}{!b.items?.length && <span className="text-[#8a8579]">Add packages</span>}</div>;
     case "contract": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">{html(b.html)}<div className="mt-3 flex gap-6 text-[13px] text-[#5A5D66]"><span>Client signature ____</span><span>Your signature ____</span></div></div>;
@@ -188,7 +189,7 @@ function BlockPreview({ b, ws, invoice, pages }) {
     }
     case "scheduler": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4"><b>Pick a time</b><div className="mt-2 flex gap-2">{["10:00", "10:30", "11:00"].map((t) => <span key={t} className="rounded-full border px-3 py-1 text-[13px]" style={{ borderColor: gold }}>{t}</span>)}</div></div>;
     case "timeline": return <div className="space-y-2">{(b.items || []).map((i, k) => <div key={k} className="flex gap-3"><b className="w-24 shrink-0" style={{ color: "#8F7635" }}>{i.date}</b><span>{i.title}</span></div>)}{!b.items?.length && <span className="text-[#8a8579]">Add milestones</span>}</div>;
-    case "retainer": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4"><div className="text-[11px] font-bold uppercase tracking-[0.2em]" style={{ color: "#8F7635" }}>Monthly plan</div>
+    case "retainer": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4"><div className="text-[11px] font-bold tracking-[0.2em]" style={{ color: "#8F7635" }}>Monthly plan</div>
       <div className="text-[18px] font-extrabold">{b.name}</div><div className="font-extrabold" style={{ color: "#8F7635" }}>{b.kind === "payg" ? `Up to ${inr(b.cap_paise || 0)}` : inr(b.fee_paise || 0)} a {b.period === "quarterly" ? "quarter" : "month"}</div>
       {b.kind === "hours" && <div className="text-[13px] text-[#5A5D66]">Includes {b.included_hours} hours. When the client completes this file, the retainer is set up.</div>}</div>;
     case "quote": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">{(b.items || []).map((i, k) => <div key={k} className="flex justify-between border-t border-[#efebe2] py-1 first:border-0"><span>{i.label}</span><span>{inr(i.price_paise)}</span></div>)}

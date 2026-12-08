@@ -3,16 +3,19 @@ module.exports = async ({ journey, expect, api, get, persona, BASE }) => {
   const seen = async (page, re, timeout = 10000) => page.getByText(re).first().waitFor({ timeout });
   const noText = async (page, re) => expect(!(await page.getByText(re).count()), `no "${re}" on ${page.url()}`);
 
-  await journey("Office: the dashboard shows the number, the engines, the journey and the employee feed (desktop and phone)", async (mk) => {
+  await journey("Office: Home shows the brain, the decisions to stamp, today and the money (desktop and phone)", async (mk) => {
     for (const w of [1280, 390]) {
       const page = await mk(w);
       await persona(page, "owner");
       await page.goto(BASE + "/");
-      await seen(page, /Money this year/);
+      // The brain first: the 13 employees round it and what it knows; then the decisions, today and the money.
+      await seen(page, /Your office's brain/);
+      await seen(page, /It knows/);
+      expect((await page.locator(".bnode").count()) === 13, "13 employees round the brain");
+      await seen(page, /Waiting for your stamp/);
+      await seen(page, /Money this financial year/);
       await seen(page, /Needs you\b/);
-      await seen(page, /Where everyone is in the journey/i);
-      await seen(page, /What your employees did/i);
-      for (const e of ["Your Authority Engine", "Your Revenue Engine", "Your Client Success Engine"]) await seen(page, e);
+      await seen(page, /\bToday\b/);
       await noText(page, /test client|QA test|failed/i);
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(wide <= 1, `no sideways scroll at ${w}px (${wide}px)`);

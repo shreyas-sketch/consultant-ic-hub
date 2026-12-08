@@ -4,14 +4,19 @@ import { act, useRefresh } from "@/shared/api";
 import { inr } from "@/shared/lib/format";
 import { Sheet, ThinkingDots } from "@/app/ui";
 
-/** "Ask or tell": a teal-led panel available on every screen. AI output sits on the background, no bubble. */
-export default function Chat({ open, onClose }) {
+/** "Ask the brain": a teal-led panel available on every screen. AI output sits on the background, no bubble. */
+export default function Chat({ open, onClose, initial }) {
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef(null);
   const refresh = useRefresh();
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, busy]);
+  // Opened with a question already typed (the Room's ask bar): send it once.
+  const sentInitial = useRef(null);
+  useEffect(() => {
+    if (open && initial && sentInitial.current !== initial) { sentInitial.current = initial; send(initial); }
+  }, [open, initial]); // eslint-disable-line
   async function send(t = text) {
     if (!t.trim()) return;
     const history = msgs.map((m) => ({ role: m.role, content: m.text }));
@@ -29,7 +34,7 @@ export default function Chat({ open, onClose }) {
     }
   }
   return (
-    <Sheet open={open} onClose={onClose} title={<span className="flex items-center gap-2 text-teal"><Sparkles size={18} /> Ask or tell</span>} ai wide>
+    <Sheet open={open} onClose={onClose} title={<span className="flex items-center gap-2 text-teal"><Sparkles size={18} /> Ask the brain</span>} ai wide>
       <div className="max-h-[52vh] min-h-[200px] space-y-4 overflow-y-auto pr-1">
         {!msgs.length && (
           <div className="space-y-2">
@@ -52,7 +57,7 @@ export default function Chat({ open, onClose }) {
       </div>
       <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input className="ai flex-1 rounded-input border border-hairline bg-bg px-3.5 py-3 font-mono text-[15px] focus:border-teal focus:outline-none" value={text}
-          onChange={(e) => setText(e.target.value)} placeholder="Ask or tell…" />
+          onChange={(e) => setText(e.target.value)} placeholder="Ask a question, or tell it what to do…" />
         <button className="grid h-12 w-12 place-items-center rounded-full border border-teal/70 text-teal" aria-label="Send"><Send size={18} /></button>
       </form>
     </Sheet>

@@ -131,7 +131,7 @@ function Detail({ id }) {
             ) : <Card className="mb-4 text-ivory-70">No open period{r.status === "paused" ? " (paused)" : ""}.</Card>}
             <div className="grid gap-4 lg:grid-cols-2">
               <Card><Kicker>Period history</Kicker>
-                <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[460px] text-[14px]"><thead className="text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="py-2">Period</th><th className="py-2 text-right">Used</th><th className="py-2 text-right">Carried</th><th className="py-2 text-right">Extra</th><th className="py-2 pl-4">Status</th></tr></thead>
+                <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[460px] text-[14px]"><thead className="text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="py-2">Period</th><th className="py-2 text-right">Used</th><th className="py-2 text-right">Carried</th><th className="py-2 text-right">Extra</th><th className="py-2 pl-4">Status</th></tr></thead>
                   <tbody>{r.periods.map((x) => (
                     <tr key={x.id} className="border-t border-hairline"><td className="py-2">{x.label}</td><td className="tnum py-2 text-right">{hm(x.used)}</td>
                       <td className="tnum py-2 text-right">{x.carried_out_minutes ? hm(x.carried_out_minutes) : "—"}</td>

@@ -5,6 +5,9 @@ import { date, inr, titleCase } from "@/shared/lib/format";
 import { useRole, useWs } from "@/app/layout/AppShell";
 import { Button, Card, Chip, Empty, Field, Input, Loadable, PageHeader, Segmented, Select, Sheet, Tabs, cx, toast } from "@/app/ui";
 import { InvoiceCard } from "@/app/features/projects/Project";
+import { ProjectPeek } from "@/app/features/projects/Peek";
+import { usePageActions } from "@/app/layout/places";
+import { BellRing, Check } from "lucide-react";
 
 const G = [["overdue", "Overdue", "text-alert"], ["processing", "Processing", "text-ivory-70"], ["upcoming", "Upcoming", "text-ivory-35"], ["paid", "Paid since 1 April", "text-gold"]];
 
@@ -14,6 +17,24 @@ export default function Payments() {
   const q = useAct("payments.list_due", {});
   const nav = useNavigate();
   const [inv, setInv] = useState(null);
+  const [peek, setPeek] = useState(null);
+  const [sent, setSent] = useState({});
+  const overdue = q.data?.groups?.overdue || [];
+  async function remind(i) {
+    const k = i.invoice_id + i.item_id;
+    setSent((m) => ({ ...m, [k]: "busy" }));
+    try {
+      await act("invoices.remind", { id: i.invoice_id, item_id: i.item_id });
+      setSent((m) => ({ ...m, [k]: "sent" }));
+      toast(`Reminder sent to ${i.project}`);
+    } catch (e) { setSent((m) => ({ ...m, [k]: undefined })); toast(e.message, "error"); }
+  }
+  usePageActions([
+    ...(overdue.length ? [{ label: `Remind all ${overdue.length} overdue`, Icon: BellRing, keys: "r", run: async () => {
+      for (const i of overdue) if (!sent[i.invoice_id + i.item_id]) await remind(i); // eslint-disable-line no-await-in-loop
+    } }] : []),
+    ...G.map(([k, l]) => ({ label: `Show ${l.toLowerCase()}`, hint: "Money", run: () => setSp({ tab: k }) })),
+  ]);
   return (
     <div>
       <PageHeader kicker="Payments" title="Money owed," accent="money in" sub="Clients pay you directly by UPI or bank transfer. Nothing passes through us. A payment counts only when you confirm it." />
@@ -23,7 +44,7 @@ export default function Payments() {
             <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
               {G.map(([k, l, c]) => (
                 <button key={k} onClick={() => setSp({ tab: k })} className={cx("rounded-card border bg-panel p-4 text-left", tab === k ? "border-gold-deep" : "border-hairline")}>
-                  <div className="text-[12px] font-medium uppercase tracking-[0.16em] text-ivory-70">{l}</div>
+                  <div className="text-[12px] font-medium tracking-[0.16em] text-ivory-70">{l}</div>
                   <div className={cx("tnum mt-1 text-[24px] font-extrabold", c)}>{inr(d.totals_paise[k], { short: true })}</div>
                   <div className="text-[13px] text-ivory-35">{d.groups[k].length} item{d.groups[k].length === 1 ? "" : "s"}</div>
                 </button>
@@ -35,9 +56,15 @@ export default function Payments() {
               <div className="space-y-2">
                 {d.groups[tab].map((i) => (
                   <Card key={i.invoice_id + i.item_id} className="flex flex-wrap items-center gap-3">
-                    <div className="min-w-0 flex-1"><button onClick={() => nav(`/projects/${i.project_id}?tab=payments`)} className="font-bold hover:text-gold">{i.project}</button>
+                    <div className="min-w-0 flex-1"><button onClick={(e) => (e.metaKey || e.ctrlKey ? nav(`/projects/${i.project_id}?tab=payments`) : setPeek(i.project_id))} className="font-bold hover:text-gold">{i.project}</button>
                       <div className="text-[13px] text-ivory-70">{i.number} · {i.label} · {tab === "paid" ? `paid ${date(i.paid_at)}` : i.due_date ? `due ${date(i.due_date)}` : "due on signing"}{i.late_fee_paise ? ` · includes late fee ${inr(i.late_fee_paise)}` : ""}</div></div>
                     <span className={cx("tnum text-[18px] font-extrabold", tab === "overdue" ? "text-alert" : "text-gold")}>{inr(tab === "paid" ? i.paid_paise : i.amount_paise - i.paid_paise)}</span>
+                    {tab === "overdue" && (() => {
+                      const st = sent[i.invoice_id + i.item_id];
+                      return st === "sent"
+                        ? <span className="inline-flex h-9 items-center gap-1 px-2 text-[14px] font-bold text-teal"><Check size={15} aria-hidden />Reminded</span>
+                        : <Button size="sm" variant="primary" icon={BellRing} disabled={st === "busy"} onClick={() => remind(i)}>{st === "busy" ? "Sending" : "Send reminder"}</Button>;
+                    })()}
                     {tab !== "paid" && <Button size="sm" onClick={() => setInv(i.invoice_id)}>Open</Button>}
                   </Card>
                 ))}
@@ -47,6 +74,7 @@ export default function Payments() {
         )}
       </Loadable>
       <More />
+      <ProjectPeek id={peek} onClose={() => setPeek(null)} />
       <Sheet open={!!inv} onClose={() => { setInv(null); q.refetch(); }} title="Invoice" wide>{inv && <InvoiceCard id={inv} onChange={() => q.refetch()} />}</Sheet>
     </div>
   );
@@ -99,7 +127,7 @@ function Invoices() {
       <Loadable q={q} empty={<Empty title="No invoices match" />}>
         {(rs) => (
           <div className="overflow-x-auto rounded-card border border-hairline">
-            <table className="w-full min-w-[600px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr>
+            <table className="w-full min-w-[600px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr>
               <th className="w-10 p-3"><input type="checkbox" aria-label="Select all" checked={rs.length > 0 && rs.every((r) => sel.includes(r.id))} onChange={(e) => setSel(e.target.checked ? rs.map((r) => r.id) : [])} /></th>
               <th className="p-3">Number</th><th className="p-3">Project</th><th className="p-3">Status</th><th className="p-3 text-right">Total</th><th className="p-3 text-right">Due</th></tr></thead>
               <tbody>{rs.map((r) => (

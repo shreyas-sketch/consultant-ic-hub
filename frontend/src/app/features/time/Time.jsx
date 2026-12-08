@@ -81,7 +81,7 @@ function Week() {
           {w.locked_before && <p className="mb-2 text-[13px] text-ivory-35">Time before {date(w.locked_before)} is locked.</p>}
           <div className="overflow-x-auto rounded-card border border-hairline">
             <table className="w-full min-w-[720px] text-[14px]">
-              <thead className="bg-panel text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3 text-left">Project / task</th>
+              <thead className="bg-panel text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3 text-left">Project / task</th>
                 {w.days.map((d) => <th key={d} className="p-2 text-center">{new Date(d + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })}</th>)}
                 <th className="p-3 text-right">Total</th></tr></thead>
               <tbody>
@@ -157,7 +157,7 @@ function Entries() {
         {(rows) => (
           <div className="overflow-x-auto rounded-card border border-hairline">
             <table className="w-full min-w-[680px] text-[14px]">
-              <thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="w-10 p-3" /><th className="p-3">Date</th><th className="p-3">Project</th><th className="p-3">Note</th><th className="p-3">Who</th><th className="p-3 text-right">Time</th><th className="p-3 text-right">Value</th><th className="p-3">Status</th></tr></thead>
+              <thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="w-10 p-3" /><th className="p-3">Date</th><th className="p-3">Project</th><th className="p-3">Note</th><th className="p-3">Who</th><th className="p-3 text-right">Time</th><th className="p-3 text-right">Value</th><th className="p-3">Status</th></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.id} className="border-t border-hairline">
                   <td className="p-3"><input type="checkbox" aria-label="Select" checked={sel.includes(r.id)} disabled={r.billing_status === "billed" && !r.billed_by_hand} onChange={() => toggle(r.id)} /></td>

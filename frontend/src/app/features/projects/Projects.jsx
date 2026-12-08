@@ -7,13 +7,15 @@ import { ago, inr } from "@/shared/lib/format";
 import { CreateMenu, NewLead, useRole, useWs } from "@/app/layout/AppShell";
 import { BudgetBar } from "@/app/widgets/billing";
 import { STEP_LABEL } from "@/app/lib/office";
+import { ProjectPeek } from "@/app/features/projects/Peek";
+import { usePageActions } from "@/app/layout/places";
 import { Button, Card, Chip, Empty, Input, Loadable, PageHeader, Segmented, Select, Sheet, cx, toast, useDebounced } from "@/app/ui";
 
 const COLS = [["name", "Project"], ["client", "Client"], ["stage", "Stage"], ["value", "Value"], ["budget", "Budget"], ["type", "Type"], ["source", "Source"], ["activity", "Last activity"]];
 
 export default function Projects() {
   const ws = useWs();
-  const [sp] = useSearchParams();
+  const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
   const views = useAct("views.list");
   const [mode, setMode] = useState(localStorage.getItem("pv-mode") || "board");
@@ -25,6 +27,11 @@ export default function Projects() {
   const [importOpen, setImportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const dq = useDebounced(f.q, 250);
+  usePageActions([
+    { label: "Add a lead", Icon: Plus, keys: "n", run: () => setNewOpen(true) },
+    { label: mode === "board" ? "Show as a list" : "Show as a board", Icon: mode === "board" ? List : Columns3, run: () => { const m = mode === "board" ? "list" : "board"; localStorage.setItem("pv-mode", m); setMode(m); } },
+    { label: "Import clients from a CSV", run: () => setImportOpen(true) },
+  ]);
   const journey = sp.get("journey") || undefined;
   const stages = ws.data?.stages || [];
   // A menu link can name a pipeline stage (Proposals opens "Proposal sent"): matched by name, as stage ids differ per practice.
@@ -104,6 +111,7 @@ export default function Projects() {
           <Button size="sm" variant="link" onClick={() => setSel([])}>Clear</Button>
         </div>
       )}
+      <ProjectPeek id={sp.get("peek")} onClose={() => setSp((x) => { x.delete("peek"); return x; })} />
       <Sheet open={newOpen} onClose={() => setNewOpen(false)} title="New lead"><NewLead onDone={(id) => { setNewOpen(false); nav(`/projects/${id}`); }} /></Sheet>
       <ImportSheet open={importOpen} onClose={() => { setImportOpen(false); refresh("projects", "contacts"); }} />
       <CreateMenu open={createOpen} onClose={() => setCreateOpen(false)} />
@@ -152,13 +160,19 @@ function Column({ s, items, count }) {
 
 function ProjectCard({ p }) {
   const nav = useNavigate();
+  const [, setSp] = useSearchParams();
+  // A click peeks at the client without leaving the board; ⌘ or Ctrl and click opens the full page.
+  const open = (e) => {
+    if (e.metaKey || e.ctrlKey) return nav(`/projects/${p.id}`);
+    setSp((x) => { x.set("peek", p.id); return x; });
+  };
   // A monthly level's value is a year of its fee: say so ("₹18 L a year"), so it reads with "₹1,50,000 a month" elsewhere.
   const levels = useAct("levels.get", {}, { staleTime: 300000 }).data?.levels || [];
   const lv = levels.find((l) => (p.level && l.n === p.level) || (!p.level && l.name === p.type));
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: p.id });
   const style = transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 20 } : undefined;
   return (
-    <div ref={setNodeRef} style={style} {...listeners} {...attributes} onClick={() => !isDragging && nav(`/projects/${p.id}`)}
+    <div ref={setNodeRef} style={style} {...listeners} {...attributes} onClick={(e) => !isDragging && open(e)}
       className={cx("cursor-pointer touch-manipulation rounded-input border border-hairline bg-panel p-3 hover:border-gold-deep", isDragging && "shadow-float")}>
       <div className="truncate font-bold">{p.name}</div>
       <div className="mt-0.5 truncate text-[13px] text-ivory-70">{p.contacts?.[0]?.name || "No client yet"}</div>
@@ -196,7 +210,7 @@ function Table({ d, stages, cols, setCols, sort, setSort, sel, setSel, onOpen })
       </div>
       <div className="overflow-x-auto rounded-card border border-hairline">
         <table className="w-full min-w-[640px] text-left text-[14px]">
-          <thead className="bg-panel text-[12px] uppercase tracking-[0.12em] text-ivory-70">
+          <thead className="bg-panel text-[12px] tracking-[0.12em] text-ivory-70">
             <tr>
               <th className="w-10 p-3"><input type="checkbox" checked={!!allOnPage} onChange={(e) => setSel(e.target.checked ? d.items.map((p) => p.id) : [])} /></th>
               {shown.map((c) => (

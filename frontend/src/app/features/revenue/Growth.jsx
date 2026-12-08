@@ -28,7 +28,7 @@ export default function Growth() {
                   const want = d.targets[String(lv.n)] || 0;
                   return (
                     <Card key={lv.n}>
-                      <div className="text-[12px] font-medium uppercase tracking-[0.14em] text-ivory-70">Level {lv.n}</div>
+                      <div className="text-[12px] font-medium tracking-[0.14em] text-ivory-70">Level {lv.n}</div>
                       <b className="block text-[17px]">{lv.name}</b>
                       <p className="text-[13px] text-ivory-70">{lv.gets}</p>
                       <div className="tnum mt-1 font-bold text-gold">{lv.fee_paise === null ? "—" : inr(lv.fee_paise)}{lv.monthly ? " a month" : ""}</div>

@@ -24,7 +24,7 @@ export default function Book() {
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {[["On your list", d.targets], ["Sent this month", d.this_month.sent + d.this_month.opened + d.this_month.replied], ["Opened", d.this_month.opened + d.this_month.replied],
                 ["Replied", d.this_month.replied]].map(([l, v]) => (
-                <div key={l} className="rounded-card border border-hairline bg-panel p-3"><div className="text-[12px] uppercase tracking-[0.14em] text-ivory-70">{l}</div>
+                <div key={l} className="rounded-card border border-hairline bg-panel p-3"><div className="text-[12px] tracking-[0.14em] text-ivory-70">{l}</div>
                   <div className="tnum text-[24px] font-extrabold text-gold">{v}</div></div>
               ))}
             </div>
