@@ -32,7 +32,7 @@ KINDS = {"prospects": ("app.domain.authority.prospecting", "build", "_summary"),
 
 # Plain names for the tools a step uses (the screen shows these, with the raw id in small type).
 TOOL_LABELS = {"treg.companies.search": "Company search", "treg.people.search": "People search",
-               "treg.people.email.find": "Work email finder", "treg.companies.news": "Company news",
+               "treg.people.email.find": "Work email finder", "treg.people.email.verify": "Email check", "treg.companies.news": "Company news",
                "treg.youtube.search.videos": "YouTube search", "harvestapi.linkedin.post.search": "LinkedIn post search",
                "reapi.image-gen.gpt-image-2-5": "Image generation (GPT Image)"}
 
