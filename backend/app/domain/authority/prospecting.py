@@ -1,9 +1,15 @@
 """The Research Analyst's first job after the brief: twenty target companies, each with the named decision-makers.
 
-From the Practice Brief (who they serve, the buyers, company size, where) it searches companies through treg.to, has
-Claude keep the twenty that fit the niche best (with one line why), then finds the buyers at each by title. Nothing
-is sent to anyone. A work email is looked up only when the consultant adds a person to their targets, so they pay for
-the people they choose, not for every row.
+Consultants start with no leads, so this list is how they get them. From the Practice Brief (segments, buyers,
+company size, where) Claude plans the searches: an exact industry, one country each, the brief's size bands. A
+company database that honours all three answers them (quickenrich through treg), so the companies are in the
+consultant's market and size band, with their real size, place and a line about them. Claude keeps the ones that fit
+(fit 50 or more, one line why), then the buyers at each are found by title, preferring people based where the
+consultant works. Nothing is sent to anyone. A work email is looked up only when the consultant adds a person, so
+they pay for the people they choose. "Find more" asks the next page of the same searches, and new ones.
+
+Checked live on staging (8 Dec 2026): treg's routed company search went to a free provider that ignores the country,
+so a consultant for India and Canada got insurers in Peru, Italy and the US, with no size or place to judge them by.
 """
 import asyncio
 import json
@@ -14,6 +20,17 @@ from app.domain.registry import ADMINS, STAFF, P, action
 from app.integrations import llm, treg
 
 N = 20
+MIN_FIT = 50          # a company Claude scores below this is left off: fewer, real leads rather than padding
+ROWS = 10             # companies asked per search: the price dial (about $0.005 a company)
+MAX_SEARCHES = 5
+# The company database's size bands, exactly as it takes them (checked live).
+SIZES = ["20 - 99", "100 - 249", "250 - 499", "500 - 999", "1000 - 4999", "5000 - 9999", ">10000"]
+_BANDS = [(20, 99), (100, 249), (250, 499), (500, 999), (1000, 4999), (5000, 9999), (10000, 10 ** 9)]
+COUNTRIES = {"india": ["IN"], "canada": ["CA"], "united states": ["US"], "usa": ["US"], "us": ["US"], "america": ["US"],
+             "united kingdom": ["GB"], "uk": ["GB"], "england": ["GB"], "singapore": ["SG"], "uae": ["AE"], "dubai": ["AE"],
+             "united arab emirates": ["AE"], "saudi arabia": ["SA"], "australia": ["AU"], "germany": ["DE"], "malaysia": ["MY"],
+             "indonesia": ["ID"], "south-east asia": ["SG", "MY", "ID"], "southeast asia": ["SG", "MY", "ID"], "gcc": ["AE", "SA"],
+             "middle east": ["AE", "SA"], "europe": ["GB", "DE"], "netherlands": ["NL"], "france": ["FR"], "japan": ["JP"]}
 
 
 def _first(row: dict, *keys):
@@ -32,13 +49,21 @@ def _domain(v: str) -> str:
 
 def company_row(r: dict) -> dict:
     """treg's providers answer in their own shapes: read the common fields from any of them."""
-    size = _first(r, "employees", "employee_count", "size", "headcount", "employees_range", "company_size")
-    loc = _first(r, "location", "hq", "headquarters", "country", "city")
+    size = _first(r, "employee_count", "company_size", "employees", "size", "headcount", "employees_range")
+    loc = _first(r, "location", "hq", "headquarters")
     if isinstance(loc, dict):
         loc = ", ".join(str(x) for x in loc.values() if x)
-    return {"name": str(_first(r, "name", "organization", "company_name", "company"))[:120],
-            "domain": _domain(_first(r, "domain", "website", "website_url", "url")),
-            "industry": str(_first(r, "industry", "industries", "sector"))[:120], "size": str(size)[:60], "location": str(loc)[:120]}
+    country = str(_first(r, "country_code", "country", "hq_country")).strip()
+    if not loc:
+        loc = ", ".join(str(x) for x in (r.get("city"), country) if x)
+    about = _first(r, "description", "short_description", "tagline")
+    if not about and isinstance(r.get("services"), list):
+        about = ", ".join(str(x) for x in r["services"][:6])
+    return {"name": str(_first(r, "name", "company_name", "organization", "company"))[:120],
+            "domain": _domain(_first(r, "domain", "url", "website_url", "website", "email_domain")),
+            "industry": str(_first(r, "industry", "industries", "sector"))[:120], "size": str(size)[:60], "location": str(loc)[:120],
+            "country": country.upper() if len(country) == 2 else "", "about": str(about)[:220],
+            "linkedin": str(_first(r, "linkedin_url", "linkedin"))[:300]}
 
 
 def person_row(r: dict) -> dict:
@@ -53,42 +78,120 @@ def short_title(t: str) -> str:
     return re.split(r"\s*[(;,]", t or "")[0].strip()[:80]
 
 
-def queries(brief: dict) -> list:
-    """Rule-based searches, one per segment: the fallback when the AI is off ('Banks and NBFCs in India')."""
+def sizes_for(text: str) -> list:
+    """The size bands a brief's 'company size' covers ('1,000–5,000 employees' -> ['1000 - 4999']); [] if it gives no numbers."""
+    nums = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text or "")]
+    if not nums:
+        return []
+    lo, hi = min(nums), (max(nums) if len(nums) > 1 else 10 ** 9)
+    if re.search(r"\+|or more|above|over", text or "") and len(nums) == 1:
+        hi = 10 ** 9
+    return [SIZES[i] for i, (a, b) in enumerate(_BANDS) if a < hi and b >= lo]
+
+
+def countries_for(brief: dict) -> list:
+    """[(ISO code, the place as the brief names it)] for the brief's locations; India if it names none we know."""
+    out = []
+    for place in (brief.get("who") or {}).get("locations") or []:
+        for name, codes in COUNTRIES.items():
+            if re.search(rf"\b{re.escape(name)}\b", place.lower()):
+                out += [(c, place) for c in codes if c not in [x for x, _ in out]]
+    return out or [("IN", "India")]
+
+
+def queries(brief: dict) -> dict:
+    """Rule-based searches, one per segment and country: the fallback when the AI is off."""
     w = brief.get("who") or {}
-    where = next((l for l in w.get("locations") or [] if l), "India")
-    size = w.get("company_size") or ""
     segs = [s["name"] for s in (w.get("segments") or []) if s.get("name")][:3] or [brief.get("headline") or brief.get("positioning") or "companies"]
     segs = [re.split(r",|\s+especially\s+|\s+running\s+|\s+that\s+|\s+whose\s+", s)[0].strip() for s in segs]
-    return [{"segment": s, "q": f"{s} in {where}" + (f" with {size}" if re.search(r"\d", size) else ""),
-             "country": "IN" if "india" in where.lower() else ""} for s in segs]
+    out = [{"segment": s, "industry": "", "country": cc, "q": f"{s} in {place}"} for s in segs for cc, place in countries_for(brief)[:2]]
+    return {"searches": out[:MAX_SEARCHES], "sizes": sizes_for(w.get("company_size") or "")}
 
 
-Q_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["queries"], "properties": {"queries": {"type": "array", "items": {
-    "type": "object", "additionalProperties": False, "required": ["segment", "q", "country"],
-    "properties": {"segment": {"type": "string"}, "q": {"type": "string"}, "country": {"type": "string"}}}}}}
+Q_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["searches", "sizes"], "properties": {
+    "sizes": {"type": "array", "items": {"type": "string", "enum": SIZES}},
+    "searches": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["segment", "industry", "country", "q"],
+                                            "properties": {"segment": {"type": "string"}, "industry": {"type": "string"},
+                                                           "country": {"type": "string"}, "q": {"type": "string"}}}}}}
 
 
-async def search_queries(ctx, brief: dict, before: list = ()) -> list:
-    """Two or three short company searches a business database understands, written from the brief by Claude.
-    `before`: searches already run for this practice; new ones look elsewhere, so "Find more" finds new companies."""
-    fake = {"queries": queries(brief)}
-    again = ("\nThese searches were already run for this consultant: write different ones (another segment from the brief, "
-             "a neighbouring industry that has the same problem, another city or region they serve, another company size), "
-             "so that new companies come up.") if before else ""
+async def search_queries(ctx, brief: dict, before: list = ()) -> dict:
+    """{"searches": [{segment, industry, country, q}], "sizes": [band]}: the company searches, planned from the brief by
+    Claude. `before`: searches already run for this practice; new ones look elsewhere as well ("Find more")."""
+    fake = queries(brief)
+    again = ("\nThese searches were already run for this consultant (they will be paged further anyway): add different ones "
+             "where the brief allows (another segment, a neighbouring industry with the same problem, another country they serve).") if before else ""
     data, res = await llm.complete_json(
-        "large", "You write searches for a company database, to find the companies an independent consultant should approach. "
-                 "Write 2 or 3 searches, one per client segment, best segment first. Each q is a short plain description of the kind of "
-                 "company, as a database would describe it (industry, type, place, size words), under 12 words, e.g. 'mid-size "
-                 "insurance companies in India'. country is the ISO code to filter on ('IN'), or '' for several countries. segment "
-                 "is the segment's short name." + again,
+        "large", "You plan searches in a company database, to find the companies an independent consultant should approach. "
+                 f"Write one search per client segment and country they serve, best segment and main country first, at most {MAX_SEARCHES}. "
+                 "Each search: segment, the segment's short name; industry, the companies' LinkedIn industry exactly as LinkedIn names "
+                 "it today (for example Banking, Insurance, Financial Services, Retail, Manufacturing, Motor Vehicle Manufacturing, "
+                 "Oil and Gas, IT Services and IT Consulting, Hospitals and Health Care); country, one ISO 3166 two-letter code (for "
+                 "a region such as South-East Asia, a search for each of its main countries); q, the same search in plain words, "
+                 "under 12 words. sizes: the company size bands, from the list, that match who they serve; none if the brief "
+                 "doesn't say." + again,
         f"<brief>{json.dumps({k: brief.get(k) for k in ('positioning', 'headline', 'who')}, ensure_ascii=False)}</brief>"
         + (f"\n<already_searched>{json.dumps(list(before)[-12:], ensure_ascii=False)}</already_searched>" if before else ""),
-        fake, max_tokens=800, schema=Q_SCHEMA, effort="low")
+        fake, max_tokens=1200, schema=Q_SCHEMA, effort="low")
     await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
-    qs = [q for q in (data or fake).get("queries") or [] if str(q.get("q") or "").strip()][:3]
-    return [{"segment": q["segment"][:80], "q": q["q"][:120], "country": q["country"].upper()[:2] if len(q.get("country") or "") == 2 else ""}
-            for q in qs] or queries(brief)
+    d = data or fake
+    out = []
+    for s in d.get("searches") or []:
+        cc = str(s.get("country") or "").strip().upper()
+        if not (s.get("q") or s.get("industry")):
+            continue
+        out.append({"segment": str(s.get("segment") or "")[:80], "industry": str(s.get("industry") or "").strip()[:80],
+                    "country": cc if len(cc) == 2 else "", "q": str(s.get("q") or "")[:120]})
+    sizes = [x for x in d.get("sizes") or [] if x in SIZES]
+    return {"searches": out[:MAX_SEARCHES] or fake["searches"], "sizes": sizes}
+
+
+def _key(s, sizes):
+    """One search, for paging it further next time (a plain-words search when it has no industry)."""
+    return f"{(s['industry'] or s['q']).lower()}|{s['country']}|{','.join(sizes)}"
+
+
+def _rows(out):
+    out = out or {}
+    rows = out.get("companies") if isinstance(out, dict) else None
+    if rows is None and isinstance(out, dict):
+        rows = out.get("data")
+    return rows if isinstance(rows, list) else []
+
+
+async def find_companies(ctx, s: dict, sizes: list, page: int, trace, uid) -> list:
+    """One planned search. First the company database that honours industry, country and size together; if it doesn't
+    know the industry (or finds nothing), treg's routed search on industry and country, keeping only providers that
+    honour the country; last, the plain-words search."""
+    ask = s["q"] or f"{s['industry']} companies in {s['country']}"
+    common = dict(feature="target_list", user_id=uid, trace=trace, ask=ask, preview=_company_cards, lane="scanned")
+    if s["industry"] and s["country"]:
+        body = {"industry": {"include": [s["industry"]], "exclude": []}, "country_code": {"include": [s["country"]], "exclude": []},
+                "per_page": ROWS, "page": page}
+        if sizes:
+            body["number_of_employees"] = {"include": sizes, "exclude": []}
+        try:
+            r = await treg.call(ctx.ws_id, "quickenrich.companies.search", body, fake=_fake_companies(s, page), max_cost_usd=0.1, **common)
+            if _rows(r["output"]):
+                return _rows(r["output"])
+        except AppError as e:
+            if e.code == "limit":
+                raise
+        if page > 1:                   # the next page of a search that has run out: nothing more to find there
+            return []
+        try:
+            r = await treg.call(ctx.ws_id, "treg.companies.search", {"industry": s["industry"], "country": s["country"], "limit": 15},
+                                fake=_fake_companies(s), route={"Strict-Filters": "1"}, max_cost_usd=0.1, **common)
+            if _rows(r["output"]):
+                return _rows(r["output"])
+        except AppError as e:
+            if e.code == "limit":
+                raise
+    if page > 1 or not s["q"]:
+        return []
+    r = await treg.call(ctx.ws_id, "treg.companies.search", {"q": s["q"], **({"country": s["country"]} if s["country"] else {}), "limit": 15},
+                        fake=_fake_companies(s), **common)
+    return _rows(r["output"])
 
 
 PICK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["picks"], "properties": {"picks": {"type": "array", "items": {
@@ -97,28 +200,31 @@ PICK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["pi
 
 
 async def pick(ctx, brief: dict, cands: list) -> list:
-    """Claude keeps the companies that fit the niche, best first, each with one plain line why. Never invents a company."""
-    fake = {"picks": [{"i": i, "fit": 90 - 3 * i, "why": c.get("segment", "")} for i, c in enumerate(cands[:N])]}
+    """Claude keeps the companies that fit the niche, best first, each with one plain line why. Never invents a company.
+    Anything it scores under MIN_FIT is left off."""
+    fake = {"picks": [{"i": i, "fit": 90 - 2 * i, "why": c.get("segment", "")} for i, c in enumerate(cands[:N])]}
     who = {k: (brief.get("who") or {}).get(k) for k in ("segments", "buyers", "company_size", "locations")}
     keep_apart = {"constraints": brief.get("constraints"), "never_claim": brief.get("never_claim"), "stop_saying": brief.get("stop_saying")}
     data, res = await llm.complete_json(
-        "large", "You are a research analyst for an independent consultant. From a list of companies found by a search, keep the ones "
-                 "that fit the consultant's niche, best fit first, at most 20. For each give its index i, fit (0 to 100, how well it fits the "
-                 "niche) and one short line why it fits, "
-                 "from what is listed and general knowledge of the company; no numbers you are not sure of. Leave out companies that "
-                 "do not fit (wrong industry, too small, a vendor rather than a buyer), and never the consultant's own current or former "
-                 "employer or anyone the brief says they must keep separate from (see constraints and never_claim).",
+        "large", "You are a research analyst for an independent consultant. From a list of companies found in a company database, "
+                 "keep the ones that fit the consultant's niche, best fit first, at most 20. For each give its index i, fit (0 to 100, "
+                 "how well it fits the niche and how likely it is to buy this work) and one short line why it fits, from what is "
+                 "listed and general knowledge of the company; no numbers you are not sure of. Size and location come from the "
+                 "database: use them. Leave out companies outside the consultant's locations, clearly outside their size band, in "
+                 "the wrong industry, or that are vendors or government bodies rather than buyers; and never the consultant's own "
+                 "current or former employer or anyone the brief says they must keep separate from (see constraints and never_claim).",
         f"<niche>{json.dumps({'positioning': brief.get('positioning'), 'who': who, **keep_apart}, ensure_ascii=False)}</niche>\n"
-        f"<companies>{json.dumps([dict(i=i, **{k: c[k] for k in ('name', 'domain', 'industry', 'size', 'location')}) for i, c in enumerate(cands)], ensure_ascii=False)}</companies>",
+        f"<companies>{json.dumps([dict(i=i, **{k: c[k] for k in ('name', 'domain', 'industry', 'size', 'location', 'about') if c.get(k)}) for i, c in enumerate(cands)], ensure_ascii=False)}</companies>",
         fake, max_tokens=3000, schema=PICK_SCHEMA, effort="medium")
     await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
     out, seen = [], set()
     for p in (data or fake).get("picks") or []:
         i = p.get("i")
-        if isinstance(i, int) and 0 <= i < len(cands) and i not in seen:
+        fit = max(0, min(100, int(p.get("fit") or 0)))
+        if isinstance(i, int) and 0 <= i < len(cands) and i not in seen and fit >= MIN_FIT:
             seen.add(i)
-            out.append(dict(cands[i], why=str(p.get("why") or "")[:200], fit=max(0, min(100, int(p.get("fit") or 0)))))
-    return out[:N]
+            out.append(dict(cands[i], why=str(p.get("why") or "")[:200], fit=fit))
+    return sorted(out, key=lambda c: -c["fit"])[:N]
 
 
 PEOPLE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["keep"], "properties": {"keep": {"type": "array", "items": {
@@ -127,26 +233,36 @@ PEOPLE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["
 
 
 async def keep_buyers(ctx, brief: dict, rows: list) -> list:
-    """A title search also returns people who only share a word with the title. Claude keeps the ones whose role could
-    plausibly buy or sponsor this consultant's work; everyone else is dropped (fewer, better names)."""
-    listed = [{"row": i, "person": j, "company": r["name"], "title": p["title"]} for i, r in enumerate(rows) for j, p in enumerate(r["people"])]
+    """A title search also returns people who only share a word with the title, or who run another region. Claude keeps
+    at most two per company whose role could buy or sponsor this consultant's work, preferring people based where the
+    consultant works; everyone else is dropped (fewer, better names)."""
+    listed = [{"row": i, "person": j, "company": r["name"], "company_location": r.get("location"), "title": p["title"],
+               "based_in": p.get("location")} for i, r in enumerate(rows) for j, p in enumerate(r["people"])]
     if not listed:
         return rows
-    fake = {"keep": [{"row": x["row"], "person": x["person"]} for x in listed]}
+    fake = {"keep": [{"row": x["row"], "person": x["person"]} for x in listed if x["person"] < 2]}
+    who = brief.get("who") or {}
     data, res = await llm.complete_json(
         "large", "You check a consultant's prospect list. Keep only the people whose job title shows they could buy, sponsor or lead the "
-                 "work this consultant sells (the buyers listed in the brief, or a clearly senior equivalent). Drop individual contributors, "
-                 "unrelated functions and unclear titles.",
-        f"<brief>{json.dumps({'positioning': brief.get('positioning'), 'buyers': (brief.get('who') or {}).get('buyers')}, ensure_ascii=False)}</brief>\n"
+                 "work this consultant sells (the buyers listed in the brief, or a clearly senior equivalent), at most two per company, "
+                 "the best first. Prefer people based in the consultant's locations; drop someone who heads another region (for example "
+                 "'CIO Latin America' for a consultant in India) or is based in another country when the company has someone where "
+                 "the consultant works. Drop individual contributors, unrelated functions and unclear titles.",
+        f"<brief>{json.dumps({'positioning': brief.get('positioning'), 'buyers': who.get('buyers'), 'locations': who.get('locations')}, ensure_ascii=False)}</brief>\n"
         f"<people>{json.dumps(listed, ensure_ascii=False)}</people>", fake, max_tokens=2000, schema=PEOPLE_SCHEMA, effort="low")
     await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
-    keep = {(k.get("row"), k.get("person")) for k in (data or fake).get("keep") or []}
-    return [dict(r, people=[p for j, p in enumerate(r["people"]) if (i, j) in keep]) for i, r in enumerate(rows)]
+    keep = [(k.get("row"), k.get("person")) for k in (data or fake).get("keep") or []]
+    out = []
+    for i, r in enumerate(rows):
+        js = [j for (ri, j) in keep if ri == i and isinstance(j, int) and 0 <= j < len(r["people"])]
+        out.append(dict(r, people=[r["people"][j] for j in dict.fromkeys(js)][:2]))
+    return out
 
 
-def _fake_companies(q):
+def _fake_companies(q, page=1):
     base = re.sub(r"\W+", "", q["segment"].lower())[:10] or "co"
-    return {"companies": [{"name": f"{q['segment']} company {k + 1}", "domain": f"{base}{k + 1}.example"} for k in range(8)]}
+    return {"companies": [{"name": f"{q['segment']} company {k + 1}", "domain": f"{base}{k + 1}.example", "country": q.get("country") or "IN",
+                           "employee_count": "1000 - 4999"} for k in range(8 * (page - 1), 8 * page)]}
 
 
 def _fake_people(domain, title):
@@ -166,7 +282,7 @@ class _NoTrace:
 
 
 def _company_cards(out):
-    rows = [company_row(r) for r in (out or {}).get("companies") or []]
+    rows = [company_row(r) for r in _rows(out)]
     from app.domain.authority.research_runs import favicon
     return [{"title": c["name"], "sub": " · ".join(x for x in (c["domain"], c["industry"], c["size"], c["location"]) if x),
              "image": favicon(c["domain"]), "url": f"https://{c['domain']}" if c["domain"] else ""} for c in rows if c["name"]]
@@ -187,21 +303,28 @@ async def build(ctx, trace=None) -> dict:
     brief = (ws.get("setup") or {}).get("brief")
     if not brief:
         raise AppError("no_brief", "Upload your niche document first, so I know who to look for.", 409)
-    # Earlier lists: their searches aren't run again and their companies aren't shown again as new ("Find more").
+    # Earlier lists: their companies aren't shown again as new, and a search already run goes on to its next page.
     earlier = await ctx.data.prospect_lists.find({}, sort=[("at", -1)], limit=10)
     before = [q for lst in reversed(earlier) for q in lst.get("queries") or []]
     shown = {r["domain"] for lst in earlier for r in lst.get("rows") or [] if r.get("domain")}
-    sid = await tr.step("think", "Reading your brief and writing new company searches" if earlier else
-                        "Reading your brief and writing the company searches")
-    qs = await search_queries(ctx, brief, before)
-    await tr.end(sid, chips=[q["q"] for q in qs])
+    pages = {}
+    for lst in earlier:
+        for k, pg in (lst.get("pages") or {}).items():
+            pages[k] = max(pages.get(k, 0), pg)
+    sid = await tr.step("think", "Reading your brief and planning new company searches" if earlier else
+                        "Reading your brief and planning the company searches")
+    plan = await search_queries(ctx, brief, before)
+    qs, sizes = plan["searches"], plan["sizes"]
+    await tr.end(sid, chips=[q["q"] or q["industry"] for q in qs] + ([f"{', '.join(sizes)} employees"] if sizes else []))
     cands, seen = [], set(shown)
     uid = getattr(ctx, "user_id", None)
+    used = {}
     for q in qs:
-        r = await treg.call(ctx.ws_id, "treg.companies.search", {"q": q["q"], **({"country": q["country"]} if q["country"] else {}), "limit": 15},
-                            feature="target_list", fake=_fake_companies(q), user_id=uid, trace=trace, ask=q["q"], preview=_company_cards,
-                            lane="scanned")
-        for row in (r["output"] or {}).get("companies") or []:
+        k = _key(q, sizes)
+        if k in used:
+            continue
+        used[k] = pages.get(k, 0) + 1
+        for row in await find_companies(ctx, q, sizes, used[k], trace, uid):
             c = company_row(row)
             if c["name"] and c["domain"] and c["domain"] not in seen:
                 seen.add(c["domain"])
@@ -212,25 +335,31 @@ async def build(ctx, trace=None) -> dict:
     await tr.found(f"{len(picked)} companies fit", [{"title": c["name"], "sub": c["why"], "image": favicon(c["domain"]),
                                                      "url": f"https://{c['domain']}", "badge": c.get("segment", ""), "score": c.get("fit")} for c in picked],
                    badge="shortlist", lane="shortlist")
-    titles = [short_title(b) for b in (brief.get("who") or {}).get("buyers") or [] if short_title(b)][:2] or ["Chief Executive Officer"]
+    titles = [short_title(b) for b in (brief.get("who") or {}).get("buyers") or [] if short_title(b)][:3] or ["Chief Executive Officer"]
+    targets = [q["country"] for q in qs if q["country"]]
     sem = asyncio.Semaphore(5)
 
     async def people(c):
+        cc = c.get("country") if c.get("country") in targets else (targets[0] if targets else "")
+        got, names = [], set()
         async with sem:
             for t in titles:
                 try:
-                    r = await treg.call(ctx.ws_id, "treg.people.search", {"company_domain": c["domain"], "title": t, "limit": 2},
+                    r = await treg.call(ctx.ws_id, "treg.people.search", {"company_domain": c["domain"], "title": t, "limit": 4,
+                                                                         **({"country": cc} if cc else {})},
                                         feature="target_list", fake=_fake_people(c["domain"], t), user_id=uid, trace=trace,
-                                        ask=f"{t} at {c['name']}", preview=_people_cards(c["name"]), lane="people")
+                                        ask=f"{t} at {c['name']}", preview=_people_cards(c["name"]), lane="people", max_cost_usd=0.1)
                 except AppError as e:
                     if e.code == "limit":
                         raise
                     continue
-                ps = [person_row(x) for x in (r["output"] or {}).get("people") or []]
-                ps = [p for p in ps if p["name"] and p["title"]][:2]       # a name with no role isn't a decision-maker
-                if ps:
-                    return ps
-            return []
+                for p in (person_row(x) for x in (r["output"] or {}).get("people") or []):
+                    if p["name"] and p["title"] and p["name"] not in names:       # a name with no role isn't a decision-maker
+                        names.add(p["name"])
+                        got.append(p)
+                if len(got) >= 2:
+                    break
+        return got[:6]
     found = await asyncio.gather(*(people(c) for c in picked))
     sid = await tr.step("think", "Keeping the people who could buy your work")
     rows = await keep_buyers(ctx, brief, [dict(c, people=ps) for c, ps in zip(picked, found)])
@@ -242,7 +371,8 @@ async def build(ctx, trace=None) -> dict:
             if r.get("domain") not in kept and len(rows) < 100:
                 rows.append(dict(r, earlier=True))
                 kept.add(r.get("domain"))
-    lst = await ctx.data.prospect_lists.insert({"status": "ready", "rows": rows, "new": new, "queries": [q["q"] for q in qs], "titles": titles,
+    lst = await ctx.data.prospect_lists.insert({"status": "ready", "rows": rows, "new": new, "queries": [q["q"] or q["industry"] for q in qs],
+                                                "pages": used, "sizes": sizes, "titles": titles,
                                                 "brief_version": (ws.get("setup") or {}).get("brief_version"), "at": now(), "by": uid})
     named = sum(1 for r in rows[:new] if r["people"])
     await tr.found(f"Your target list: {new} {'new ' if earlier else ''}companies, {named} with a named decision-maker",
@@ -250,7 +380,7 @@ async def build(ctx, trace=None) -> dict:
                      "image": favicon(r["domain"])} for r in rows[:new] for p in r["people"]], badge="result", lane="result")
     if trace is None:
         await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [], "cost_paise": 0,
-                                          "summary": f"Found {len(rows)} target companies from your brief, {named} with named decision-makers. "
+                                          "summary": f"Found {new} target companies from your brief, {named} with named decision-makers. "
                                                      "Review them in Authority › Book › Find targets.", "user_id": uid})
     return {"id": lst["_id"], "rows": rows, "new": new, "more": bool(earlier), "queries": lst["queries"], "titles": titles, "named": named}
 

@@ -96,12 +96,22 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
 | Tool | Variables | Notes |
 |---|---|---|
 | Anthropic | `ANTHROPIC_API_KEY`, `MODEL_LARGE`, `MODEL_SMALL`, `PRICE_LARGE_IN/OUT`, `PRICE_SMALL_IN/OUT` (paise per million tokens) | **Production has old `PRICE_*` overrides.** Remove them or set `34000/170000` and `850/4250`, or the cost caps will be wrong. |
-| treg.to | `VENDOR_TREG=live`, `TREG_TOKEN`, `TREG_ORG_ID`, `TREG_MARKUP_PCT`, `USD_TO_INR` | A target-list run costs about $0.3–1 (people enrichment is the cost). The cost-reduction plan is in `HVC_SYSTEM_PLAN.md` §8. Only `treg.*` answers are unwrapped from `output`; others are passed through as they are. |
+| treg.to | `VENDOR_TREG=live`, `TREG_TOKEN`, `TREG_ORG_ID`, `TREG_MARKUP_PCT`, `USD_TO_INR` | Only `treg.*` answers are unwrapped from `output`; others are passed through as they are. **Target list (checked live, 8 Dec):** see the note below this table. |
 | Unipile v2 | `VENDOR_UNIPILE=live`, `UNIPILE_API_KEY` | Register the webhook once per environment: `POST /api/admin/unipile/webhooks`, or `unipile.ensure_webhooks()`. The webhook URL carries `HOOK_SECRET`. Unipile doesn't forward messages that arrive while an account is still linking, so polling covers that. Pacing is 15 s per number, in process only (a Mongo lock is needed if there is more than one worker). |
 | Composio | `COMPOSIO_API_KEY` (web **and** worker), `VENDOR_GMAIL/OUTLOOK/GCAL/OUTLOOK_CAL/INSTAGRAM/LINKEDIN=composio`, optional `COMPOSIO_AUTH_CONFIGS` JSON | Composio's managed apps are used unless your own auth configs are set. Tool slugs were checked live (see `HVC_SYSTEM_PLAN.md`). |
 | Recall.ai | `VENDOR_MEETBOT=live`, `MEETBOT_API_KEY`, `MEETBOT_API_URL=https://us-west-2.recall.ai/api/v1` | `join_at` must be at least 10 minutes ahead. Write-ups come from polling (`notetaker` job) or from the webhook at `/api/hooks/meetbot`. |
 | Hooks | `HOOK_SECRET` | Every inbound webhook checks it. |
 | Capacity (50 practices at once) | `RESEARCH_CONCURRENCY` (24), `DISPATCH_CONCURRENCY` (16), `LLM_MAX_CONCURRENCY` (32), `TREG_MAX_CONCURRENCY` (40), `LLM_RETRIES` (4), `TREG_RETRIES` (3), `LLM_BACKGROUND_WAIT_SECONDS` (600) | Per worker process. Defaults are sized by `backend/scripts/load_research.py` (below). The real ceiling is the Anthropic organisation's rate limits for Opus: check them in the Anthropic console before the event. |
+
+**Target list searches (checked live on staging, 8 Dec).**
+- **Why it changed:** treg's routed `treg.companies.search` with free text went to a free provider (Hunter) that ignores `country`. It returned names and domains only. An India-and-Canada consultant got insurers in Peru, Italy, South Africa and the US.
+- **Company search now:** `prospecting.find_companies` calls `quickenrich.companies.search` with industry, `country_code` and `number_of_employees`, which it honours.
+  - It needs exact values. Size bands: `20 - 99`, `100 - 249`, `250 - 499`, `500 - 999`, `1000 - 4999`, `5000 - 9999`, `>10000`.
+  - Industries use LinkedIn's current names: "Oil and Gas", not "Oil & Energy"; "Consumer Goods" is rejected.
+  - About $0.005 per company returned.
+- **Fallbacks:** if QuickEnrich rejects the industry or finds nothing, the next try is `treg.companies.search` with `{industry, country}` and `X-Treg-Route-Strict-Filters: 1`. That reached Tomba, which honoured the country. Free-text `q` with strict filters is refused (422, no provider), so the plain-words search is last and not strict.
+- **People search:** a strict country filter found nobody, so the country goes only as a hint. `keep_buyers` drops people based in other regions.
+- **Cost:** a live target list cost $0.38 at treg (QuickEnrich $0.24, people $0.14), against about $0.07 for the old, wrongly located one. "Find more" was $0.31.
 
 **Watch the variable names:** a leading space in a name once broke the Recall key on staging. Check with `railway variables -s <svc> -e <env> --json`.
 
@@ -147,7 +157,7 @@ None of these has been checked on staging yet: see the end of this list.
 5. **Composio: Google Calendar has no status check.** `connection_health` checks each connection's main account only. A Gmail connection whose Calendar sub-account (`composio_cal_account_id`) was revoked still shows as connected.
 6. **Delivery employees use the model loop** (Engagement, Reporting by hand, Research, Case Study, Client Growth). They behave well on the bench, but they aren't scripted, so their output varies more.
 7. **LinkedIn publishing through Composio and the content → post approval flow haven't been tested live.**
-8. **treg cost reduction** (`HVC_SYSTEM_PLAN.md` §8): cache company searches, enrich people only for shortlisted companies, and cap per practice per day.
+8. **treg cost reduction** (`HVC_SYSTEM_PLAN.md` §8): cache company searches across practices, and cap per practice per day. `ROWS` in `prospecting.py` (10 companies per search) is the price dial. Rough edges seen live: a few people based outside the consultant's countries are still kept when a company has nobody local; QuickEnrich's `city` is sometimes a street (the screen shows the country instead).
 9. **The 50-practice load test and an event rehearsal haven't been done** (see `docs/LOAD_TEST.md`).
 10. **The Chrome extension was paired to a macOS browser.** Browser-driven checks were done with Playwright screenshots against a local QA server instead.
 11. **The fixes above haven't been checked on staging yet** (they passed the test suite only). On staging:

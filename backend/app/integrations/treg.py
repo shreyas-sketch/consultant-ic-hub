@@ -68,18 +68,20 @@ async def _record(ws_id, endpoint, feature, cost_micro, call_id, ok, served_by="
 
 
 async def call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fake=None, query: dict = None, method="POST",
-               max_cost_usd: float = 0.25, idem: str = None, user_id: str = None, trace=None, ask: str = "", preview=None, lane: str = "") -> dict:
+               max_cost_usd: float = 0.25, idem: str = None, user_id: str = None, trace=None, ask: str = "", preview=None, lane: str = "",
+               route: dict = None) -> dict:
     """{"output": ..., "cost_micro": int, "billed_paise": int, "call_id": str}. `fake` is the answer in fake mode.
     With a `trace` (research_runs.Trace) the lookup is shown live: `ask` is what was asked in plain words, and
-    `preview(output)` turns the answer into cards for the screen."""
+    `preview(output)` turns the answer into cards for the screen. `route`: treg's X-Treg-Route-* options, e.g.
+    {"Strict-Filters": "1"} (skip providers that take a filter only as a hint)."""
     if trace is None:
         return await _call(ws_id, endpoint, body, feature=feature, fake=fake, query=query, method=method, max_cost_usd=max_cost_usd,
-                           idem=idem, user_id=user_id)
+                           idem=idem, user_id=user_id, route=route)
     from app.domain.authority.research_runs import TOOL_LABELS
     sid = await trace.step("call", TOOL_LABELS.get(endpoint, endpoint), tool=TOOL_LABELS.get(endpoint, endpoint), endpoint=endpoint, query=ask[:200])
     try:
         r = await _call(ws_id, endpoint, body, feature=feature, fake=fake, query=query, method=method, max_cost_usd=max_cost_usd,
-                        idem=idem, user_id=user_id)
+                        idem=idem, user_id=user_id, route=route)
     except AppError as e:
         await trace.end(sid, status="failed", error=e.message)
         raise
@@ -95,7 +97,7 @@ async def call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fa
 
 
 async def _call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fake=None, query: dict = None, method="POST",
-                max_cost_usd: float = 0.25, idem: str = None, user_id: str = None) -> dict:
+                max_cost_usd: float = 0.25, idem: str = None, user_id: str = None, route: dict = None) -> dict:
     b = await research_budget(ws_id)
     if b["cap_paise"] is not None and b["spent_paise"] >= b["cap_paise"]:
         raise AppError("limit", "This month's research allowance is used up. It resets on the 1st, or ask us to raise it.", 402,
@@ -108,6 +110,8 @@ async def _call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, f
     headers = {"X-Treg-Token": settings.TREG_TOKEN, "X-Treg-Meta": meta, "X-Treg-Route-Max-Cost": f"{max_cost_usd:.4f}"}
     if idem:
         headers["Idempotency-Key"] = idem[:200]
+    for k, v in (route or {}).items():
+        headers[f"X-Treg-Route-{k}"] = str(v)
     for attempt in range(settings.TREG_RETRIES + 1):
         last = attempt >= settings.TREG_RETRIES
         try:

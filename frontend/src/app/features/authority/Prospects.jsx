@@ -40,6 +40,7 @@ export default function Prospects({ onAdded }) {
             <Card key={r.domain} className="space-y-2">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="min-w-0"><b className="text-[16px]">{r.name}</b> <span className="text-[13px] text-ivory-35">{r.domain}</span>
+                  {(r.size || r.industry) && <p className="text-[13px] text-ivory-35">{[r.industry, r.size && `${r.size} employees`, r.country].filter(Boolean).join(" · ")}</p>}
                   <p className="text-[14px] text-ivory-70">{r.why}</p></div>
                 <span className="flex gap-1.5">{list.new < list.rows.length && !r.earlier && <Chip tone="gold">New</Chip>}{r.segment && <Chip tone="teal">{r.segment}</Chip>}</span>
               </div>

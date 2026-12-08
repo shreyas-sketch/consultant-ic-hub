@@ -195,10 +195,11 @@ async def test_find_more_runs_new_searches_and_shows_only_new_companies_as_new(m
 
     async def searches(ctx, brief, before=()):
         asked.append(list(before))
-        qs = await real(ctx, brief, before)
+        plan = await real(ctx, brief, before)
         if before:                                     # the AI, told what was already searched, writes another segment
-            return [{"segment": "Drilling contractors", "q": "Drilling contractors in India", "country": "IN"}]
-        return qs
+            return {"searches": [{"segment": "Drilling contractors", "industry": "", "q": "Drilling contractors in India", "country": "IN"}],
+                    "sizes": []}
+        return plan
     monkeypatch.setattr(prospecting, "search_queries", searches)
     await act(c, "prospects.start")
     await run_research()
@@ -218,3 +219,77 @@ async def test_find_more_runs_new_searches_and_shows_only_new_companies_as_new(m
     rid = (await act(c, "prospects.start"))["run_id"]
     await run_research()
     assert (await act(c, "research.run", {"id": rid}))["run"]["summary"].startswith("No new companies")
+
+
+def test_size_bands_come_from_the_brief():
+    from app.domain.authority.prospecting import sizes_for
+    assert sizes_for("1,000–5,000 employees") == ["1000 - 4999"]
+    assert sizes_for("200 to 2,000 people") == ["100 - 249", "250 - 499", "500 - 999", "1000 - 4999"]
+    assert sizes_for("5,000+ employees") == ["5000 - 9999", ">10000"]
+    assert sizes_for("mid-size") == []
+
+
+async def test_the_search_asks_for_the_market_and_size_band_and_keeps_only_real_fits(monkeypatch):
+    """Live on staging the routed search ignored the country: an India-and-Canada consultant got Peru and Italy. Now the
+    database that honours industry, country and size is asked first; a weak fit is left off; buyers are looked for in
+    the consultant's country."""
+    from app.domain.authority import prospecting
+    from app.integrations import llm
+    c, *_ = await onboarded(monkeypatch, phone="+919822200411")
+    sent = []
+    monkeypatch.setattr(treg, "live", lambda: True)
+    monkeypatch.setattr(settings, "TREG_TOKEN", "tok_test")
+
+    class C:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def request(self, method, url, params=None, json=None, headers=None):
+            ep = url.rsplit("/", 1)[-1]
+            sent.append({"ep": ep, "json": json, "headers": headers})
+            if ep == "quickenrich.companies.search" and json["industry"]["include"] == ["Insurance"]:
+                return Resp(422, {"message": "not a valid industry"})            # it doesn't know this industry name
+            if ep == "quickenrich.companies.search":
+                n = 2 * (json["page"] - 1)
+                return Resp(200, {"success": True, "data": [
+                    {"company_name": f"Bank {k}", "url": f"bank{k}.in", "country_code": "IN", "city": "Mumbai", "industry": "Banking",
+                     "employee_count": "1000 - 4999", "services": ["Retail banking"]} for k in (n + 1, n + 2)]}, {"X-Treg-Cost-Micro": "9600"})
+            if ep == "treg.companies.search":
+                return Resp(200, {"output": {"companies": [{"name": "Star Health", "website_url": "starhealth.in", "country": "IN",
+                                                            "industry": "Insurance", "company_size": "10K-50K"}]}, "_treg": {}})
+            return Resp(200, {"output": {"people": [{"name": f"P {json['company_domain']}", "title": json["title"], "location": "Mumbai, India"}]},
+                              "_treg": {}}, {"X-Treg-Cost-Micro": "7000"})
+    monkeypatch.setattr(treg.httpx, "AsyncClient", C)
+
+    async def plan(ctx, brief, before=()):
+        return {"searches": [{"segment": "Banks", "industry": "Banking", "country": "IN", "q": "mid-size banks in India"},
+                             {"segment": "Insurers", "industry": "Insurance", "country": "IN", "q": "mid-size insurers in India"}],
+                "sizes": ["1000 - 4999"]}
+    monkeypatch.setattr(prospecting, "search_queries", plan)
+    real_cj = llm.complete_json
+
+    async def cj(size, system, prompt, fake, schema=None, **kw):
+        if schema is prospecting.PICK_SCHEMA:                                   # Star Health is too big: a weak fit
+            return {"picks": [{"i": 0, "fit": 88, "why": "Mid-size Indian bank"}, {"i": 1, "fit": 70, "why": "Bank"},
+                              {"i": 2, "fit": 30, "why": "Too large"}]}, {"cost_paise": 1}
+        return await real_cj(size, system, prompt, fake, schema=schema, **kw)
+    monkeypatch.setattr(llm, "complete_json", cj)
+    out = await act(c, "prospects.build")
+    qe = [s for s in sent if s["ep"] == "quickenrich.companies.search"]
+    assert qe[0]["json"]["country_code"]["include"] == ["IN"] and qe[0]["json"]["number_of_employees"]["include"] == ["1000 - 4999"]
+    strict = [s for s in sent if s["ep"] == "treg.companies.search"]
+    assert strict[0]["json"] == {"industry": "Insurance", "country": "IN", "limit": 15}                # the fallback keeps industry and country
+    assert strict[0]["headers"]["X-Treg-Route-Strict-Filters"] == "1"
+    assert [r["domain"] for r in out["rows"]] == ["bank1.in", "bank2.in"]                              # the weak fit is left off
+    assert out["rows"][0]["size"] == "1000 - 4999" and out["rows"][0]["location"] == "Mumbai, IN"
+    people = [s for s in sent if s["ep"] == "treg.people.search"]
+    assert people and all(p["json"]["country"] == "IN" for p in people)
+    sent.clear()
+    await act(c, "prospects.build")                                                                   # Find more: the next page
+    assert [s["json"]["page"] for s in sent if s["ep"] == "quickenrich.companies.search"] == [2, 2]
