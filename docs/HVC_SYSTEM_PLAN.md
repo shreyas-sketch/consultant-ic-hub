@@ -48,3 +48,27 @@ https://consultant-ic-hub-staging.up.railway.app (own database). Merged into `ma
 - Nothing reaches a client without the consultant's OK (first replies may be set to auto per practice).
 - Every outside call is tagged to the practice and metered; team-level vendor errors are never shown to consultants.
 - Test mode (`VENDOR_<X>=fake`, or a missing key) works end to end, so every screen can be shown before keys arrive.
+
+## 5. Integration notes (checked 8 Dec 2026, ready to build)
+**Composio** (key set on staging; extend `integrations/composio.py` and `api/routes/connections.py`, whose `_composio_finish` is LinkedIn-only today):
+- Gmail: `GMAIL_FETCH_EMAILS` (query, max_results), `GMAIL_SEND_EMAIL` (recipient_email, subject, body, is_html), `GMAIL_REPLY_TO_THREAD` (thread_id, message_body).
+- Outlook: `OUTLOOK_LIST_MESSAGES` (filter, top), `OUTLOOK_SEND_EMAIL` (to, subject, body), `OUTLOOK_REPLY_EMAIL` (message_id, comment),
+  `OUTLOOK_GET_SCHEDULE` (schedules, startTime, endTime), `OUTLOOK_CALENDAR_CREATE_EVENT` (subject, start_datetime, end_datetime, time_zone).
+- Google Calendar: `GOOGLECALENDAR_FREE_BUSY_QUERY` (timeMin, timeMax, items), `GOOGLECALENDAR_CREATE_EVENT` (summary, start_datetime, end_datetime, attendees).
+- Instagram: `INSTAGRAM_LIST_ALL_CONVERSATIONS`, `INSTAGRAM_LIST_ALL_MESSAGES` (conversation_id), `INSTAGRAM_SEND_TEXT_MESSAGE` (recipient_id, text),
+  posting `INSTAGRAM_POST_IG_USER_MEDIA` (ig_user_id, image_url, caption) then `INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH` (ig_user_id, creation_id).
+- Hook points: `vendors.email_send(connection=)`, `vendors.inbox_new_messages`, `vendors.calendar_busy` / create event.
+
+**Unipile** (needs `UNIPILE_DSN`, `UNIPILE_API_KEY`; header `X-API-KEY`, base `https://{DSN}/api/v1`):
+- Connect: `POST /hosted/accounts/link` {type:"create", providers:["WHATSAPP"], api_url, expiresOn, notify_url, name:"<ws>:<user>", success_redirect_url} -> {url}.
+- Send: `POST /chats/{chat_id}/messages` (multipart: text, typing_duration) or new chat `POST /chats` (multipart: account_id, attendees_ids=["<digits>@s.whatsapp.net"], text).
+- Webhooks: `POST /webhooks` {source:"messaging", request_url, headers:[{key,value}], events:["message_received"]}; payload account_id, chat_id,
+  message_id, message, sender{attendee_provider_id, attendee_name}, account_info.user_id (== sender id means it's our own message).
+  Status: {source:"account_status"}; payload {"AccountStatus": {account_id, message: OK|CREDENTIALS|ERROR|STOPPED...}}.
+- Pacing: 10-20 s between messages, wait 24 h after connecting before any new chats, keep new chats low.
+
+**Recall.ai** (needs `RECALL_API_KEY`; reuse `vendors.meetbot_*` with `MEETBOT_API_URL=https://us-west-2.recall.ai/api/v1`, header `Authorization: Token`):
+- `POST /bot/` {meeting_url, bot_name, join_at (>=10 min ahead), metadata:{ws_id}, recording_config:{transcript:{provider:{recallai_streaming:{}}}}}.
+- Webhooks `transcript.done` / `bot.done` (data.bot.id); signing `webhook-id/-timestamp/-signature`, HMAC-SHA256 of `id.timestamp.body`, secret `whsec_...`.
+- Transcript: `GET /bot/{id}/` -> recordings[0].media_shortcuts.transcript.data.download_url (presigned, no auth) -> [{participant{name}, words[{text}]}].
+- $0.50/h + $0.15/h transcription, first 5 h free.
