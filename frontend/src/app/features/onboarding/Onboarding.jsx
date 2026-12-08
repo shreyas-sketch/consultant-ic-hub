@@ -34,7 +34,7 @@ function DocSetup({ qs, onDone, onQuestions }) {
     <div className="space-y-4">
       <div><div className="kicker kicker-ai">Here's what I understood</div>
         <p className="text-[14px] text-ivory-70">Check it. Nothing goes to any client. You can change anything later in Settings › Practice brief, in your own words or with AI.</p></div>
-      <BriefCard brief={draft.brief} labels={labels} />
+      <BriefCard brief={draft.brief} labels={labels} hideEmpty />
       <Card className="space-y-3">
         <div className="text-[15px] font-bold">Three things your document doesn't say</div>
         {GAPS.map(([id, q]) => <Field key={id} label={q}><Input value={ans[id] || ""} placeholder={ph[id]} onChange={(e) => setAns({ ...ans, [id]: e.target.value })} /></Field>)}
@@ -79,7 +79,7 @@ export default function Onboarding() {
   return (
     <div className="mx-auto max-w-[1100px] px-4 py-6 md:px-8">
       <Wordmark />
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className={`mt-6 grid gap-6 ${mode === "questions" ? "lg:grid-cols-[1fr_380px]" : "max-w-[780px]"}`}>
         <div className="min-w-0">
           <div className="kicker kicker-ai">Setup · about 10 minutes</div>
           <h1 className="mt-1 text-[28px] font-extrabold tracking-[-0.02em]">Let's set up <span className="text-teal">your practice</span></h1>
@@ -116,7 +116,7 @@ export default function Onboarding() {
             <div ref={end} />
           </div>
         </div>
-        <aside className="lg:sticky lg:top-6 lg:self-start">
+        {mode === "questions" && <aside className="lg:sticky lg:top-6 lg:self-start">
           <Kicker className="mb-2">Your account, as it fills in</Kicker>
           <Card className="space-y-4">
             <div><div className="text-[13px] font-bold text-ivory-70">Your three levels</div>
@@ -131,7 +131,7 @@ export default function Onboarding() {
             <div><div className="text-[13px] font-bold text-ivory-70">Discovery call</div><p className="text-[14px]">{preview ? `${preview.discovery_call.minutes} minutes, ${preview.discovery_call.days} days a week` : ""}</p></div>
             <div><div className="text-[13px] font-bold text-ivory-70">How you get paid</div><p className="text-[14px]">{(preview?.schedule || []).map((s) => `${s.pct}% ${s.label.toLowerCase()}`).join(", ")}</p></div>
           </Card>
-        </aside>
+        </aside>}
       </div>
     </div>
   );

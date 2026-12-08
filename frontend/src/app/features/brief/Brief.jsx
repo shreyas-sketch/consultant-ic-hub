@@ -39,11 +39,11 @@ export function Value({ field, v }) {
 }
 
 /** The brief, field by field. With `onEdit`, simple fields can be changed by hand; with `onWrite`, any field by AI. */
-export function BriefCard({ brief, labels, onEdit, onWrite }) {
+export function BriefCard({ brief, labels, onEdit, onWrite, hideEmpty }) {
   const page = (f) => (brief.sources || []).find((s) => s.field === f)?.page;
   return (
     <div className="space-y-3">
-      {SHOWN.filter((f) => labels[f]).map((f) => (
+      {SHOWN.filter((f) => labels[f] && !(hideEmpty && isEmpty(brief[f]))).map((f) => (
         <Card key={f} className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[13px] font-bold text-ivory-70">{labels[f]}{page(f) > 0 && <span className="font-normal text-ivory-35">page {page(f)}</span>}</div>
@@ -164,7 +164,7 @@ export default function BriefScreen() {
             </form>
           </Card>
           <BriefCard brief={d.brief} labels={labels} onWrite={openWrite}
-            onEdit={(f) => setEdit({ field: f, text: Array.isArray(d.brief[f]) ? d.brief[f].join("\n") : d.brief[f] || "" })} />
+            onEdit={(f) => { const t = Array.isArray(d.brief[f]) ? d.brief[f].join("\n") : d.brief[f] || ""; setEdit({ field: f, text: t, orig: t }); }} />
 
           <Sheet open={!!prop} onClose={() => setProp(null)} title="Suggested changes" wide ai>
             {prop && (prop.changes.length ? <Changes changes={prop.changes} picked={picked} setPicked={setPicked} /> : <p className="text-[15px]">No change to suggest.</p>)}
@@ -189,9 +189,9 @@ export default function BriefScreen() {
           <Sheet open={!!edit} onClose={() => setEdit(null)} title={`Edit: ${edit ? labels[edit.field] : ""}`}>
             {edit && (
               <div className="space-y-3">
-                <Textarea rows={LIST.includes(edit.field) ? 6 : 4} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
+                <Textarea autoFocus rows={LIST.includes(edit.field) ? 6 : 4} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
                 {LIST.includes(edit.field) && <p className="text-[12px] text-ivory-35">One per line.</p>}
-                <Button variant="primary" onClick={() => setField(edit.field, LIST.includes(edit.field) ? edit.text.split("\n").map((x) => x.trim()).filter(Boolean) : edit.text.trim())}>Save</Button>
+                <Button variant="primary" disabled={edit.text.trim() === edit.orig.trim()} onClick={() => setField(edit.field, LIST.includes(edit.field) ? edit.text.split("\n").map((x) => x.trim()).filter(Boolean) : edit.text.trim())}>Save</Button>
               </div>
             )}
           </Sheet>
