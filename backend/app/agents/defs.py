@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Callable, Optional
 
+from app.core import limits
 from app.core.events import notify
 from app.core.util import IST, aware, fmt_date, fmt_dt, inr, now
 
@@ -375,12 +376,13 @@ async def what_we_heard(ctx, pr):
     from app.integrations import llm
     c = await _contact(ctx, pr)
     try:
-        data, _ = await llm.complete_json(
+        data, res = await llm.complete_json(
             "small", "You write the 'What I heard' paragraph at the top of a consultant's proposal. The client reads it.",
             f"<call_notes>{src[:6000]}</call_notes>\nWrite 2 or 3 short sentences to {((c or {}).get('name') or 'the client').split()[0]}, in the consultant's "
             "voice, saying what they heard: the problem in the client's words, the numbers the client shared, and what the client wants. "
             "Plain words, no jargon, nothing that is not in the notes, no greeting, no fees. Return JSON {\"heard\": \"...\"}.",
             {"heard": ""}, max_tokens=400, strict=True)
+        await limits.add_ai_cost(ctx.ws_id, ctx.user_id, res["cost_paise"])
         heard = " ".join(str((data or {}).get("heard") or "").split())
     except Exception:       # the AI being busy must never stop the proposal: use the notes as written
         heard = ""

@@ -147,6 +147,26 @@ RUN_JOBS=true
 
 You get sample data and persona logins. Data resets on restart. Never give it to real users: in QA mode the code `000000` always logs in.
 
+## 7b. Staging for the HVC event (real tools, its own database)
+
+The event features are built on the `event/hvc` branch and tested here before they reach production. Staging must never share production's database: its background jobs would act on real consultants' clients.
+
+1. In the same Railway project, **+ New Environment → `staging`**. If you fork it from production, it copies the services and variables. Do **not** copy production's data.
+2. In `staging`, point **web** and **worker** at the branch `event/hvc` (Settings → Source → Branch).
+3. Give staging **its own MongoDB service** (or Atlas cluster) and its own bucket. Then override on web and worker:
+   ```
+   MONGO_URL=${{MongoDB.MONGO_URL}}     # the staging MongoDB, not production's
+   DB_NAME=practice_os_staging
+   APP_URL=https://beta.consultantsoffice.ai
+   ENVIRONMENT=staging
+   SIGNUP_OPEN=false                    # invite only: our test accounts, then friendly consultants
+   ```
+4. Vendor keys: use **test or trial accounts** (our test Gmail, WhatsApp and Instagram, the Unipile and Composio trials, the treg.to top-up). Leave a vendor `fake` until its trial account is connected.
+5. Add the custom domain `beta.consultantsoffice.ai` to staging web (Settings → Networking) and the CNAME at the DNS provider.
+6. Set `SENTRY_DSN` with environment `staging`, and add an uptime check on `https://beta.consultantsoffice.ai/api/health/ready`.
+
+Merging `event/hvc` into `main` is what brings the work to production. Do that only after the staging rehearsal passes and the founder approves.
+
 ## 8. Checks after deploying
 
 ```bash

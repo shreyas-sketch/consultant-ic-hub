@@ -305,7 +305,7 @@ async def test_ai_budget_is_per_workspace_and_stops_agents_cleanly():
     c, ws = await owner()
     admin = await login("+919899999990", "Staff")
     await get_db().users.update_one({"phone": "+919899999990"}, {"$set": {"is_admin": True}})
-    await admin.post("/api/admin/overrides", json={"workspace_id": ws["id"], "key": "ai_cost_cap_paise", "value": 30, "note": "test"})
+    await admin.post("/api/admin/overrides", json={"workspace_id": ws["id"], "key": "ai_cost_cap_paise", "value": 3, "note": "test"})
     r = await act(c, "chat.send", {"message": "Which leads came in this week?"})
     r2 = await act(c, "chat.send", {"message": "Which leads came in this week?"})
     assert "budget" in r2["answer"].lower() or "budget" in r["answer"].lower()

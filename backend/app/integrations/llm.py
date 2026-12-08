@@ -30,7 +30,13 @@ async def model_for(size: str) -> tuple:
 
 
 def cost_paise(usage: dict, price: tuple) -> int:
-    return round(usage.get("input_tokens", 0) * price[0] / 1_000_000 + usage.get("output_tokens", 0) * price[1] / 1_000_000)
+    """Cached reads cost a twentieth of fresh input, cache writes a quarter more (Anthropic price list)."""
+    fresh = usage.get("input_tokens", 0) + 1.25 * usage.get("cache_creation_input_tokens", 0) + 0.05 * usage.get("cache_read_input_tokens", 0)
+    return round(fresh * price[0] / 1_000_000 + usage.get("output_tokens", 0) * price[1] / 1_000_000)
+
+
+# Models that can retry a declined request on another model inside the same call.
+_FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")
 
 
 def live() -> bool:
@@ -38,10 +44,12 @@ def live() -> bool:
     return settings.vendor_mode("ai") == "live" and bool(settings.ANTHROPIC_API_KEY)
 
 
-async def messages(size, system, msgs, tools=None, max_tokens=2000, fake=None):
+async def messages(size, system, msgs, tools=None, max_tokens=2000, fake=None, effort=None, schema=None, timeout=120):
     """One model turn. Returns {"content": [blocks], "usage": {...}, "cost_paise": int, "stop_reason": str}.
 
     `fake` is a function (msgs) -> list of content blocks, used in fake mode.
+    `system` is a string, or a list of text blocks (mark the long, stable ones with cache_control to cache them).
+    `effort` is low|medium|high|xhigh|max; `schema` makes the answer JSON that matches it.
     """
     model, price = await model_for(size)
     if not live():
@@ -55,12 +63,23 @@ async def messages(size, system, msgs, tools=None, max_tokens=2000, fake=None):
     except asyncio.TimeoutError:
         raise AppError("busy", "Busy, try again in a minute.", 503)
     try:
-        body = {"model": model, "max_tokens": max_tokens, "system": system, "messages": msgs}
+        # Current models think before answering and the thinking counts against max_tokens: leave room for it.
+        body = {"model": model, "max_tokens": max_tokens + 4000, "system": system, "messages": msgs}
         if tools:
             body["tools"] = tools
-        async with httpx.AsyncClient(timeout=120) as c:
-            r = await c.post("https://api.anthropic.com/v1/messages", json=body,
-                             headers={"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"})
+        oc = {}
+        if effort:
+            oc["effort"] = effort
+        if schema:
+            oc["format"] = {"type": "json_schema", "schema": schema}
+        if oc:
+            body["output_config"] = oc
+        headers = {"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"}
+        if model in _FALLBACK_MODELS:       # a safety decline is retried on another model instead of failing
+            body["fallbacks"] = "default"
+            headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            r = await c.post("https://api.anthropic.com/v1/messages", json=body, headers=headers)
         if r.status_code >= 300:
             log.warning("ai refused", extra={"fields": {"status": r.status_code, "model": model, "reply": r.text[:300]}})
             raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
@@ -88,11 +107,15 @@ def read_json(text: str):
     return None
 
 
-async def complete_json(size, system, prompt, fake: dict, max_tokens=2000, strict=False):
+async def complete_json(size, system, prompt, fake: dict, max_tokens=2000, strict=False, schema=None, effort=None, timeout=120):
     """Ask for JSON back. An unreadable answer gives `fake` (rule-based text the caller is happy to use), or with
-    strict=True an empty dict, so the caller can say it failed instead of passing off canned text as the AI's."""
-    res = await messages(size, system + "\nAnswer with JSON only.", [{"role": "user", "content": prompt}],
-                         max_tokens=max_tokens, fake=lambda m: [{"type": "text", "text": json.dumps(fake)}])
+    strict=True an empty dict, so the caller can say it failed instead of passing off canned text as the AI's.
+    `prompt` is text or a list of content blocks (e.g. a PDF document block, then the instruction);
+    with `schema` the model can only answer JSON of that shape."""
+    if isinstance(system, str):
+        system += "\nAnswer with JSON only."
+    res = await messages(size, system, [{"role": "user", "content": prompt}], max_tokens=max_tokens,
+                         fake=lambda m: [{"type": "text", "text": json.dumps(fake)}], effort=effort, schema=schema, timeout=timeout)
     data = read_json("".join(b.get("text", "") for b in res["content"] if b["type"] == "text"))
     if data is None:
         log.warning("ai answer wasn't JSON", extra={"fields": {"stop_reason": res.get("stop_reason"), "strict": strict}})
