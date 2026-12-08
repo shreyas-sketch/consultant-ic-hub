@@ -309,3 +309,66 @@ async def test_a_stopping_worker_hands_its_research_back_for_the_next_one(monkey
     monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "_quick", "_quick_summary"))
     assert await drain("w-new") == 1                                                               # the next worker finishes it
     assert (await db.research_runs.find_one({"_id": rid}))["status"] == "done"
+
+
+async def _composio_conn(c, provider="gmail"):
+    from app.core.util import new_id, now
+    ws = await act(c, "workspace.get")
+    me = await get_db().memberships.find_one({"workspace_id": ws["id"], "role": "owner"})
+    conn = {"_id": new_id(), "workspace_id": ws["id"], "user_id": me["user_id"], "provider": provider, "via": "composio",
+            "composio_user": "u", "composio_account_id": f"acc_{provider}", "account": "smita@example.com", "lead_finder": True,
+            "created_at": now(), "deleted_at": None}
+    await get_db().connections.insert_one(conn)
+    return ws, conn
+
+
+async def test_a_revoked_gmail_shows_as_disconnected_and_the_consultant_is_told_once(monkeypatch):
+    from app.core.util import AppError
+    from app.workers.jobs import j_connection_health
+    c, _ = await office_owner("+919822200510")
+    ws, conn = await _composio_conn(c, "gmail")
+    state = {"answer": ("EXPIRED", "u")}
+
+    async def account(acc):
+        a = state["answer"]
+        if isinstance(a, Exception):
+            raise a
+        return a
+    monkeypatch.setattr(composio, "configured", lambda: True)
+    monkeypatch.setattr(composio, "account", account)
+    notes = lambda: get_db().notifications.count_documents({"workspace_id": ws["id"], "kind": "connection"})   # noqa: E731
+    assert await j_connection_health() == 1
+    row = next(x for x in await act(c, "connections.list") if x["provider"] == "gmail")
+    assert row["ok"] is False and await notes() == 1
+    assert "Gmail" in (await get_db().notifications.find_one({"workspace_id": ws["id"], "kind": "connection"}))["body"]
+    assert await j_connection_health() == 0 and await notes() == 1                     # told once, not every 15 minutes
+    state["answer"] = AppError("vendor_failed", "Composio couldn't be reached.", 502)  # can't tell: nothing changes
+    assert await j_connection_health() == 0
+    state["answer"] = ("ACTIVE", "u")                                                   # linked again on Google's side
+    assert await j_connection_health() == 1
+    assert next(x for x in await act(c, "connections.list") if x["provider"] == "gmail")["ok"] is True
+    state["answer"] = AppError("vendor_failed", "Composio didn't accept the request (404).", 502, {"http_status": 404})
+    assert await j_connection_health() == 1                                             # removed in Composio: disconnected
+    assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "disconnected"
+
+
+async def test_the_inbox_check_marks_a_composio_account_that_needs_renewing(monkeypatch):
+    from app.core.util import AppError
+    from app.integrations import vendors
+    from app.workers.jobs import j_inbox_finder
+    c, _ = await office_owner("+919822200511")
+    ws, conn = await _composio_conn(c, "instagram")
+    monkeypatch.setattr(vendors, "mode", lambda name: "composio" if name == "instagram" else "fake")
+    answers = {"err": True}
+
+    async def threads(conn_):
+        if answers["err"]:
+            raise AppError("reconnect", "Your Instagram connection needs to be renewed. Reconnect it in Settings.", 401)
+        return []
+    monkeypatch.setattr(composio_channels, "instagram_threads", threads)
+    await j_inbox_finder()
+    assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "disconnected"
+    assert await get_db().notifications.find_one({"workspace_id": ws["id"], "kind": "connection"})
+    answers["err"] = False
+    await j_inbox_finder()                                                              # reads again: shown as connected
+    assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "ok"

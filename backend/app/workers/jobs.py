@@ -480,6 +480,7 @@ async def j_inbox_finder():
     """Watch the consultants' connected inboxes and Instagram DMs; every new message goes to the enquiry hub
     (a client's reply lands on their thread, a new enquiry becomes a lead the Lead Manager answers)."""
     from app.domain.sales.hub import intake
+    from app.domain.workspace.connections import mark
     from app.integrations import composio_channels, unipile, vendors
     db = get_db()
     n = 0
@@ -499,9 +500,13 @@ async def j_inbox_finder():
                     msgs = await composio_channels.instagram_threads(conn) if vendors.mode("instagram") == "composio" else []
                 else:
                     msgs = await vendors.inbox_new_messages(conn, since)
-            except Exception:
+            except Exception as e:
                 log.warning("inbox could not read connection %s", conn["_id"], exc_info=True)
+                if conn.get("via") == "composio" and getattr(e, "code", "") == "reconnect":
+                    await mark(ctx, conn, False)       # revoked or expired: Settings says so, and the consultant is told once
                 return
+            if conn.get("via") == "composio":
+                await mark(ctx, conn, True)            # working again (linked again, or a passing fault)
             await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
             for m in msgs:
                 try:
@@ -520,6 +525,29 @@ async def j_inbox_finder():
                 except Exception:
                     log.warning("inbox message not handled", exc_info=True)
     conns = await db.connections.find({"provider": {"$in": ["gmail", "outlook", "instagram", "whatsapp_own"]}, "lead_finder": True, "deleted_at": None}).to_list(None)
+    await asyncio.gather(*(one(c) for c in conns))
+    return n
+
+
+async def j_connection_health():
+    """Accounts connected through Composio (Gmail, Outlook, Instagram, LinkedIn) that stopped working (expired, revoked
+    in Google or Meta, removed) show as Disconnected in Settings, and the consultant is told once; one that works again
+    shows as connected. WhatsApp needs no check: Unipile tells us itself (its account.status webhook)."""
+    from app.domain.workspace.connections import mark
+    from app.integrations import composio
+    if not composio.configured():
+        return 0
+    db = get_db()
+    n = 0
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(c):
+        nonlocal n
+        async with sem:
+            ok = await composio.health(c["composio_account_id"])
+            if ok is not None and await mark(system_ctx(c["workspace_id"]), c, ok):
+                n += 1
+    conns = await db.connections.find({"via": "composio", "deleted_at": None, "composio_account_id": {"$nin": [None, ""]}}).to_list(None)
     await asyncio.gather(*(one(c) for c in conns))
     return n
 
@@ -574,6 +602,7 @@ JOBS = {
     "followup": (j_followup, "daily 08:00 IST", "Follow-up Executive"),
     "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
     "inbox_finder": (j_inbox_finder, "every 3 min", "New messages in connected inboxes and Instagram, into the enquiry hub"),
+    "connection_health": (j_connection_health, "every 15 min", "Show connected accounts that stopped working as Disconnected, and say so once"),
     "research_stale": (j_research_stale, "every 2 min", "Close research a restart cut off, so it never shows 'working' forever"),
     "notetaker": (j_notetaker, "every 2 min", "Write up calls once the notetaker's transcript is ready"),
     "housekeeping": (j_housekeeping, "hourly", "Expire approvals, clean codes"),
@@ -629,7 +658,7 @@ def start_scheduler():
             "sessions": IntervalTrigger(minutes=1), "money": IntervalTrigger(hours=1), "recurring": CronTrigger(hour=9, minute=5),
             "project_dates": CronTrigger(hour=7, minute=30), "daily_brief": CronTrigger(hour=7, minute=45),
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
-            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "research_stale": IntervalTrigger(minutes=2), "housekeeping": IntervalTrigger(hours=1),
+            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),
