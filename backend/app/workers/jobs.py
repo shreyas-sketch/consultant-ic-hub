@@ -368,17 +368,16 @@ async def j_content_weekly():
 
 async def j_book_monthly():
     """The 1st of the month (to the 7th as a catch-up): the Book and PR Manager prepares the month's batch, once a month."""
-    from app.agents.runtime import AgentOff, run_agent
 
     async def one(ws_id):
-        if not await _once(ws_id, f"book:{month_key()}"):
+        from app.core.context import system_ctx
+        from app.domain.authority.prospecting import book_ready
+        from app.domain.authority.research_runs import start
+        ctx = system_ctx(ws_id)
+        if not book_ready(await ctx.ws()) or not await _once(ws_id, f"book:{month_key()}"):
             return 0
-        try:
-            await run_agent(ws_id, "book_pr", trigger={"kind": "monthly"}, instruction="Prepare this month's book batch.",
-                            idem_prefix=f"book:{month_key()}")
-            return 1
-        except AgentOff:
-            return 0
+        await start(ctx, "book_pr", "Drafting this month's book notes", "book_notes", join="queued")   # in the worker
+        return 1
     return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
 
 

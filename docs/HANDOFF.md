@@ -110,7 +110,11 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
   - Domains that don't look like the company's are sent to Claude in one question per list (`same_org`): a parent, subsidiary, former name or brand counts as the same company. Live, 11 of 11 real cases were right: Economical → definityfinancial.com and IIFL → indiainfoline.com are the same; Manulife, Axis and AU Bank are not.
   - People who have really moved get `moved` and `now_at`. The Find targets list shows them at the end, under "Moved to another company"; they are not added.
   - Live before the Claude check: 17 of 32 people added.
-- **Notes:** new targets plus a saved book emit `outreach.due`. On the first save of a book, people already waiting get their notes too.
+- **Notes (one fixed pipeline, in the worker):** new targets, the first save of a book, the 1st of the month and "Draft notes now" (`book.draft_notes`) all queue a `book_notes` research run (`book.notes_run`).
+  - It first moves everyone from the last 10 target lists onto the Book and PR list (`prospecting.sync_lists`; each person is looked up once).
+  - Then, with the book in, the Book and PR Manager runs scripted (its plan, not the model). On staging (8 Dec) the model-led run saw an empty list and stopped.
+  - The plan is: draft the notes, then put `outreach.send_batch` up for approval.
+  - A second request while one is queued joins it (`start(..., join="queued")`). Target searches join a running search (`join="running"`), so pressing the button during the kick-off doesn't pay twice.
   - The Book and PR Manager's `outreach.prepare_batch` asks Claude (`book.write_notes`, 8 per call) for each note in the practice's tone. Any note it can't write falls back to the standard one.
   - The batch waits for one OK; on Auto it goes straight out.
 - **Links:** `_with_links` adds "Read <book>" (`/api/public/b/{token}`, tracks opens) and "Write to <first name>" (`/api/public/e/{token}`).

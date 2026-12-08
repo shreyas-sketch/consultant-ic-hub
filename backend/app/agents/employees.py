@@ -39,7 +39,7 @@ async def content_plan(ctx, pack, trigger, instruction, project_id, chat):
 
 async def book_pr_plan(ctx, pack, trigger, instruction, project_id, chat):
     t = trigger or {}
-    want_batch = t.get("kind") == "monthly" or re.search(r"batch|book|month", instruction or "", re.I) or t.get("kind") == "by_hand"
+    want_batch = t.get("kind") in ("monthly", "notes") or re.search(r"batch|book|month", instruction or "", re.I) or t.get("kind") == "by_hand"
     want_pitch = t.get("event") == "opportunity.received" or re.search(r"pitch|speak|podcast|write", instruction or "", re.I) or t.get("kind") == "by_hand"
     rounds = []
     opps = []

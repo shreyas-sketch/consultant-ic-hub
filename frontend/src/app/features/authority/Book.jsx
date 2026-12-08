@@ -7,6 +7,7 @@ import { date } from "@/shared/lib/format";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, cx, toast } from "@/app/ui";
 import { sanitize } from "@/shared/lib/safeHtml";
 import Prospects from "@/app/features/authority/Prospects";
+import ResearchRun from "@/app/features/research/ResearchRun";
 
 const STATUS_TONE = { draft: "teal", sent: "gold", opened: "gold", replied: "gold", skipped: "muted", failed: "muted" };
 
@@ -95,18 +96,20 @@ function Batch({ month, ready, onChange }) {
     try { const r = await act("outreach.send_batch", { month }); toast(r.summary); refresh("outreach", "book"); onChange(); }
     catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
   }
+  const [runId, setRunId] = useState(null);
   async function prepare() {
     setBusy(true);
-    try { const r = await act("agents.run", { agent: "book_pr", instruction: "Prepare this month's book batch." }); toast(r.summary, "ai"); refresh("outreach", "approvals", "book"); onChange(); }
-    catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+    try { setRunId((await act("book.draft_notes")).run_id); }
+    catch (e) { toast(e.message, "error"); setBusy(false); }
   }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ai" size="sm" busy={busy} onClick={prepare}>Draft notes now</Button>
+        <Button variant="ai" size="sm" busy={busy && !!runId} onClick={prepare}>Draft notes now</Button>
         {waiting && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Review and approve the batch</Button>}
         {failed > 0 && !waiting && <Button size="sm" variant="primary" busy={busy} onClick={resend}>Send the {failed} that didn't go</Button>}
       </div>
+      {runId && <ResearchRun id={runId} onDone={() => { setBusy(false); setRunId(null); q.refetch(); refresh("outreach", "approvals", "book"); onChange(); }} />}
       <Loadable q={q} empty={<Empty title="No notes this month yet" line={ready
         ? "Your Book and PR Manager drafts a note for everyone your Research Analyst adds to your list, as soon as they're added, and again on the 1st of each month."
         : "Add your book's title and a link or file above. Then your Book and PR Manager drafts a note with it for everyone on your list, by itself."} />}>

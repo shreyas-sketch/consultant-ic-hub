@@ -332,6 +332,7 @@ async def test_shortlist_to_book_note_to_enquiry(monkeypatch):
     assert ev                                                                                         # the book is in: notes are due
     from app.automations.engine import dispatch
     await dispatch()
+    assert await run_research() >= 1                                    # the book flow runs in the worker
     notes = await get_db().outreach.find({"workspace_id": ws["_id"]}).to_list(None)
     assert notes and all(n["status"] == "draft" and n["subject"] == "A field guide for delivery heads" for n in notes)
     assert "https://x.y" not in notes[0]["body"] and asked                                            # no links of its own
@@ -410,22 +411,40 @@ async def test_people_whose_email_is_at_another_company_are_set_apart_unless_it_
     assert out["book"]["moved"] == 1
 
 
-async def test_a_list_made_before_the_book_list_was_automatic_is_caught_up_when_notes_are_drafted(monkeypatch):
-    """Staging, 8 Dec: lists built before the change had nobody on the Book and PR list, so there was nothing to draft."""
+async def test_lists_made_before_the_book_list_was_automatic_are_caught_up_when_the_book_goes_in(monkeypatch):
+    """Staging, 8 Dec: two lists (searches that ran side by side) built before the change, so nobody was on the Book
+    and PR list; the book went in, the Book and PR Manager looked at the empty list and stopped. Now the book alone
+    starts the whole flow, in the worker, with no judgement call: both lists join, notes are drafted, the batch waits."""
     c, *_ = await onboarded(monkeypatch, phone="+919822200414")
+    from app.automations.engine import dispatch
     from app.domain.authority import prospecting
     async def off(ctx, rows, trace=None):
         return {"added": 0, "no_email": 0, "moved": 0, "off": False, "full": False}
     real = prospecting.to_book_list
-    monkeypatch.setattr(prospecting, "to_book_list", off)              # the old behaviour: the list only
+    monkeypatch.setattr(prospecting, "to_book_list", off)              # the old behaviour: the lists only
+    await act(c, "prospects.build")
     await act(c, "prospects.build")
     assert (await act(c, "targets.list"))["total"] == 0
     monkeypatch.setattr(prospecting, "to_book_list", real)
     await act(c, "book.save", {"title": "The Catch-up Book", "link": "https://example.com/book"})
     ws = await get_db().workspaces.find_one({"book.title": "The Catch-up Book"})
-    assert await get_db().events.find_one({"workspace_id": ws["_id"], "type": "outreach.due"})   # the book alone starts it
-    out = await act(c, "outreach.prepare_batch", {})
-    assert out["made"] > 0 and (await act(c, "targets.list"))["total"] == out["made"]
+    await dispatch()
+    assert await run_research() >= 1
+    lists = await get_db().prospect_lists.find({"workspace_id": ws["_id"]}).to_list(None)
+    people = {(r["domain"], p["name"]) for lst in lists for r in lst["rows"] for p in r["people"]}
+    assert all(p.get("contact_id") for lst in lists for r in lst["rows"] for p in r["people"])      # every list, every person
+    assert (await act(c, "targets.list"))["total"] == len(people)
+    notes = await get_db().outreach.find({"workspace_id": ws["_id"]}).to_list(None)
+    assert len(notes) == len(people) and all(n["status"] == "draft" for n in notes)
+    assert await get_db().approvals.find_one({"workspace_id": ws["_id"], "action": "outreach.send_batch", "status": "pending"})
+    run = await get_db().research_runs.find_one({"workspace_id": ws["_id"], "kind": "book_notes"})
+    assert run["status"] == "done" and "waiting for your OK" in run["summary"]
+    # "Draft notes now" again: nobody new, nothing doubled, still one batch waiting.
+    rid = (await act(c, "book.draft_notes"))["run_id"]
+    await run_research()
+    assert await get_db().outreach.count_documents({"workspace_id": ws["_id"]}) == len(notes)
+    assert await get_db().approvals.count_documents({"workspace_id": ws["_id"], "action": "outreach.send_batch", "status": "pending"}) == 1
+    assert (await get_db().research_runs.find_one({"_id": rid}))["status"] == "done"
 
 
 async def test_pressing_find_while_a_search_runs_watches_that_search(monkeypatch):

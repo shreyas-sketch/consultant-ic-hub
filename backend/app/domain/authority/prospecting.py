@@ -539,19 +539,34 @@ async def build(ctx, trace=None) -> dict:
             "book": book, "book_ready": book_ready(ws)}
 
 
-async def sync_latest_list(ctx) -> dict:
-    """People on the latest target list who were never looked up go onto the Book and PR list now: lists made before
-    this was automatic (staging, 8 Dec), or people the list kept while the target list was full. Already-checked people
-    cost nothing."""
-    lst = await ctx.data.prospect_lists.find_one({}, sort=[("at", -1)])
-    if not lst:
-        return {"added": 0}
-    rows = [r for r in lst.get("rows") or [] if any(not (p.get("contact_id") or p.get("email_missing") or p.get("moved")) for p in r["people"])]
-    if not rows:
-        return {"added": 0}
-    out = await to_book_list(ctx, rows)
-    await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})       # rows were updated in place
+async def sync_lists(ctx, trace=None) -> dict:
+    """Everyone on the practice's recent target lists who was never looked up goes onto the Book and PR list now:
+    lists built before this was automatic (staging, 8 Dec), two searches that ran side by side, people the list kept
+    while it was full. Each person is looked up once, however many lists they are on; already-checked people cost nothing."""
+    lists = await ctx.data.prospect_lists.find({}, sort=[("at", -1)], limit=10)
+    seen, rows, copies = {}, {}, []
+    for lst in lists:
+        for r in lst.get("rows") or []:
+            for p in r["people"]:
+                k = (r.get("domain"), p.get("name"))
+                if k in seen:
+                    copies.append((k, p))
+                    continue
+                seen[k] = p
+                if not (p.get("contact_id") or p.get("email_missing") or p.get("moved")):
+                    rows.setdefault(r.get("domain"), dict(r, people=[]))["people"].append(p)
+    out = await to_book_list(ctx, list(rows.values()), trace) if rows else {"added": 0, "no_email": 0, "moved": 0, "off": False, "full": False}
+    for k, p in copies:              # the same person on another list: same answer
+        for f in ("contact_id", "email", "email_missing", "moved", "now_at"):
+            if seen[k].get(f) is not None and p.get(f) is None:
+                p[f] = seen[k][f]
+    for lst in lists:
+        await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})
     return out
+
+
+async def sync_latest_list(ctx) -> dict:
+    return await sync_lists(ctx)
 
 
 def book_ready(ws) -> bool:
@@ -560,7 +575,7 @@ def book_ready(ws) -> bool:
 
 
 async def book_notes_due(ctx):
-    """New people on the target list and a book to send: wake the Book and PR Manager to write their notes."""
+    """New people on the target list and a book to send: the Book and PR Manager writes their notes (see book.notes_run)."""
     from app.core.events import emit
     if book_ready(await ctx.ws()):
         await emit(ctx, "outreach.due", {})

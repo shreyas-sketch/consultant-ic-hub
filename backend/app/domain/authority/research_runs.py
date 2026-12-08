@@ -27,7 +27,8 @@ MAX_ATTEMPTS = 2        # a run cut off by a restart is started again once, then
 # The work a run can do: kind -> (module, work(ctx, trace) -> out, summary(out) -> str). Names, not functions, so a
 # run can be saved by the web and done by the worker.
 KINDS = {"prospects": ("app.domain.authority.prospecting", "build", "_summary"),
-         "content_week": ("app.domain.authority.content_studio", "weekly_pack", "_summary")}
+         "content_week": ("app.domain.authority.content_studio", "weekly_pack", "_summary"),
+         "book_notes": ("app.domain.authority.book", "notes_run", "_notes_summary")}
 
 # Plain names for the tools a step uses (the screen shows these, with the raw id in small type).
 TOOL_LABELS = {"treg.companies.search": "Company search", "treg.people.search": "People search",
@@ -72,16 +73,19 @@ class Trace:
         await self.step("found", label, items=items[:30], status="done", badge=badge, lane=lane)
 
 
-async def start(ctx, agent: str, title: str, kind: str, wait=False) -> str:
+async def start(ctx, agent: str, title: str, kind: str, wait=False, join: str = "running") -> str:
     """Queue `kind`'s work (KINDS) and return the run id at once, so the screen can watch it while a worker does it.
-    wait=True claims it and does it here, to the end (tests, and callers that need the result)."""
+    wait=True claims it and does it here, to the end (tests, and callers that need the result).
+    join: a run of this kind already "running" for the practice is returned instead of starting another; with
+    join="queued", only one no worker has started yet (work that arrived after a run began needs a run of its own)."""
     from app.agents.activity import record
     if kind not in KINDS:
         raise ValueError(f"unknown research kind {kind}")
     if not wait:
         # Already running for this practice (pressed twice, or pressed while the kick-off's run goes): watch that one.
         # Two at once found the same companies twice and paid twice (staging, 8 Dec).
-        busy = await ctx.data.research_runs.find_one({"kind": kind, "status": "running"}, sort=[("started_at", -1)])
+        busy = await ctx.data.research_runs.find_one({"kind": kind, "status": "running", **({"claimed_by": None} if join == "queued" else {})},
+                                                     sort=[("started_at", -1)])
         if busy:
             return busy["_id"]
     run = await ctx.data.research_runs.insert({"agent": agent, "title": title[:200], "status": "running", "started_at": now(),
@@ -133,8 +137,11 @@ async def _execute(ctx, run, agent, record):
         summary = getattr(m, summ)(out) or "Done."
         await ctx.data.research_runs.update({"_id": run["_id"]}, closed(status="done", summary=summary, cost_micro=tr.cost_micro))
         await record(ctx, "finished", agent, summary=summary)
-        await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "done",
-                                          "tool_calls": [], "cost_paise": 0, "summary": summary, "user_id": getattr(ctx, "user_id", None)})
+        if isinstance(out, dict) and out.get("agent_run_id"):     # the employee's own run is the line in the feed: one line, the whole story
+            await ctx.data.agent_runs.update({"_id": out["agent_run_id"]}, {"summary": summary, "research_run_id": run["_id"]})
+        else:
+            await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "done",
+                                              "tool_calls": [], "cost_paise": 0, "summary": summary, "user_id": getattr(ctx, "user_id", None)})
     except AppError as e:
         await ctx.data.research_runs.update({"_id": run["_id"]}, closed(status="failed", summary=e.message, cost_micro=tr.cost_micro))
         await record(ctx, "failed", agent, summary=e.message)

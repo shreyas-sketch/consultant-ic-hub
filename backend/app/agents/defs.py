@@ -1022,6 +1022,7 @@ def _new_employees():
             "opportunities.send_pitch. Never invent an opportunity: only work the list.",
             ["book.get", "targets.list", "outreach.prepare_batch", "outreach.update_note", "outreach.send_batch", "outreach.list", "opportunities.list",
              "opportunities.draft_pitch", "opportunities.send_pitch"], plan=E.book_pr_plan,
+            scripted=lambda t, r: (t or {}).get("kind") in ("notes", "monthly"),
             why_text="Book and PR", wakes_on="When new targets are found, the 1st of each month, and when a speaking request arrives"),
         "case_study": AgentDef(
             "case_study", "Case Study Writer",

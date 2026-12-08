@@ -565,6 +565,61 @@ async def record_enquiry(ctx, tok, project_id):
         await emit(ctx, "outreach.replied", {"outreach_id": o["_id"]}, project_id)
 
 
+# ---------------- the book-notes run (the worker) ----------------
+
+async def notes_run(ctx, trace=None) -> dict:
+    """The whole book flow for a practice, with no decisions left to chance: everyone on the target lists joins the
+    Book and PR list; with the book in, the Book and PR Manager drafts a note for each (its fixed plan, not the model's
+    judgement: on staging the model saw an empty list and stopped) and puts the batch up for the consultant's OK, or
+    sends it on Auto. Runs in the research queue, so fifty practices at once share the worker, not the event dispatcher."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.domain.authority.prospecting import _NoTrace, book_ready, sync_lists
+    tr = trace or _NoTrace()
+    sid = await tr.step("think", "Adding the people from your target lists to your Book and PR list")
+    synced = await sync_lists(ctx, trace)
+    await tr.end(sid)
+    out = {"synced": synced, "book": book_ready(await ctx.ws()), "made": 0, "waiting": 0, "agent": ""}
+    if out["book"]:
+        sid = await tr.step("think", "Writing a note with your book for each new person")
+        try:
+            r = await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "notes"},
+                                instruction="Prepare book notes for the new people on your target list.")
+            out["agent"], out["agent_run_id"] = r.get("summary") or "", r.get("run_id")
+        except AgentOff as e:
+            out["agent"] = str(e)
+        await tr.end(sid)
+    mk = month_key()
+    out["made"] = await ctx.data.outreach.count({"month": mk, "status": "draft"})
+    out["waiting"] = bool(await ctx.data.approvals.find_one({"status": "pending", "action": "outreach.send_batch"}))
+    out["sent"] = await ctx.data.outreach.count({"month": mk, "status": {"$in": ["sent", "opened", "replied"]}})
+    return out
+
+
+def _notes_summary(out):
+    s = out.get("synced") or {}
+    head = (f"Added {s['added']} {'person' if s['added'] == 1 else 'people'} to your Book and PR list. " if s.get("added") else "")
+    if not out.get("book"):
+        return head + "Add your book on the Book page, and each person on your list gets a note with it."
+    if out.get("made") and out.get("waiting"):
+        return head + f"{out['made']} book note{'s' if out['made'] != 1 else ''} drafted for this month, waiting for your OK."
+    if out.get("made"):
+        return head + f"{out['made']} book note{'s' if out['made'] != 1 else ''} drafted for this month."
+    if out.get("sent"):
+        return head + "This month's notes have gone out."
+    return head + (out.get("agent") or "No one on your list is due a note this month.")
+
+
+class DraftIn(P):
+    pass
+
+
+@action("book.draft_notes", "internal", DraftIn, roles=STAFF, agent_ok=False,
+        desc="Bring the people from the target lists onto the Book and PR list and draft this month's notes, in the background.")
+async def book_draft_notes(ctx, p):
+    from app.domain.authority.research_runs import start
+    return {"run_id": await start(ctx, "book_pr", "Drafting this month's book notes", "book_notes", join="queued")}
+
+
 class RepliedIn(P):
     id: str
     text: str = ""
