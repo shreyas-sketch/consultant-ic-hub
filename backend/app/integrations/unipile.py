@@ -75,6 +75,16 @@ def phone_of(user_id: str) -> str:
     return f"+{d}" if d else ""
 
 
+def sender_phone(user_id: str) -> str:
+    """+919820000000 from a WhatsApp user id; "" when WhatsApp hides the number (we still reply in their chat)."""
+    from app.auth import norm_phone
+    p = phone_of(user_id)
+    try:
+        return norm_phone(p) if p else ""
+    except AppError:
+        return ""
+
+
 def is_group(chat_id: str) -> bool:
     return "@g.us" in (chat_id or "")
 
@@ -106,3 +116,33 @@ async def ensure_webhooks():
             return [w.get("id")]
     j = await _call("POST", "/webhooks/endpoints/", json={"url": url, "trigger_events": EVENTS, "description": "Consultant's Office"})
     return [j.get("id")]
+
+
+async def recent_messages(conn: dict, since) -> list:
+    """Messages people sent the consultant one to one since `since` (newest chats first). The safety net for the webhook:
+    a message sent while the number was being linked, or an event Unipile couldn't deliver, is still picked up."""
+    from datetime import datetime
+    if not live():
+        return []
+    acc = conn.get("unipile_account_id")
+    out = []
+    for c in (await _call("GET", f"/{acc}/chats?limit=20")).get("data") or []:
+        if c.get("is_group") or is_group(c.get("id")) or not c.get("is_1to1", True):
+            continue
+        ts = c.get("last_message_timestamp") or ""
+        try:
+            if datetime.fromisoformat(ts.replace("Z", "+00:00")) < since:
+                continue
+        except ValueError:
+            continue
+        for m in (await _call("GET", f"/{acc}/chats/{c['id']}/messages?limit=5")).get("data") or []:
+            try:
+                at = datetime.fromisoformat(str(m.get("timestamp") or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if m.get("is_sender") or at < since or not str(m.get("text") or "").strip():
+                continue
+            s = m.get("sender") if isinstance(m.get("sender"), dict) else {}
+            out.append({"id": m.get("id"), "chat_id": m.get("chat_id") or c["id"], "text": str(m["text"])[:5000],
+                        "sender_id": m.get("sender_id") or s.get("id") or "", "name": s.get("display_name") or c.get("name") or ""})
+    return out

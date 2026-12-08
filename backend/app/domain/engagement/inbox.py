@@ -119,6 +119,10 @@ async def send_message(ctx, project_id, contact, channel, subject="", html="", t
     ws = await ctx.ws()
     th = await thread_for(ctx, project_id)
     to = {"email": contact.get("email"), "instagram": contact.get("ig_id")}.get(channel, contact.get("phone"))
+    if not to and channel == "whatsapp" and await own_whatsapp(ctx):
+        # WhatsApp hid their number: the reply goes back into the chat they wrote from, on the consultant's own number.
+        pr = await ctx.data.projects.get(project_id) or {}
+        to = (pr.get("reply_route") or {}).get("chat_id") if (pr.get("reply_route") or {}).get("channel") == "whatsapp" else None
     if not to:
         raise AppError("no_address", f"This client has no {'email' if channel == 'email' else 'Instagram conversation' if channel == 'instagram' else 'mobile number'} yet.", 400)
     # The 24-hour rule is Meta's for the official number; from the consultant's own WhatsApp any reply may go.

@@ -194,3 +194,28 @@ async def test_booking_tool_notices_are_not_enquiries():
 def test_a_handle_gets_a_plain_hello():
     from app.agents.defs import chat_hello
     assert chat_hello("Meera") == "Hi Meera," and chat_hello("abhyankar_shreyas") == "Hi,"
+
+
+async def test_a_whatsapp_message_the_webhook_missed_is_picked_up_by_the_inbox_check(monkeypatch):
+    from app.integrations import unipile
+    from app.workers.jobs import j_inbox_finder
+    c, _ = await office_owner("+919822200509")
+    ws, conn = await _own_whatsapp(c)
+    await get_db().connections.update_one({"_id": conn["_id"]}, {"$set": {"lead_finder": True}})
+    seen = []
+
+    async def recent(conn_, since):
+        seen.append(since)
+        return [{"id": "wm1", "chat_id": "abc@lid", "text": "Hi, can you help us cut our cloud bill? Can we talk?", "sender_id": "12345@lid",
+                 "name": "Neha Joshi"}]
+    monkeypatch.setattr(unipile, "recent_messages", recent)
+    await j_inbox_finder()
+    await j_inbox_finder()                                                   # the same message twice: one lead
+    prs = await get_db().projects.find({"workspace_id": ws["id"], "via": "inbox"}).to_list(None)
+    assert len(prs) == 1 and prs[0]["reply_route"] == {"chat_id": "abc@lid", "channel": "whatsapp"}
+    await office_jobs()
+    ap = [a for a in await pending(c, "messages.send") if a["project_id"] == prs[0]["_id"]]
+    assert ap and ap[0]["args"]["channel"] == "whatsapp"
+    await approve(c, ap[0])                                                  # no number (WhatsApp hid it): replied in their chat
+    m = await get_db().messages.find_one({"project_id": prs[0]["_id"], "direction": "out", "channel": "whatsapp"})
+    assert m["to"] == "abc@lid" and m["status"] in ("sent", "delivered")

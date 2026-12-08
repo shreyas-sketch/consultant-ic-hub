@@ -480,7 +480,7 @@ async def j_inbox_finder():
     """Watch the consultants' connected inboxes and Instagram DMs; every new message goes to the enquiry hub
     (a client's reply lands on their thread, a new enquiry becomes a lead the Lead Manager answers)."""
     from app.domain.sales.hub import intake
-    from app.integrations import composio_channels, vendors
+    from app.integrations import composio_channels, unipile, vendors
     db = get_db()
     n = 0
     sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
@@ -489,9 +489,13 @@ async def j_inbox_finder():
         nonlocal n
         async with sem:
             ctx = system_ctx(conn["workspace_id"])
-            since = aware(conn.get("last_scan") or now() - timedelta(days=1))
+            # WhatsApp starts a quarter of an hour before it was linked: a message sent while linking is still answered.
+            first = aware(conn.get("created_at") or now()) - timedelta(minutes=15) if conn["provider"] == "whatsapp_own" else now() - timedelta(days=1)
+            since = aware(conn.get("last_scan") or first)
             try:
-                if conn["provider"] == "instagram":
+                if conn["provider"] == "whatsapp_own":
+                    msgs = await unipile.recent_messages(conn, since - timedelta(minutes=2))
+                elif conn["provider"] == "instagram":
                     msgs = await composio_channels.instagram_threads(conn) if vendors.mode("instagram") == "composio" else []
                 else:
                     msgs = await vendors.inbox_new_messages(conn, since)
@@ -501,7 +505,10 @@ async def j_inbox_finder():
             await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
             for m in msgs:
                 try:
-                    if conn["provider"] == "instagram":
+                    if conn["provider"] == "whatsapp_own":
+                        phone = unipile.sender_phone(m["sender_id"] or m["chat_id"])
+                        out = await intake(ctx, "whatsapp", m["id"], m["text"], name=m["name"], phone=phone, route={"chat_id": m["chat_id"]})
+                    elif conn["provider"] == "instagram":
                         out = await intake(ctx, "instagram", m["id"], m["text"], name=m.get("from_name") or "", ig_id=m.get("from_id") or "",
                                            route={"conversation_id": m.get("conversation_id")})
                     else:
@@ -512,7 +519,7 @@ async def j_inbox_finder():
                     n += 1 if out.get("lead") else 0
                 except Exception:
                     log.warning("inbox message not handled", exc_info=True)
-    conns = await db.connections.find({"provider": {"$in": ["gmail", "outlook", "instagram"]}, "lead_finder": True, "deleted_at": None}).to_list(None)
+    conns = await db.connections.find({"provider": {"$in": ["gmail", "outlook", "instagram", "whatsapp_own"]}, "lead_finder": True, "deleted_at": None}).to_list(None)
     await asyncio.gather(*(one(c) for c in conns))
     return n
 

@@ -1176,7 +1176,7 @@ async def unipile_event(body: dict):
     text = str(pl.get("text") or "")[:5000]
     if not text.strip():
         return {"ok": True}
-    phone = norm_phone(unipile.phone_of(str(pl.get("sender_id") or sender.get("id") or chat)))
+    phone = unipile.sender_phone(str(pl.get("sender_id") or sender.get("id") or chat))
     import asyncio
     task = asyncio.create_task(intake(cctx(conn["workspace_id"]), "whatsapp", str(pl.get("id") or ""), text,
                                       name=str(sender.get("display_name") or ""), phone=phone, route={"chat_id": chat}))
