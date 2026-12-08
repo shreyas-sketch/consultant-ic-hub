@@ -287,32 +287,64 @@ def same_company(email: str, company: dict) -> bool:
     return any(w in a for w in words)
 
 
-async def find_email(ctx, company: dict, person: dict, trace=None) -> tuple:
-    """(email, why_not): a work email at this company that a provider verified or that passes a check, else ("", reason).
-    A guess is never used: a cold note that bounces hurts the consultant's own inbox."""
+SAME_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["pairs"], "properties": {"pairs": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False, "required": ["i", "same"], "properties": {"i": {"type": "integer"}, "same": {"type": "boolean"}}}}}}
+
+
+async def same_org(ctx, pairs: list) -> set:
+    """For email domains that don't look like the company's: which are the same organisation anyway (its parent, a
+    subsidiary, a former name or brand: Economical Insurance at definityfinancial.com, IIFL at indiainfoline.com)?
+    Claude knows company groups; the rest have moved to another employer. Returns the indexes that are the same."""
+    if not pairs:
+        return set()
+    data, res = await llm.complete_json(
+        "large", "For each pair, say whether the email domain belongs to the same organisation as the company: the company itself, "
+                 "its parent group, a subsidiary, a former or new name, or one of its brands. Answer false when the domain is a "
+                 "different employer, even in the same industry or the same city. When you don't know, answer false.",
+        json.dumps([{"i": i, "company": c.get("name"), "company_website": c.get("domain"), "email_domain": d} for i, (c, d) in enumerate(pairs)],
+                   ensure_ascii=False), {"pairs": []}, max_tokens=60 * len(pairs) + 200, schema=SAME_SCHEMA, effort="low")
+    await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
+    return {p["i"] for p in (data or {}).get("pairs") or [] if p.get("same") is True and isinstance(p.get("i"), int)}
+
+
+async def lookup_email(ctx, company: dict, person: dict, trace=None) -> tuple:
+    """(email, verified by the finder) for this person, or ("", False)."""
     first = person["name"].split()[0].lower() if person["name"] else "test"
-    uid = getattr(ctx, "user_id", None)
     body = {"domain": company["domain"], "full_name": person["name"], **({"linkedin_url": person["linkedin"]} if person.get("linkedin") else {})}
     r = await treg.call(ctx.ws_id, "treg.people.email.find", body, feature="email_find", trace=trace, ask=f"{person['name']}'s work email",
                         fake={"email": f"{first}@{company['domain']}", "verified": True}, idem=f"email:{ctx.ws_id}:{company['domain']}:{person['name']}",
-                        user_id=uid, lane="people", max_cost_usd=0.05)
+                        user_id=getattr(ctx, "user_id", None), lane="people", max_cost_usd=0.05)
     out = r["output"] or {}
     email = str(out.get("email") or "").strip().lower()
-    if not email or "@" not in email:
-        return "", "none"
-    if not same_company(email, company):
-        return "", "moved"
-    if out.get("verified") is True:
-        return email, ""
+    return (email, out.get("verified") is True) if "@" in email else ("", False)
+
+
+async def verify_email(ctx, email: str, trace=None) -> bool:
     v = await treg.call(ctx.ws_id, "treg.people.email.verify", {"email": email}, feature="email_find", trace=trace, ask=f"check {email}",
-                        fake={"valid": True, "status": "valid"}, idem=f"verify:{ctx.ws_id}:{email}", user_id=uid, lane="people", max_cost_usd=0.02)
-    ok = (v["output"] or {})
-    return (email, "") if ok.get("valid") is True and str(ok.get("status") or "valid").lower() == "valid" else ("", "unverified")
+                        fake={"valid": True, "status": "valid"}, idem=f"verify:{ctx.ws_id}:{email}", user_id=getattr(ctx, "user_id", None),
+                        lane="people", max_cost_usd=0.02)
+    ok = v["output"] or {}
+    return ok.get("valid") is True and str(ok.get("status") or "valid").lower() == "valid"
+
+
+async def find_email(ctx, company: dict, person: dict, trace=None) -> tuple:
+    """(email, why_not) for one person: why_not is "", "none", "moved" or "unverified". A guess is never used: a cold
+    note that bounces hurts the consultant's own inbox."""
+    email, sure = await lookup_email(ctx, company, person, trace)
+    if not email:
+        return "", "none"
+    if not same_company(email, company) and not await same_org(ctx, [(company, email.rsplit("@", 1)[1])]):
+        return email, "moved"
+    if sure or await verify_email(ctx, email, trace):
+        return email, ""
+    return "", "unverified"
 
 
 async def to_book_list(ctx, rows: list, trace=None) -> dict:
-    """The people found go onto the Book and PR Manager's target list, with a verified work email each. Within the
-    practice's target-list size; skipped when book outreach is off for this practice."""
+    """Everyone found goes onto the Book and PR Manager's target list by themselves, with a verified work email at
+    their company (consultants have no time to add people one by one). People whose email is now at another employer
+    are marked moved (the list shows them in a section of their own). Within the practice's target-list size;
+    skipped when book outreach is off for this practice."""
     from app.domain.authority.book import add_target
     out = {"added": 0, "no_email": 0, "moved": 0, "off": False, "full": False}
     if not await limits.get(ctx, "book_outreach"):
@@ -320,24 +352,44 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
         return out
     cap = await limits.get(ctx, "book_targets")
     room = [None if cap is None else max(0, int(cap) - await ctx.data.contacts.count({"is_target": True}))]
+    todo = [(c, p) for c in rows for p in c["people"] if not (p.get("contact_id") or p.get("email_missing") or p.get("moved"))]
     sem = asyncio.Semaphore(5)
 
-    async def one(c, p):
-        if p.get("contact_id") or p.get("email_missing"):
-            return
+    async def look(c, p):
         async with sem:
             try:
-                email, why = await find_email(ctx, c, p, trace)
+                return await lookup_email(ctx, c, p, trace)
             except AppError as e:
                 if e.code == "limit":
                     raise
-                return
+                return "", False
+    found = await asyncio.gather(*(look(c, p) for c, p in todo))
+    # Domains that don't look like the company's: Claude knows which are the same group (one question for the list).
+    odd = [k for k, (c, _p) in enumerate(todo) if found[k][0] and not same_company(found[k][0], c)]
+    same = await same_org(ctx, [(todo[k][0], found[k][0].rsplit("@", 1)[1]) for k in odd])
+    moved = {k for n, k in enumerate(odd) if n not in same}
+
+    async def keep(k):
+        (c, p), (email, sure) = todo[k], found[k]
         if not email:
             p["email_missing"] = True
-            if why == "moved":                 # their email is at another company now: not someone to write to about this one
-                p["moved"] = True
-            out["moved" if why == "moved" else "no_email"] += 1
+            out["no_email"] += 1
             return
+        if k in moved:                     # their email is at another employer now: no note about this company
+            p.update(moved=True, now_at=email.rsplit("@", 1)[1])
+            out["moved"] += 1
+            return
+        if not sure:
+            async with sem:
+                try:
+                    sure = await verify_email(ctx, email, trace)
+                except AppError as e:
+                    if e.code == "limit":
+                        raise
+            if not sure:
+                p["email_missing"] = True
+                out["no_email"] += 1
+                return
         if room[0] is not None:
             if room[0] <= 0:
                 out["full"] = True
@@ -351,7 +403,7 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
             return
         p.update(email=email, contact_id=contact["_id"])
         out["added"] += 1
-    await asyncio.gather(*(one(c, p) for c in rows for p in c["people"]))
+    await asyncio.gather(*(keep(k) for k in range(len(todo))))
     return out
 
 
@@ -557,9 +609,9 @@ async def prospects_add_target(ctx, p: AddIn):
         return {"added": True, "email": person.get("email"), "contact_id": person["contact_id"]}
     email, why = await find_email(ctx, c, person)
     if why == "moved":
-        person.update(email_missing=True, moved=True)
+        person.update(moved=True, now_at=email.rsplit("@", 1)[1])
         await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})
-        return {"added": False, "message": f"{person['name']} seems to have moved to another company, so I didn't add them."}
+        return {"added": False, "message": f"{person['name']} has moved to another company (their email is now at {email.rsplit('@', 1)[1]}), so I didn't add them."}
     if not email:
         person["email_missing"] = True
         await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})

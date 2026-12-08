@@ -47,19 +47,40 @@ export default function Prospects({ onAdded }) {
                 <span className="flex gap-1.5">{list.new < list.rows.length && !r.earlier && <Chip tone="gold">New</Chip>}{r.segment && <Chip tone="teal">{r.segment}</Chip>}</span>
               </div>
               {r.people.length === 0 && <p className="text-[13px] text-ivory-35">No decision-maker found by title. Try their LinkedIn page.</p>}
-              {r.people.map((p, j) => (
+              {r.people.length > 0 && r.people.every((p) => p.moved) && <p className="text-[13px] text-ivory-35">The person found here has moved to another company: see the end of the list.</p>}
+              {r.people.map((p, j) => !p.moved && (
                 <div key={j} className="flex items-center gap-3 border-t border-hairline pt-2">
                   <span className="min-w-0 flex-1"><b className="block truncate text-[14px]">{p.name}</b><span className="block truncate text-[13px] text-ivory-70">{[p.title, p.location].filter(Boolean).join(" · ")}</span></span>
                   {p.linkedin && <a href={p.linkedin} target="_blank" rel="noreferrer noopener" className="text-ivory-35 hover:text-gold" aria-label={`${p.name} on LinkedIn`}><ExternalLink size={16} /></a>}
-                  {p.contact_id ? <Chip tone="gold">On your list</Chip> : p.moved ? <Chip>Moved on</Chip> : p.email_missing ? <Chip>No email found</Chip>
+                  {p.contact_id ? <Chip tone="gold">On your list</Chip> : p.email_missing ? <Chip>No email found</Chip>
                     : <Button size="sm" icon={UserPlus} busy={adding === `${i}:${j}`} onClick={() => add(list, i, j)}>Add to my list</Button>}
                 </div>
               ))}
             </Card>
           ))}
-          {list && <p className="text-[12px] text-ivory-35">Adding a person finds their work email. Check the list before your book notes go out.</p>}
+          {list && <Moved rows={list.rows} />}
+          {list && <p className="text-[12px] text-ivory-35">Everyone with a verified work email at their company is added to your Book and PR list for you. You approve the notes before they go.</p>}
         </div>
       )}
     </Loadable>
+  );
+}
+
+// People whose work email is now at another employer: listed apart, at the end, so no note goes to them about a company they've left.
+function Moved({ rows }) {
+  const moved = rows.flatMap((r) => r.people.filter((p) => p.moved).map((p) => ({ ...p, company: r.name })));
+  if (!moved.length) return null;
+  return (
+    <Card className="space-y-2">
+      <div><b className="text-[16px]">Moved to another company</b>
+        <p className="text-[13px] text-ivory-70">These people were listed at a company that fits your niche, but their work email is now at another company. They aren't on your Book and PR list, so no note goes to them about a company they've left. If their new company fits your niche too, you can reach them there.</p></div>
+      {moved.map((p, k) => (
+        <div key={k} className="flex items-center gap-3 border-t border-hairline pt-2">
+          <span className="min-w-0 flex-1"><b className="block truncate text-[14px]">{p.name}</b>
+            <span className="block truncate text-[13px] text-ivory-70">{[p.title, `listed at ${p.company}`, p.now_at && `now at ${p.now_at}`].filter(Boolean).join(" · ")}</span></span>
+          {p.linkedin && <a href={p.linkedin} target="_blank" rel="noreferrer noopener" className="text-ivory-35 hover:text-gold" aria-label={`${p.name} on LinkedIn`}><ExternalLink size={16} /></a>}
+        </div>
+      ))}
+    </Card>
   );
 }

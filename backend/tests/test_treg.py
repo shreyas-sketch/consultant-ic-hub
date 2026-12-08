@@ -370,3 +370,41 @@ def test_a_work_email_must_be_at_the_company_the_person_was_found_at():
              ("cmongeon@oshawapower.ca", "canadavie.com", "Canada Vie")]
     assert all(same_company(e, {"domain": d, "name": n}) for e, d, n in ok)
     assert not any(same_company(e, {"domain": d, "name": n}) for e, d, n in moved)
+
+
+async def test_people_whose_email_is_at_another_company_are_set_apart_unless_it_is_the_same_group(monkeypatch):
+    """Live (8 Dec): a "Canadian Tire Bank" CIO's email was at manulife.com (moved), an Economical Insurance one at
+    definityfinancial.com (its parent: the same company). Claude tells them apart; only the mover is left off."""
+    from app.domain.authority import prospecting
+    from app.integrations import llm
+    c, *_ = await onboarded(monkeypatch, phone="+919822200413")
+    real_lookup = prospecting.lookup_email
+    odd = {0: ("a@parentgroup.com", True), 1: ("b@otherbank.com", True)}        # the first two companies' people
+
+    async def lookup(ctx, company, person, trace=None):
+        k = order.index(company["domain"]) if company["domain"] in order else -1
+        return odd[k] if k in odd else await real_lookup(ctx, company, person, trace)
+    order = []
+    real_pick = prospecting.pick
+
+    async def pick(ctx, brief, cands):
+        out = await real_pick(ctx, brief, cands)
+        order.extend(x["domain"] for x in out)
+        return out
+    monkeypatch.setattr(prospecting, "pick", pick)
+    monkeypatch.setattr(prospecting, "lookup_email", lookup)
+    asked = []
+    real_cj = llm.complete_json
+
+    async def cj(size, system, prompt, fake, schema=None, **kw):
+        if schema is prospecting.SAME_SCHEMA:
+            asked.append(prompt)
+            return {"pairs": [{"i": 0, "same": True}, {"i": 1, "same": False}]}, {"cost_paise": 1}
+        return await real_cj(size, system, prompt, fake, schema=schema, **kw)
+    monkeypatch.setattr(llm, "complete_json", cj)
+    out = await act(c, "prospects.build")
+    assert len(asked) == 1 and "parentgroup.com" in asked[0] and "otherbank.com" in asked[0]          # one question for the list
+    first, second = out["rows"][0]["people"][0], out["rows"][1]["people"][0]
+    assert first["contact_id"] and first["email"] == "a@parentgroup.com"                              # same group: on the list
+    assert second["moved"] and second["now_at"] == "otherbank.com" and not second.get("contact_id")   # moved: set apart
+    assert out["book"]["moved"] == 1

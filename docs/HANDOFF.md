@@ -107,7 +107,9 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
 - **Emails** (`prospecting.to_book_list`, `find_email`): `treg.people.email.find` (with the LinkedIn URL, which unlocks more providers), about $0.001 each.
   - An address is kept only if it is at the company the person was found at (`same_company`). A lookup by name often returns a new employer: live, 10 of 32 had moved on, for example a "Canadian Tire Bank" CIO at manulife.com.
   - It must also be verified by the finder, or pass `treg.people.email.verify` (about $0.0008). A guess that bounces hurts the consultant's own inbox.
-  - Live: 17 of 32 people were added. Lost on purpose: renamed parents and acronyms (Economical → definityfinancial.com, IIFL → indiainfoline.com).
+  - Domains that don't look like the company's are sent to Claude in one question per list (`same_org`): a parent, subsidiary, former name or brand counts as the same company. Live, 11 of 11 real cases were right: Economical → definityfinancial.com and IIFL → indiainfoline.com are the same; Manulife, Axis and AU Bank are not.
+  - People who have really moved get `moved` and `now_at`. The Find targets list shows them at the end, under "Moved to another company"; they are not added.
+  - Live before the Claude check: 17 of 32 people added.
 - **Notes:** new targets plus a saved book emit `outreach.due`. On the first save of a book, people already waiting get their notes too.
   - The Book and PR Manager's `outreach.prepare_batch` asks Claude (`book.write_notes`, 8 per call) for each note in the practice's tone. Any note it can't write falls back to the standard one.
   - The batch waits for one OK; on Auto it goes straight out.

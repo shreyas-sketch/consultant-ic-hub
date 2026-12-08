@@ -16,7 +16,7 @@ export default function Book() {
   return (
     <div>
       <PageHeader kicker="Authority · Outcome 1" title="Your book reaches" accent="new decision-makers every month"
-        sub="Your Book and PR Manager prepares a short personal note with your book for each person on your list. Nothing goes until you approve the batch." />
+        sub="Your Research Analyst finds the decision-makers in your niche and adds them to your list. Your Book and PR Manager drafts a short personal note with your book for each of them by itself. Nothing goes until you approve the batch." />
       <Loadable q={q}>
         {(d) => (
           <div className="space-y-5">
@@ -33,7 +33,7 @@ export default function Book() {
               <div className="mt-2"><Button size="sm" onClick={() => (location.href = "/settings/connections")}>Connect Gmail or Outlook</Button></div></Card>}
             <p className="text-[13px] text-ivory-35">Up to {d.cap} notes a month. Nobody gets a second note within {d.gap_days} days. Anyone who opts out is never written to again ({d.opted_out} so far).</p>
             <Tabs value={tab} onChange={setTab} tabs={[{ value: "batch", label: "This month's notes" }, { value: "targets", label: "Your list", count: d.targets }, { value: "find", label: "Find targets" }]} />
-            {tab === "batch" && <Batch month={d.month} onChange={() => q.refetch()} />}
+            {tab === "batch" && <Batch month={d.month} ready={!!(d.book?.title && d.each_note_links_to)} onChange={() => q.refetch()} />}
             {tab === "targets" && <Targets onChange={() => q.refetch()} />}
             {tab === "find" && <Prospects onAdded={() => q.refetch()} />}
           </div>
@@ -81,7 +81,7 @@ function BookCard({ d, onSaved }) {
   );
 }
 
-function Batch({ month, onChange }) {
+function Batch({ month, ready, onChange }) {
   const q = useAct("outreach.list", { month });
   const ap = useAct("approvals.list", { status: "pending" });
   const nav = useNavigate();
@@ -103,11 +103,13 @@ function Batch({ month, onChange }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ai" size="sm" busy={busy} onClick={prepare}>Prepare this month's batch</Button>
+        <Button variant="ai" size="sm" busy={busy} onClick={prepare}>Draft notes now</Button>
         {waiting && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Review and approve the batch</Button>}
         {failed > 0 && !waiting && <Button size="sm" variant="primary" busy={busy} onClick={resend}>Send the {failed} that didn't go</Button>}
       </div>
-      <Loadable q={q} empty={<Empty title="No notes this month yet" line="Your Book and PR Manager prepares the batch on the 1st of each month, or now if you ask." />}>
+      <Loadable q={q} empty={<Empty title="No notes this month yet" line={ready
+        ? "Your Book and PR Manager drafts a note for everyone your Research Analyst adds to your list, as soon as they're added, and again on the 1st of each month."
+        : "Add your book's title and a link or file above. Then your Book and PR Manager drafts a note with it for everyone on your list, by itself."} />}>
         {(rows) => (
           <Card className="p-0">
             {rows.map((n) => (
