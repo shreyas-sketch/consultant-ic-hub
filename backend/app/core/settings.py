@@ -75,8 +75,11 @@ RUN_JOBS = _b("RUN_JOBS", "true")
 # and scheduled agents (daily brief, follow-up, collections) this many; agents call the AI.
 JOB_WS_CONCURRENCY = _i("JOB_WS_CONCURRENCY", 8)
 JOB_AGENT_CONCURRENCY = _i("JOB_AGENT_CONCURRENCY", 4)
-# Research runs (target list, content week) a worker does at once; each waits mostly on treg.to and Claude.
-RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 3)
+# Events (and the employees they start) handled at once, each for a different practice; one practice's stay in order.
+DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 16)
+# Research runs (target list, content week) a worker does at once; each waits mostly on treg.to and Claude, so this
+# is sized for 50 practices researching together (the HVC event), within LLM_MAX_CONCURRENCY and TREG_MAX_CONCURRENCY.
+RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 24)
 
 # ---- Logging ----
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -88,6 +91,12 @@ MODEL_SMALL = os.getenv("MODEL_SMALL", "claude-haiku-5-5")
 MODEL_LARGE = os.getenv("MODEL_LARGE", "claude-opus-5-5")
 LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 32)
 LLM_WAIT_SECONDS = float(os.getenv("LLM_WAIT_SECONDS", "15"))
+# Background work (jobs, research runs) queues for a free slot this long instead: nobody is waiting on a screen.
+LLM_BACKGROUND_WAIT_SECONDS = float(os.getenv("LLM_BACKGROUND_WAIT_SECONDS", "600"))
+# A rate limit, overload or dropped connection is tried again: this many times in background work, once for a person
+# waiting on a screen. The pause doubles from LLM_RETRY_BASE_SECONDS (or is what the API asks for), at most 30 s.
+LLM_RETRIES = _i("LLM_RETRIES", 4)
+LLM_RETRY_BASE_SECONDS = float(os.getenv("LLM_RETRY_BASE_SECONDS", "2"))
 # Price per million tokens in paise (input, output). Editable in Admin > Settings.
 # Haiku 5.5 $0.10 / $0.50 and Opus 5.5 $4 / $20 per million tokens (Anthropic price list, Nov 2026).
 PRICE_SMALL = (_i("PRICE_SMALL_IN", 850), _i("PRICE_SMALL_OUT", 4250))
@@ -111,6 +120,11 @@ def vendor_mode(name: str) -> str:
 TREG_TOKEN = os.getenv("TREG_TOKEN", "")
 TREG_ORG_ID = os.getenv("TREG_ORG_ID", "")          # only for reading treg's ledger and setting its caps
 TREG_MARKUP_PCT = float(os.getenv("TREG_MARKUP_PCT", "0"))   # what we add on top of treg's cost when billing a practice
+# Lookups one process makes at once (50 practices researching together stay a steady stream, not a flood), and how
+# often a rate-limited or unreachable lookup is tried again (pause doubling from TREG_RETRY_BASE_SECONDS).
+TREG_MAX_CONCURRENCY = _i("TREG_MAX_CONCURRENCY", 40)
+TREG_RETRIES = _i("TREG_RETRIES", 3)
+TREG_RETRY_BASE_SECONDS = float(os.getenv("TREG_RETRY_BASE_SECONDS", "2"))
 USD_TO_INR = float(os.getenv("USD_TO_INR", "85"))
 
 # Unipile: the consultant's own WhatsApp number (see integrations/unipile.py).

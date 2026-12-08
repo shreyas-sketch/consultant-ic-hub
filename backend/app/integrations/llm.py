@@ -1,15 +1,20 @@
 """The one AI helper. Every model call in the product goes through here.
 
 - A queue per worker (LLM_MAX_CONCURRENCY) with a wait limit; when full the
-  caller gets "Busy, try again in a minute".
+  caller gets "Busy, try again in a minute". Background work (`background()`: jobs, research runs) waits longer.
+- Rate limits (429), overloads (529), server errors and dropped connections are tried again with backoff, honouring
+  retry-after; the slot is given up while waiting, so one throttled call doesn't hold up the others.
 - Fake mode returns the caller's canned answer, so every screen works in QA.
 - Every call returns token counts and the cost in paise for metering.
 Model names live in settings (and Admin > Settings), never in code.
 """
 import asyncio
+import contextvars
 import json
 import logging
+import random
 import re
+from contextlib import contextmanager
 
 import httpx
 
@@ -19,6 +24,28 @@ from app.core.util import AppError
 
 log = logging.getLogger("app.llm")
 _sem = asyncio.Semaphore(settings.LLM_MAX_CONCURRENCY)
+_background = contextvars.ContextVar("llm_background", default=False)
+RETRY_STATUS = {408, 429, 500, 502, 503, 504, 529}
+RETRY_MAX_SECONDS = 30
+
+
+@contextmanager
+def background():
+    """Calls made inside are background work: they queue longer for a slot and retry more (see the settings)."""
+    token = _background.set(True)
+    try:
+        yield
+    finally:
+        _background.reset(token)
+
+
+def _pause(attempt, retry_after=None):
+    try:
+        asked = float(retry_after) if retry_after else 0
+    except ValueError:
+        asked = 0
+    base = asked or settings.LLM_RETRY_BASE_SECONDS * (2 ** attempt)
+    return min(base, RETRY_MAX_SECONDS) * random.uniform(1.0, 1.25)
 
 
 async def model_for(size: str) -> tuple:
@@ -58,39 +85,54 @@ async def messages(size, system, msgs, tools=None, max_tokens=2000, fake=None, e
         return {"content": blocks, "usage": usage, "cost_paise": cost_paise(usage, price),
                 "stop_reason": "tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn",
                 "model": f"fake:{model}"}
-    try:
-        await asyncio.wait_for(_sem.acquire(), timeout=settings.LLM_WAIT_SECONDS)
-    except asyncio.TimeoutError:
-        raise AppError("busy", "Busy, try again in a minute.", 503)
-    try:
-        # Current models think before answering and the thinking counts against max_tokens: leave room for it.
-        body = {"model": model, "max_tokens": max_tokens + 4000, "system": system, "messages": msgs}
-        if tools:
-            body["tools"] = tools
-        oc = {}
-        if effort:
-            oc["effort"] = effort
-        if schema:
-            oc["format"] = {"type": "json_schema", "schema": schema}
-        if oc:
-            body["output_config"] = oc
-        headers = {"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"}
-        if model in _FALLBACK_MODELS:       # a safety decline is retried on another model instead of failing
-            body["fallbacks"] = "default"
-            headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
-        async with httpx.AsyncClient(timeout=timeout) as c:
-            r = await c.post("https://api.anthropic.com/v1/messages", json=body, headers=headers)
-        if r.status_code >= 300:
-            log.warning("ai refused", extra={"fields": {"status": r.status_code, "model": model, "reply": r.text[:300]}})
+    bg = _background.get()
+    retries = settings.LLM_RETRIES if bg else 1
+    # Current models think before answering and the thinking counts against max_tokens: leave room for it.
+    body = {"model": model, "max_tokens": max_tokens + 4000, "system": system, "messages": msgs}
+    if tools:
+        body["tools"] = tools
+    oc = {}
+    if effort:
+        oc["effort"] = effort
+    if schema:
+        oc["format"] = {"type": "json_schema", "schema": schema}
+    if oc:
+        body["output_config"] = oc
+    headers = {"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"}
+    if model in _FALLBACK_MODELS:       # a safety decline is retried on another model instead of failing
+        body["fallbacks"] = "default"
+        headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
+    for attempt in range(retries + 1):
+        try:
+            await asyncio.wait_for(_sem.acquire(), timeout=settings.LLM_BACKGROUND_WAIT_SECONDS if bg else settings.LLM_WAIT_SECONDS)
+        except asyncio.TimeoutError:
+            raise AppError("busy", "Busy, try again in a minute.", 503)
+        retry_after = None
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as c:
+                r = await c.post("https://api.anthropic.com/v1/messages", json=body, headers=headers)
+            if r.status_code in RETRY_STATUS and attempt < retries:
+                retry_after = r.headers.get("retry-after")
+                log.info("ai busy, trying again", extra={"fields": {"status": r.status_code, "model": model, "attempt": attempt + 1}})
+            elif r.status_code >= 300:
+                log.warning("ai refused", extra={"fields": {"status": r.status_code, "model": model, "reply": r.text[:300]}})
+                raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
+            else:
+                j = r.json()
+                return {"content": j["content"], "usage": j.get("usage", {}), "cost_paise": cost_paise(j.get("usage", {}), price),
+                        "stop_reason": j.get("stop_reason"), "model": model}
+        except httpx.TransportError as e:          # unreachable, or (in background work) too slow: try again
+            if attempt >= retries or (not bg and isinstance(e, httpx.TimeoutException)):     # a person has waited long enough
+                log.warning("ai call failed", extra={"fields": {"model": model, "error": type(e).__name__}})
+                raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
+            log.info("ai unreachable, trying again", extra={"fields": {"model": model, "error": type(e).__name__, "attempt": attempt + 1}})
+        except (httpx.HTTPError, ValueError, KeyError) as e:      # an unreadable reply
+            log.warning("ai call failed", extra={"fields": {"model": model, "error": type(e).__name__}})
             raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
-        j = r.json()
-        return {"content": j["content"], "usage": j.get("usage", {}), "cost_paise": cost_paise(j.get("usage", {}), price),
-                "stop_reason": j.get("stop_reason"), "model": model}
-    except (httpx.HTTPError, ValueError, KeyError) as e:      # slow, unreachable or an unreadable reply
-        log.warning("ai call failed", extra={"fields": {"model": model, "error": type(e).__name__}})
-        raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
-    finally:
-        _sem.release()
+        finally:
+            _sem.release()
+        await asyncio.sleep(_pause(attempt, retry_after))       # the slot is free for others meanwhile
+    raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
 
 
 def read_json(text: str):

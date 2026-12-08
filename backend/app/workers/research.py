@@ -39,7 +39,9 @@ async def run_one(run):
     ctx = system_ctx(run["workspace_id"])
     ctx.user_id = run.get("by")           # who asked for it (None for the kick-off and the weekly job)
     log.info("research run claimed", extra={"fields": {"run": run["_id"], "kind": run["kind"], "attempt": run["attempts"]}})
-    await execute(ctx, run)
+    from app.integrations.llm import background
+    with background():
+        await execute(ctx, run)
 
 
 async def drain(worker=WORKER_ID) -> int:
@@ -52,6 +54,9 @@ async def drain(worker=WORKER_ID) -> int:
 
 
 class Runner:
+    """Claims queued runs while it has room (RESEARCH_CONCURRENCY). A run mostly waits on Claude and treg, so one
+    worker does many at once; the AI and treg wrappers keep their own process-wide limits under that."""
+
     def __init__(self, concurrency=None, worker=WORKER_ID):
         self.concurrency = max(1, concurrency or settings.RESEARCH_CONCURRENCY)
         self.worker = worker

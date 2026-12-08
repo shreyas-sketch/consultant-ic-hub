@@ -442,21 +442,55 @@ async def apply_stage_rules(ctx, ev, project):
     return project
 
 
-async def dispatch(limit=300):
-    """Process new events across all workspaces. Safe to call from several workers."""
+async def dispatch(limit=300, concurrency=None):
+    """Process new events across all workspaces. Safe to call from several workers.
+
+    One workspace's events are handled one at a time, oldest first. Different workspaces' events are handled side by
+    side (DISPATCH_CONCURRENCY at once), so one practice's slow event (its kick-off, an employee writing a proposal)
+    never holds up another practice's enquiry. An event's lease is renewed while it is handled, however long that takes."""
+    import logging
+    from app.core import settings
     db = get_db()
+    conc = max(1, concurrency or settings.DISPATCH_CONCURRENCY)
+    busy, tasks = set(), set()
     n = 0
+
+    async def keep(ev_id):
+        while True:
+            await asyncio.sleep(LEASE_SECONDS / 3)
+            await db.events.update_one({"_id": ev_id, "processed": False}, {"$set": {"lease_until": now() + timedelta(seconds=LEASE_SECONDS)}})
+
+    async def one(ev):
+        keeper = asyncio.create_task(keep(ev["_id"]))
+        try:
+            await handle_event(ev)
+        except Exception:
+            logging.getLogger("app.engine").exception("event %s (%s) failed", ev["_id"], ev.get("type"))
+        finally:
+            keeper.cancel()
+            await db.events.update_one({"_id": ev["_id"]}, {"$set": {"processed": True, "processed_at": now()}})
+
     while n < limit:
-        ev = await db.events.find_one_and_update({"processed": False, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now()}}]},
+        if len(tasks) >= conc:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
+        ev = await db.events.find_one_and_update({"processed": False, "workspace_id": {"$nin": list(busy)},
+                                                  "$or": [{"lease_until": None}, {"lease_until": {"$lt": now()}}]},
                                                  {"$set": {"lease_until": now() + timedelta(seconds=LEASE_SECONDS)}},
                                                  sort=[("created_at", 1)])
         if not ev:
-            break
+            if not tasks:
+                break
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)   # a workspace freed up: its next event may wait
+            continue
         n += 1
-        try:
-            await handle_event(ev)
-        finally:
-            await db.events.update_one({"_id": ev["_id"]}, {"$set": {"processed": True, "processed_at": now()}})
+        ws = ev.get("workspace_id")
+        busy.add(ws)
+        t = asyncio.create_task(one(ev))
+        tasks.add(t)
+        t.add_done_callback(lambda t, ws=ws: (tasks.discard(t), busy.discard(ws)))
+    if tasks:
+        await asyncio.wait(tasks)
     return n
 
 

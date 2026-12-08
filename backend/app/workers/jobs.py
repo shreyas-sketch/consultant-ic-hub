@@ -637,7 +637,9 @@ async def run_job(name, force=False):
     keeper = asyncio.create_task(_keep_lease(lock, LEASE_SECONDS))
     await db.job_runs.insert_one({"_id": rid, "job": name, "started_at": now(), "status": "running"})
     try:
-        n = await fn()
+        from app.integrations.llm import background
+        with background():                      # nobody waits on a screen: queue for the AI, and retry, rather than fail
+            n = await fn()
         secs = round(time.time() - t0, 2)
         await db.job_runs.update_one({"_id": rid}, {"$set": {"status": "ok", "items": n, "seconds": secs}})
         if n:
