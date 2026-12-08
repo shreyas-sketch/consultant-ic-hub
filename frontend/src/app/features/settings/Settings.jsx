@@ -92,7 +92,7 @@ function Branding({ w }) {
       <div>
         <Kicker className="mb-2">Live preview</Kicker>
         <div className="p-6 shadow-float" style={{ background: t.paper, color: t.text, borderRadius: t.corners === "sharp" ? 0 : 18 }}>
-          {t.logo_key ? <img alt="" src={`/api/public/logo/${w.slug}`} className="h-10" /> : <div className="text-[12px] font-bold uppercase tracking-[0.2em]" style={{ color: "#8F7635" }}>{w.profile.practice_name}</div>}
+          {t.logo_key ? <img alt="" src={`/api/public/logo/${w.slug}`} className="h-10" /> : <div className="text-[12px] font-bold tracking-[0.2em]" style={{ color: "#8F7635" }}>{w.profile.practice_name}</div>}
           <div className="mt-2 text-[13px] opacity-70">Step 2 of 4</div>
           <h2 className="mt-3 text-[24px] font-extrabold">Choose your package</h2>
           <div className="mt-3 border p-4" style={{ borderColor: "#E6E1D6", borderRadius: t.corners === "sharp" ? 0 : 14, background: "#fff" }}><b>Advisory retainer — 3 months</b><div className="font-extrabold" style={{ color: "#8F7635" }}>₹1,50,000</div></div>

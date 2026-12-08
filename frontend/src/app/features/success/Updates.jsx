@@ -117,7 +117,7 @@ function UpdateRow({ u, nav }) {
       </div>
       <div className="mt-3 border-t border-hairline px-4 py-3">
         <div className="mb-2 flex items-center gap-2">
-          <span className="text-[12px] font-bold uppercase tracking-[0.12em] text-ivory-70">After this update</span>
+          <span className="text-[12px] font-bold tracking-[0.12em] text-ivory-70">After this update</span>
           {u.replies > 0 && <Chip tone="teal">{plural(u.replies, "reply", "replies")}</Chip>}
         </div>
         {u.status !== "sent" ? (

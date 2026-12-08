@@ -43,13 +43,13 @@ export function JourneyPanel({ p }) {
       {j.current_info && j.status !== "finished" && (
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           <div className="rounded-input bg-panel-raised p-3">
-            <div className="text-[12px] font-medium uppercase tracking-[0.12em] text-teal">What the Office did</div>
+            <div className="text-[12px] font-medium tracking-[0.12em] text-teal">What the Office did</div>
             {!j.done.length && <p className="mt-1 text-[14px] text-ivory-70">{j.current_info.prepares}.</p>}
             {j.done.slice(0, open ? 10 : 3).map((d, i) => <p key={i} className="mt-1 text-[14px]">{d.who && <><b className="text-teal">{d.who}:</b> </>}{d.text} <span className="text-[12px] text-ivory-35">{ago(d.at)}</span></p>)}
             {j.done.length > 3 && <button onClick={() => setOpen(!open)} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-teal">{open ? "Less" : `All ${j.done.length}`}<ChevronDown size={13} className={open ? "rotate-180" : ""} /></button>}
           </div>
           <div className="rounded-input bg-panel-raised p-3">
-            <div className="text-[12px] font-medium uppercase tracking-[0.12em] text-gold">Waiting on you</div>
+            <div className="text-[12px] font-medium tracking-[0.12em] text-gold">Waiting on you</div>
             {!j.waiting.length && <p className="mt-1 text-[14px] text-ivory-70">Nothing right now.</p>}
             {j.waiting.slice(0, 5).map((w) => (
               <button key={`${w.kind}:${w.id}`} onClick={() => w.link ? nav(w.link) : null} className="mt-1 block w-full text-left text-[14px]">
@@ -57,7 +57,7 @@ export function JourneyPanel({ p }) {
             ))}
           </div>
           <div className="rounded-input bg-panel-raised p-3">
-            <div className="text-[12px] font-medium uppercase tracking-[0.12em] text-ivory-70">What happens next</div>
+            <div className="text-[12px] font-medium tracking-[0.12em] text-ivory-70">What happens next</div>
             {j.next ? <p className="mt-1 text-[14px]"><b>{j.next.label}</b> starts when {j.next.starts_when.charAt(0).toLowerCase() + j.next.starts_when.slice(1)}. The Office then prepares: {j.next.prepares.toLowerCase()}.</p>
               : <p className="mt-1 text-[14px] text-ivory-70">This is the last step.</p>}
             {j.can_complete && <Button className="mt-2" size="sm" variant="primary" busy={busy} onClick={complete}>Mark step complete</Button>}
@@ -227,14 +227,14 @@ function DeliveryDoc({ d, n, onChange }) {
           {Object.entries(fields).map(([k, v]) => {
             if (Array.isArray(v)) {
               return (
-                <div key={k}><div className="text-[12px] font-medium uppercase tracking-[0.12em] text-ivory-70">{FIELD_LABEL[k] || k.replace(/_/g, " ")}</div>
+                <div key={k}><div className="text-[12px] font-medium tracking-[0.12em] text-ivory-70">{FIELD_LABEL[k] || k.replace(/_/g, " ")}</div>
                   {v.length ? v.map((x, i) => <p key={i}>{x.name}{x.idea ? `: ${x.idea}` : ""}{x.role ? ` · ${x.role}` : ""}{x.target ? ` · target ${x.target}` : ""}
                     {x.benefit ? <span className="text-ivory-70"> · benefit {x.benefit}/5, ease {x.ease}/5</span> : null}{x.suggested && <span className="text-[12px] text-teal"> · suggested</span>}</p>)
                     : <p className="text-ivory-35">Not known yet.</p>}</div>
               );
             }
             return (
-              <div key={k}><div className="text-[12px] font-medium uppercase tracking-[0.12em] text-ivory-70">{FIELD_LABEL[k] || k.replace(/_/g, " ")}</div>
+              <div key={k}><div className="text-[12px] font-medium tracking-[0.12em] text-ivory-70">{FIELD_LABEL[k] || k.replace(/_/g, " ")}</div>
                 {v?.value ? <p>{v.value}{v.suggested && <span className="text-[12px] text-teal"> · suggested, change it</span>}</p> : <p className="text-ivory-35">Not known yet.</p>}
                 {v?.source && <p className="text-[12px] text-ivory-35">From {v.source.label}: “{v.evidence}”</p>}</div>
             );

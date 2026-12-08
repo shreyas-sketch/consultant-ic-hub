@@ -24,7 +24,7 @@ function List() {
       <Loadable q={q} empty={<Empty title="No estimates yet" line="Start one from scratch, or describe the work and let your Proposal Specialist draft it." />}>
         {(rows) => (
           <div className="overflow-x-auto rounded-card border border-hairline">
-            <table className="w-full min-w-[620px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Estimate</th><th className="p-3">Project</th><th className="p-3">Status</th><th className="p-3 text-right">Time</th><th className="p-3 text-right">Price</th><th className="p-3 text-right">Margin</th></tr></thead>
+            <table className="w-full min-w-[620px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Estimate</th><th className="p-3">Project</th><th className="p-3">Status</th><th className="p-3 text-right">Time</th><th className="p-3 text-right">Price</th><th className="p-3 text-right">Margin</th></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.id} className="cursor-pointer border-t border-hairline hover:bg-panel" onClick={() => nav(`/estimates/${r.id}`)}>
                   <td className="p-3 font-bold">{r.name} <span className="text-[12px] font-medium text-ivory-35">v{r.version}</span></td><td className="max-w-[200px] truncate p-3">{r.project}</td>

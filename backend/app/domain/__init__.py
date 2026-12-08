@@ -42,6 +42,7 @@ MODULES = [
     "app.domain.journey.alerts",
     "app.domain.journey.journey",
     "app.domain.journey.dashboard",
+    "app.domain.journey.brain",
 ]
 
 

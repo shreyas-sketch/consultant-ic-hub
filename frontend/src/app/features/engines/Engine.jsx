@@ -84,7 +84,7 @@ function Headline({ d }) {
   return (
     <Card className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <div className="text-[12px] font-medium uppercase tracking-[0.16em] text-ivory-70">{h.label}</div>
+        <div className="text-[12px] font-medium tracking-[0.16em] text-ivory-70">{h.label}</div>
         <div className="tnum text-[40px] font-extrabold leading-none tracking-[-0.03em] text-gold">{value}</div>
         {h.money && h.of ? <div className="mt-2 w-64 max-w-full"><Meter pct={(100 * (h.value || 0)) / h.of} /><div className="mt-1 text-[13px] text-ivory-70">of {inr(h.of, { short: true })}</div></div> : null}
       </div>
@@ -112,7 +112,7 @@ function FollowUps({ nav }) {
 function Num({ label, v, alert }) {
   return (
     <div className="rounded-input bg-panel-raised p-3">
-      <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-ivory-70">{label}</div>
+      <div className="text-[11px] font-medium tracking-[0.12em] text-ivory-70">{label}</div>
       <div className={cx("tnum text-[20px] font-extrabold", alert ? "text-alert" : "text-ivory")}>{v}</div>
     </div>
   );

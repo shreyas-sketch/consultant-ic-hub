@@ -159,7 +159,7 @@ function Steps({ list, path, onAdd, onEdit, onRemove }) {
               <StepCard s={s} onClick={() => onEdit([...path, i])} onRemove={() => onRemove(path, i)} />
               <div className="mt-2 grid grid-cols-2 gap-3 border-l border-r border-dashed border-hairline px-2">
                 {["yes", "no"].map((br) => (
-                  <div key={br}><div className={cx("text-center text-[12px] font-bold uppercase tracking-[0.16em]", br === "yes" ? "text-gold" : "text-ivory-35")}>{br}</div>
+                  <div key={br}><div className={cx("text-center text-[12px] font-bold tracking-[0.16em]", br === "yes" ? "text-gold" : "text-ivory-35")}>{br}</div>
                     <Steps list={s[br] || []} path={[...path, i, br]} onAdd={onAdd} onEdit={onEdit} onRemove={onRemove} /></div>
                 ))}
               </div>

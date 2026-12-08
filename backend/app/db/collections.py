@@ -20,6 +20,8 @@ TENANT_COLLECTIONS = [
     # Consultant's Office
     "alerts", "outreach", "content_pieces", "case_studies", "testimonials", "opportunities", "plans", "measures", "updates",
     "findings", "delivery_docs", "results", "level_events",
+    # the brain's live activity: employees starting, handing on and finishing work (app/agents/activity.py)
+    "agent_events",
 ]
 
 # Collections with no workspace_id (global by design).

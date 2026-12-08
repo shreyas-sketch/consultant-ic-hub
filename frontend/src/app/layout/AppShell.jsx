@@ -1,173 +1,192 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CalendarDays, CheckCircle2, CheckSquare, FileText, Home, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake } from "lucide-react";
+import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap } from "lucide-react";
 import { ENGINES, employeeName } from "@/app/lib/office";
+import { INK_COLOUR } from "@/app/features/brain/people";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
 import { BASE } from "@/shared/replay";
 import { ago } from "@/shared/lib/format";
 import Chat from "@/app/layout/Chat";
-import { Button, Chip, Input, Sheet, cx, toast, useDebounced } from "@/app/ui";
+import { GO, inSequence, placeOf, sequence, setPlacesWorkspace, togglePin, typing, usePlaces, visit } from "@/app/layout/places";
+import { Button, Input, Sheet, cx, toast, useDebounced } from "@/app/ui";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get("/api/auth/me"), retry: false, staleTime: 60_000 });
 export const useWs = () => useAct("workspace.get", {}, { staleTime: 60_000 });
 // The signed-in person's role in the current practice.
 export const useRole = () => { const me = useMe(); return (me.data?.workspaces || []).find((w) => w.id === me.data?.current)?.role; };
 
+// ---------- what's where ----------
+// Five places you use every day, the three engines (each opens to its screens), and the rest of the office, folded.
+const MAIN = [
+  ["/", "Home", Brain], ["/approvals", "Needs you", CheckCircle2], ["/projects", "Clients", LayoutGrid],
+  ["/inbox", "Inbox", InboxIcon], ["/calendar", "Calendar", CalendarDays], ["/payments", "Money", Receipt],
+];
 // The three engines, and under each the screens where its work is (the employee who does it shows on hover).
 const ENGINE_NAV = [
   ["authority", [["/content", "Content", "content_strategist"], ["/book", "Book", "book_pr"], ["/speaking", "Speaking", "book_pr"], ["/proof", "Proof", "case_study"]]],
-  ["revenue", [["/projects?journey=enquiry", "Enquiries", "lead"], ["/projects", "Pipeline", "followup"], ["/projects?stage=Proposal sent", "Proposals", "proposal"],
+  ["revenue", [["/projects?journey=enquiry", "Enquiries", "lead"], ["/projects?stage=Proposal sent", "Proposals", "proposal"],
     ["/growth", "Levels and growth", "client_growth"], ["/payments", "Payments", "collections"]]],
   ["success", [["/projects?journey=start", "Plans", "engagement"], ["/updates", "Weekly updates", "reporting"],
-    ["/promises", "Promises", "meeting"], ["/calendar", "Calendar", "meeting"], ["/growth?view=next-problems", "Next problems", "research"]]],
+    ["/promises", "Promises", "meeting"], ["/growth?view=next-problems", "Next problems", "research"]]],
 ];
-// Screens already listed under an engine aren't listed again under Office (Projects is Pipeline, under Revenue).
-const IN_ENGINES = new Set(ENGINE_NAV.flatMap(([, pages]) => pages.map(([to]) => to)));
+const OFFICE = [
+  ["/employees", "Employees", Sparkles], ["/contacts", "Contacts", Users], ["/tasks", "Tasks", CheckSquare], ["/promises", "Promises", Handshake],
+  ["/files", "Files and templates", FileText], ["/automations", "Automations", Workflow], ["/time", "Time", Clock],
+  ["/retainers", "Retainers", Repeat], ["/estimates", "Estimates", Calculator], ["/reports", "Reports", BarChart3],
+];
+const PHONE = [["/", "Home", Brain], ["/projects", "Clients", LayoutGrid], ["/approvals", "Needs you", CheckCircle2], ["/inbox", "Inbox", InboxIcon]];
 // A link with a query (/projects?journey=start) is current only on that exact view, not on every /projects page.
 const here = (loc, to) => { const [p, q = ""] = to.split("?"); return loc.pathname === p && (decodeURIComponent(loc.search.replace(/^\?/, "")) === q); };
-const NAV = [
-  ["/", "Dashboard", Home], ["/approvals", "Approvals", CheckCircle2], ["/employees", "Employees", Sparkles],
-  ["/projects", "Projects", LayoutGrid], ["/contacts", "Contacts", Users], ["/inbox", "Inbox", InboxIcon],
-  ["/calendar", "Calendar", CalendarDays], ["/tasks", "Tasks", CheckSquare], ["/promises", "Promises", Handshake], ["/files", "Files & templates", FileText],
-  ["/payments", "Payments", Receipt], ["/automations", "Automations", Workflow], ["/time", "Time", Clock], ["/retainers", "Retainers", Repeat],
-  ["/estimates", "Estimates", Calculator], ["/reports", "Reports", BarChart3], ["/settings", "Settings", Cog],
-];
-const PHONE = [["/", "Home", Home], ["/projects", "Projects", LayoutGrid], ["/approvals", "Approvals", CheckCircle2], ["/inbox", "Inbox", InboxIcon]];
+const under = (loc, to) => (to === "/" ? loc.pathname === "/" : here(loc, to) || (!to.includes("?") && loc.pathname.startsWith(to) && !loc.search));
 
-export function Wordmark({ small }) {
-  return (
-    <div className="flex items-center gap-2">
-      <svg width={small ? 22 : 26} height={small ? 22 : 26} viewBox="0 0 64 64" aria-hidden><rect width="64" height="64" rx="14" fill="#1E2027" />
-        <path d="M18 46V18h16a10 10 0 0 1 0 20H26" fill="none" stroke="#C9A84C" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="44" cy="46" r="4" fill="#2ED3B7" /></svg>
-      <span className="text-[13px] font-bold uppercase tracking-wordmark text-gold">{BRAND.name}</span>
-    </div>
-  );
+// The desktop tabs are only in the page from 768 px up (Tailwind's md), so a phone has one menu, not a hidden second one.
+function useWide() {
+  const mq = typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)") : null;
+  const [wide, setWide] = useState(mq ? mq.matches : true);
+  useEffect(() => {
+    if (!mq) return undefined;
+    const on = () => setWide(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []); // eslint-disable-line
+  return wide;
 }
+
+export function Wordmark({ small, name }) {
+  return <span className={cx("display block truncate leading-none text-gold", small ? "text-[20px]" : "text-[25px]")}>{name || BRAND.name}</span>;
+}
+
+// ?peek=<id> opens a side panel over a list: it isn't a different page, for the menu, breadcrumb or Recent.
+const withoutPeek = (loc) => {
+  if (!loc.search.includes("peek=")) return loc;
+  const q = new URLSearchParams(loc.search);
+  q.delete("peek");
+  const s = q.toString();
+  return { ...loc, search: s ? `?${s}` : "" };
+};
 
 export function AppShell({ children }) {
   const me = useMe();
   const ws = useWs();
   const nav = useNavigate();
-  const loc = useLocation();
+  const rawLoc = useLocation();
+  const loc = useMemo(() => withoutPeek(rawLoc), [rawLoc]);
   const [menu, setMenu] = useState(false);
   const [create, setCreate] = useState(false);
   const [chat, setChat] = useState(false);
   const [notes, setNotes] = useState(false);
-  const [search, setSearch] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [keys, setKeys] = useState(false);
+  const places = usePlaces();
+  const pageKeys = useRef([]);
+  pageKeys.current = places.actions;
+  const wide = useWide();
   const appr = useAct("approvals.list", { status: "pending" }, { refetchInterval: 30_000 });
   const notif = useAct("notifications.list", {}, { refetchInterval: 45_000 });
   const unread = (notif.data || []).filter((n) => !n.read).length;
   const qc = useQueryClient();
-  useEffect(() => { setMenu(false); }, [loc.pathname]);
+  useEffect(() => { setMenu(false); }, [loc.pathname, loc.search]);
+  useEffect(() => { setPlacesWorkspace(me.data?.current); }, [me.data?.current]);
+  useEffect(() => { visit(placeOf(loc), whereAmI(loc)[1]); }, [loc.pathname, loc.search, me.data?.current]); // eslint-disable-line
+  // ⌘K or / to search, ? for the shortcuts, G then a letter to go to a page.
+  useEffect(() => {
+    const k = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey || typing() || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (e.key === "/") { e.preventDefault(); setPalette(true); }
+      else if (e.key === "?") { e.preventDefault(); setKeys(true); }
+      else if (inSequence()) {
+        setTimeout(() => { sequence.g = 0; });   // after every listener has seen this key, whichever ran first
+        const to = GO.find(([l]) => l === e.key.toLowerCase());
+        if (to) { e.preventDefault(); nav(to[1]); }
+      } else if (e.key.toLowerCase() === "g") sequence.g = Date.now();
+      else if (!e.defaultPrevented) {
+        const a = pageKeys.current.find((x) => x.keys === e.key.toLowerCase());
+        if (a) { e.preventDefault(); a.run(); }
+      }
+    };
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [nav]);
   const u = me.data?.user;
   const wss = me.data?.workspaces || [];
   const readOnly = ws.data?.read_only;
   const pending = appr.data?.length || 0;
   // A collaborator is an outside person on one or two projects: no engines, no employees, no practice-wide screens.
   const outsider = (wss.find((w) => w.id === me.data?.current) || {}).role === "collaborator";
-  const engineNav = outsider ? [] : ENGINE_NAV;
-  const navTop = NAV.slice(0, 3).filter(([to]) => !(outsider && to === "/employees"));
 
   async function logout() {
     await post("/api/auth/logout");
     qc.clear();
     nav("/login");
   }
+  const sidebar = { me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette: () => setPalette(true), places };
+  const [area, fallbackPage] = whereAmI(loc);
+  const at = placeOf(loc);
+  const page = places.title?.to === at ? places.title.label : fallbackPage;
+  const pinned = places.pins.some((x) => x.to === at);
 
   return (
     <div className="min-h-screen md:flex">
-      <aside className="sticky top-0 hidden h-screen w-[240px] shrink-0 flex-col border-r border-hairline bg-panel/60 px-3 py-5 md:flex">
-        <div className="px-2"><Wordmark /></div>
-        {wss.length > 1 && (
-          <select className="mx-2 mt-4 rounded-input border border-hairline bg-panel px-2 py-2 text-[14px]" value={me.data.current || ""}
-            onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); setTabWorkspace(e.target.value); qc.clear(); location.href = `${BASE}/`; }}>
-            {wss.map((w) => <option key={w.id} value={w.id}>{w.label ? `${w.label} · ${w.name}` : w.name}</option>)}
-          </select>
-        )}
-        <nav className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
-          {navTop.map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
-          {!outsider && <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Your engines</div>}
-          {engineNav.map(([key, pages]) => {
-            const E = ENGINES[key];
-            return (
-              <div key={key} className="pb-2">
-                <NavItem to={`/engines/${key}`} label={E.short} Icon={E.icon} />
-                <ul className="ml-[21px] border-l border-hairline pl-3">
-                  {pages.map(([to, label, agent]) => (
-                    <li key={to}>
-                      <NavLink to={to} title={`Done by your ${employeeName(agent)}`} aria-current={here(loc, to) ? "page" : undefined}
-                        className={cx("-ml-[13px] flex min-h-[36px] items-center border-l-2 pl-[11px] pr-2 text-[14.5px] font-medium",
-                          here(loc, to) ? "border-gold text-gold" : "border-transparent text-ivory-70 hover:border-ivory-35 hover:text-ivory")}>{label}</NavLink>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-          <div className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-[0.18em] text-ivory-35">Office</div>
-          {NAV.slice(3).filter(([to]) => outsider || !IN_ENGINES.has(to)).map(([to, label, Icon]) => <NavItem key={to} to={to} label={label} Icon={Icon} pending={pending} />)}
-          {u?.is_admin && <NavLink to="/admin" className="flex h-11 items-center gap-3 rounded-input px-3 text-[15px] font-bold text-ivory-70 hover:bg-panel-raised"><Shield size={18} /> Admin</NavLink>}
-        </nav>
-        <div className="mt-3 flex items-center gap-2 border-t border-hairline px-2 pt-3">
-          <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-bold">{u?.name || u?.phone}</div><div className="truncate text-[12px] text-ivory-35">{ws.data?.name}</div></div>
-          <button onClick={logout} className="grid h-11 w-11 place-items-center rounded-full hover:bg-panel-raised" aria-label="Log out"><LogOut size={17} /></button>
-        </div>
-      </aside>
+      {wide && (
+        <aside className="sticky top-0 h-screen w-[264px] shrink-0 border-r border-hairline bg-panel">
+          <Sidebar {...sidebar} />
+        </aside>
+      )}
 
-      <div className="min-w-0 flex-1 pb-24 md:pb-10">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-hairline/60 bg-bg/85 px-4 backdrop-blur md:px-8">
-          <div className="md:hidden"><Wordmark small /></div>
-          <button onClick={() => setSearch(true)} className="ml-auto flex h-11 items-center gap-2 rounded-full border border-hairline px-3 text-ivory-70 md:ml-0 md:w-72 md:px-4">
-            <Search size={16} /><span className="hidden text-[14px] md:inline">Search clients and projects</span>
-          </button>
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-1.5 border-b border-hairline bg-panel/90 px-4 backdrop-blur-md md:px-8">
+          {wide ? (
+            <nav aria-label="You are here" className="flex min-w-0 items-center gap-2 text-[15px]">
+              {area && <><span className="text-ivory-70">{area}</span><span className="text-ivory-35" aria-hidden>/</span></>}
+              <span className="truncate font-bold">{page}</span>
+              {at !== "/" && (
+                <button onClick={() => togglePin(at, page)} aria-pressed={pinned} title={pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}
+                  className={cx("grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-panel-raised", pinned ? "text-gold" : "text-ivory-35 hover:text-ivory")}>
+                  <Pin size={15} className={pinned ? "fill-current" : ""} aria-hidden /><span className="sr-only">{pinned ? "Unpin" : "Pin"} {page}</span>
+                </button>
+              )}
+            </nav>
+          ) : <NavLink to="/" className="min-w-0"><Wordmark small name={ws.data?.name} /></NavLink>}
           <div className="flex-1" />
-          <button onClick={() => setNotes(true)} className="relative grid h-11 w-11 place-items-center rounded-full hover:bg-panel" aria-label="Notifications">
-            <Bell size={19} />{unread > 0 && <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-gold" />}
+          {!wide && <button onClick={() => setPalette(true)} className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel-raised" aria-label="Search"><Search size={19} /></button>}
+          <button onClick={() => setChat(true)} className="ai hidden h-10 items-center gap-2 rounded-full border-[1.5px] border-teal/40 px-4 pt-px text-[14px] font-bold text-teal hover:bg-teal/[0.06] md:flex"><Sparkles size={15} /> Ask the brain</button>
+          <button onClick={() => setNotes(true)} className="relative grid h-10 w-10 place-items-center rounded-full text-ivory-70 hover:bg-panel-raised hover:text-ivory" aria-label="Notifications">
+            <Bell size={19} />{unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-light ring-2 ring-panel" />}
           </button>
-          <button onClick={() => setCreate(true)} className="grid h-11 w-11 place-items-center rounded-full bg-gold text-ink" aria-label="Create"><Plus size={20} /></button>
-          <button onClick={() => setChat(true)} className="ai hidden h-11 items-center gap-2 rounded-full border border-teal/70 px-4 font-bold text-teal md:flex"><Sparkles size={16} /> Ask or tell</button>
+          <button onClick={() => setCreate(true)} className="flex h-10 items-center gap-1.5 rounded-full bg-gold px-4 pt-px text-[14px] font-bold text-ink hover:bg-[#1A2470]" aria-label="Create">
+            <Plus size={17} /><span className="hidden sm:inline">New</span></button>
         </header>
         {readOnly && <div className="border-b border-hairline bg-panel px-4 py-2 text-[14px] text-ivory-70 md:px-8">Your access is paused, so you can view everything but not change it. Links you've sent to clients still work.</div>}
         {me.data?.qa && <QaBar />}
-        <main className="mx-auto w-full max-w-[1200px] px-4 pt-5 md:px-8 md:pt-7">{children}</main>
+        <main className="mx-auto w-full max-w-[1320px] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8">{children}</main>
       </div>
 
-      <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/70 bg-panel text-teal shadow-teal md:hidden" aria-label="Ask or tell"><Sparkles size={22} /></button>
+      <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-[#151B42] text-[#7FD6DD] shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[72px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
         {PHONE.map(([to, label, Icon]) => (
-          <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => cx("flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium", isActive ? "text-gold" : "text-ivory-35")}>
-            <Icon size={21} />{label}
+          <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive ? "text-gold" : "text-ivory-35")}>
+            <Icon size={21} />{label}{to === "/approvals" && pending > 0 && <span className="absolute right-[26%] top-2 rounded-full bg-gold-light px-1.5 text-[10px] font-bold text-ivory">{pending}</span>}
           </NavLink>
         ))}
-        <button onClick={() => setMenu(true)} className="relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-ivory-35">
-          <MenuIcon size={21} />Menu{pending > 0 && <span className="absolute right-[30%] top-3 h-2.5 w-2.5 rounded-full bg-teal" />}
+        <button onClick={() => setMenu(true)} className="flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-ivory-35">
+          <MenuIcon size={21} />Menu
         </button>
       </nav>
 
-      <Sheet open={menu} onClose={() => setMenu(false)} title="Menu">
-        {engineNav.map(([key, pages]) => { const E = ENGINES[key]; return (
-          <div key={key} className="mb-4">
-            <NavLink to={`/engines/${key}`} className="mb-2 flex h-11 items-center gap-2 text-[16px] font-bold"><E.icon size={18} className="text-gold" />{E.short}</NavLink>
-            <div className="grid grid-cols-2 gap-2">
-              {pages.map(([to, label]) => <NavLink key={to} to={to} className="flex min-h-[48px] items-center rounded-input border border-hairline px-3 text-[15px] font-bold">{label}</NavLink>)}
-            </div>
-          </div>); })}
-        <div className="grid grid-cols-2 gap-2">
-          {NAV.filter((n) => !PHONE.find((p) => p[0] === n[0]) && (outsider || !IN_ENGINES.has(n[0])) && !(outsider && n[0] === "/employees")).map(([to, label, Icon]) => (
-            <NavLink key={to} to={to} className="flex h-14 items-center gap-3 rounded-input border border-hairline px-3 font-bold"><Icon size={18} />{label}
-              {to === "/approvals" && pending > 0 && <Chip tone="teal">{pending}</Chip>}</NavLink>
-          ))}
-          {u?.is_admin && <NavLink to="/admin" className="flex h-14 items-center gap-3 rounded-input border border-hairline px-3 font-bold"><Shield size={18} />Admin</NavLink>}
+      {menu && (
+        <div className="fixed inset-0 z-50 bg-[#151B42]/40 md:hidden" onMouseDown={(e) => e.target === e.currentTarget && setMenu(false)}>
+          <div className="rise h-full w-[86%] max-w-[320px] bg-panel shadow-float"><Sidebar {...sidebar} /></div>
         </div>
-        <Button className="mt-4 w-full" variant="quiet" icon={LogOut} onClick={logout}>Log out</Button>
-      </Sheet>
+      )}
       <CreateMenu open={create} onClose={() => setCreate(false)} />
       <Chat open={chat} onClose={() => setChat(false)} />
-      <SearchSheet open={search} onClose={() => setSearch(false)} />
+      {palette && <CommandPalette open onClose={() => setPalette(false)} outsider={outsider} pageActions={places.actions} onKeys={() => { setPalette(false); setKeys(true); }}
+        onCreate={() => { setPalette(false); setCreate(true); }} onAsk={() => { setPalette(false); setChat(true); }} />}
+      <Sheet open={keys} onClose={() => setKeys(false)} title="Keyboard shortcuts"><Shortcuts pageActions={places.actions} /></Sheet>
       <Sheet open={notes} onClose={() => { setNotes(false); act("notifications.read_all").then(() => notif.refetch()); }} title="Notifications">
         {(notif.data || []).length === 0 && <p className="text-ivory-70">Nothing new.</p>}
         <div className="space-y-1">
@@ -183,13 +202,272 @@ export function AppShell({ children }) {
   );
 }
 
-function NavItem({ to, label, Icon, pending }) {
+const engineOf = (l) => (ENGINE_NAV.find(([, pages]) => pages.some(([to]) => here(l, to))) || [])[0] || (l.pathname.startsWith("/engines/") ? l.pathname.split("/")[2] : null);
+
+/** Where you are, in two parts: the area and the page. */
+function whereAmI(loc) {
+  const p = loc.pathname;
+  for (const [to, label] of MAIN) if (to !== "/" && here(loc, to)) return [null, label === "Brain" ? "Home" : label];
+  for (const [key, pages] of ENGINE_NAV) for (const [to, label] of pages) if (here(loc, to)) return [ENGINES[key].short, label];
+  if (p.startsWith("/engines/")) { const E = ENGINES[p.split("/")[2]]; return ["Engines", E ? E.short : "Engine"]; }
+  for (const [to, label] of MAIN) if (to !== "/" && p.startsWith(to)) return [null, label];
+  for (const [to, label] of OFFICE) if (p.startsWith(to)) return ["Office", label];
+  if (p.startsWith("/settings")) return [null, "Settings"];
+  if (p.startsWith("/admin")) return [null, "Admin"];
+  return [null, "Home"];
+}
+
+function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette, places }) {
+  const [openE, setOpenE] = useState(() => engineOf(loc));
+  const [officeOpen, setOffice] = useState(() => OFFICE.some(([to]) => loc.pathname.startsWith(to)));
+  const [acct, setAcct] = useState(false);
+  useEffect(() => { const e = engineOf(loc); if (e) setOpenE(e); }, [loc.pathname, loc.search]); // eslint-disable-line
+  const main = outsider ? MAIN.filter(([to]) => to !== "/payments") : MAIN;
+  const officeLinks = outsider ? OFFICE.filter(([to]) => to !== "/employees") : OFFICE;
   return (
-    <NavLink to={to} end={to === "/"} className={({ isActive }) => cx("flex h-10 items-center gap-3 rounded-input px-3 text-[15px] font-bold",
-      isActive ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
-      <Icon size={18} className={to === "/employees" ? "text-teal" : ""} /> <span className="flex-1">{label}</span>
-      {to === "/approvals" && pending > 0 && <Chip tone="teal">{pending}</Chip>}
+    <div className="flex h-full flex-col">
+      <div className="px-4 pb-3 pt-5">
+        <NavLink to="/" className="block px-1"><span className="display block text-[23px] leading-[1.1] text-gold">{ws.data?.name || BRAND.name}</span></NavLink>
+        {wss.length > 1 ? (
+          <select aria-label="Practice" className="mt-3 w-full rounded-input border border-hairline bg-panel px-2 py-1.5 text-[14px] font-semibold" value={me.data.current || ""}
+            onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); setTabWorkspace(e.target.value); qc.clear(); location.href = `${BASE}/`; }}>
+            {wss.map((w) => <option key={w.id} value={w.id}>{w.label ? `${w.label} · ${w.name}` : w.name}</option>)}
+          </select>
+        ) : null}
+        <button onClick={openPalette} className="mt-4 flex h-10 w-full items-center gap-2 rounded-full border border-hairline bg-bg px-3.5 text-[14px] text-ivory-70 hover:border-gold/40">
+          <Search size={15} aria-hidden /><span className="flex-1 text-left">Search or jump to</span>
+          <kbd className="rounded border border-hairline bg-panel px-1.5 font-sans text-[11px] text-ivory-70">⌘K</kbd>
+        </button>
+      </div>
+      <nav className="thin-scroll flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3" aria-label="Main">
+        {main.map(([to, label, Icon]) => (
+          <SideLink key={to} to={to} on={under(loc, to)} Icon={Icon} label={label}
+            count={to === "/approvals" && pending > 0 ? pending : null} />
+        ))}
+        <Places places={places} loc={loc} />
+        {!outsider && (
+          <>
+            <p className="px-3 pb-1 pt-6 text-[13px] font-bold text-ivory-35">Engines</p>
+            {ENGINE_NAV.map(([key, pages]) => {
+              const E = ENGINES[key];
+              const isOpen = openE === key;
+              return (
+                <div key={key}>
+                  <div className={cx("group relative flex h-10 items-center rounded-full pr-1", loc.pathname === `/engines/${key}` ? "bg-panel-raised" : "hover:bg-panel-raised")}>
+                    <NavLink to={`/engines/${key}`} className={cx("flex h-full min-w-0 flex-1 items-center gap-3 pl-3 pt-0.5 text-[15px] font-bold", loc.pathname === `/engines/${key}` ? "text-gold" : "text-ivory-70 hover:text-ivory")}>
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: INK_COLOUR[key] }} aria-hidden />{E.short}</NavLink>
+                    <button onClick={() => setOpenE(isOpen ? null : key)} className="grid h-7 w-7 place-items-center rounded-md text-ivory-35 hover:bg-hairline hover:text-ivory" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} ${E.short} screens`}>
+                      <ChevronDown size={15} className={cx("transition", !isOpen && "-rotate-90")} /></button>
+                  </div>
+                  {isOpen && (
+                    <ul className="mb-1 ml-[16px] border-l-2 border-hairline pl-2">
+                      {pages.map(([to, label, agent]) => (
+                        <li key={to}>
+                          <NavLink to={to} title={`Done by your ${employeeName(agent)}`} aria-current={here(loc, to) ? "page" : undefined}
+                            className={cx("flex h-9 items-center rounded-full px-3 pt-0.5 text-[14.5px]", here(loc, to) ? "bg-panel-raised font-bold text-gold" : "font-semibold text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>{label}</NavLink>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </>
+        )}
+        <button onClick={() => setOffice(!officeOpen)} className="flex w-full items-center gap-1 px-3 pb-1 pt-6 text-[13px] font-bold text-ivory-35 hover:text-ivory" aria-expanded={officeOpen}>
+          Office<ChevronDown size={13} className={cx("transition", !officeOpen && "-rotate-90")} aria-hidden />
+        </button>
+        {officeOpen && officeLinks.map(([to, label, Icon]) => <SideLink key={to} to={to} on={under(loc, to)} Icon={Icon} label={label} />)}
+      </nav>
+      <div className="border-t border-hairline px-2.5 py-2.5">
+        <SideLink to="/settings" on={loc.pathname.startsWith("/settings")} Icon={Cog} label="Settings" />
+        {u?.is_admin && <SideLink to="/admin" on={false} Icon={Shield} label="Admin" />}
+        <div className="relative mt-1">
+          <button onClick={() => setAcct(!acct)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-panel-raised" aria-expanded={acct}>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gold text-[13px] font-bold text-ink">{(u?.name || "?").slice(0, 1)}</span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{u?.name || u?.phone}</span><span className="block truncate text-[12px] text-ivory-70">{ws.data?.name}</span></span>
+            <ChevronDown size={15} className={cx("text-ivory-35 transition", acct && "rotate-180")} aria-hidden />
+          </button>
+          {acct && (
+            <div className="rise absolute bottom-[52px] left-0 right-0 rounded-card border border-hairline bg-panel p-1 shadow-float">
+              <button onClick={logout} className="flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-[14px] hover:bg-panel-raised"><LogOut size={16} />Log out</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Pinned pages, then the last few you opened that aren't already in the list above. */
+function Places({ places, loc }) {
+  const at = placeOf(loc);
+  const fixed = new Set(MAIN.map(([to]) => to));
+  const pins = places.pins;
+  const recent = places.recent.filter((r) => !fixed.has(r.to) && !pins.some((p) => p.to === r.to) && r.to !== at).slice(0, 4);
+  const Row = ({ to, label, Icon }) => (
+    <NavLink to={to} aria-current={to === at ? "page" : undefined}
+      className={cx("flex h-9 items-center gap-3 rounded-full px-3 pt-0.5 text-[14.5px]", to === at ? "bg-panel-raised font-bold text-gold" : "font-semibold text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
+      <Icon size={15} className="shrink-0 text-ivory-35" aria-hidden /><span className="truncate">{label}</span>
     </NavLink>
+  );
+  return (
+    <>
+      {pins.length > 0 && <>
+        <p className="px-3 pb-1 pt-6 text-[13px] font-bold text-ivory-35">Pinned</p>
+        {pins.map((p) => (
+          <div key={p.to} className="group relative">
+            <Row {...p} Icon={Pin} />
+            <button onClick={() => togglePin(p.to, p.label)} className="absolute right-1 top-1 hidden h-7 rounded-full px-2 text-[12px] font-bold text-ivory-70 hover:bg-hairline group-hover:block focus:block" aria-label={`Unpin ${p.label}`}>Unpin</button>
+          </div>
+        ))}
+      </>}
+      {recent.length > 0 && <>
+        <p className="px-3 pb-1 pt-6 text-[13px] font-bold text-ivory-35">Recent</p>
+        {recent.map((r) => <Row key={r.to} {...r} Icon={History} />)}
+      </>}
+    </>
+  );
+}
+
+/** The ? sheet: every shortcut, so nobody has to remember them. */
+function Shortcuts({ pageActions }) {
+  const K = ({ children }) => <kbd className="inline-grid h-7 min-w-[28px] place-items-center rounded-md border border-hairline bg-bg px-1.5 font-sans text-[13px] font-bold">{children}</kbd>;
+  const Row = ({ keys, label }) => <li className="flex items-center justify-between gap-4 py-2"><span className="text-[15px]">{label}</span><span className="flex shrink-0 gap-1">{keys.map((k, i) => <K key={i}>{k}</K>)}</span></li>;
+  const page = (pageActions || []).filter((a) => a.keys);
+  return (
+    <div className="space-y-6">
+      <section>
+        <h3 className="mb-1 text-[14px] font-bold text-ivory-70">Anywhere</h3>
+        <ul className="divide-y divide-hairline">
+          <Row keys={["⌘", "K"]} label="Search clients, screens and actions" />
+          <Row keys={["/"]} label="Search, too" />
+          <Row keys={["?"]} label="This list" />
+        </ul>
+      </section>
+      <section>
+        <h3 className="mb-1 text-[14px] font-bold text-ivory-70">Go to a page: press G, then</h3>
+        <ul className="divide-y divide-hairline">{GO.map(([k, , label]) => <Row key={k} keys={["G", k.toUpperCase()]} label={label} />)}</ul>
+      </section>
+      <section>
+        <h3 className="mb-1 text-[14px] font-bold text-ivory-70">Needs you</h3>
+        <ul className="divide-y divide-hairline">
+          <Row keys={["J"]} label="Next decision" /><Row keys={["K"]} label="Previous decision" />
+          <Row keys={["A"]} label="Approve it" /><Row keys={["E"]} label="Edit it" /><Row keys={["S"]} label="Skip it" />
+        </ul>
+      </section>
+      {page.length > 0 && (
+        <section>
+          <h3 className="mb-1 text-[14px] font-bold text-ivory-70">On this page</h3>
+          <ul className="divide-y divide-hairline">{page.map((a) => <Row key={a.label} keys={a.keys.split(" ").map((k) => k.toUpperCase())} label={a.label} />)}</ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function SideLink({ to, on, Icon, label, count }) {
+  return (
+    <NavLink to={to} end={to === "/"} aria-current={on ? "page" : undefined}
+      className={cx("relative flex h-10 items-center gap-3 rounded-full px-3 pt-0.5 text-[15px] font-bold", on ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
+      {on && <span className="absolute -left-2.5 top-2 h-6 w-[3px] rounded-r bg-gold-light" aria-hidden />}
+      <span className="grid h-5 w-5 place-items-center"><Icon size={18} aria-hidden /></span>
+      <span className="flex-1 truncate">{label}</span>
+      {count ? <span className="tnum rounded-full bg-gold-light px-1.5 text-[12px] font-bold leading-5 text-ivory">{count}</span> : null}
+    </NavLink>
+  );
+}
+
+// Other words people use for a screen, so typing "invoices" finds Money.
+const KEYWORDS = {
+  Home: "brain dashboard employees", "Needs you": "approvals approve waiting ok", Clients: "projects pipeline leads crm board",
+  Inbox: "messages whatsapp email replies", Calendar: "meetings sessions booking schedule", Money: "payments invoices billing paid due upi",
+  Employees: "ai agents team", "Files and templates": "proposals contracts documents", Reports: "forecast analytics numbers",
+  Settings: "profile team rates levels forms",
+};
+
+/** ⌘K: every screen, the things you can create, and your clients and contacts, from one box. */
+function CommandPalette({ open, onClose, outsider, onCreate, onAsk, onKeys, pageActions = [] }) {
+  const nav = useNavigate();
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const dq = useDebounced(q, 200);
+  const r = useAct("search.all", { q: dq }, { enabled: open && dq.length > 1 });
+  const listRef = useRef(null);
+  const items = useMemo(() => {
+    const go = (to) => () => { onClose(); nav(to); };
+    const pages = [
+      ...MAIN.map(([to, label, Icon]) => ({ label, hint: "Go to", Icon, run: go(to) })),
+      ...(outsider ? [] : ENGINE_NAV.flatMap(([key, pages]) => [
+        { label: ENGINES[key].name.replace("Your ", ""), hint: "Go to", Icon: ENGINES[key].icon, run: go(`/engines/${key}`) },
+        ...pages.map(([to, label, agent]) => ({ label, hint: `${ENGINES[key].short} · ${employeeName(agent)}`, Icon: ENGINES[key].icon, run: go(to) }))])),
+      ...OFFICE.map(([to, label, Icon]) => ({ label, hint: "Go to", Icon, run: go(to) })),
+      { label: "Settings", hint: "Go to", Icon: Cog, run: go("/settings") },
+    ];
+    const doers = [
+      { label: "New lead or project", hint: "Create", Icon: Plus, run: onCreate },
+      { label: "Invoice", hint: "Create", Icon: Receipt, run: go("/projects?pick=invoice") },
+      { label: "Book a session", hint: "Create", Icon: CalendarDays, run: go("/calendar?book=1") },
+      { label: "Ask the brain a question", hint: "Ask", Icon: Sparkles, run: onAsk },
+      { label: "Keyboard shortcuts", hint: "?", Icon: Keyboard, run: onKeys },
+    ];
+    const here = pageActions.map((a) => ({ label: a.label, hint: a.hint || (a.keys ? a.keys.toUpperCase() : "This page"), Icon: a.Icon || Zap, run: () => { onClose(); a.run(); } }));
+    const t = q.trim().toLowerCase();
+    const match = (x) => !t || `${x.label} ${x.hint} ${KEYWORDS[x.label] || ""}`.toLowerCase().includes(t);
+    const found = [
+      ...(r.data?.projects || []).map((p) => ({ label: p.name, hint: "Project", Icon: LayoutGrid, run: go(`/projects/${p.id}`) })),
+      ...(r.data?.contacts || []).map((c) => ({ label: c.name, hint: c.company || c.phone || c.email || "Contact", Icon: Users, run: go(`/contacts/${c.id}`) })),
+    ];
+    const seen = new Set();
+    const uniq = (xs) => xs.filter((x) => { const k = x.label + x.hint; if (seen.has(k)) return false; seen.add(k); return true; });
+    return [
+      ...[{ group: "On this page" }, ...here.filter(match)],
+      ...(found.length ? [{ group: "Clients and contacts" }, ...found] : []),
+      ...[{ group: "Go to" }, ...uniq(pages.filter(match)).slice(0, t ? 12 : 8)],
+      ...[{ group: "Do" }, ...doers.filter(match)],
+    ].filter((x, i, a) => !x.group || (a[i + 1] && !a[i + 1].group));
+  }, [q, r.data, outsider, nav, onClose, onCreate, onAsk, onKeys, pageActions]);
+  const runnable = items.filter((x) => !x.group);
+  useEffect(() => { setSel(0); }, [q, r.data]);
+  useEffect(() => { listRef.current?.querySelector('[data-sel="1"]')?.scrollIntoView({ block: "nearest" }); }, [sel]);
+  if (!open) return null;
+  function key(e) {
+    if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(runnable.length - 1, s + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); runnable[sel]?.run(); }
+    else if (e.key === "Escape") onClose();
+  }
+  let n = -1;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[#151B42]/40 px-3 pt-[12vh] backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Search or jump to" className="rise w-full max-w-[620px] overflow-hidden rounded-frame border border-hairline bg-panel shadow-float">
+        <div className="flex items-center gap-3 border-b border-hairline px-4">
+          <Search size={18} className="text-ivory-35" aria-hidden />
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Search clients, or type a screen like 'invoices'"
+            aria-label="Search or jump to" className="h-14 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ivory-35 focus-visible:outline-none" />
+          <kbd className="rounded border border-hairline px-1.5 text-[11px] text-ivory-70">Esc</kbd>
+        </div>
+        <div ref={listRef} className="thin-scroll max-h-[56vh] overflow-y-auto p-2" role="listbox">
+          {items.map((x, i) => {
+            if (x.group) return <p key={`g${i}`} className="px-2.5 pb-1 pt-3 text-[12px] font-semibold text-ivory-35 first:pt-1">{x.group}</p>;
+            n += 1;
+            const me = n;
+            const on = me === sel;
+            return (
+              <button key={`${x.label}${x.hint}${i}`} role="option" aria-selected={on} data-sel={on ? "1" : undefined} onMouseMove={() => setSel(me)} onClick={x.run}
+                className={cx("flex h-11 w-full items-center gap-3 rounded-lg px-2.5 text-left", on && "bg-panel-raised")}>
+                <x.Icon size={17} className="shrink-0 text-ivory-70" aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{x.label}</span>
+                <span className="shrink-0 truncate text-[13px] text-ivory-35">{x.hint}</span>
+                {on && <CornerDownLeft size={14} className="shrink-0 text-ivory-35" aria-hidden />}
+              </button>
+            );
+          })}
+          {dq.length > 1 && r.isFetching && <p className="px-2.5 py-2 text-[13px] text-ivory-35">Searching…</p>}
+          {!runnable.length && <p className="px-2.5 py-6 text-center text-ivory-70">Nothing matches “{q}”.</p>}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -202,35 +480,12 @@ function QaBar() {
   }
   return (
     <div className="scroll-x flex items-center gap-2 border-b border-hairline bg-panel/80 px-4 py-1.5 text-[12px] text-ivory-35 md:px-8">
-      <span className="shrink-0 whitespace-nowrap font-mono">DEMO PRACTICE · view as</span>
+      <span className="shrink-0 whitespace-nowrap">Demo practice, view as</span>
       {["owner", "admin", "manager", "member", "collaborator", "new", "staff"].map((p) => (
         <button key={p} onClick={() => as(p)} className="shrink-0 whitespace-nowrap rounded-full border border-hairline px-2 py-0.5 hover:text-ivory">{p}</button>
       ))}
       <button className="shrink-0 whitespace-nowrap rounded-full border border-hairline px-2 py-0.5 hover:text-ivory" onClick={async () => { await post("/api/qa/run_jobs"); qc.invalidateQueries(); toast("The Office caught up on its background work"); }}>run background work</button>
     </div>
-  );
-}
-
-function SearchSheet({ open, onClose }) {
-  const [q, setQ] = useState("");
-  const dq = useDebounced(q, 250);
-  const nav = useNavigate();
-  const r = useAct("search.all", { q: dq }, { enabled: open && dq.length > 1 });
-  return (
-    <Sheet open={open} onClose={onClose} title="Search">
-      <Input autoFocus placeholder="Name, phone, email or company" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="mt-3 space-y-1">
-        {(r.data?.projects || []).map((p) => (
-          <button key={p.id} onClick={() => { onClose(); nav(`/projects/${p.id}`); }} className="block w-full rounded-input px-3 py-2.5 text-left hover:bg-panel-raised">
-            <b>{p.name}</b> <span className="text-[13px] text-ivory-35">Project</span></button>
-        ))}
-        {(r.data?.contacts || []).map((c) => (
-          <button key={c.id} onClick={() => { onClose(); nav(`/contacts/${c.id}`); }} className="block w-full rounded-input px-3 py-2.5 text-left hover:bg-panel-raised">
-            <b>{c.name}</b> <span className="text-[13px] text-ivory-35">{c.company || c.phone || c.email}</span></button>
-        ))}
-        {dq.length > 1 && r.data && !r.data.projects.length && !r.data.contacts.length && <p className="px-3 text-ivory-70">No matches.</p>}
-      </div>
-    </Sheet>
   );
 }
 

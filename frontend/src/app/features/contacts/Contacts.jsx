@@ -4,6 +4,7 @@ import { act, useAct } from "@/shared/api";
 import { date, inr } from "@/shared/lib/format";
 import { Button, Card, Empty, Input, Kicker, Loadable, PageHeader, RowLink, Sheet, Stat, toast, useDebounced } from "@/app/ui";
 import { StatusChip } from "@/app/features/projects/Project";
+import { usePageTitle } from "@/app/layout/places";
 
 export default function Contacts() {
   const { id } = useParams();
@@ -28,6 +29,7 @@ function List() {
 
 function Contact({ id }) {
   const q = useAct("contacts.get", { id });
+  usePageTitle(q.data?.name);
   const nav = useNavigate();
   const [edit, setEdit] = useState(false);
   return (

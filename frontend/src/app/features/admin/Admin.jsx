@@ -76,7 +76,7 @@ function Invites() {
       <div className="flex flex-wrap gap-2"><Segmented value={status} onChange={setStatus} options={[{ value: "", label: "All" }, { value: "invited", label: "Invited" }, { value: "joined", label: "Joined" }, { value: "removed", label: "Removed" }]} />
         <Input className="max-w-xs" placeholder="Search number, name or note" value={qs} onChange={(e) => setQs(e.target.value)} /></div>
       <Loadable q={q}>{(rows) => (
-        <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Number</th><th className="p-3">Name</th><th className="p-3">Note</th><th className="p-3">Invited</th><th className="p-3">Status</th><th className="p-3" /></tr></thead>
+        <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Number</th><th className="p-3">Name</th><th className="p-3">Note</th><th className="p-3">Invited</th><th className="p-3">Status</th><th className="p-3" /></tr></thead>
           <tbody>{rows.map((i) => (
             <tr key={i.id} className="border-t border-hairline"><td className="p-3 tnum">{i.phone}</td><td className="p-3">{i.name}</td><td className="p-3 text-ivory-70">{i.note}</td><td className="p-3 text-ivory-70">{date(i.created_at)} · {i.invited_by}</td>
               <td className="p-3"><Chip tone={i.status === "joined" ? "gold" : i.status === "removed" ? "alert" : "muted"}>{titleCase(i.status)}</Chip></td>
@@ -94,7 +94,7 @@ function Limits() {
     <div className="space-y-4">
       <p className="text-ivory-70">Every limit, from the registry. Changes take effect within a minute, with no deploy. {q.data?.note}</p>
       <Loadable q={q}>{(d) => (
-        <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[600px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Everyone</th><th className="p-3" /></tr></thead>
+        <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[600px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Everyone</th><th className="p-3" /></tr></thead>
           <tbody>{d.limits.map((l) => (
             <tr key={l.key} className="border-t border-hairline"><td className="p-3"><b>{l.label}</b><div className="font-mono text-[12px] text-ivory-35">{l.key}</div></td>
               <td className="p-3 tnum">{fmt(l, l.value)}{l.legacy_before && <div className="text-[12px] text-ivory-35">Older accounts keep {fmt(l, l.legacy_value)}</div>}</td>
@@ -197,7 +197,7 @@ function Usage() {
   return <Loadable q={q}>{(d) => (
     <div className="space-y-4">
       <p className="text-ivory-70">{d.note} {d.accounts} accounts.</p>
-      <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Under half</th><th className="p-3">Half to 80%</th><th className="p-3">Above 80%</th><th className="p-3">At limit</th><th className="p-3">Not used</th></tr></thead>
+      <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Under half</th><th className="p-3">Half to 80%</th><th className="p-3">Above 80%</th><th className="p-3">At limit</th><th className="p-3">Not used</th></tr></thead>
         <tbody>{d.limits.map((l) => <tr key={l.key} className="border-t border-hairline tnum"><td className="p-3 font-bold">{l.label}</td><td className="p-3">{l.under_half}</td><td className="p-3">{l.half_to_80}</td><td className="p-3">{l.above_80}</td><td className="p-3 text-alert">{l.at_limit}</td><td className="p-3 text-ivory-35">{l.unused}</td></tr>)}</tbody></table></div>
       <Card><Kicker className="mb-2">Accounts using each feature</Kicker>{Object.entries(d.features_used_by_accounts).map(([k, v]) => <div key={k} className="flex justify-between border-t border-hairline py-1.5 text-[14px] first:border-0"><span>{k}</span><b className={v ? "" : "text-ivory-35"}>{v}</b></div>)}</Card>
     </div>)}</Loadable>;

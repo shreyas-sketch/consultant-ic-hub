@@ -173,6 +173,7 @@ def specs():
         Ix("approvals", ["status", "expires_at"]),
         Ix("approvals", [WS, "project_id", "status"]),
         Ix("agent_runs", [WS, "agent", ("created_at", -1)]),
+        Ix("agent_events", [WS, ("seq", -1)]),
         Ix("suggested_leads", [WS, "status"]),
         Ix("exports", ["status", DEL]),
         Ix("connections", ["provider", "lead_finder"]),

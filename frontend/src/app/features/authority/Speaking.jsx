@@ -37,7 +37,7 @@ export default function Speaking() {
             <div className="space-y-2">
               {d.items.map((o) => (
                 <button key={o.id} onClick={() => setOpen(o)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                  <span className="min-w-0 flex-1"><span className="text-[12px] uppercase tracking-[0.12em] text-ivory-35">{KIND[o.kind]}{o.date ? ` · ${date(o.date)}` : ""}</span>
+                  <span className="min-w-0 flex-1"><span className="text-[12px] tracking-[0.12em] text-ivory-35">{KIND[o.kind]}{o.date ? ` · ${date(o.date)}` : ""}</span>
                     <b className="block">{o.name}</b><span className="block truncate text-[13px] text-ivory-70">{[o.organiser, o.contact_name, o.audience].filter(Boolean).join(" · ") || o.source}</span>
                     {o.follow_up_on && ["pitch_drafted", "pitched"].includes(o.status) && <span className="block text-[13px] text-gold">Follow up {date(o.follow_up_on)}</span>}</span>
                   <Chip tone={(ST[o.status] || ["", "muted"])[1]}>{(ST[o.status] || [o.status])[0]}</Chip>

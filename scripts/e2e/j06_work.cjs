@@ -128,7 +128,7 @@ module.exports = async ({ journey, expect, api, persona, BASE }) => {
     const me = await mk();
     await persona(me, "owner");
     await me.goto(`${BASE}/`);
-    await me.getByRole("button", { name: "Ask or tell" }).click();
+    await me.getByRole("button", { name: "Ask the brain" }).click();
     const box = me.locator("[role=dialog] textarea, [role=dialog] input").first();
     await box.fill("Which leads came in this week?");
     await box.press("Enter");

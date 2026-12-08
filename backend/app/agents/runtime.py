@@ -199,7 +199,32 @@ def preview_for(action_name, args, result_hint=None):
     return {"subject": action_name.replace(".", " ").replace("_", " ").capitalize(), "summary": json.dumps(args)[:300]}
 
 
-async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="", user_ctx=None, idem_prefix=None, chat_messages=None):
+QUIET = ("chat", "setup")   # not among the 13 round the brain: no activity entries
+
+
+async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="", user_ctx=None, idem_prefix=None, chat_messages=None,
+                    handed_from=None):
+    """Run one employee. Their work shows on the brain: started, a handoff when another employee's work set this
+    off (handed_from, or the dispatcher's caused_by), then finished, needs_approval or failed (app/agents/activity.py).
+    Anything this run starts in turn is marked as handed on from this employee."""
+    from app.agents import activity
+    cause = handed_from or activity.current_cause()
+    token = activity._cause.set(agent)
+    try:
+        return await _run_agent(ws_id, agent, trigger, project_id, instruction, user_ctx, idem_prefix, chat_messages, cause)
+    except AgentOff:
+        raise
+    except Exception as e:
+        if agent not in QUIET:
+            await activity.record(system_ctx(ws_id, actor=f"agent:{agent}"), "failed", agent, summary=getattr(e, "message", "") or "Stopped by a problem on our side.",
+                                  project_id=project_id)
+        raise
+    finally:
+        activity._cause.reset(token)
+
+
+async def _run_agent(ws_id, agent, trigger, project_id, instruction, user_ctx, idem_prefix, chat_messages, cause):
+    from app.agents import activity
     from app.agents.defs import AGENTS
     d = AGENTS[agent]
     settings = await agent_enabled(ws_id, agent)
@@ -210,6 +235,11 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
     if user_ctx is not None:  # chat acts with the user's permissions
         ctx = user_ctx.child(actor=f"agent:{agent}", via="agent")
     ctx.agent_run_id = run_id
+    if agent not in QUIET:
+        if cause and cause != agent and cause not in QUIET:
+            await activity.record(ctx, "handoff", cause, to=agent, run_id=run_id, project_id=project_id,
+                                  summary=instruction or d.default_instruction)
+        await activity.record(ctx, "started", agent, run_id=run_id, project_id=project_id, summary=instruction or d.default_instruction)
     pack = await context_pack(ctx, project_id)
     allowed = [a for a in ACTIONS.values() if a.agent_ok and (d.tools == "*" or a.name in d.tools) and ctx.role in a.roles]
     tools = [tool_schema(a) for a in allowed]
@@ -349,5 +379,8 @@ async def run_agent(ws_id, agent, trigger=None, project_id=None, instruction="",
     await ctx.data.agent_runs.insert(run)
     if d.after:
         await d.after(ctx, run, plan)
+    if agent not in QUIET:
+        await activity.record(ctx, "failed" if status in ("failed", "stopped") else "needs_approval" if approvals else "finished",
+                              agent, summary=run["summary"], run_id=run_id, project_id=project_id, approvals=len(approvals))
     return {"run_id": run_id, "summary": run["summary"], "approvals": approvals, "status": status, "cost_paise": cost,
             "suggestions": suggestions, "calls": calls}

@@ -40,7 +40,7 @@ export class ErrorBoundary extends Component {
           <p className="font-bold text-ivory">This screen hit a problem.</p>
           <p className="mt-1 text-[14px] text-ivory-70">Your data is safe. Try again, or go back to Home.</p>
           <div className="mt-4 flex gap-3">
-            <button className="rounded-lg bg-gold px-4 py-2 font-bold text-bg" onClick={() => this.setState({ error: null })}>Try again</button>
+            <button className="rounded-lg bg-gold px-4 py-2 font-bold text-ink" onClick={() => this.setState({ error: null })}>Try again</button>
             <a className="rounded-lg border border-hairline px-4 py-2 text-ivory" href="/">Home</a>
           </div>
         </div>

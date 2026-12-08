@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Mail, MessageCircle, Sparkles } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
@@ -6,20 +6,39 @@ import { ago, inr } from "@/shared/lib/format";
 import { ENGINES, employeeName } from "@/app/lib/office";
 import { AgentChip, Button, Card, Chip, Empty, Input, Loadable, PageHeader, Segmented, Textarea, toast } from "@/app/ui";
 import { sanitize } from "@/shared/lib/safeHtml";
+import { useKeys } from "@/app/layout/places";
+import { ProjectPeek } from "@/app/features/projects/Peek";
 
 /** One screen: everything an employee or automation prepared, with Approve / Edit / Skip. */
 export default function Approvals() {
   const [status, setStatus] = useState("pending");
   const q = useAct("approvals.list", { status });
+  // The keyboard: J and K move between decisions, A approves, E edits, S skips. Every one is a button too.
+  const rows = q.data || [];
+  const [at, setAt] = useState(0);
+  const [peek, setPeek] = useState(null);
+  const handles = useRef({});
+  useEffect(() => { if (at >= rows.length && rows.length) setAt(rows.length - 1); }, [rows.length, at]);
+  useEffect(() => { setAt(0); }, [status]);
+  const cur = rows[at] && handles.current[rows[at].id];
+  const move = (d) => setAt((i) => {
+    const n = Math.max(0, Math.min(rows.length - 1, i + d));
+    requestAnimationFrame(() => document.querySelector(`[data-approval-id="${rows[n]?.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    return n;
+  });
+  useKeys({ j: () => move(1), k: () => move(-1), a: () => cur?.approve(), e: () => cur?.edit(), s: () => cur?.skip() }, rows.length > 0);
   return (
     <div>
       <PageHeader ai kicker="Approvals" title="Needs" accent="your OK" sub="In Draft mode nothing leaves your account until you approve it here." />
+      {rows.length > 0 && <p className="mb-3 hidden text-[13.5px] text-ivory-70 md:block">Keys: <b>J</b> and <b>K</b> move, <b>A</b> approves, <b>E</b> edits, <b>S</b> skips. Press <b>?</b> for all of them.</p>}
       <Segmented ai value={status} onChange={setStatus} options={[{ value: "pending", label: "Waiting" }, { value: "approved", label: "Approved" }, { value: "failed", label: "Failed" }, { value: "skipped", label: "Skipped" }, { value: "expired", label: "Expired" }]} />
       <div className="mt-4 space-y-3">
         <Loadable q={q} empty={<Empty title={status === "pending" ? "All caught up" : "Nothing here"} line={status === "pending" ? "When one of your employees drafts a reply, a nudge, a proposal or an update, it waits here for you." : ""} />}>
-          {(rows) => rows.map((a) => <Item key={a.id} a={a} onDone={() => q.refetch()} />)}
+          {(list) => list.map((a, i) => <Item key={a.id} a={a} focused={i === at} onFocus={() => setAt(i)} onPeek={setPeek}
+            handle={(h) => { if (h) handles.current[a.id] = h; else delete handles.current[a.id]; }} onDone={() => q.refetch()} />)}
         </Loadable>
       </div>
+      <ProjectPeek id={peek} onClose={() => setPeek(null)} />
     </div>
   );
 }
@@ -32,7 +51,7 @@ const ACTION_LABEL = {
   "leads.revive": "Bring back a lead", "sessions.book": "Session",
 };
 
-function Item({ a, onDone }) {
+function Item({ a, onDone, focused, onFocus, onPeek, handle }) {
   const [edit, setEdit] = useState(false);
   // The server masks amounts ("₹ —") for roles with money hidden; an edit would send the mask, so it can only be approved as it is.
   const masked = JSON.stringify(a.preview || {}).includes("₹ —");
@@ -55,18 +74,27 @@ function Item({ a, onDone }) {
   }
   const pending = a.status === "pending";
   const failed = a.status === "failed";
+  const canEdit = EDITABLE.includes(a.action) && !masked;
+  const live = useRef(null);
+  live.current = { approve: () => (pending || failed) && !busy && decide("ok"), skip: () => (pending || failed) && !busy && decide("skip"),
+    edit: () => { if (canEdit && pending) { setEdit(true); requestAnimationFrame(() => document.querySelector(`[data-approval-id="${a.id}"] textarea`)?.focus()); } } };
+  useEffect(() => {
+    handle({ approve: () => live.current.approve(), skip: () => live.current.skip(), edit: () => live.current.edit() });
+    return () => handle(null);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Card ai={pending} data-approval-id={a.id}>
+    <Card ai={pending} data-approval-id={a.id} onMouseDown={onFocus}
+      className={focused ? "ring-2 ring-gold/50 ring-offset-2 ring-offset-bg" : ""} aria-current={focused ? "true" : undefined}>
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone="teal"><Sparkles size={11} /> {who}</Chip>
         {engine && a.engine !== "office" && <Chip>{engine.short}</Chip>}
         <span className="text-[13px] text-ivory-70">{a.why}</span>
-        {a.project_name && <button onClick={() => nav(`/projects/${a.project_id}`)} className="text-[13px] font-bold text-gold">{a.project_name}</button>}
+        {a.project_name && <button onClick={(e) => (e.metaKey || e.ctrlKey || !onPeek ? nav(`/projects/${a.project_id}`) : onPeek(a.project_id))} className="text-[13px] font-bold text-gold">{a.project_name}</button>}
         {a.auto && <Chip tone="gold">Sent on its own</Chip>}
         <span className="ml-auto text-[12px] text-ivory-35">{ago(a.created_at)}</span>
       </div>
       <div className="mt-3 rounded-input border border-hairline bg-bg/60 p-3">
-        <div className="mb-1 flex items-center gap-2 text-[12px] uppercase tracking-[0.14em] text-ivory-35">
+        <div className="mb-1 flex items-center gap-2 text-[12px] tracking-[0.14em] text-ivory-35">
           {a.preview.channel === "whatsapp" ? <MessageCircle size={13} /> : <Mail size={13} />}{ACTION_LABEL[a.action] || a.action.replace(".", " · ").replace(/_/g, " ")}
           {a.level === "money" && <Chip tone="gold">Money</Chip>}{!edit && pending && a.agent && <AgentChip who={who} />}
         </div>
@@ -89,7 +117,7 @@ function Item({ a, onDone }) {
       {(pending || failed) && (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="primary" size="sm" busy={busy === "ok"} onClick={() => decide("ok")}>{edit ? "Save and approve" : failed ? "Try again" : "Approve"}</Button>
-          {!edit && EDITABLE.includes(a.action) && !masked && <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}
+          {!edit && canEdit && <Button size="sm" onClick={() => live.current.edit()}>Edit</Button>}
           {masked && <span className="self-center text-[13px] text-ivory-35">Amounts are hidden for your role, so this can be approved or skipped as it is.</span>}
           <Button size="sm" variant="quiet" busy={busy === "skip"} onClick={() => decide("skip")}>Skip</Button>
         </div>

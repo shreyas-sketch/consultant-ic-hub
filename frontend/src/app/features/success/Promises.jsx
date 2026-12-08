@@ -27,7 +27,7 @@ export default function Promises() {
               <Card className="p-0">
                 {d.items.map((r) => (
                   <div key={`${r.kind}:${r.id}`} className="flex items-center gap-3 border-t border-hairline px-4 py-3 first:border-0">
-                    <span className={cx("w-12 shrink-0 text-[12px] font-bold uppercase tracking-[0.1em] md:w-16", r.side === "you" ? "text-gold" : "text-teal")}>{r.side === "you" ? "You" : "Client"}</span>
+                    <span className={cx("w-12 shrink-0 text-[12px] font-bold tracking-[0.1em] md:w-16", r.side === "you" ? "text-gold" : "text-teal")}>{r.side === "you" ? "You" : "Client"}</span>
                     <button onClick={() => nav(`/projects/${r.project_id}`)} className="min-w-0 flex-1 text-left">
                       <span className="mb-1 block md:hidden"><Chip tone={STATE[r.state][1]}>{STATE[r.state][0]}</Chip></span>
                       <b className="block md:truncate">{r.title}</b>

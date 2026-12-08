@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { Archive, Bot, Copy, ExternalLink, FileText, Mail, MessageCircle, Plus, Sparkles, Video } from "lucide-react";
+import { Archive, Bot, CalendarDays, Copy, ExternalLink, FileText, Mail, MessageCircle, Plus, Receipt, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, date, dt, fromDateInput, hm, inr, istDateInput, plural, titleCase } from "@/shared/lib/format";
 import { BudgetBar, ClientTaskSheet, LogTimeSheet, TimeInvoiceSheet } from "@/app/widgets/billing";
 import { useRole, useWs } from "@/app/layout/AppShell";
+import { usePageActions, usePageTitle } from "@/app/layout/places";
+import { BookSheet } from "@/app/features/calendar/Calendar";
 import { who as whoOf } from "@/app/lib/office";
 import ClientStory from "@/app/features/projects/Story";
 import { DeliveryTab, JourneyPanel, LevelPicker, PlanTab, ResearchTab, ResultsTab, UpdatesTab } from "@/app/features/projects/Journey";
@@ -21,6 +23,17 @@ export default function Project() {
   const refresh = useRefresh();
   const nav = useNavigate();
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [booking, setBooking] = useState(false);
+  const pd = q.data;
+  const first = pd?.contacts?.[0]?.first_name || pd?.contacts?.[0]?.name?.split(" ")[0] || "the client";
+  usePageTitle(pd?.name);
+  // ⌘K on this page offers these first ("Send invoice to Rajesh"), and they have their own keys.
+  usePageActions(pd ? [
+    { label: `Send invoice to ${first}`, Icon: Receipt, keys: "i", run: () => setSp({ tab: "payments", request: "1" }) },
+    { label: `Book a session with ${first}`, Icon: CalendarDays, keys: "b", run: () => setBooking(true) },
+    { label: `Message ${first}`, Icon: Mail, keys: "m", run: () => setSp({ tab: "activity", compose: "1" }) },
+    { label: "Draft the proposal", Icon: Bot, run: async () => { try { const r = await act("agents.run", { agent: "proposal", project_id: id }); toast(r.summary, "ai"); } catch (e) { toast(e.message, "error"); } } },
+  ] : []);
   if (q.isLoading) return <SkeletonList rows={6} />;
   if (q.isError) return <ErrorCard error={q.error} retry={() => q.refetch()} />;
   const p = q.data;
@@ -59,6 +72,7 @@ export default function Project() {
         </div>
       </div>
 
+      <BookSheet open={booking} onClose={() => setBooking(false)} contactId={c?.id} />
       <JourneyPanel p={p} />
       <ClientStory p={p} onTab={(t) => { setSp({ tab: t }); requestAnimationFrame(() => document.getElementById("project-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
       <div className="lg:grid lg:grid-cols-[1fr_320px] lg:gap-6">
@@ -173,6 +187,14 @@ function Composer({ p, onSent }) {
   const [aiBusy, setAiBusy] = useState(false);
   const [dir, setDir] = useState("");
   const [open, setOpen] = useState(false);
+  const [sp, setSp] = useSearchParams();
+  const box = useMemo(() => ({ current: null }), []);
+  useEffect(() => {
+    if (sp.get("compose") !== "1") return;
+    setOpen(true);
+    setSp((x) => { x.delete("compose"); return x; }, { replace: true });
+    requestAnimationFrame(() => box.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
   const windowOpen = thread.data?.whatsapp_window_open;
   async function draft() {
     setAiBusy(true);
@@ -190,7 +212,7 @@ function Composer({ p, onSent }) {
   }
   if (!p.contacts.length) return <Card className="text-ivory-70">Add a client in Details to start messaging.</Card>;
   return (
-    <Card>
+    <Card ref={(el) => { box.current = el; }}>
       {!open ? (
         <button onClick={() => setOpen(true)} className="flex w-full items-center gap-3 text-left text-ivory-70"><Mail size={18} /> Write to {p.contacts[0].name}…</button>
       ) : (
@@ -424,6 +446,12 @@ function TimeStatus({ s }) {
 
 function PaymentsTab({ p, onChange }) {
   const [reqOpen, setReqOpen] = useState(false);
+  const [sp, setSp] = useSearchParams();
+  useEffect(() => {
+    if (sp.get("request") !== "1") return;
+    setReqOpen(true);
+    setSp((x) => { x.delete("request"); return x; }, { replace: true });
+  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
   const [recOpen, setRecOpen] = useState(false);
   return (
     <div className="space-y-3">
@@ -679,7 +707,7 @@ function DetailsTab({ p, onChange }) {
           <Field label="End date"><input type="date" className="w-full rounded-input border border-hairline bg-panel px-3 py-3" value={(d.end_date || "").slice(0, 10)} onChange={(e) => setD({ ...d, end_date: e.target.value })} /></Field>
           <Field label="Location or format"><Input value={d.shared_details.location || ""} onChange={(e) => setD({ ...d, shared_details: { ...d.shared_details, location: e.target.value } })} placeholder="Online / client office" /></Field>
         </div>
-        <div className="my-5 flex items-center gap-3 text-[12px] font-bold uppercase tracking-[0.16em] text-ivory-35"><span className="h-px flex-1 bg-gold-deep" /> Private below this line <span className="h-px flex-1 bg-gold-deep" /></div>
+        <div className="my-5 flex items-center gap-3 text-[12px] font-bold tracking-[0.16em] text-ivory-35"><span className="h-px flex-1 bg-gold-deep" /> Private below this line <span className="h-px flex-1 bg-gold-deep" /></div>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Value"><MoneyInput paise={d.value_paise} onChange={(v) => setD({ ...d, value_paise: v || 0 })} /></Field>
           <Field label="Type"><Select value={d.type} onChange={(e) => setD({ ...d, type: e.target.value })} options={[{ value: "", label: "Not set" }, ...(st.project_types || [])]} /></Field>

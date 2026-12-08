@@ -42,3 +42,43 @@ async def qa_jobs():
         for n in JOBS:
             out[n] = await run_job(n, force=True)
     return out
+
+
+# A short, realistic chain of employee work, written to the brain's activity log a step at a time, the same
+# way an outside agent system reports through brain.record. For trying the live brain on a laptop.
+CHAIN = [
+    (1.0, "started", "lead", None, "Reading the new enquiry and scoring the fit"),
+    (2.5, "needs_approval", "lead", None, "Scored the lead 72/100 and drafted a reply offering three call times"),
+    (1.5, "handoff", "lead", "meeting", "The call is booked: prepare the call brief"),
+    (0.8, "started", "meeting", None, "Preparing the call brief"),
+    (2.5, "finished", "meeting", None, "Call brief ready: five questions and what they've told us so far"),
+    (1.5, "handoff", "meeting", "proposal", "Draft the three-level proposal from the call notes"),
+    (0.8, "started", "proposal", None, "Drafting the proposal at all three levels"),
+    (3.0, "needs_approval", "proposal", None, "Drafted the proposal at all three levels. It waits for your OK"),
+    (1.5, "handoff", "proposal", "followup", "Follow up if there's no reply in three days"),
+    (0.8, "started", "followup", None, "Setting the follow-up"),
+    (2.0, "finished", "followup", None, "Follow-up set for Friday morning"),
+]
+
+
+@router.post("/simulate_activity")
+async def qa_simulate_activity(body: dict | None = None):
+    import asyncio
+    from app.agents.activity import record
+    from app.core.context import system_ctx
+    db = get_db()
+    ws = await db.workspaces.find_one({"slug": (body or {}).get("slug", "mehta-growth")}) or await db.workspaces.find_one({})
+    if not ws:
+        raise AppError("not_found", "No practice to show activity for.", 404)
+    ctx = system_ctx(ws["_id"])
+    pr = await db.projects.find_one({"workspace_id": ws["_id"], "archived": False, "name": {"$regex": "enquiry", "$options": "i"}}) \
+        or await db.projects.find_one({"workspace_id": ws["_id"], "archived": False})
+
+    async def play():
+        for wait, kind, agent, to, text in CHAIN:
+            await asyncio.sleep(wait)
+            await record(ctx, kind, agent, summary=text, to=to, project_id=pr["_id"] if pr else None,
+                         approvals=1 if kind == "needs_approval" else 0, source="simulated")
+
+    asyncio.get_running_loop().create_task(play())
+    return {"ok": True, "steps": len(CHAIN), "seconds": sum(c[0] for c in CHAIN)}

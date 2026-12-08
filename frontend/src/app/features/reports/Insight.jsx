@@ -14,7 +14,7 @@ function Quarters() {
       <div className="scroll-x mt-3 flex gap-2">
         {q.data.quarters.map((r) => (
           <div key={r.label} className={`min-w-[150px] flex-1 rounded-input border p-3 ${r.current ? "border-gold-deep" : "border-hairline"}`}>
-            <div className="text-[12px] uppercase tracking-[0.12em] text-ivory-35">{r.label}{r.current ? " · now" : ""}</div>
+            <div className="text-[12px] tracking-[0.12em] text-ivory-35">{r.label}{r.current ? " · now" : ""}</div>
             <div className="text-[13px] text-ivory-70">{r.months}{r.partial && !r.current ? " (part)" : ""}</div>
             {r.current && <div className="tnum mt-1 text-[14px]">Received <b className="text-ivory">{inr(r.received_paise, { short: true })}</b></div>}
             <div className="tnum mt-1 text-[20px] font-extrabold text-gold">{inr(r.confirmed_paise, { short: true })}</div>
@@ -69,7 +69,7 @@ export function ForecastTab() {
                 </div>
               </Card>
               <div className="overflow-x-auto rounded-card border border-hairline">
-                <table className="w-full min-w-[520px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Month</th><th className="p-3 text-right">Confirmed</th><th className="p-3 text-right">Pipeline (estimate)</th><th className="p-3 text-right">Total</th></tr></thead>
+                <table className="w-full min-w-[520px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Month</th><th className="p-3 text-right">Confirmed</th><th className="p-3 text-right">Pipeline (estimate)</th><th className="p-3 text-right">Total</th></tr></thead>
                   <tbody>{f.months.map((m) => <tr key={m.month} className="border-t border-hairline"><td className="p-3">{m.label}</td><td className="tnum p-3 text-right text-gold">{inr(m.confirmed_paise)}</td>
                     <td className="tnum p-3 text-right text-ivory-70">{inr(m.pipeline_paise)}</td><td className="tnum p-3 text-right font-bold">{inr(m.total_paise)}</td></tr>)}</tbody></table>
               </div>
@@ -100,7 +100,7 @@ export function ProfitTab() {
             <Card><p className="text-[15px]">{r.summary}</p>{r.standard_hourly_paise ? <p className="mt-1 text-[13px] text-ivory-70">Your standard rate: {inr(r.standard_hourly_paise)}/hour.</p> : null}</Card>
             {!r.rows.length ? <Empty title="Nothing yet" /> : (
               <div className="overflow-x-auto rounded-card border border-hairline">
-                <table className="w-full min-w-[720px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr>
+                <table className="w-full min-w-[720px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr>
                   <th className="p-3">{group === "service" ? "Service" : group === "client" ? "Client" : "Project"}</th><th className="p-3 text-right">Billed</th><th className="p-3 text-right">Received</th>
                   <th className="p-3 text-right">Hours</th><th className="p-3 text-right">Effective rate</th>{r.rows[0].cost_paise !== undefined && <><th className="p-3 text-right">Cost</th><th className="p-3 text-right">Margin</th></>}</tr></thead>
                   <tbody>{r.rows.map((x) => {
@@ -132,7 +132,7 @@ export function UtilTab() {
         {(u) => (
           <>
             <div className="overflow-x-auto rounded-card border border-hairline">
-              <table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Person</th>
+              <table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Person</th>
                 {u.buckets.map((b) => <th key={b} className="p-2 text-center">{b}</th>)}<th className="p-3 text-right">Average</th></tr></thead>
                 <tbody>{u.people.map((p) => (
                   <tr key={p.user_id} className="border-t border-hairline"><td className="p-3 font-bold">{p.name}</td>
