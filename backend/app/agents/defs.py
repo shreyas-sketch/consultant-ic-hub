@@ -4,6 +4,7 @@ In live mode the model decides which tools to call. In fake mode (QA, tests)
 each agent's `plan` produces realistic tool calls from the real account data, so
 every screen and approval can be tested with no keys.
 """
+import html
 import re
 from dataclasses import dataclass
 from datetime import timedelta
@@ -94,22 +95,36 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
     st, slots = await _next_slots(ctx)
     vals = await build(ctx, pr, c)
     times = "".join(f"<li>{fmt_dt(s)}</li>" for s in slots)
-    body = (f"<p>Hi {vals['client.first_name']},</p><p>Thank you for reaching out"
-            f"{' from ' + c['company'] if c and c.get('company') else ''}. I've read your note and I'd be glad to help.</p>"
+    # The words are the consultant's (written from their voice and the enquiry, then checked); the call times,
+    # the link and the sign-off are added here, so the model can never invent a time or a link.
+    from app.agents import compose
+    ws = await ctx.ws()
+    first = vals["client.first_name"]
+    w = await compose.write(
+        ctx, "Write the first reply to a new enquiry. Show you read it: in a sentence or two, name their situation in their own "
+             "terms and say how you usually help with something like it. Then say you'd like a short call. If the enquiry is too "
+             "thin to say anything specific, thank them and ask one good question instead.",
+        facts={"client_first_name": first, "client_company": (c or {}).get("company"),
+               "offers": (ws.get("setup") or {}).get("offers"), "problem_you_solve": (ws.get("setup") or {}).get("problem")},
+        client_text=text.strip(), forbid_times=True, max_words=110,
+        fallback={"subject": f"Re: your enquiry, {first}",
+                  "paragraphs": [f"Thank you for reaching out{' from ' + c['company'] if c and c.get('company') else ''}. I'd be glad to help."]})
+    body = (f"<p>Hi {html.escape(first)},</p>" + compose.as_html(w["paragraphs"])
             + (f"<p>Could we do a short call? Here are a few times that work for me:</p><ul>{times}</ul>"
                f"<p>Or pick any time here: {vals.get('booking.link', '')}</p>" if slots else
                f"<p>You can pick a time for a short call here: {vals.get('booking.link', '')}</p>")
             + f"<p>Speak soon,<br>{vals['consultant.name']}</p>")
     calls = [("notes.add", {"project_id": pr["_id"], "text": f"Lead score {score}/100" + (f" — {', '.join(why)}." if why else ".")})]
     if c and c.get("email"):
-        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "email", "subject": f"Re: your enquiry, {vals['client.first_name']}",
-                                        "body": body}))
+        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "email", "subject": w["subject"], "body": body}))
     # A WhatsApp as well when the reply goes out on its own (outcome 6): it is what the client sees first on a phone.
     both = bool(((await ctx.ws()).get("settings") or {}).get("first_reply_auto"))
     if c and c.get("phone") and (both or not c.get("email")):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "whatsapp", "wa_template": "general_update",
-                                        "wa_params": [vals["client.first_name"], f"thanks for reaching out! Pick a time for a short call: {vals.get('booking.link', '')}"]}))
-    return calls, f"Scored this lead {score}/100 and drafted a reply" + (f" offering {len(slots)} call times." if slots else ".")
+                                        "wa_params": [vals["client.first_name"], (w["paragraphs"][0] + " " if w["by"] == "ai" else "thanks for reaching out! ")
+                                                      + f"Pick a time for a short call: {vals.get('booking.link', '')}"]}))
+    how = "in your voice, about what they wrote" if w["by"] == "ai" else "from your standard reply"
+    return calls, f"Scored this lead {score}/100 and drafted a reply {how}" + (f", offering {len(slots)} call times." if slots else ".")
 
 
 def _lead_scripted(trigger, rounds):

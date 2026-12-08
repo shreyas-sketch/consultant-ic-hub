@@ -33,13 +33,18 @@ def cost_paise(usage: dict, price: tuple) -> int:
     return round(usage.get("input_tokens", 0) * price[0] / 1_000_000 + usage.get("output_tokens", 0) * price[1] / 1_000_000)
 
 
+def live() -> bool:
+    """True when calls reach the real model (otherwise every caller gets its canned answer)."""
+    return settings.vendor_mode("ai") == "live" and bool(settings.ANTHROPIC_API_KEY)
+
+
 async def messages(size, system, msgs, tools=None, max_tokens=2000, fake=None):
     """One model turn. Returns {"content": [blocks], "usage": {...}, "cost_paise": int, "stop_reason": str}.
 
     `fake` is a function (msgs) -> list of content blocks, used in fake mode.
     """
     model, price = await model_for(size)
-    if settings.vendor_mode("ai") != "live" or not settings.ANTHROPIC_API_KEY:
+    if not live():
         blocks = fake(msgs) if fake else [{"type": "text", "text": "(fake AI answer)"}]
         usage = {"input_tokens": 600 + 40 * len(msgs), "output_tokens": 180}
         return {"content": blocks, "usage": usage, "cost_paise": cost_paise(usage, price),
