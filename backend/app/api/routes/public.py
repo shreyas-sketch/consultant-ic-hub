@@ -946,6 +946,26 @@ async def book_open(tok: str, request: Request):
     return RedirectResponse(f"/c/{ws['slug']}/proof", status_code=302)
 
 
+@router.get("/e/{tok}")
+async def book_enquire(tok: str):
+    """The "Write to …" link in a book note: the consultant's enquiry form, which knows which note it came from."""
+    from fastapi.responses import RedirectResponse
+
+    from app.domain.authority.book import enquiry_form
+    from app.domain.documents.merge import client_base
+    row, ctx = await _outreach_by_token(tok)
+    ws = await ctx.ws()
+    f = await enquiry_form(ctx)
+    return RedirectResponse(f"{client_base(ws)}/form/{f['slug']}?utm_source=book&utm_content={tok}", status_code=302)
+
+
+@router.get("/e/{tok}/who")
+async def book_enquire_who(tok: str):
+    """Fills in the enquiry form for the person the note went to, so they only write their message."""
+    row, ctx = await _outreach_by_token(tok)
+    return {"name": row.get("name") or "", "email": row.get("email") or ""}
+
+
 @router.get("/optout/{tok}")
 async def optout_view(tok: str):
     row, ctx = await _outreach_by_token(tok)

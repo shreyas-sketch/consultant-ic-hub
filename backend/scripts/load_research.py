@@ -2,7 +2,7 @@
 builds its target list. Measures how long each consultant waits for their first leads, what fails, and how long an
 ordinary event (an enquiry) waits behind the kick-offs.
 
-    cd backend && .venv/bin/python scripts/load_research.py [--practices 50] [--scale 0.1] [--errors 0.05]
+    cd backend && .venv/bin/python scripts/load_research.py [--practices 50] [--scale 0.1] [--errors 0.05] [--book]
 
 What is real: our code end to end, from the brief.ready event through the dispatcher, the kick-off, the research
 queue and runner, the AI and treg wrappers (their concurrency limits, waits and error handling), to the saved list.
@@ -122,7 +122,8 @@ async def practice(i, brief):
     u = await login_phone(phone)
     m = await get_db().memberships.find_one({"user_id": u["_id"]})
     b = dict(brief, consultant_name=f"Consultant {i}")
-    await get_db().workspaces.update_one({"_id": m["workspace_id"]}, {"$set": {"setup.brief": b, "setup.brief_version": 1}})
+    extra = {"book": {"title": "The Delivery Playbook", "link": "https://example.com/book"}} if ARGS.book else {}
+    await get_db().workspaces.update_one({"_id": m["workspace_id"]}, {"$set": {"setup.brief": b, "setup.brief_version": 1, **extra}})
     ctx = Ctx(ws_id=m["workspace_id"], user_id=u["_id"], role="owner")
     return ctx, emit
 
@@ -160,7 +161,8 @@ async def main():
     while time.monotonic() - t0 < limit:
         open_ = await db.research_runs.count_documents({"status": "running"})
         started = await db.research_runs.count_documents({})
-        if started >= 2 * n and not open_:
+        due = await db.events.count_documents({"type": "outreach.due", "processed": False})
+        if started >= 2 * n and not open_ and not due:
             break
         await asyncio.sleep(0.5)
     done.set()
@@ -196,6 +198,14 @@ async def main():
               f"({len(delays)}/{len(marks)} handled)")
     else:
         print(f"An ordinary event (an enquiry): none of {len(marks)} handled in the time allowed")
+    if ARGS.book:
+        notes = await db.outreach.find({}).to_list(None)
+        ready = {}
+        for o in notes:
+            ready[o["workspace_id"]] = max(ready.get(o["workspace_id"], o["created_at"]), o["created_at"])
+        w = sorted(real((t.replace(tzinfo=None) - t_brief[ws].replace(tzinfo=None)).total_seconds()) / 60 for ws, t in ready.items())
+        print(f"Book notes ready for {len(ready)}/{n} practices ({len(notes)} notes); from brief to notes: "
+              f"median {statistics.median(w):.1f} min, slowest {w[-1]:.1f} min" if w else "Book notes: none prepared")
     print(f"Claude: {stats['ai_calls']} calls, {stats['ai_429']} refused, at most {stats['ai_peak']} at once. "
           f"treg: {stats['treg_calls']} calls, {stats['treg_429']} refused, at most {stats['treg_peak']} at once.")
     print(f"Simulated real time: {real(time.monotonic() - t0) / 60:.1f} min\n")
@@ -206,6 +216,7 @@ if __name__ == "__main__":
     ap.add_argument("--practices", type=int, default=50)
     ap.add_argument("--scale", type=float, default=0.05)
     ap.add_argument("--errors", type=float, default=0.05)
+    ap.add_argument("--book", action="store_true", help="each practice has its book in, so the people found get book notes")
     ap.add_argument("--timeout-real", dest="timeout_real", type=float, default=3 * 3600, help="give up after this many real seconds")
     ARGS = ap.parse_args()
     import logging

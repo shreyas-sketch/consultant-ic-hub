@@ -1,14 +1,17 @@
 """Outcome 1: your book reaches new decision-makers every month.
 
 - The consultant stores their book (title, a link or an uploaded file, a line about it).
-- Target decision-makers are contacts marked as targets (added by hand or by CSV).
-- Each month the Book and PR Manager prepares a batch: one short personal note with
-  the book for each target, waiting for approval as one batch (each note can be
-  edited or skipped first).
+- Target decision-makers are contacts marked as targets: found by the Research Analyst
+  (consultants start with no leads), or added by hand or by CSV.
+- When new targets arrive, and each month, the Book and PR Manager prepares a batch: a
+  short personal note for each, written by Claude in the consultant's tone, with a link
+  to the book and a link to write to the consultant (their enquiry form). It waits for
+  approval as one batch (each note can be edited or skipped first; none on Auto).
 - Email only, through the consultant's own connected inbox (WhatsApp does not allow
   cold messages). A monthly cap (limit), an opt-out that is always honoured, and
   nobody is written to twice within the gap (limit, default 90 days).
-- Tracked: sent, opened (they opened the book link), replied. A reply becomes a lead.
+- Tracked: sent, opened (they opened the book link), replied. A reply, or an enquiry
+  through the note's link, becomes a lead with the source "Book".
 """
 import html
 import re
@@ -74,6 +77,8 @@ async def book_save(ctx, p: BookIn):
     from app.db import get_db
     await limits.require(ctx, "book_outreach")
     ws = await ctx.ws()
+    from app.domain.authority.prospecting import book_notes_due, book_ready
+    was_ready = book_ready(ws)
     b = dict(book_of(ws))
     if p.title is not None:
         b["title"] = p.title.strip()[:160]
@@ -95,6 +100,8 @@ async def book_save(ctx, p: BookIn):
     await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"book": b}})
     ctx._ws = None
     await audit(ctx, "book.saved", None)
+    if not was_ready and await eligible_targets(ctx, 1):      # the book is in: the people waiting for it get their notes
+        await book_notes_due(ctx)
     return await book_get(ctx, None)
 
 
@@ -268,6 +275,71 @@ def note_for(ws, book, c, custom=None):
     return subject, body
 
 
+NOTE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["notes"], "properties": {"notes": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False, "required": ["i", "subject", "body"],
+    "properties": {"i": {"type": "integer"}, "subject": {"type": "string"}, "body": {"type": "string"}}}}}}
+NOTES_PER_CALL = 8
+
+
+def _paras(text):
+    """Plain text with blank lines between paragraphs -> the note's HTML (escaped)."""
+    text = html.escape(str(text or "").replace("\r\n", "\n"), quote=False)
+    return "".join("<p>" + x.strip().replace("\n", "<br>") + "</p>" for x in re.split(r"\n\s*\n", text) if x.strip())
+
+
+async def write_notes(ctx, ws, book, targets) -> dict:
+    """{contact_id: {subject, body}}: a short personal note for each target, by Claude, in the consultant's tone.
+    The link to the book and the link to write back are added under each note when it is sent. Anyone Claude can't
+    write for gets the standard note."""
+    import asyncio
+    import json
+    from app.agents.compose import voice
+    from app.integrations import llm
+    if not targets:
+        return {}
+    v = await voice(ctx)
+    who = v["name"] or ws.get("name")
+    system = (f"You write short cold notes for {who}, an independent consultant, to senior people they have never met, sending them "
+              f"a copy of their book. Tone: {v['tone']}. Warm but professional: plain English, short sentences, no flattery, no hype, "
+              "no emojis, no sales pitch, no price, no ask for a meeting. Each note: a subject under 8 words that names the book or the "
+              "reader's world (never 'quick question'); then 'Hi <first name>,'; one line on who the consultant is and who they help; one "
+              "or two lines on why this book could be useful to this person in their role at their company (from what is listed: don't "
+              "state their company's problems as fact, and never say how they were found or that they are on a list); one line that "
+              "there is no need to reply, and if anything in it is worth a conversation they can write back; then the sign-off with "
+              f"the consultant's name. Under 110 words. Plain text, paragraphs separated by a blank line. Write no link or URL: a link "
+              "to the book and a link to write to the consultant are added under the note."
+              + (f" Never say: {'; '.join(v['never_say'])}." if v.get("never_say") else "")
+              + (f" Never claim: {'; '.join(v['never_claim'])}." if v.get("never_claim") else ""))
+    sem = asyncio.Semaphore(4)
+    out = {}
+
+    async def chunk(part):
+        listed = [{"i": i, "first_name": greeting_name(c.get("name")), "role": c.get("role") or "", "company": c.get("company") or "",
+                   "why_they_might_care": (c.get("target_why") or "")[:300]} for i, c in part]
+        async with sem:
+            data, res = await llm.complete_json(
+                "large", system,
+                f"<consultant>{json.dumps({'name': who, 'positioning': v.get('positioning'), 'who_they_help': v.get('ideal_client'), 'sample_of_their_writing': v.get('sample')}, ensure_ascii=False)}</consultant>\n"
+                f"<book>{json.dumps({'title': book.get('title'), 'about': book.get('blurb')}, ensure_ascii=False)}</book>\n"
+                f"<readers>{json.dumps(listed, ensure_ascii=False)}</readers>", {"notes": []}, max_tokens=400 * len(part) + 400,
+                schema=NOTE_SCHEMA, effort="low")
+        await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
+        idx = dict(part)
+        for n in (data or {}).get("notes") or []:
+            c = idx.get(n.get("i"))
+            body = re.sub(r"https?://\S+|www\.\S+", "", str(n.get("body") or "")).strip()
+            subject = " ".join(str(n.get("subject") or "").split())[:120]
+            if c and subject and 20 <= len(body) <= 1500 and who.split()[0].lower() in body.lower():
+                out[c["_id"]] = {"subject": subject, "body": _paras(body)}
+    items = list(enumerate(targets))
+    try:
+        await asyncio.gather(*(chunk(items[k:k + NOTES_PER_CALL]) for k in range(0, len(items), NOTES_PER_CALL)))
+    except AppError as e:
+        if e.code == "limit":
+            raise
+    return out
+
+
 async def eligible_targets(ctx, limit):
     if limit <= 0:
         return []
@@ -306,8 +378,12 @@ async def outreach_prepare(ctx, p: BatchIn):
     used = await ctx.data.outreach.count({"month": mk, "status": {"$nin": ["skipped"]}})
     room = max(0, cap - used)
     custom = {n.get("contact_id"): n for n in (p.notes or []) if isinstance(n, dict)}
+    due = await eligible_targets(ctx, room)
+    if not (book.get("note_body") or "").strip():          # their own note is sent as written; otherwise Claude writes each one
+        written = await write_notes(ctx, ws, book, [c for c in due if c["_id"] not in custom])
+        custom.update(written)
     made = []
-    for c in await eligible_targets(ctx, room):
+    for c in due:
         subject, body = note_for(ws, book, c, custom.get(c["_id"]))
         try:
             doc = await ctx.data.outreach.insert({"contact_id": c["_id"], "name": c["name"], "email": c["email"], "company": c.get("company"),
@@ -367,12 +443,19 @@ class SendBatch(P):
 def _with_links(ws, o, book):
     base = settings.APP_URL.rstrip("/")
     open_link = f"{base}/api/public/b/{o['token']}"
+    write_link = f"{base}/api/public/e/{o['token']}"
     opt = f"{base}/c/{ws['slug']}/optout/{o['token']}"
     body = o["body"]
     if "{{book.link}}" in body:
         body = body.replace("{{book.link}}", open_link)
     else:
         body += f'<p><a href="{open_link}">Read {html.escape(book.get("title") or "the book")}</a></p>'
+    # A way to write to the consultant: their enquiry form, which knows who it is (the enquiry becomes a lead from the book).
+    who = html.escape(((ws.get("profile") or {}).get("consultant_name") or ws["name"]).split()[0])
+    if "{{enquiry.link}}" in body:
+        body = body.replace("{{enquiry.link}}", write_link)
+    else:
+        body += f'<p><a href="{write_link}">Write to {who}</a> if you\'d like to talk about it.</p>'
     body += f'<p style="font-size:12px;color:#888">Don\'t want notes like this? <a href="{opt}">Tell me and I won\'t write again</a>.</p>'
     return body
 
@@ -389,6 +472,7 @@ async def outreach_send(ctx, p: SendBatch):
     book = book_of(ws)
     if not (book.get("link") or book.get("upload_id")):
         raise AppError("no_book", "Add your book's link or file on the Book page first: every note links to it.", 400)
+    await enquiry_form(ctx)              # made before the notes go, so the first click finds it
     mk = p.month or month_key()
     cap = await limits.get(ctx, "book_outreach_per_month") or 0
     sent = failed = 0
@@ -441,6 +525,42 @@ async def mark_replied(ctx, o, text=""):
     await log(ctx, pr["_id"], "outreach", f"{c.get('name') or o['name']} replied to your book note", engine="authority")
     await emit(ctx, "outreach.replied", {"outreach_id": o["_id"]}, pr["_id"])
     return pr["_id"]
+
+
+async def enquiry_form(ctx):
+    """The form a book note's "Write to …" link opens: the proof page's form, else a live enquiry form, else one made for it."""
+    from app.domain.sales.forms import CONTACT_BLOCK
+    from app.domain.workspace.workspace import slugify
+    ws = await ctx.ws()
+    pid = (ws.get("proof") or {}).get("form_id")
+    f = await ctx.data.lead_forms.get(pid) if pid else None
+    if f and f.get("live"):
+        return f
+    for kind in ("enquiry", "discovery_call"):
+        f = await ctx.data.lead_forms.find_one({"kind": kind, "live": True}, sort=[("created_at", 1)])
+        if f:
+            return f
+    first = ((ws.get("profile") or {}).get("consultant_name") or ws["name"]).split()[0]
+    contact = dict(CONTACT_BLOCK, fields=[{"key": "name", "label": "Your name", "required": True},
+                                          {"key": "email", "label": "Email", "required": True},
+                                          {"key": "phone", "label": "Mobile number", "required": False}])
+    return await ctx.data.lead_forms.insert({
+        "name": f"Write to {first}", "kind": "enquiry", "live": True, "project_type": "", "source": "Book", "slug": slugify(f"write to {first}") + "-" + token(4).lower(),
+        "blocks": [contact, {"id": "q", "type": "questions", "questions": [{"id": "q_help", "label": "What would you like to talk about?", "kind": "long", "required": False}]}],
+        "thank_you": {"html": f"<h2>Thank you</h2><p>{html.escape(first)} will reply to you personally.</p>", "redirect_url": ""},
+        "price_paise": 0, "promo_enabled": False, "otp_required": False, "automation_ids": [], "made_for": "book_notes"})
+
+
+async def record_enquiry(ctx, tok, project_id):
+    """Someone wrote in through a book note's link: the note counts as replied, linked to the new lead (once)."""
+    o = await ctx.data.outreach.find_one({"token": tok}) if tok else None
+    if not o or o.get("lead_project_id"):
+        return
+    claim = await ctx.data.outreach.find_one_and_update({"_id": o["_id"], "lead_project_id": None}, {"$set": {
+        "status": "replied", "replied_at": now(), "lead_project_id": project_id, "enquired": True}})
+    if claim:
+        await log(ctx, project_id, "outreach", f"{o['name']} wrote in after your book note", engine="authority")
+        await emit(ctx, "outreach.replied", {"outreach_id": o["_id"]}, project_id)
 
 
 class RepliedIn(P):

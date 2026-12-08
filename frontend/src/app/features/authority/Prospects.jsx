@@ -1,5 +1,5 @@
 // The Research Analyst's target list: companies that fit the brief, with the named decision-makers at each.
-// A work email is looked up (and paid for) only when the consultant adds a person to their list.
+// The people found go onto the Book and PR list by themselves (with a verified work email), and get a note with the book.
 import { useState } from "react";
 import { ExternalLink, Search, UserPlus } from "lucide-react";
 import { act, useAct } from "@/shared/api";
@@ -31,7 +31,9 @@ export default function Prospects({ onAdded }) {
         <div className="space-y-3">
           <Card ai className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0"><Kicker ai>Research Analyst</Kicker>
-              <p className="text-[14px] text-ivory-70">{list ? `${list.new < list.rows.length ? `${list.new} new companies, found ${ago(list.at)}, then ${list.rows.length - list.new} from earlier searches` : `${list.rows.length} companies that fit your brief, found ${ago(list.at)}`}. Looked for: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each. Nothing is sent to anyone."}</p></div>
+              <p className="text-[14px] text-ivory-70">{list ? `${list.new < list.rows.length ? `${list.new} new companies, found ${ago(list.at)}, then ${list.rows.length - list.new} from earlier searches` : `${list.rows.length} companies that fit your brief, found ${ago(list.at)}`}. Looked for: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each, and put them on your Book and PR list. Nothing is sent without your OK."}</p>
+              {list && <p className="text-[13px] text-ivory-35">{`${list.on_book_list} ${list.on_book_list === 1 ? "person is" : "people are"} on your Book and PR list. `}
+                {list.book_ready ? "Each gets a short note with your book and a link to write to you, once you OK the batch." : "Add your book on the Book page and each gets a short note with it."}</p>}</div>
             <Button variant="ai" icon={Search} busy={busy} onClick={build}>{list ? "Find more companies" : "Find 20 target companies"}</Button>
           </Card>
           {runId && <ResearchRun id={runId} onDone={() => { setBusy(false); q.refetch(); }} />}
@@ -49,7 +51,7 @@ export default function Prospects({ onAdded }) {
                 <div key={j} className="flex items-center gap-3 border-t border-hairline pt-2">
                   <span className="min-w-0 flex-1"><b className="block truncate text-[14px]">{p.name}</b><span className="block truncate text-[13px] text-ivory-70">{[p.title, p.location].filter(Boolean).join(" · ")}</span></span>
                   {p.linkedin && <a href={p.linkedin} target="_blank" rel="noreferrer noopener" className="text-ivory-35 hover:text-gold" aria-label={`${p.name} on LinkedIn`}><ExternalLink size={16} /></a>}
-                  {p.contact_id ? <Chip tone="gold">On your list</Chip> : p.email_missing ? <Chip>No email found</Chip>
+                  {p.contact_id ? <Chip tone="gold">On your list</Chip> : p.moved ? <Chip>Moved on</Chip> : p.email_missing ? <Chip>No email found</Chip>
                     : <Button size="sm" icon={UserPlus} busy={adding === `${i}:${j}`} onClick={() => add(list, i, j)}>Add to my list</Button>}
                 </div>
               ))}

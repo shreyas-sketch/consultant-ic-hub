@@ -5,14 +5,18 @@ company size, where) Claude plans the searches: an exact industry, one country e
 company database that honours all three answers them (quickenrich through treg), so the companies are in the
 consultant's market and size band, with their real size, place and a line about them. Claude keeps the ones that fit
 (fit 50 or more, one line why), then the buyers at each are found by title, preferring people based where the
-consultant works. Nothing is sent to anyone. A work email is looked up only when the consultant adds a person, so
-they pay for the people they choose. "Find more" asks the next page of the same searches, and new ones.
+consultant works. Consultants start with no leads, so the people found go straight onto the Book and PR Manager's
+target list: their work email is looked up (about $0.001 each) and only a verified one is kept, so a book note never
+bounces off the consultant's own inbox. The Book and PR Manager then writes each of them a note with the book and an
+enquiry link, which waits for the consultant's OK (one tap for the batch, or none on Auto). "Find more" asks the next
+page of the same searches, and new ones.
 
 Checked live on staging (8 Dec 2026): treg's routed company search went to a free provider that ignores the country,
 so a consultant for India and Canada got insurers in Peru, Italy and the US, with no size or place to judge them by.
 """
 import asyncio
 import json
+import os
 import re
 from app.core import limits
 from app.core.util import AppError, clean, now
@@ -259,6 +263,98 @@ async def keep_buyers(ctx, brief: dict, rows: list) -> list:
     return out
 
 
+_GENERIC = {"bank", "banks", "life", "insurance", "assurance", "financial", "finance", "group", "services", "service", "limited", "company",
+            "india", "canada", "global", "holdings", "general", "capital", "the", "and", "corporation", "technologies", "solutions"}
+
+
+def _label(domain: str) -> str:
+    """'suryoday.bank.in' -> 'suryoday'; 'hr-bajajallianzlife.com' -> 'hrbajajallianzlife'."""
+    return re.sub(r"[^a-z0-9]", "", (domain or "").lower().removeprefix("www.").split(".")[0])
+
+
+def same_company(email: str, company: dict) -> bool:
+    """Is this work email at the company we found the person at? People move on: a lookup by name can return their
+    new employer's address (a Canadian Tire Bank CIO found at manulife.com), and a note about the wrong company is
+    worse than none. Allows a company's other domains (suryodaybank.com for suryoday.bank.in, canadalife.com for
+    canadavie.com, bajajlifeinsurance.com for Bajaj Allianz Life)."""
+    dom = email.rsplit("@", 1)[-1].lower()
+    if dom == company["domain"] or dom.endswith("." + company["domain"]) or company["domain"].endswith("." + dom):
+        return True
+    a, b = _label(dom), _label(company["domain"])
+    if len(os.path.commonprefix([a, b])) >= 4:
+        return True
+    words = [w for w in re.findall(r"[a-z0-9]+", (company.get("name") or "").lower()) if len(w) >= 4 and w not in _GENERIC]
+    return any(w in a for w in words)
+
+
+async def find_email(ctx, company: dict, person: dict, trace=None) -> tuple:
+    """(email, why_not): a work email at this company that a provider verified or that passes a check, else ("", reason).
+    A guess is never used: a cold note that bounces hurts the consultant's own inbox."""
+    first = person["name"].split()[0].lower() if person["name"] else "test"
+    uid = getattr(ctx, "user_id", None)
+    body = {"domain": company["domain"], "full_name": person["name"], **({"linkedin_url": person["linkedin"]} if person.get("linkedin") else {})}
+    r = await treg.call(ctx.ws_id, "treg.people.email.find", body, feature="email_find", trace=trace, ask=f"{person['name']}'s work email",
+                        fake={"email": f"{first}@{company['domain']}", "verified": True}, idem=f"email:{ctx.ws_id}:{company['domain']}:{person['name']}",
+                        user_id=uid, lane="people", max_cost_usd=0.05)
+    out = r["output"] or {}
+    email = str(out.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return "", "none"
+    if not same_company(email, company):
+        return "", "moved"
+    if out.get("verified") is True:
+        return email, ""
+    v = await treg.call(ctx.ws_id, "treg.people.email.verify", {"email": email}, feature="email_find", trace=trace, ask=f"check {email}",
+                        fake={"valid": True, "status": "valid"}, idem=f"verify:{ctx.ws_id}:{email}", user_id=uid, lane="people", max_cost_usd=0.02)
+    ok = (v["output"] or {})
+    return (email, "") if ok.get("valid") is True and str(ok.get("status") or "valid").lower() == "valid" else ("", "unverified")
+
+
+async def to_book_list(ctx, rows: list, trace=None) -> dict:
+    """The people found go onto the Book and PR Manager's target list, with a verified work email each. Within the
+    practice's target-list size; skipped when book outreach is off for this practice."""
+    from app.domain.authority.book import add_target
+    out = {"added": 0, "no_email": 0, "moved": 0, "off": False, "full": False}
+    if not await limits.get(ctx, "book_outreach"):
+        out["off"] = True
+        return out
+    cap = await limits.get(ctx, "book_targets")
+    room = [None if cap is None else max(0, int(cap) - await ctx.data.contacts.count({"is_target": True}))]
+    sem = asyncio.Semaphore(5)
+
+    async def one(c, p):
+        if p.get("contact_id") or p.get("email_missing"):
+            return
+        async with sem:
+            try:
+                email, why = await find_email(ctx, c, p, trace)
+            except AppError as e:
+                if e.code == "limit":
+                    raise
+                return
+        if not email:
+            p["email_missing"] = True
+            if why == "moved":                 # their email is at another company now: not someone to write to about this one
+                p["moved"] = True
+            out["moved" if why == "moved" else "no_email"] += 1
+            return
+        if room[0] is not None:
+            if room[0] <= 0:
+                out["full"] = True
+                return
+            room[0] -= 1
+        try:
+            contact, _ = await add_target(ctx, {"name": p["name"], "email": email, "company": c["name"], "role": p["title"],
+                                                "why": c.get("why") or c.get("segment")})
+        except AppError:
+            p["email_missing"] = True
+            return
+        p.update(email=email, contact_id=contact["_id"])
+        out["added"] += 1
+    await asyncio.gather(*(one(c, p) for c in rows for p in c["people"]))
+    return out
+
+
 def _fake_companies(q, page=1):
     base = re.sub(r"\W+", "", q["segment"].lower())[:10] or "co"
     return {"companies": [{"name": f"{q['segment']} company {k + 1}", "domain": f"{base}{k + 1}.example", "country": q.get("country") or "IN",
@@ -365,6 +461,9 @@ async def build(ctx, trace=None) -> dict:
     rows = await keep_buyers(ctx, brief, [dict(c, people=ps) for c, ps in zip(picked, found)])
     await tr.end(sid)
     new = len(rows)
+    sid = await tr.step("think", "Adding the people to your Book and PR list, with a verified work email each")
+    book = await to_book_list(ctx, rows[:new], trace)
+    await tr.end(sid)
     if earlier:                   # the earlier companies stay on the list, after the new ones (and the people already added)
         kept = {r["domain"] for r in rows}
         for r in earlier[0].get("rows") or []:
@@ -372,23 +471,46 @@ async def build(ctx, trace=None) -> dict:
                 rows.append(dict(r, earlier=True))
                 kept.add(r.get("domain"))
     lst = await ctx.data.prospect_lists.insert({"status": "ready", "rows": rows, "new": new, "queries": [q["q"] or q["industry"] for q in qs],
-                                                "pages": used, "sizes": sizes, "titles": titles,
+                                                "pages": used, "sizes": sizes, "titles": titles, "book": book,
                                                 "brief_version": (ws.get("setup") or {}).get("brief_version"), "at": now(), "by": uid})
     named = sum(1 for r in rows[:new] if r["people"])
     await tr.found(f"Your target list: {new} {'new ' if earlier else ''}companies, {named} with a named decision-maker",
                    [{"title": p["name"], "sub": f"{p['title']} · {r['name']}", "avatar": p["name"], "url": p["linkedin"],
                      "image": favicon(r["domain"])} for r in rows[:new] for p in r["people"]], badge="result", lane="result")
+    if book["added"]:
+        await book_notes_due(ctx)
     if trace is None:
         await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [], "cost_paise": 0,
                                           "summary": f"Found {new} target companies from your brief, {named} with named decision-makers. "
                                                      "Review them in Authority › Book › Find targets.", "user_id": uid})
-    return {"id": lst["_id"], "rows": rows, "new": new, "more": bool(earlier), "queries": lst["queries"], "titles": titles, "named": named}
+    return {"id": lst["_id"], "rows": rows, "new": new, "more": bool(earlier), "queries": lst["queries"], "titles": titles, "named": named,
+            "book": book, "book_ready": book_ready(ws)}
+
+
+def book_ready(ws) -> bool:
+    b = (ws or {}).get("book") or {}
+    return bool(b.get("title") and (b.get("link") or b.get("upload_id")))
+
+
+async def book_notes_due(ctx):
+    """New people on the target list and a book to send: wake the Book and PR Manager to write their notes."""
+    from app.core.events import emit
+    if book_ready(await ctx.ws()):
+        await emit(ctx, "outreach.due", {})
 
 
 def _summary(out):
     if out.get("more") and not out.get("new"):
         return "No new companies this time: the searches found only companies already on your list."
-    return f"Found {out.get('new', len(out['rows']))} {'new ' if out.get('more') else ''}target companies, {out['named']} with a named decision-maker."
+    s = f"Found {out.get('new', len(out['rows']))} {'new ' if out.get('more') else ''}target companies, {out['named']} with a named decision-maker."
+    b = out.get("book") or {}
+    if b.get("added"):
+        s += f" Added {b['added']} {'person' if b['added'] == 1 else 'people'} to your Book and PR list" + (
+            ": your Book and PR Manager is writing each a note with your book." if out.get("book_ready")
+            else ". Add your book on the Book page and each gets a note with it.")
+    elif b.get("full"):
+        s += " Your Book and PR list is full, so no one new was added."
+    return s
 
 
 @action("prospects.build", "internal", roles=STAFF, agent_ok=False,
@@ -413,7 +535,8 @@ async def prospects_latest(ctx, p):
     if not lst:
         return {"list": None}
     return {"list": {"id": lst["_id"], "rows": lst["rows"], "new": lst.get("new", len(lst["rows"])), "queries": lst.get("queries"), "titles": lst.get("titles"),
-                     "at": clean({"at": lst["at"]})["at"]}}
+                     "at": clean({"at": lst["at"]})["at"], "on_book_list": sum(1 for r in lst["rows"] for x in r["people"] if x.get("contact_id")),
+                     "book_ready": book_ready(await ctx.ws())}}
 
 
 class AddIn(P):
@@ -432,19 +555,20 @@ async def prospects_add_target(ctx, p: AddIn):
     c, person = lst["rows"][p.row], lst["rows"][p.row]["people"][p.person]
     if person.get("contact_id"):
         return {"added": True, "email": person.get("email"), "contact_id": person["contact_id"]}
-    first = person["name"].split()[0].lower() if person["name"] else "test"
-    r = await treg.call(ctx.ws_id, "treg.people.email.find", {"domain": c["domain"], "full_name": person["name"]}, feature="email_find",
-                        fake={"email": f"{first}@{c['domain']}", "confidence": 90}, idem=f"email:{ctx.ws_id}:{c['domain']}:{person['name']}",
-                        user_id=getattr(ctx, "user_id", None))
-    email = str((r["output"] or {}).get("email") or "").strip()
+    email, why = await find_email(ctx, c, person)
+    if why == "moved":
+        person.update(email_missing=True, moved=True)
+        await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})
+        return {"added": False, "message": f"{person['name']} seems to have moved to another company, so I didn't add them."}
     if not email:
         person["email_missing"] = True
         await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})
-        return {"added": False, "message": f"No work email found for {person['name']}. You can still reach them on LinkedIn."}
+        return {"added": False, "message": f"No verified work email found for {person['name']}. You can still reach them on LinkedIn."}
     contact, _ = await add_target(ctx, {"name": person["name"], "email": email, "company": c["name"], "role": person["title"],
                                         "why": c.get("why") or c.get("segment")})
     person.update(email=email, contact_id=contact["_id"])
     await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})
+    await book_notes_due(ctx)
     return {"added": True, "email": email, "contact_id": contact["_id"]}
 
 

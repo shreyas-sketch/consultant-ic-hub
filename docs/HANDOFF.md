@@ -103,6 +103,21 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
 | Hooks | `HOOK_SECRET` | Every inbound webhook checks it. |
 | Capacity (50 practices at once) | `RESEARCH_CONCURRENCY` (24), `DISPATCH_CONCURRENCY` (16), `LLM_MAX_CONCURRENCY` (32), `TREG_MAX_CONCURRENCY` (40), `LLM_RETRIES` (4), `TREG_RETRIES` (3), `LLM_BACKGROUND_WAIT_SECONDS` (600) | Per worker process. Defaults are sized by `backend/scripts/load_research.py` (below). The real ceiling is the Anthropic organisation's rate limits for Opus: check them in the Anthropic console before the event. |
 
+**From the target list to the book to an enquiry (9 Dec).** Consultants start with no leads, so the people the Research Analyst finds go onto the Book and PR list by themselves.
+- **Emails** (`prospecting.to_book_list`, `find_email`): `treg.people.email.find` (with the LinkedIn URL, which unlocks more providers), about $0.001 each.
+  - An address is kept only if it is at the company the person was found at (`same_company`). A lookup by name often returns a new employer: live, 10 of 32 had moved on, for example a "Canadian Tire Bank" CIO at manulife.com.
+  - It must also be verified by the finder, or pass `treg.people.email.verify` (about $0.0008). A guess that bounces hurts the consultant's own inbox.
+  - Live: 17 of 32 people were added. Lost on purpose: renamed parents and acronyms (Economical → definityfinancial.com, IIFL → indiainfoline.com).
+- **Notes:** new targets plus a saved book emit `outreach.due`. On the first save of a book, people already waiting get their notes too.
+  - The Book and PR Manager's `outreach.prepare_batch` asks Claude (`book.write_notes`, 8 per call) for each note in the practice's tone. Any note it can't write falls back to the standard one.
+  - The batch waits for one OK; on Auto it goes straight out.
+- **Links:** `_with_links` adds "Read <book>" (`/api/public/b/{token}`, tracks opens) and "Write to <first name>" (`/api/public/e/{token}`).
+  - The "Write to" link redirects to the practice's enquiry form with `utm_source=book&utm_content={token}`, and the form fills in their name and email.
+  - The proof page's form is used, or a live enquiry form, or a "Write to <name>" form made for it (email required, phone optional).
+  - The enquiry becomes a lead with source "Book", and the note is marked replied (`book.record_enquiry`).
+- **Limits:** 50 notes a month (`book_outreach_per_month`) and 90 days between notes to the same person. One list adds up to 40 people, so "Find more" twice in a month hits the cap; raise it for the event if needed.
+- **Load test** (`load_research.py --book`): 50 practices with books, 400 notes, ready a median 3.0 min after the brief (slowest 4.9).
+
 **Target list searches (checked live on staging, 8 Dec).**
 - **Why it changed:** treg's routed `treg.companies.search` with free text went to a free provider (Hunter) that ignores `country`. It returned names and domains only. An India-and-Canada consultant got insurers in Peru, Italy, South Africa and the US.
 - **Company search now:** `prospecting.find_companies` calls `quickenrich.companies.search` with industry, `country_code` and `number_of_employees`, which it honours.

@@ -94,18 +94,19 @@ async def test_the_monthly_allowance_stops_calls_before_they_are_made(monkeypatc
     assert b["state"] == "reached"
 
 
-async def test_target_list_from_the_brief_and_adding_a_person(monkeypatch):
+async def test_target_list_from_the_brief_puts_the_people_on_the_book_list(monkeypatch):
+    """Consultants start with no leads: everyone found goes onto the Book and PR list by itself, with a work email."""
     c, *_ = await onboarded(monkeypatch, phone="+919822200405")
     out = await act(c, "prospects.build")
     assert out["rows"] and all(r["domain"] and r["people"] for r in out["rows"])
     assert out["queries"][0] == "Oilfield services companies in India" and out["titles"] == ["Head of delivery"]
     lst = (await act(c, "prospects.latest"))["list"]
-    r = await act(c, "prospects.add_target", {"list_id": lst["id"], "row": 0, "person": 0})
-    assert r["added"] and r["email"].endswith(lst["rows"][0]["domain"])
+    people = [p for r in lst["rows"] for p in r["people"]]
+    assert all(p["contact_id"] and p["email"] for p in people) and lst["on_book_list"] == len(people)
     t = await act(c, "targets.list")
-    assert t["total"] == 1 and t["items"][0]["company"] == lst["rows"][0]["name"]
-    again = await act(c, "prospects.add_target", {"list_id": lst["id"], "row": 0, "person": 0})
-    assert again["contact_id"] == r["contact_id"]                    # no second lookup, no second charge
+    assert t["total"] == len(people) and lst["rows"][0]["name"] in {x["company"] for x in t["items"]}
+    r = await act(c, "prospects.add_target", {"list_id": lst["id"], "row": 0, "person": 0})
+    assert r["added"] and r["contact_id"] == people[0]["contact_id"]     # already on it: no second lookup, no second charge
     other = await login("+919822200499", "Other")
     await act(other, "prospects.add_target", {"list_id": lst["id"], "row": 0, "person": 0}, status=404)
     assert (await act(other, "prospects.latest"))["list"] is None
@@ -260,6 +261,10 @@ async def test_the_search_asks_for_the_market_and_size_band_and_keeps_only_real_
                 return Resp(200, {"success": True, "data": [
                     {"company_name": f"Bank {k}", "url": f"bank{k}.in", "country_code": "IN", "city": "Mumbai", "industry": "Banking",
                      "employee_count": "1000 - 4999", "services": ["Retail banking"]} for k in (n + 1, n + 2)]}, {"X-Treg-Cost-Micro": "9600"})
+            if ep == "treg.people.email.find":                                   # bank1's person: a guess that isn't verified
+                return Resp(200, {"output": {"email": f"p@{json['domain']}", "verified": json["domain"] != "bank1.in"}, "_treg": {}})
+            if ep == "treg.people.email.verify":                                 # ...and the check says it isn't good
+                return Resp(200, {"output": {"valid": False, "status": "invalid"}, "_treg": {}})
             if ep == "treg.companies.search":
                 return Resp(200, {"output": {"companies": [{"name": "Star Health", "website_url": "starhealth.in", "country": "IN",
                                                             "industry": "Insurance", "company_size": "10K-50K"}]}, "_treg": {}})
@@ -290,6 +295,78 @@ async def test_the_search_asks_for_the_market_and_size_band_and_keeps_only_real_
     assert out["rows"][0]["size"] == "1000 - 4999" and out["rows"][0]["location"] == "Mumbai, IN"
     people = [s for s in sent if s["ep"] == "treg.people.search"]
     assert people and all(p["json"]["country"] == "IN" for p in people)
+    assert [p.get("email_missing") for r in out["rows"] for p in r["people"]][:1] == [True]           # only verified emails go on the list
+    assert (await act(c, "targets.list"))["total"] == sum(1 for r in out["rows"] for p in r["people"] if p.get("contact_id")) >= 1
     sent.clear()
     await act(c, "prospects.build")                                                                   # Find more: the next page
     assert [s["json"]["page"] for s in sent if s["ep"] == "quickenrich.companies.search"] == [2, 2]
+
+
+async def test_shortlist_to_book_note_to_enquiry(monkeypatch):
+    """The HVC promise: the Research Analyst's people get a note with the book, written in the consultant's tone, with a
+    link to write back. The enquiry through that link is a lead from the book, and the note counts as replied."""
+    from app.integrations import llm
+    from app.domain.authority import book as B
+    c, *_ = await onboarded(monkeypatch, phone="+919822200412")
+    out = await act(c, "prospects.build")
+    from app.domain.authority.prospecting import _summary
+    assert out["book"]["added"] and "Add your book on the Book page" in _summary(out)
+    ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
+    assert not await get_db().events.find_one({"workspace_id": ws["_id"], "type": "outreach.due"})     # no book yet: nothing to send
+
+    asked = []
+    monkeypatch.setattr(llm, "live", lambda: False)                    # the employee's own turn runs on its plan; the notes are Claude's
+
+    async def cj(size, system, prompt, fake, schema=None, **kw):
+        if schema is not B.NOTE_SCHEMA:
+            return fake, {"cost_paise": 0}
+        assert "Tone: Formal" in system and "Write no link" in system                             # the tone they set
+        asked.append(prompt)
+        import re as _re
+        n = len(_re.findall(r'"i":', prompt))
+        return {"notes": [{"i": i, "subject": "A field guide for delivery heads", "body": f"Hi there,\n\nI'm Smita. Something for you at https://x.y\n\nWarmly,\nSmita"}
+                          for i in range(n)]}, {"cost_paise": 1}
+    monkeypatch.setattr(llm, "complete_json", cj)
+    await act(c, "book.save", {"title": "Delivery Without Drama", "link": "https://example.com/book"})
+    ev = await get_db().events.find_one({"workspace_id": ws["_id"], "type": "outreach.due"})
+    assert ev                                                                                         # the book is in: notes are due
+    from app.automations.engine import dispatch
+    await dispatch()
+    notes = await get_db().outreach.find({"workspace_id": ws["_id"]}).to_list(None)
+    assert notes and all(n["status"] == "draft" and n["subject"] == "A field guide for delivery heads" for n in notes)
+    assert "https://x.y" not in notes[0]["body"] and asked                                            # no links of its own
+    ap = await get_db().approvals.find_one({"workspace_id": ws["_id"], "action": "outreach.send_batch", "status": "pending"})
+    assert ap                                                                                         # one OK for the batch
+
+    o = notes[0]
+    body = B._with_links(ws, o, ws.get("book") or {"title": "Delivery Without Drama"})
+    assert f"/api/public/b/{o['token']}" in body and f"/api/public/e/{o['token']}" in body and "Write to Smita" in body
+    r = await c.get(f"/api/public/e/{o['token']}", follow_redirects=False)
+    assert r.status_code == 302 and f"utm_source=book&utm_content={o['token']}" in r.headers["location"]
+    slug = r.headers["location"].split("/form/")[1].split("?")[0]
+    who = (await c.get(f"/api/public/e/{o['token']}/who")).json()
+    assert who["email"] == o["email"]
+    sub = await c.post(f"/api/public/{ws['slug']}/form/{slug}/submit", json={
+        "contact": {"name": who["name"], "email": who["email"]}, "answers": {"q_help": "Could we talk about our vendor reviews?"},
+        "utm": {"utm_source": "book", "utm_content": o["token"]}})
+    assert sub.status_code == 200, sub.text
+    pid = sub.json()["project_id"]
+    pr = await get_db().projects.find_one({"_id": pid})
+    o2 = await get_db().outreach.find_one({"_id": o["_id"]})
+    assert o2["status"] == "replied" and o2["lead_project_id"] == pid and o2["enquired"]
+    assert pr["source"] == "Book"
+
+
+def test_a_work_email_must_be_at_the_company_the_person_was_found_at():
+    """Cases from a live run (8 Dec): a company's other domains pass; a person's new employer does not."""
+    from app.domain.authority.prospecting import same_company
+    ok = [("vikas.deshmukh@suryodaybank.com", "suryoday.bank.in", "Suryoday Small Finance Bank Ltd"),
+          ("goutam.datta@bajajlifeinsurance.com", "hr-bajajallianzlife.com", "Bajaj Allianz Life Insurance"),
+          ("michael.dibden@canadalife.com", "canadavie.com", "Canada Vie"), ("dev.k@sliceit.com", "slicebank.com", "slice"),
+          ("m.chandrasekaran@idbi.co.in", "idbifedral.com", "IDBI Fedral Llife Insurance Compan Limited"),
+          ("amit@magmainsurance.com", "magmainsurance.com", "Magma General Insurance Limited")]
+    moved = [("rick_dizazzo@manulife.com", "myctfs.com", "Canadian Tire Bank"),
+             ("omprakash.seth@aubank.in", "idbifedral.com", "IDBI Fedral Llife Insurance Compan Limited"),
+             ("cmongeon@oshawapower.ca", "canadavie.com", "Canada Vie")]
+    assert all(same_company(e, {"domain": d, "name": n}) for e, d, n in ok)
+    assert not any(same_company(e, {"domain": d, "name": n}) for e, d, n in moved)

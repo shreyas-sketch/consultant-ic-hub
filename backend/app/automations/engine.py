@@ -608,6 +608,9 @@ async def office_hooks(ctx, ev, project):
             t = await ctx.data.tasks.get(pl["task_id"])
             if t:
                 await on_client_task_done(ctx, t)
+        if et == "outreach.due":
+            await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "event", "event": et},
+                            instruction="Prepare book notes for the new people on your target list.", idem_prefix=f"ev:{ev['_id']}")
         if et == "opportunity.received":
             await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "event", "event": et, "opportunity_id": pl.get("opportunity_id")},
                             instruction="Draft a reply pitch for the new speaking request.", idem_prefix=f"ev:{ev['_id']}")
