@@ -67,7 +67,9 @@ npm run lint
   |---|---|---|
   | `inbox_finder` | every 3 min | Gmail, Outlook, Instagram **and WhatsApp chats** → enquiry hub |
   | `notetaker` | every 2 min | Recall transcript → call write-up |
-  | `research_stale` | every 2 min | Closes research runs a restart cut off |
+  | `research_stale` | every 2 min | Closes research runs that can't finish (out of attempts, or nobody working on them for 10 min) |
+  | `connection_health` | every 15 min | Composio accounts that stopped working → Disconnected in Settings, consultant told once |
+  | research runner | polls every 2 s | Not an APScheduler job: `workers/research.py` claims queued research runs (target list, content week) with a lease, `RESEARCH_CONCURRENCY` (default 3) at a time |
   | `content_weekly` | Monday | — |
   | dispatch / tick | — | Automations and employee triggers |
 
@@ -99,6 +101,7 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
 | Composio | `COMPOSIO_API_KEY` (web **and** worker), `VENDOR_GMAIL/OUTLOOK/GCAL/OUTLOOK_CAL/INSTAGRAM/LINKEDIN=composio`, optional `COMPOSIO_AUTH_CONFIGS` JSON | Composio's managed apps are used unless your own auth configs are set. Tool slugs were checked live (see `HVC_SYSTEM_PLAN.md`). |
 | Recall.ai | `VENDOR_MEETBOT=live`, `MEETBOT_API_KEY`, `MEETBOT_API_URL=https://us-west-2.recall.ai/api/v1` | `join_at` must be at least 10 minutes ahead. Write-ups come from polling (`notetaker` job) or from the webhook at `/api/hooks/meetbot`. |
 | Hooks | `HOOK_SECRET` | Every inbound webhook checks it. |
+| Research runner | `RESEARCH_CONCURRENCY` (worker, default 3) | How many research runs one worker does at once. |
 
 **Watch the variable names:** a leading space in a name once broke the Recall key on staging. Check with `railway variables -s <svc> -e <env> --json`.
 
@@ -108,7 +111,7 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
 3. **No costs, token counts, provider names or tool names in the UI.** This is the product owner's rule. Use plain words only (see `DOING` in `ResearchRun.jsx`).
 4. **The UI is the white "Neel" theme.** Use the existing tokens and components (`app/ui`). It must work at 360 px.
 5. **Tenancy:** use `ctx.data` only, and add every new tenant collection to `collections.py`.
-6. **Never deploy staging or production while people are using it.** Research and content runs are background tasks in the web process, and a deploy kills them. `research_stale` closes them after 10 minutes. The real fix is in §8.
+6. **Never deploy staging or production while people are using it.** Research and content runs now live in the worker (a queue with leases), so a web deploy no longer touches them. A worker deploy gives running research 20 s, then hands it back, and the next worker starts it again from the beginning (once). That restart spends research money again, so deploy outside usage hours all the same.
 7. **Fix the cause, never the test.** Change a test only when the behaviour change is intended, and say so in the commit.
 8. **Never commit secrets or the consultants' niche documents and briefs.**
 
@@ -122,22 +125,31 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
 - **Manual staging test:** `docs/HVC_AGENT_TESTS.md`, 5 rounds of about 2 hours, with pass criteria and a bug-log format.
 
 ## 8. Known issues and gaps (in priority order)
+Fixed since this handoff was first written (commits after `d402568`):
+- research and content runs moved from the web process to a worker queue (old item 3);
+- Composio connections now have a live status in Settings (old item 5);
+- Unipile pacing is shared across processes in Mongo, `send_pacing` (old item 7);
+- an Instagram reply waiting for approval is titled "Instagram message" (old item 4, second half).
+None of these has been checked on staging yet: see the end of this list.
+
 1. **WhatsApp end to end is not yet confirmed with a real one-to-one message.**
    - The link and webhook are OK, and polling found a real (promotional) message.
    - The user's test message never reached Unipile: no chat activity after 18:51 IST.
    - Next: send a one-to-one message from another phone. If nothing arrives, check Linked devices on the phone, then use "Link again".
 2. **The site has bugs the user reported that aren't itemised yet.** Collect them with the bug log in `HVC_AGENT_TESTS.md`.
-3. **Research and content runs are `asyncio` tasks in the web process.** They die on deploy. Move them to the worker, for example with a `research_jobs` queue the worker claims with a lease.
-4. **WhatsApp reply without the consultant's own number.**
-   - Without their own WhatsApp, a reply uses the AiSensy `general_update` template, which drops the call times.
-   - The approval card can show "WhatsApp message" as the subject of an Instagram reply (`rich_preview` in `employees.py`).
-5. **Composio connections have no live status** (`status: None`). A revoked Gmail or Instagram connection fails silently: `inbox_finder` logs a warning and nothing else. Surface it in Settings, the same way Unipile's `account.status.*` events already do.
+3. **WhatsApp reply without the consultant's own number.** Without their own WhatsApp, a reply uses the AiSensy `general_update` template, which drops the call times.
+4. **Research runs restart from the beginning after a worker restart.** They aren't resumed step by step. A restarted target list repeats its research calls, and their cost, once. A content week cut off in its last seconds can save its posts twice.
+5. **Composio: Google Calendar has no status check.** `connection_health` checks each connection's main account only. A Gmail connection whose Calendar sub-account (`composio_cal_account_id`) was revoked still shows as connected.
 6. **Delivery employees use the model loop** (Engagement, Reporting by hand, Research, Case Study, Client Growth). They behave well on the bench, but they aren't scripted, so their output varies more.
-7. **Unipile pacing is per process.** Add a Mongo lock before running more than one worker.
-8. **LinkedIn publishing through Composio and the content → post approval flow haven't been tested live.**
-9. **treg cost reduction** (`HVC_SYSTEM_PLAN.md` §8): cache company searches, enrich people only for shortlisted companies, and cap per practice per day.
-10. **The 50-practice load test and an event rehearsal haven't been done** (see `docs/LOAD_TEST.md`).
-11. **The Chrome extension was paired to a macOS browser.** Browser-driven checks were done with Playwright screenshots against a local QA server instead.
+7. **LinkedIn publishing through Composio and the content → post approval flow haven't been tested live.**
+8. **treg cost reduction** (`HVC_SYSTEM_PLAN.md` §8): cache company searches, enrich people only for shortlisted companies, and cap per practice per day.
+9. **The 50-practice load test and an event rehearsal haven't been done** (see `docs/LOAD_TEST.md`).
+10. **The Chrome extension was paired to a macOS browser.** Browser-driven checks were done with Playwright screenshots against a local QA server instead.
+11. **The fixes above haven't been checked on staging yet** (they passed the test suite only). On staging:
+    - Start a target list, then redeploy the **web** service while it runs: it should finish.
+    - Redeploy the **worker** while one runs: it should pick up again within about a minute, with "Picking this up again after an interruption".
+    - The worker log should show `research run claimed`.
+    - The worker must have everything research needs: treg, `ANTHROPIC_API_KEY`, and `VENDOR_STORAGE=live` so the content pictures are stored where web can serve them.
 
 ## 9. Promoting to production (checklist)
 1. **Staging passes all 5 rounds** of `HVC_AGENT_TESTS.md` and the agent bench. The CI suite is green on Linux.
