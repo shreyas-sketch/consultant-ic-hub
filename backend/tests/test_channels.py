@@ -234,3 +234,78 @@ async def test_research_cut_off_by_a_restart_is_closed_not_left_working():
     assert await j_research_stale() == 1
     assert (await db.research_runs.find_one({"_id": "rr_old"}))["status"] == "failed"
     assert (await db.research_runs.find_one({"_id": "rr_new"}))["status"] == "running"
+
+
+async def slow_work(ctx, trace):        # research work that never ends by itself (the runner tests below)
+    import asyncio
+    await trace.step("think", "Thinking slowly")
+    await asyncio.sleep(3600)
+
+
+def slow_summary(out):
+    return "never"
+
+
+async def test_research_runs_in_the_worker_and_a_cut_off_run_is_started_again_once(monkeypatch):
+    from datetime import timedelta
+    from app.core.context import system_ctx
+    from app.core.util import now
+    from app.domain.authority import research_runs
+    from app.workers.jobs import j_research_stale
+    from app.workers.research import drain
+    db = get_db()
+    ctx = system_ctx("w")
+    monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "_quick", "_quick_summary"))
+    rid = await research_runs.start(ctx, "research", "Finding targets", "prospects")
+    run = await db.research_runs.find_one({"_id": rid})
+    assert run["status"] == "running" and run["attempts"] == 0 and run["claimed_until"] is None    # queued, nothing done in the request
+    # A worker took it, wrote a step, and died: its lease ran out.
+    await db.research_runs.update_one({"_id": rid}, {"$set": {"attempts": 1, "claimed_by": "dead", "claimed_until": now() - timedelta(seconds=1)}})
+    await db.research_steps.insert_one({"_id": "s1", "workspace_id": "w", "run_id": rid, "seq": 1, "kind": "call", "label": "Company search",
+                                        "status": "running", "at": now()})
+    assert await drain("w2") == 1
+    run = await db.research_runs.find_one({"_id": rid})
+    assert run["status"] == "done" and run["summary"] == "quick" and run["attempts"] == 2 and run["claimed_until"] is None
+    steps = await db.research_steps.find({"run_id": rid}).sort("seq", 1).to_list(None)
+    assert [s["seq"] for s in steps] == [1, 2, 3] and steps[0]["status"] == "failed" and steps[0]["error"] == "Interrupted"
+    assert steps[1]["label"].startswith("Picking this up again")
+    # Out of attempts and its worker gone: closed at once, not left 'working'. A run a worker still holds is left alone.
+    gone = await research_runs.start(ctx, "research", "Finding targets", "prospects")
+    await db.research_runs.update_one({"_id": gone}, {"$set": {"attempts": 2, "claimed_by": "dead", "claimed_until": now() - timedelta(seconds=1)}})
+    held = await research_runs.start(ctx, "research", "Finding targets", "prospects")
+    await db.research_runs.update_one({"_id": held}, {"$set": {"attempts": 1, "claimed_by": "alive", "claimed_until": now() + timedelta(seconds=60),
+                                                               "started_at": now() - timedelta(minutes=40)}})
+    assert await drain("w3") == 0 and await j_research_stale() == 1
+    assert (await db.research_runs.find_one({"_id": gone}))["status"] == "failed"
+    assert (await db.research_runs.find_one({"_id": held}))["status"] == "running"
+
+
+async def _quick(ctx, trace):
+    await trace.step("think", "Quick look", status="done")
+    return {}
+
+
+def _quick_summary(out):
+    return "quick"
+
+
+async def test_a_stopping_worker_hands_its_research_back_for_the_next_one(monkeypatch):
+    import asyncio
+    from app.core.context import system_ctx
+    from app.domain.authority import research_runs
+    from app.workers.research import Runner, drain
+    db = get_db()
+    monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "slow_work", "slow_summary"))
+    rid = await research_runs.start(system_ctx("w"), "research", "Finding targets", "prospects")
+    r = Runner(concurrency=1, worker="w-old").start()
+    for _ in range(100):
+        if await db.research_steps.count_documents({"run_id": rid}):
+            break
+        await asyncio.sleep(0.01)
+    assert (await db.research_runs.find_one({"_id": rid}))["claimed_by"] == "w-old"
+    await r.stop(grace=0)
+    run = await db.research_runs.find_one({"_id": rid})
+    assert run["status"] == "running" and run["claimed_until"] is None and run["attempts"] == 1    # handed back, not failed
+    monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "_quick", "_quick_summary"))
+    assert await drain("w-new") == 1                                                               # the next worker finishes it
+    assert (await db.research_runs.find_one({"_id": rid}))["status"] == "done"

@@ -354,9 +354,9 @@ async def j_content_weekly():
         if not await _once(ws_id, f"content:{week_of()}"):
             return 0
         ws = await get_db().workspaces.find_one({"_id": ws_id}, {"setup.brief": 1})
-        if ((ws or {}).get("setup") or {}).get("brief"):       # practices with a brief get the researched week with pictures
+        if ((ws or {}).get("setup") or {}).get("brief"):       # practices with a brief get the researched week with pictures (queued)
             from app.domain.authority import content_studio
-            await content_studio.start(system_ctx(ws_id), wait=True)
+            await content_studio.start(system_ctx(ws_id))
             return 1
         try:
             await run_agent(ws_id, "content_strategist", trigger={"kind": "schedule"})
@@ -525,17 +525,22 @@ async def j_inbox_finder():
 
 
 async def j_research_stale():
-    """Research cut off by a restart (a deploy, a crash) would show 'working' forever: after 10 minutes with no new step
-    it is closed, and the consultant is told to start it again."""
+    """Research that can't finish would show 'working' forever. Closed, and the consultant told to start it again:
+    - a run whose worker died twice (the runner starts a cut-off run again once; research_runs.MAX_ATTEMPTS);
+    - a run nobody is working on that has shown nothing new for 10 minutes (no worker running, or an old in-process run).
+    A run a worker still holds (its lease is current) is left alone, however long it takes."""
+    from app.domain.authority.research_runs import MAX_ATTEMPTS
     db = get_db()
     n = 0
     cut = now() - timedelta(minutes=10)
-    async for r in db.research_runs.find({"status": "running", "started_at": {"$lt": cut}}):
-        last = await db.research_steps.find_one({"run_id": r["_id"]}, sort=[("seq", -1)])
-        if last and aware(last.get("at") or r["started_at"]) >= cut:
-            continue
+    async for r in db.research_runs.find({"status": "running", "$or": [{"claimed_until": None}, {"claimed_until": {"$lt": now()}}]}):
+        if (r.get("attempts") or 0) < MAX_ATTEMPTS or not r.get("kind"):
+            last = await db.research_steps.find_one({"run_id": r["_id"]}, sort=[("seq", -1)])
+            if aware((last or {}).get("at") or r["started_at"]) >= cut:
+                continue
         msg = "This was interrupted before it finished. Nothing was lost; please start it again."
-        await db.research_runs.update_one({"_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "finished_at": now(), "summary": msg}})
+        await db.research_runs.update_one({"_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "finished_at": now(), "summary": msg,
+                                                                                             "claimed_until": None}})
         await db.research_steps.update_many({"run_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "error": "Interrupted"}})
         n += 1
     return n

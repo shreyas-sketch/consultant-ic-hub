@@ -75,6 +75,8 @@ RUN_JOBS = _b("RUN_JOBS", "true")
 # and scheduled agents (daily brief, follow-up, collections) this many; agents call the AI.
 JOB_WS_CONCURRENCY = _i("JOB_WS_CONCURRENCY", 8)
 JOB_AGENT_CONCURRENCY = _i("JOB_AGENT_CONCURRENCY", 4)
+# Research runs (target list, content week) a worker does at once; each waits mostly on treg.to and Claude.
+RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 3)
 
 # ---- Logging ----
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()

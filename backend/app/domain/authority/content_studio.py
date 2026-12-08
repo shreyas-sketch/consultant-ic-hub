@@ -190,7 +190,7 @@ def _summary(out):
 
 async def start(ctx, wait=False):
     from app.domain.authority.research_runs import start as start_run
-    return await start_run(ctx, "content_strategist", "This week's posts: researching your niche", lambda tr: weekly_pack(ctx, tr), _summary, wait=wait)
+    return await start_run(ctx, "content_strategist", "This week's posts: researching your niche", "content_week", wait=wait)
 
 
 @action("content.studio_start", "internal", roles=STAFF, agent_ok=False,

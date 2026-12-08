@@ -88,6 +88,9 @@ def specs():
         Ix("login_failures", ["at"], ttl=STAFF_LOCK_WINDOW_S, name="at_ttl"),
         Ix("account_overrides", [WS, "key"]),
         Ix("job_runs", ["job", ("started_at", -1)]),
+        # Research runner and research_stale: queued and running research across practices.
+        Ix("research_runs", ["status", "claimed_until"], name="research_queue"),
+        Ix("research_steps", ["run_id", ("seq", -1)], name="research_steps_by_run"),
         Ix("job_runs", ["started_at"], ttl=settings.RETAIN_JOB_RUNS_DAYS * DAY, name="started_at_ttl"),
         Ix("vendor_log", ["at"], ttl=settings.RETAIN_VENDOR_LOG_DAYS * DAY, name="at_ttl"),
 

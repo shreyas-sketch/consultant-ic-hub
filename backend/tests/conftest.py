@@ -90,6 +90,12 @@ async def run_jobs():
         await tick()
 
 
+async def run_research():
+    """Do the queued research runs, as the worker's research runner would."""
+    from app.workers.research import drain
+    return await drain("test-worker")
+
+
 async def outbox(kind=None):
     f = {"kind": kind} if kind else {}
     return await get_db().vendor_log.find(f).to_list(None)

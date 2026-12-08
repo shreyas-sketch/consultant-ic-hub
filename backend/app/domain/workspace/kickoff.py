@@ -104,19 +104,15 @@ async def kickoff(ctx, ev):
               lambda n: f"Drafted your proof file from your brief: {n} case stor{'y' if n == 1 else 'ies'} to check in Authority › Proof.")
     await run("daily_brief", lambda: plan_tasks(ctx, brief, owner),
               lambda n: f"Turned your 90-day plan and first actions into {n} dated tasks.")
-    from app.domain.authority.prospecting import build
-
-    from app.domain.authority.prospecting import _summary
+    # Queued for the worker's research runner (each shown live in the Research view, and on the Brain): the target list,
+    # and the Content Strategist's first week (research, three posts, their pictures).
+    from app.domain.authority import content_studio
     from app.domain.authority.research_runs import start
-    try:                          # shown live in the Research view, and on the Brain
-        await start(ctx, "research", "Finding 20 target companies from your brief", lambda tr: build(ctx, tr), _summary, wait=True)
-    except AppError as e:
-        await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [],
-                                          "cost_paise": 0, "summary": f"Couldn't build your target list yet: {e.message}"})
+    try:
+        await start(ctx, "research", "Finding 20 target companies from your brief", "prospects")
     except Exception:
         log.exception("kickoff target list failed")
-    try:                          # the Content Strategist's first week: research, three posts, their pictures
-        from app.domain.authority import content_studio
-        await content_studio.start(ctx, wait=True)
+    try:
+        await content_studio.start(ctx)
     except Exception:
         log.exception("kickoff content week failed")

@@ -1,7 +1,7 @@
 """treg.to: every call tagged per practice, metered and capped; the target list and the team's first work after the brief."""
 import pytest
 
-from conftest import act, login, run_jobs
+from conftest import act, login, run_jobs, run_research
 from app.core import limits, settings
 from app.core.util import AppError
 from app.db import get_db
@@ -116,6 +116,7 @@ async def test_target_list_from_the_brief_and_adding_a_person(monkeypatch):
 async def test_the_team_starts_its_first_work_once_the_brief_is_confirmed(monkeypatch):
     c, *_ = await onboarded(monkeypatch, phone="+919822200406")
     await run_jobs()
+    assert await run_research() == 2                                  # the target list and the content week, queued for the worker
     ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
     runs = {r["agent"]: r for r in await get_db().agent_runs.find({"workspace_id": ws["_id"], "trigger.kind": {"$in": ["brief", "brief_kickoff", "research"]}}).to_list(None)}
     assert {"setup", "case_study", "research"} <= set(runs)
@@ -124,6 +125,7 @@ async def test_the_team_starts_its_first_work_once_the_brief_is_confirmed(monkey
     assert await get_db().prospect_lists.count_documents({"workspace_id": ws["_id"]}) == 1
     assert (await get_db().research_runs.find_one({"workspace_id": ws["_id"]}))["status"] == "done"   # watchable in the Research view
     await run_jobs()                                                  # runs once per practice
+    assert await run_research() == 0
     assert await get_db().prospect_lists.count_documents({"workspace_id": ws["_id"]}) == 1
 
 
@@ -141,7 +143,9 @@ async def test_research_is_shown_step_by_step_and_on_the_brain(monkeypatch):
     import asyncio
     c, *_ = await onboarded(monkeypatch, phone="+919822200408")
     rid = (await act(c, "prospects.start"))["run_id"]
-    for _ in range(100):                                              # the run works in the background; the screen polls
+    assert (await act(c, "research.run", {"id": rid}))["run"]["status"] == "running"   # queued: the worker does it, the screen polls
+    await run_research()
+    for _ in range(100):
         r = await act(c, "research.run", {"id": rid})
         if r["run"]["status"] != "running":
             break
@@ -166,6 +170,7 @@ async def test_the_content_week_researches_writes_and_lands_as_drafts(monkeypatc
     import asyncio
     c, *_ = await onboarded(monkeypatch, phone="+919822200409")
     rid = (await act(c, "content.studio_start"))["run_id"]
+    await run_research()
     for _ in range(100):
         r = await act(c, "research.run", {"id": rid})
         if r["run"]["status"] != "running":

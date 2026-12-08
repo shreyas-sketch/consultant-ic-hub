@@ -252,7 +252,7 @@ async def prospects_build(ctx, p):
         desc="Start finding target companies in the background; watch it with research.run.")
 async def prospects_start(ctx, p):
     from app.domain.authority.research_runs import start
-    rid = await start(ctx, "research", "Finding 20 target companies from your brief", lambda tr: build(ctx, tr), _summary)
+    rid = await start(ctx, "research", "Finding 20 target companies from your brief", "prospects")
     return {"run_id": rid}
 
 
