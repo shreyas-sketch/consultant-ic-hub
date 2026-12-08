@@ -101,7 +101,7 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
 | Composio | `COMPOSIO_API_KEY` (web **and** worker), `VENDOR_GMAIL/OUTLOOK/GCAL/OUTLOOK_CAL/INSTAGRAM/LINKEDIN=composio`, optional `COMPOSIO_AUTH_CONFIGS` JSON | Composio's managed apps are used unless your own auth configs are set. Tool slugs were checked live (see `HVC_SYSTEM_PLAN.md`). |
 | Recall.ai | `VENDOR_MEETBOT=live`, `MEETBOT_API_KEY`, `MEETBOT_API_URL=https://us-west-2.recall.ai/api/v1` | `join_at` must be at least 10 minutes ahead. Write-ups come from polling (`notetaker` job) or from the webhook at `/api/hooks/meetbot`. |
 | Hooks | `HOOK_SECRET` | Every inbound webhook checks it. |
-| Research runner | `RESEARCH_CONCURRENCY` (worker, default 3) | How many research runs one worker does at once. |
+| Capacity (50 practices at once) | `RESEARCH_CONCURRENCY` (24), `DISPATCH_CONCURRENCY` (16), `LLM_MAX_CONCURRENCY` (32), `TREG_MAX_CONCURRENCY` (40), `LLM_RETRIES` (4), `TREG_RETRIES` (3), `LLM_BACKGROUND_WAIT_SECONDS` (600) | Per worker process. Defaults are sized by `backend/scripts/load_research.py` (below). The real ceiling is the Anthropic organisation's rate limits for Opus: check them in the Anthropic console before the event. |
 
 **Watch the variable names:** a leading space in a name once broke the Recall key on staging. Check with `railway variables -s <svc> -e <env> --json`.
 
@@ -122,6 +122,11 @@ Each vendor uses a `VENDOR_<NAME>` flag: `live`, `fake`, or `composio` (default 
   - Cost: about ₹80 per run.
   - Run it before and after any change to prompts or agents, and read the report.
   - Last results: all pass after the fixes in commit `cb8330d`.
+- **Load test for the event (research):** `cd backend && .venv/bin/python scripts/load_research.py --practices 50`.
+  - It simulates 50 practices confirming their brief at once.
+  - Our code runs for real; Claude and treg are simulated at the HTTP layer, with real delays and some calls refused (429).
+  - It reports how long each consultant waits for their target list, what failed, and how long an enquiry waits.
+  - Last result: 50/50 lists, median 2.4 min, slowest 3.9 min, enquiries about 1 min. Before the fixes in `5d6d38b`: 10 of 50 failed, 10–20 min, enquiries 15 min.
 - **Manual staging test:** `docs/HVC_AGENT_TESTS.md`, 5 rounds of about 2 hours, with pass criteria and a bug-log format.
 
 ## 8. Known issues and gaps (in priority order)
