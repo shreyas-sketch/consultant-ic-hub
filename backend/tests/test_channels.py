@@ -219,3 +219,18 @@ async def test_a_whatsapp_message_the_webhook_missed_is_picked_up_by_the_inbox_c
     await approve(c, ap[0])                                                  # no number (WhatsApp hid it): replied in their chat
     m = await get_db().messages.find_one({"project_id": prs[0]["_id"], "direction": "out", "channel": "whatsapp"})
     assert m["to"] == "abc@lid" and m["status"] in ("sent", "delivered")
+
+
+async def test_research_cut_off_by_a_restart_is_closed_not_left_working():
+    from datetime import timedelta
+    from app.core.util import now
+    from app.workers.jobs import j_research_stale
+    db = get_db()
+    await db.research_runs.insert_one({"_id": "rr_old", "workspace_id": "w", "agent": "content_strategist", "status": "running",
+                                       "started_at": now() - timedelta(minutes=30)})
+    await db.research_steps.insert_one({"_id": "rs_old", "workspace_id": "w", "run_id": "rr_old", "seq": 1, "status": "running",
+                                        "at": now() - timedelta(minutes=29)})
+    await db.research_runs.insert_one({"_id": "rr_new", "workspace_id": "w", "agent": "research", "status": "running", "started_at": now()})
+    assert await j_research_stale() == 1
+    assert (await db.research_runs.find_one({"_id": "rr_old"}))["status"] == "failed"
+    assert (await db.research_runs.find_one({"_id": "rr_new"}))["status"] == "running"

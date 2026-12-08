@@ -524,6 +524,23 @@ async def j_inbox_finder():
     return n
 
 
+async def j_research_stale():
+    """Research cut off by a restart (a deploy, a crash) would show 'working' forever: after 10 minutes with no new step
+    it is closed, and the consultant is told to start it again."""
+    db = get_db()
+    n = 0
+    cut = now() - timedelta(minutes=10)
+    async for r in db.research_runs.find({"status": "running", "started_at": {"$lt": cut}}):
+        last = await db.research_steps.find_one({"run_id": r["_id"]}, sort=[("seq", -1)])
+        if last and aware(last.get("at") or r["started_at"]) >= cut:
+            continue
+        msg = "This was interrupted before it finished. Nothing was lost; please start it again."
+        await db.research_runs.update_one({"_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "finished_at": now(), "summary": msg}})
+        await db.research_steps.update_many({"run_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "error": "Interrupted"}})
+        n += 1
+    return n
+
+
 async def j_notetaker():
     """Calls the notetaker sat in on in the last 3 hours: once Recall has the transcript, the call is written up.
     (Recall's webhook does the same sooner when it's set up; this works without it.)"""
@@ -552,6 +569,7 @@ JOBS = {
     "followup": (j_followup, "daily 08:00 IST", "Follow-up Executive"),
     "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
     "inbox_finder": (j_inbox_finder, "every 3 min", "New messages in connected inboxes and Instagram, into the enquiry hub"),
+    "research_stale": (j_research_stale, "every 2 min", "Close research a restart cut off, so it never shows 'working' forever"),
     "notetaker": (j_notetaker, "every 2 min", "Write up calls once the notetaker's transcript is ready"),
     "housekeeping": (j_housekeeping, "hourly", "Expire approvals, clean codes"),
     "budgets": (j_budgets, "hourly", "Budget cycles, resets and alerts"),
@@ -606,7 +624,7 @@ def start_scheduler():
             "sessions": IntervalTrigger(minutes=1), "money": IntervalTrigger(hours=1), "recurring": CronTrigger(hour=9, minute=5),
             "project_dates": CronTrigger(hour=7, minute=30), "daily_brief": CronTrigger(hour=7, minute=45),
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
-            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "housekeeping": IntervalTrigger(hours=1),
+            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "research_stale": IntervalTrigger(minutes=2), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),
