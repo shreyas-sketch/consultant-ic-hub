@@ -16,7 +16,8 @@ const DOING = { "Company search": "Looking for companies", "People search": "Fin
   "Company news": "Reading the company's news", "YouTube search": "Watching what's popular on YouTube", "LinkedIn post search": "Reading what's working on LinkedIn",
   "Image generation (GPT Image)": "Designing the image" };
 const doing = (s) => (s.kind === "call" ? DOING[s.tool] || "Looking it up" : s.label);
-const LANES = { scanned: "Scanned", shortlist: "Shortlisted", people: "Decision-makers", result: "Your list", posts: "Posts", videos: "Videos", images: "Images" };
+const LANES = { scanned: "Scanned", shortlist: "Shortlisted", people: "Decision-makers", result: "Your list", posts: "Posts that worked",
+  videos: "Videos that worked", drafts: "Your posts", images: "Pictures" };
 
 const initials = (n) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
@@ -60,6 +61,15 @@ function Logo({ it, size = 9 }) {
 function Item({ it, i }) {
   const [w, setW] = useState(0);
   useEffect(() => { const t = setTimeout(() => setW(it.score || 0), 120 + i * 30); return () => clearTimeout(t); }, [it.score, i]);
+  if (it.wide && it.image) {        // a picture or a video: shown large, with its line under it
+    const pic = (
+      <div className="rise overflow-hidden rounded-input border border-hairline bg-panel" style={{ animationDelay: `${Math.min(i, 20) * 60}ms` }}>
+        <img src={it.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-video w-full bg-panel-raised object-cover" />
+        <div className="p-2"><b className="line-clamp-2 block text-[13px]">{it.title}</b>{it.sub && <span className="block truncate text-[11.5px] text-ivory-70">{it.sub}</span>}</div>
+      </div>
+    );
+    return it.url ? <a href={it.url} target="_blank" rel="noreferrer noopener" className="block min-w-0">{pic}</a> : pic;
+  }
   const body = (
     <div className="rise flex min-w-0 items-start gap-2.5 rounded-input border border-hairline bg-panel p-2" style={{ animationDelay: `${Math.min(i, 20) * 40}ms` }}>
       <Logo it={it} />

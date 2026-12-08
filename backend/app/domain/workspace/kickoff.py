@@ -115,3 +115,8 @@ async def kickoff(ctx, ev):
                                           "cost_paise": 0, "summary": f"Couldn't build your target list yet: {e.message}"})
     except Exception:
         log.exception("kickoff target list failed")
+    try:                          # the Content Strategist's first week: research, three posts, their pictures
+        from app.domain.authority import content_studio
+        await content_studio.start(ctx, wait=True)
+    except Exception:
+        log.exception("kickoff content week failed")

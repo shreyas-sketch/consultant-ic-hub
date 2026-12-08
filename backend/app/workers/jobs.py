@@ -353,6 +353,11 @@ async def j_content_weekly():
     async def one(ws_id):
         if not await _once(ws_id, f"content:{week_of()}"):
             return 0
+        ws = await get_db().workspaces.find_one({"_id": ws_id}, {"setup.brief": 1})
+        if ((ws or {}).get("setup") or {}).get("brief"):       # practices with a brief get the researched week with pictures
+            from app.domain.authority import content_studio
+            await content_studio.start(system_ctx(ws_id), wait=True)
+            return 1
         try:
             await run_agent(ws_id, "content_strategist", trigger={"kind": "schedule"})
             return 1

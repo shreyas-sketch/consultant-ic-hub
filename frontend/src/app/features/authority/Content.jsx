@@ -6,6 +6,7 @@ import { Copy, ExternalLink } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { date } from "@/shared/lib/format";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, toast } from "@/app/ui";
+import ResearchRun from "@/app/features/research/ResearchRun";
 
 const LABEL = { draft: ["Waiting for your OK", "teal"], ready_to_post: ["Ready to post", "gold"], posted: ["Posted", "gold"], skipped: ["Skipped", "muted"],
   posting: ["Posting", "teal"], approved: ["Approved", "gold"] };
@@ -46,15 +47,16 @@ export default function Content() {
   const q = useAct("content.list", tab === "all" ? { weeks } : { tab, limit }, { placeholderData: keepPreviousData });
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [runId, setRunId] = useState(null);
   const nav = useNavigate();
   async function draftNow() {
     setBusy(true);
-    try { const r = await act("agents.run", { agent: "content_strategist" }); toast(r.summary, "ai"); q.refetch(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+    try { setRunId((await act("content.studio_start")).run_id); } catch (e) { toast(e.message, "error"); setBusy(false); }
   }
   return (
     <div>
       <PageHeader kicker="Authority · Outcome 2" title="Your thinking," accent="every week"
-        sub="Your Content Strategist drafts one piece a week from your positioning, your book and anonymised lessons from client work. You approve it; then it's posted, or ready for you to copy and post." />
+        sub="Each week your Content Strategist looks at what's working in your niche, then writes three posts in your voice, each with a picture. You approve them; then they're posted, or ready for you to copy and post." />
       <Loadable q={q}>
         {(d) => (
           <div className="space-y-4">
@@ -68,8 +70,9 @@ export default function Content() {
               </div>
               <span className="tnum text-[14px]"><b className="text-gold">{d.posted_30d}</b> posted in 30 days</span>
               {!d.linkedin.connected && <Button size="sm" variant={d.posted_30d > 0 ? "quiet" : undefined} onClick={() => nav("/settings/connections")}>Connect LinkedIn</Button>}
-              <Button size="sm" variant="ai" busy={busy} onClick={draftNow}>Draft this week's piece</Button>
+              <Button size="sm" variant="ai" busy={busy} onClick={draftNow}>Research and write this week's posts</Button>
             </Card>
+            {runId && <ResearchRun id={runId} onDone={() => { setBusy(false); q.refetch(); }} />}
             <div>
               <Tabs value={tab} onChange={setTab}
                 tabs={TABS.filter(([v]) => v !== "skipped" || d.counts?.skipped || tab === "skipped")
@@ -88,6 +91,7 @@ export default function Content() {
                   <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
                     <span className="w-24 shrink-0"><span className="block text-[12px] tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : c.week_label || `Week ${Number(c.week.slice(6))}`}</span>
                       <span className="block text-[13px] text-ivory-70">{c.status === "posted" && c.posted_at ? `Posted ${date(c.posted_at)}` : date(c.planned_for)}</span></span>
+                    {c.image_upload_id && <img src={`/api/uploads/${c.image_upload_id}`} alt="" loading="lazy" className="h-20 w-20 shrink-0 rounded-input border border-hairline object-cover" />}
                     <span className="min-w-0 flex-1">
                       <span className="mb-1 block md:hidden"><Chip tone={label(c)[1]}>{label(c)[0]}</Chip></span>
                       <b className="block">{c.title}</b><span className="line-clamp-2 text-[14px] text-ivory-70">{c.body}</span>
@@ -133,7 +137,10 @@ function PieceSheet({ c, onClose }) {
         <div className="space-y-2"><Input value={title} onChange={(e) => setTitle(e.target.value)} /><Textarea rows={12} value={body} onChange={(e) => setBody(e.target.value)} />
           <Button size="sm" variant="primary" onClick={() => run("content.update", { title, body })}>Save</Button></div>
       ) : (
-        <div className="whitespace-pre-wrap rounded-input border border-hairline bg-bg/60 p-3 text-[15px] leading-relaxed">{c.body}</div>
+        <div className="space-y-3">
+          {c.image_upload_id && <img src={`/api/uploads/${c.image_upload_id}`} alt="The picture for this post" className="w-full max-w-md rounded-card border border-hairline" />}
+          <div className="whitespace-pre-wrap rounded-input border border-hairline bg-bg/60 p-3 text-[15px] leading-relaxed">{c.body}</div>
+        </div>
       )}
       <p className="mt-2 text-[13px] text-ivory-35">Drawn from: {(c.sources || []).join(", ")}. Planned for {date(c.planned_for)}.</p>
       {c.status === "posted" && <p className="mt-2 text-[14px]">Posted {date(c.posted_at)} ({c.posted_how}).{c.post_url && <> <a className="font-bold text-gold" href={c.post_url} target="_blank" rel="noreferrer">Open the post</a></>}</p>}

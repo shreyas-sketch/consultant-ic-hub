@@ -120,7 +120,9 @@ async def _call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, f
         raise AppError("research_failed", "Research isn't available right now. Please try again in a few minutes.", 502)
     served = r.headers.get("X-Treg-Served-By", "") or endpoint
     billed = await _record(ws_id, endpoint, feature, cost, call_id, True, served_by=served, user_id=user_id)
-    out = j.get("output", j) if isinstance(j, dict) else j
+    # treg's own routed tools (treg.*) wrap the answer as {output, raw, _treg}; a provider's tool answers verbatim
+    # (and may have its own "output" field, like an image task's result), so only unwrap the routed ones.
+    out = j.get("output", j) if isinstance(j, dict) and (endpoint.startswith("treg.") or "_treg" in j) else j
     return {"output": out, "cost_micro": cost, "billed_paise": billed, "call_id": call_id, "fake": False, "served_by": served}
 
 

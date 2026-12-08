@@ -160,3 +160,23 @@ async def test_research_is_shown_step_by_step_and_on_the_brain(monkeypatch):
     assert {"started", "finished"} <= {e["kind"] for e in ev["events"] if e["agent"] == "research"}
     other = await login("+919822200498", "Other")
     await act(other, "research.run", {"id": rid}, status=404)
+
+
+async def test_the_content_week_researches_writes_and_lands_as_drafts(monkeypatch):
+    import asyncio
+    c, *_ = await onboarded(monkeypatch, phone="+919822200409")
+    rid = (await act(c, "content.studio_start"))["run_id"]
+    for _ in range(100):
+        r = await act(c, "research.run", {"id": rid})
+        if r["run"]["status"] != "running":
+            break
+        await asyncio.sleep(0.02)
+    assert r["run"]["status"] == "done", r["run"]
+    lanes = {s.get("lane") for s in r["steps"] if s["kind"] == "found"}
+    assert {"posts", "videos", "drafts"} <= lanes
+    tools = {s["tool"] for s in r["steps"] if s["kind"] == "call"}
+    assert {"LinkedIn post search", "YouTube search"} <= tools
+    ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
+    pieces = await get_db().content_pieces.find({"workspace_id": ws["_id"], "drafted_by": "agent:content_strategist"}).to_list(None)
+    assert len(pieces) == 3 and all(p["status"] == "draft" and p["body"] for p in pieces)
+    assert {"content_research"} <= {u["feature"] for u in await get_db().tool_usage.find({"workspace_id": ws["_id"]}).to_list(None)}
