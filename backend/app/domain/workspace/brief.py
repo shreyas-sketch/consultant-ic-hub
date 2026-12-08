@@ -252,6 +252,24 @@ async def sync_workspace(ctx, brief: dict, version: int):
         ch["levels"] = lv
     await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": ch})
     ctx._ws = None
+    if brief["positioning"]:
+        await refresh_proposal_intro(ctx, brief["positioning"])
+
+
+async def refresh_proposal_intro(ctx, positioning: str):
+    """The proposal set up from the brief opens with the positioning line: a changed brief changes the next proposal too."""
+    import html as _h
+    line = positioning.strip().rstrip(".") + "."
+    for t in await ctx.data.templates.find({"kind": "file", "by_setup": True}):
+        pages = (t.get("body") or {}).get("pages") or []
+        hit = False
+        for pg in pages:
+            for b in pg.get("blocks", []):
+                if b.get("type") == "text" and "<h1>Proposal</h1>" in (b.get("html") or ""):
+                    b["html"] = f"<h1>Proposal</h1><p>Hi {{{{client.first_name}}}}, {_h.escape(line)} Here's how we could work together.</p>"
+                    hit = True
+        if hit:
+            await ctx.data.templates.update({"_id": t["_id"]}, {"body": dict(t["body"], pages=pages)})
 
 
 def diff(old: dict, new: dict) -> list:

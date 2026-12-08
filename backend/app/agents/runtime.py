@@ -285,7 +285,8 @@ async def _run_agent(ws_id, agent, trigger, project_id, instruction, user_ctx, i
         return [{"type": "text", "text": s}]
 
     size = d.model_size
-    scripted = bool(rounds) and chat_messages is None and bool(d.scripted and d.scripted(trigger or {}, rounds))
+    # A plan that finds nothing to do says so: it never hands the run to the model to go looking on its own.
+    scripted = chat_messages is None and bool(d.scripted and d.scripted(trigger or {}, rounds))
     # Outcome 6: the practice may let the first reply to a new enquiry go without approval (off by default).
     first_reply = await first_reply_allowed(ctx, agent, trigger, project_id)
     first_reply_quiet = bool(first_reply and first_reply.get("quiet_hours"))

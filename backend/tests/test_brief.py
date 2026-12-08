@@ -187,3 +187,20 @@ async def test_unreadable_and_word_files_are_refused():
     await act(c, "brief.read", {"data_url": data_url("x", "application/msword"), "name": "niche.docx"}, status=400)
     await act(c, "brief.read", {"data_url": "not a file", "name": "a.pdf"}, status=400)
     await act(c, "brief.read", {"data_url": data_url("x", "image/png"), "name": "a.png"}, status=400)
+
+
+async def test_a_changed_positioning_reaches_the_proposal_template():
+    from app.core.context import system_ctx
+    from app.db import get_db
+    from app.domain.workspace.brief import normalise, sync_workspace
+    from test_consultants_office import office_owner
+    from conftest import act
+    c, _ = await office_owner("+919822200701")
+    ws = await act(c, "workspace.get")
+    ctx = system_ctx(ws["id"])
+    await ctx.data.templates.insert({"kind": "file", "name": "My proposal", "by_setup": True,
+                                     "body": {"pages": [{"blocks": [{"type": "text", "html": "<h1>Proposal</h1><p>Hi {{client.first_name}}, old line.</p>"}]}]}})
+    await sync_workspace(ctx, normalise({"positioning": "I help hospital CFOs recover lost revenue"}), 2)
+    for t in await get_db().templates.find({"workspace_id": ws["id"], "by_setup": True, "kind": "file"}).to_list(None):
+        heads = [b["html"] for pg in t["body"]["pages"] for b in pg["blocks"] if "<h1>Proposal</h1>" in (b.get("html") or "")]
+        assert heads and all("I help hospital CFOs recover lost revenue." in h and "{{client.first_name}}" in h for h in heads)
