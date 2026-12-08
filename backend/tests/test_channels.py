@@ -181,3 +181,16 @@ async def test_without_a_webhook_the_job_writes_the_call_up_when_the_transcript_
     ready["text"] = "Lata Iyer: Our releases slip every quarter.\nAsha: Could you send the last three release plans?"
     assert await j_notetaker() == 1 and await j_notetaker() == 0            # written up once
     assert await get_db().meeting_notes.find_one({"project_id": pid})
+
+
+async def test_booking_tool_notices_are_not_enquiries():
+    c, _ = await office_owner("+919822200508")
+    ws = await act(c, "workspace.get")
+    r = await intake(system_ctx(ws["id"]), "email", "e9", "A new event has been scheduled. Invitee: Sibin P Benson",
+                     name="Calendly", email="notifications@calendly.com", subject="New Event: Sibin P Benson")
+    assert r.get("suggested") and not r.get("lead")
+
+
+def test_a_handle_gets_a_plain_hello():
+    from app.agents.defs import chat_hello
+    assert chat_hello("Meera") == "Hi Meera," and chat_hello("abhyankar_shreyas") == "Hi,"

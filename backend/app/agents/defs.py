@@ -104,9 +104,11 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
     w = await compose.write(
         ctx, "Write the first reply to a new enquiry. Show you read it: in a sentence or two, name their situation in their own "
              "terms and say how you usually help with something like it. Then say you'd like a short call. If the enquiry is too "
-             "thin to say anything specific, thank them and ask one good question instead.",
+             "thin to say anything specific, thank them and ask one good question instead. Only say about them what they wrote: "
+             "never assume their situation from the problems your clients usually have.",
         facts={"client_first_name": first, "client_company": (c or {}).get("company"),
-               "offers": (ws.get("setup") or {}).get("offers"), "problem_you_solve": (ws.get("setup") or {}).get("problem")},
+               "offers": (ws.get("setup") or {}).get("offers"),
+               "a_problem_you_often_solve_not_said_by_this_person": (ws.get("setup") or {}).get("problem")},
         client_text=text.strip(), forbid_times=True, max_words=110,
         fallback={"subject": f"Re: your enquiry, {first}",
                   "paragraphs": [f"Thank you for reaching out{' from ' + c['company'] if c and c.get('company') else ''}. I'd be glad to help."]})
@@ -121,10 +123,10 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
     plain = " ".join(w["paragraphs"]) + (f" Here are a few times that work for me: {', '.join(fmt_dt(s) for s in slots[:3])}." if slots else "") \
         + f" Or pick any time here: {vals.get('booking.link', '')}"
     if route == "instagram":
-        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "instagram", "body": f"Hi {first}, {plain}"}))
+        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "instagram", "body": f"{chat_hello(first)}\n\n{plain}"}))
         return calls, f"Scored this lead {score}/100 and drafted an Instagram reply" + (f", offering {len(slots)} call times." if slots else ".")
     if route == "whatsapp" and await ctx.data.connections.find_one({"provider": "whatsapp_own"}):
-        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "whatsapp", "body": f"Hi {first}, {plain}"}))
+        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "whatsapp", "body": f"{chat_hello(first)}\n\n{plain}"}))
         return calls, f"Scored this lead {score}/100 and drafted a WhatsApp reply from your number" + (f", offering {len(slots)} call times." if slots else ".")
     if c and c.get("email"):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "email", "subject": w["subject"], "body": body}))
@@ -276,6 +278,11 @@ async def followup_plan(ctx, pack, trigger, instruction, project_id, chat):
     return calls, f"Found {len(calls)} conversation{'s' if len(calls) != 1 else ''} that need a nudge and drafted each one." if calls else "No one needs a nudge today."
 
 
+def chat_hello(first):
+    """'Hi Meera,' for a chat; a bare 'Hi,' when all we have is a handle like abhyankar_shreyas."""
+    return f"Hi {first}," if first and re.fullmatch(r"[A-Za-z][a-z'-]+", first) else "Hi,"
+
+
 async def reply_args(ctx, pr, c, first, subject, paragraphs, tail="", sign=True):
     """messages.send for this client on the channel they use: where they wrote to us (Instagram, the consultant's own
     WhatsApp), else email, else WhatsApp. `tail` is a link line added after the checked words. None if we can't reach them."""
@@ -284,9 +291,9 @@ async def reply_args(ctx, pr, c, first, subject, paragraphs, tail="", sign=True)
     own = await ctx.data.connections.find_one({"provider": "whatsapp_own"})
     plain = " ".join(paragraphs) + (f" {tail}" if tail else "")
     if route == "instagram":
-        return {"project_id": pr["_id"], "channel": "instagram", "body": f"Hi {first}, {plain}"}
+        return {"project_id": pr["_id"], "channel": "instagram", "body": f"{chat_hello(first)}\n\n{plain}"}
     if own and (c or {}).get("phone") and (route == "whatsapp" or not c.get("email")):
-        return {"project_id": pr["_id"], "channel": "whatsapp", "body": f"Hi {first}, {plain}"}
+        return {"project_id": pr["_id"], "channel": "whatsapp", "body": f"{chat_hello(first)}\n\n{plain}"}
     if (c or {}).get("email"):
         name = (await build_name(ctx))
         return {"project_id": pr["_id"], "channel": "email", "subject": subject,

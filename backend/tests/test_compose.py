@@ -117,5 +117,5 @@ async def test_a_quiet_whatsapp_lead_is_nudged_on_whatsapp_in_the_consultants_vo
     await run_agent(ws_id, "followup", trigger={"kind": "schedule"})
     ap = await get_db().approvals.find_one({"project_id": pid, "agent": "followup", "action": "messages.send"})
     assert ap and ap["args"]["channel"] == "whatsapp" and "wa_template" not in ap["args"]
-    assert ap["args"]["body"].startswith("Hi Sana, You mentioned hiring") and "Pick a time here:" in ap["args"]["body"]
+    assert ap["args"]["body"].startswith("Hi Sana,"+chr(10)+chr(10)+"You mentioned hiring") and "Pick a time here:" in ap["args"]["body"]
     assert any("never discount" in s for s, _ in seen)        # the brief's pricing rule reaches the writer
