@@ -295,14 +295,17 @@ function Connections() {
   return (
     <Card className="space-y-3">
       <Kicker>Connected accounts</Kicker>
-      {[["gmail", "Google (Gmail + Calendar + Meet)", "Mail sends from your own address, replies land on projects, calendar busy times block slots."],
+      {[["whatsapp_own", "Your WhatsApp", "Scan a QR code once. Enquiries to your number reach your team, and the replies you approve go from your number."],
+        ["gmail", "Google (Gmail + Calendar + Meet)", "Mail sends from your own address, replies land on projects, calendar busy times block slots."],
         ["outlook", "Microsoft (Outlook mail + calendar)", "The same, for Outlook."], ["zoom", "Zoom", "Zoom links for session types set to Zoom."],
+        ["instagram", "Instagram", "Messages to your Instagram reach your team and get answered after your OK. Approved posts go out for you."],
         ["linkedin", "LinkedIn", "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder."]].map(([p, l, d]) => {
         const c = has(p);
         return (
           <div key={p} className="flex flex-wrap items-center gap-3 border-t border-hairline pt-3 first:border-0 first:pt-0">
-            <div className="min-w-0 flex-1"><b>{l}</b><div className="text-[13px] text-ivory-70">{c ? `Connected: ${c.account}` : d}</div></div>
-            {c && ["gmail", "outlook"].includes(p) && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Lead finder" />}
+            <div className="min-w-0 flex-1"><b>{l}</b><div className="text-[13px] text-ivory-70">{c && !c.ok ? <span className="text-alert">Disconnected. Link it again so new messages reach your team.</span> : c ? `Connected: ${c.account}` : d}</div></div>
+            {c && !c.ok && <Button size="sm" onClick={() => connect(p)}>Link again</Button>}
+            {c && ["gmail", "outlook", "instagram", "whatsapp_own"].includes(p) && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Answer new enquiries" />}
             {c ? <Button size="sm" variant="quiet" onClick={async () => { await act("connections.disconnect", { id: c.id }); q.refetch(); }}>Disconnect</Button> : <Button size="sm" onClick={() => connect(p)}>Connect</Button>}
           </div>);
       })}

@@ -116,6 +116,16 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
                f"<p>You can pick a time for a short call here: {vals.get('booking.link', '')}</p>")
             + f"<p>Speak soon,<br>{vals['consultant.name']}</p>")
     calls = [("notes.add", {"project_id": pr["_id"], "text": f"Lead score {score}/100" + (f" — {', '.join(why)}." if why else ".")})]
+    # Answer where they wrote: an Instagram DM or a WhatsApp to the consultant's own number gets its reply there.
+    route = (pr.get("reply_route") or {}).get("channel")
+    plain = " ".join(w["paragraphs"]) + (f" Here are a few times that work for me: {', '.join(fmt_dt(s) for s in slots[:3])}." if slots else "") \
+        + f" Or pick any time here: {vals.get('booking.link', '')}"
+    if route == "instagram":
+        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "instagram", "body": f"Hi {first}, {plain}"}))
+        return calls, f"Scored this lead {score}/100 and drafted an Instagram reply" + (f", offering {len(slots)} call times." if slots else ".")
+    if route == "whatsapp" and await ctx.data.connections.find_one({"provider": "whatsapp_own"}):
+        calls.append(("messages.send", {"project_id": pr["_id"], "channel": "whatsapp", "body": f"Hi {first}, {plain}"}))
+        return calls, f"Scored this lead {score}/100 and drafted a WhatsApp reply from your number" + (f", offering {len(slots)} call times." if slots else ".")
     if c and c.get("email"):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "email", "subject": w["subject"], "body": body}))
     # A WhatsApp as well when the reply goes out on its own (outcome 6): it is what the client sees first on a phone.

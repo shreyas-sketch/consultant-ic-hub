@@ -472,33 +472,44 @@ async def j_project_dates():
 
 
 async def j_inbox_finder():
-    """Watch connected inboxes for new enquiries; suggest them as leads."""
-    from app.integrations import vendors
+    """Watch the consultants' connected inboxes and Instagram DMs; every new message goes to the enquiry hub
+    (a client's reply lands on their thread, a new enquiry becomes a lead the Lead Manager answers)."""
+    from app.domain.sales.hub import intake
+    from app.integrations import composio_channels, vendors
     db = get_db()
     n = 0
-    async for conn in db.connections.find({"provider": {"$in": ["gmail", "outlook"]}, "lead_finder": True}).batch_size(BATCH):
-        ctx = system_ctx(conn["workspace_id"])
-        since = aware(conn.get("last_scan") or now() - timedelta(days=1))
-        try:
-            msgs = await vendors.inbox_new_messages(conn, since)
-        except Exception:
-            log.warning("inbox lead finder could not read connection %s", conn["_id"], exc_info=True)
-            continue
-        await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
-        for m in msgs:
-            frm = m.get("from", "")
-            email = (frm.split("<")[-1].rstrip(">") if "<" in frm else frm).strip().lower()
-            if not email or await ctx.data.contacts.find_one({"email": email}) or await ctx.data.suggested_leads.find_one({"msg_id": m["id"]}):
-                continue
-            words = (m.get("subject", "") + " " + m.get("snippet", "")).lower()
-            if not any(w in words for w in ("enquiry", "inquiry", "consult", "help", "quote", "proposal", "call", "services", "interested")):
-                continue
-            await ctx.data.suggested_leads.insert({"msg_id": m["id"], "status": "new", "via": "inbox", "why": m.get("subject", ""),
-                                                   "lead": {"name": frm.split("<")[0].strip().strip('"') or email, "email": email,
-                                                            "message": m.get("snippet", ""), "source": "Email"}})
-            n += 1
-    return n
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
 
+    async def one(conn):
+        nonlocal n
+        async with sem:
+            ctx = system_ctx(conn["workspace_id"])
+            since = aware(conn.get("last_scan") or now() - timedelta(days=1))
+            try:
+                if conn["provider"] == "instagram":
+                    msgs = await composio_channels.instagram_threads(conn) if vendors.mode("instagram") == "composio" else []
+                else:
+                    msgs = await vendors.inbox_new_messages(conn, since)
+            except Exception:
+                log.warning("inbox could not read connection %s", conn["_id"], exc_info=True)
+                return
+            await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
+            for m in msgs:
+                try:
+                    if conn["provider"] == "instagram":
+                        out = await intake(ctx, "instagram", m["id"], m["text"], name=m.get("from_name") or "", ig_id=m.get("from_id") or "",
+                                           route={"conversation_id": m.get("conversation_id")})
+                    else:
+                        frm = m.get("from", "")
+                        email = (frm.split("<")[-1].rstrip(">") if "<" in frm else frm).strip().lower()
+                        out = await intake(ctx, "email", m["id"], m.get("snippet", ""), name=m.get("from_name") or frm.split("<")[0].strip().strip('"'),
+                                           email=email, subject=m.get("subject", ""), route={"thread_id": m.get("thread_id")})
+                    n += 1 if out.get("lead") else 0
+                except Exception:
+                    log.warning("inbox message not handled", exc_info=True)
+    conns = await db.connections.find({"provider": {"$in": ["gmail", "outlook", "instagram"]}, "lead_finder": True, "deleted_at": None}).to_list(None)
+    await asyncio.gather(*(one(c) for c in conns))
+    return n
 
 JOBS = {
     "dispatch": (j_dispatch, "every 10 s", "Process events (stage rules, automations, employee triggers, the client journey)"),

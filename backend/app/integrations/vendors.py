@@ -142,6 +142,9 @@ async def email_send(ws_id, to, subject, html, reply_to=None, from_name=None, co
     routes replies back to the project thread."""
     if connection:
         prov = connection["provider"]
+        if connection.get("via") == "composio" and mode(prov) == "composio":
+            from app.integrations import composio_channels
+            return await composio_channels.send_email(connection, to, subject, html)
         if mode(prov) == "fake":
             d = await _log("email", ws_id, via=prov, to=to, subject=subject, html=html, reply_to=reply_to)
             return {"status": "sent", "provider_id": d["_id"], "via": prov}
@@ -429,6 +432,9 @@ async def calendar_busy(conn, start, end):
         return []
     prov = conn["provider"]
     cal_mode = mode("gcal" if prov == "gmail" else "outlook_cal")
+    if conn.get("via") == "composio" and cal_mode == "composio":
+        from app.integrations import composio_channels
+        return await composio_channels.busy(conn, start, end)
     if cal_mode == "fake":
         # One repeatable busy block each weekday 13:00–14:00 IST (lunch).
         out, d = [], aware(start).replace(hour=7, minute=30, second=0, microsecond=0)
@@ -456,6 +462,9 @@ async def calendar_create_event(ws_id, conn, title, start, end, attendees, want_
     if conn is None:
         return {"event_id": None, "meet_link": None}
     prov = conn["provider"]
+    if conn.get("via") == "composio" and mode("gcal" if prov == "gmail" else "outlook_cal") == "composio":
+        from app.integrations import composio_channels
+        return await composio_channels.create_event(conn, title, start, end, attendees, want_meet)
     if mode("gcal" if prov == "gmail" else "outlook_cal") == "fake":
         d = await _log("calendar_event", ws_id, provider=prov, title=title, start=aware(start).isoformat(), attendees=attendees)
         link = f"https://meet.google.com/{d['_id'][:3]}-{d['_id'][3:7]}-{d['_id'][7:10]}" if want_meet else None
@@ -479,8 +488,8 @@ async def calendar_create_event(ws_id, conn, title, start, end, attendees, want_
 
 
 async def calendar_delete_event(conn, event_id):
-    if not conn or not event_id or mode("gcal" if conn["provider"] == "gmail" else "outlook_cal") == "fake":
-        return
+    if not conn or not event_id or mode("gcal" if conn["provider"] == "gmail" else "outlook_cal") in ("fake", "composio"):
+        return      # ponytail: Composio bookings aren't removed from the calendar on cancel yet; add GOOGLECALENDAR_DELETE_EVENT when needed
     tok = await access_token(conn)
     async with httpx.AsyncClient(timeout=20) as c:
         if conn["provider"] == "gmail":
@@ -546,6 +555,9 @@ async def meetbot_transcript(bot_id):
 async def inbox_new_messages(conn, since):
     if conn is None:
         return []
+    if conn.get("via") == "composio" and mode(conn["provider"]) == "composio":
+        from app.integrations import composio_channels
+        return await composio_channels.new_mail(conn, since)
     if mode(conn["provider"]) == "fake":
         return []  # QA seeds suggested leads directly; nothing new arrives by itself
     tok = await access_token(conn)

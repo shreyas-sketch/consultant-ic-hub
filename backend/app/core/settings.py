@@ -6,6 +6,7 @@ service faked. No keys, no database, no internet.
 `validate()` runs at startup (web and worker) and refuses to boot a production
 process with unsafe values, e.g. the default SECRET_KEY.
 """
+import json
 import os
 
 
@@ -94,7 +95,7 @@ USD_TO_INR_NOTE = "Prices above assume about ₹85 per US$. Check the current pr
 # Vendor modes: live | fake | off. QA_MODE forces fake.
 VENDORS = [
     "ai", "whatsapp", "sms", "email", "gmail", "outlook", "gcal", "outlook_cal",
-    "meet", "zoom", "meetbot", "enrich", "storage", "dns", "linkedin", "treg",
+    "meet", "zoom", "meetbot", "enrich", "storage", "dns", "linkedin", "treg", "instagram", "unipile",
 ]
 
 
@@ -109,6 +110,10 @@ TREG_TOKEN = os.getenv("TREG_TOKEN", "")
 TREG_ORG_ID = os.getenv("TREG_ORG_ID", "")          # only for reading treg's ledger and setting its caps
 TREG_MARKUP_PCT = float(os.getenv("TREG_MARKUP_PCT", "0"))   # what we add on top of treg's cost when billing a practice
 USD_TO_INR = float(os.getenv("USD_TO_INR", "85"))
+
+# Unipile: the consultant's own WhatsApp number (see integrations/unipile.py).
+UNIPILE_DSN = os.getenv("UNIPILE_DSN", "").strip()          # e.g. api8.unipile.com:13851
+UNIPILE_API_KEY = os.getenv("UNIPILE_API_KEY", "").strip()
 
 # Provider keys (only read in live mode)
 AISENSY_API_KEY = os.getenv("AISENSY_API_KEY", "")
@@ -149,6 +154,11 @@ LINKEDIN_VERSION = os.getenv("LINKEDIN_VERSION", "").strip()
 # (empty = Composio's managed LinkedIn app; set ac_... to use your own LinkedIn app inside Composio).
 COMPOSIO_API_KEY = os.getenv("COMPOSIO_API_KEY", "").strip()
 COMPOSIO_LINKEDIN_AUTH_CONFIG = os.getenv("COMPOSIO_LINKEDIN_AUTH_CONFIG", "").strip()
+# Our own Composio auth configs per toolkit, as JSON ({"gmail": "ac_...", "instagram": "ac_..."}); empty uses Composio's apps.
+try:
+    COMPOSIO_AUTH_CONFIGS = json.loads(os.getenv("COMPOSIO_AUTH_CONFIGS", "") or "{}")
+except ValueError:
+    COMPOSIO_AUTH_CONFIGS = {}
 MEETBOT_API_URL = os.getenv("MEETBOT_API_URL", "")
 MEETBOT_API_KEY = os.getenv("MEETBOT_API_KEY", "")
 

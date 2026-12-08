@@ -1113,3 +1113,82 @@ async def meetbot_hook(body: dict):
 
 
 _ = (build, session_values, limits, clean)
+
+
+# ---------------- Unipile: the consultant's own WhatsApp ----------------
+
+def _unipile_owner(name: str):
+    ws, _, user = (name or "").partition(":")
+    return ws, user
+
+
+@hooks.post("/unipile/account")
+async def unipile_account(body: dict):
+    """Unipile's hosted page tells us a WhatsApp was linked (notify_url). `name` carries "<workspace>:<user>"."""
+    from app.core.util import new_id
+    status = str(body.get("status") or body.get("message") or "").upper()
+    ws, user = _unipile_owner(body.get("name") or "")
+    acc = body.get("account_id")
+    if not (ws and acc and status in ("CREATION_SUCCESS", "RECONNECTED", "OK", "")):
+        return {"ok": True, "linked": False}
+    db = get_db()
+    if not await db.workspaces.find_one({"_id": ws}):
+        return {"ok": True, "linked": False}
+    await db.connections.delete_many({"workspace_id": ws, "provider": "whatsapp_own"})
+    await db.connections.insert_one({"_id": new_id(), "workspace_id": ws, "user_id": user, "provider": "whatsapp_own", "via": "unipile",
+                                     "unipile_account_id": acc, "account": "Your WhatsApp", "status": "ok", "lead_finder": True,
+                                     "created_at": now(), "deleted_at": None})
+    return {"ok": True, "linked": True}
+
+
+@hooks.get("/unipile/fake-link")
+async def unipile_fake_link(name: str = ""):
+    """Test mode only: stands in for Unipile's QR page and links a pretend WhatsApp at once."""
+    from fastapi.responses import RedirectResponse
+    from app.integrations import unipile
+    if unipile.live():
+        return RedirectResponse("/settings/connections?connect=failed")
+    await unipile_account({"status": "CREATION_SUCCESS", "account_id": f"fake-wa-{name.split(':')[0][:8]}", "name": name})
+    return RedirectResponse("/settings/connections?connected=whatsapp")
+
+
+@hooks.post("/unipile/status")
+async def unipile_status(body: dict):
+    """The WhatsApp session changed. Anything but OK: the consultant is told to link it again (no messages arrive until then)."""
+    st = body.get("AccountStatus") or body
+    acc, msg = st.get("account_id"), str(st.get("message") or st.get("status") or "").upper()
+    db = get_db()
+    conn = await db.connections.find_one({"provider": "whatsapp_own", "unipile_account_id": acc, "deleted_at": None})
+    if not conn:
+        return {"ok": True}
+    ok = msg in ("OK", "RECONNECTED", "SYNC_SUCCESS", "CREATION_SUCCESS", "CONNECTING")
+    await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"status": "ok" if ok else "disconnected"}})
+    if not ok:
+        from app.core.events import notify
+        await notify(cctx(conn["workspace_id"]), "Your WhatsApp got disconnected, so new messages aren't coming in. "
+                                                 "Link it again in Settings › Connected accounts.", "connection", link="/settings/connections")
+    return {"ok": True}
+
+
+@hooks.post("/unipile/message")
+async def unipile_message(body: dict):
+    """A WhatsApp message on the consultant's own number. Our own outgoing messages come back too: skip those."""
+    from app.domain.sales.hub import intake
+    from app.integrations import unipile
+    if (body.get("event") or "message_received") != "message_received" or (body.get("account_type") or "WHATSAPP") != "WHATSAPP":
+        return {"ok": True}
+    conn = await get_db().connections.find_one({"provider": "whatsapp_own", "unipile_account_id": body.get("account_id"), "deleted_at": None})
+    if not conn:
+        return {"ok": True, "matched": 0}
+    sender = body.get("sender") or {}
+    if body.get("is_sender") or (sender.get("attendee_provider_id") and sender.get("attendee_provider_id") == (body.get("account_info") or {}).get("user_id")):
+        return {"ok": True, "own": True}
+    if body.get("is_group") or "@g.us" in str(body.get("provider_chat_id") or ""):
+        return {"ok": True, "group": True}        # groups are never answered by an employee
+    phone = norm_phone(unipile.phone_of(sender.get("attendee_provider_id") or ""))
+    text = str(body.get("message") or "")[:5000]
+    if not text.strip():
+        return {"ok": True}
+    out = await intake(cctx(conn["workspace_id"]), "whatsapp", body.get("message_id") or "", text, name=sender.get("attendee_name") or "",
+                       phone=phone, route={"chat_id": body.get("chat_id")})
+    return {"ok": True, **{k: v for k, v in out.items() if k in ("lead", "filed", "suggested", "skipped")}}

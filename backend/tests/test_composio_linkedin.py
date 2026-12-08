@@ -75,7 +75,7 @@ async def test_connect_then_post_through_composio(fake):
     c, ws = await setup_owner()
     state = await connect(c, fake)
     r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
-    assert r.headers["location"] == "/settings?connected=linkedin"
+    assert r.headers["location"] == "/settings/connections?connected=linkedin"
     conns = await act(c, "connections.list")
     li = next(x for x in conns if x["provider"] == "linkedin")
     assert li["account"] == "Priya Mehta"
@@ -91,9 +91,9 @@ async def test_callback_is_single_use_and_checks_the_account(fake):
     c, ws = await setup_owner()
     state = await connect(c, fake)
     r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_OTHER", follow_redirects=False)
-    assert r.headers["location"] == "/settings?connect=failed"
+    assert r.headers["location"] == "/settings/connections?connect=failed"
     r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
-    assert r.headers["location"] == "/settings?connect=failed"         # the state was used up
+    assert r.headers["location"] == "/settings/connections?connect=failed"         # the state was used up
     assert not await get_db().connections.find_one({"provider": "linkedin"})
 
 
@@ -105,7 +105,7 @@ async def test_callback_refuses_bad_connections(fake, problem):
     fake.status = "INITIATED" if problem == "not_active" else "ACTIVE"
     fake.owner = "another-practice:user" if problem == "someone_elses" else None
     r = await c.get(f"/api/connect/linkedin/callback?state={state}&status={status}&connected_account_id=ca_1", follow_redirects=False)
-    assert r.headers["location"] == "/settings?connect=failed"
+    assert r.headers["location"] == "/settings/connections?connect=failed"
     assert not await get_db().connections.find_one({"provider": "linkedin"})
 
 
@@ -158,7 +158,7 @@ async def test_an_account_that_turns_active_a_moment_later_still_connects(fake):
     state = await connect(c, fake)
     fake.status = ["INITIATED", "INITIATED", "ACTIVE"]
     r = await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
-    assert r.headers["location"] == "/settings?connected=linkedin"
+    assert r.headers["location"] == "/settings/connections?connected=linkedin"
 
 
 async def test_our_own_auth_config_goes_with_the_session_not_the_link(fake, monkeypatch):

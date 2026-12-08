@@ -8,8 +8,10 @@ from app.domain.registry import P, action
 
 @action("connections.list", "read", agent_ok=False, desc="Connected accounts.")
 async def connections_list(ctx, p):
+    # The practice's own WhatsApp number is one for the whole practice, so everyone in it sees it as theirs.
     return [{"id": c["_id"], "provider": c["provider"], "account": c.get("account"), "lead_finder": c.get("lead_finder", False),
-             "mine": c["user_id"] == ctx.user_id} for c in await ctx.data.connections.find({})]
+             "mine": c["user_id"] == ctx.user_id or c["provider"] == "whatsapp_own", "ok": c.get("status") != "disconnected"}
+            for c in await ctx.data.connections.find({})]
 
 
 class ConnIn(P):
