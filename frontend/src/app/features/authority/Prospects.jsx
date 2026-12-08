@@ -31,8 +31,8 @@ export default function Prospects({ onAdded }) {
         <div className="space-y-3">
           <Card ai className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0"><Kicker ai>Research Analyst</Kicker>
-              <p className="text-[14px] text-ivory-70">{list ? `${list.rows.length} companies that fit your brief, found ${ago(list.at)}. Looked for: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each. Nothing is sent to anyone."}</p></div>
-            <Button variant="ai" icon={Search} busy={busy} onClick={build}>{list ? "Search again" : "Find 20 target companies"}</Button>
+              <p className="text-[14px] text-ivory-70">{list ? `${list.new < list.rows.length ? `${list.new} new companies, found ${ago(list.at)}, then ${list.rows.length - list.new} from earlier searches` : `${list.rows.length} companies that fit your brief, found ${ago(list.at)}`}. Looked for: ${list.queries.join(" · ")}.` : "I'll find 20 companies that fit your brief, with the decision-makers at each. Nothing is sent to anyone."}</p></div>
+            <Button variant="ai" icon={Search} busy={busy} onClick={build}>{list ? "Find more companies" : "Find 20 target companies"}</Button>
           </Card>
           {runId && <ResearchRun id={runId} onDone={() => { setBusy(false); q.refetch(); }} />}
           {list && !list.rows.length && <Empty title="No companies found this time" line="Sharpen “Who you serve” in Settings › Practice brief, then search again." />}
@@ -41,7 +41,7 @@ export default function Prospects({ onAdded }) {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="min-w-0"><b className="text-[16px]">{r.name}</b> <span className="text-[13px] text-ivory-35">{r.domain}</span>
                   <p className="text-[14px] text-ivory-70">{r.why}</p></div>
-                {r.segment && <Chip tone="teal">{r.segment}</Chip>}
+                <span className="flex gap-1.5">{list.new < list.rows.length && !r.earlier && <Chip tone="gold">New</Chip>}{r.segment && <Chip tone="teal">{r.segment}</Chip>}</span>
               </div>
               {r.people.length === 0 && <p className="text-[13px] text-ivory-35">No decision-maker found by title. Try their LinkedIn page.</p>}
               {r.people.map((p, j) => (

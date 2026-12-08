@@ -185,3 +185,36 @@ async def test_the_content_week_researches_writes_and_lands_as_drafts(monkeypatc
     pieces = await get_db().content_pieces.find({"workspace_id": ws["_id"], "drafted_by": "agent:content_strategist"}).to_list(None)
     assert len(pieces) == 3 and all(p["status"] == "draft" and p["body"] for p in pieces)
     assert {"content_research"} <= {u["feature"] for u in await get_db().tool_usage.find({"workspace_id": ws["_id"]}).to_list(None)}
+
+
+async def test_find_more_runs_new_searches_and_shows_only_new_companies_as_new(monkeypatch):
+    from app.domain.authority import prospecting
+    c, *_ = await onboarded(monkeypatch, phone="+919822200410")
+    asked = []
+    real = prospecting.search_queries
+
+    async def searches(ctx, brief, before=()):
+        asked.append(list(before))
+        qs = await real(ctx, brief, before)
+        if before:                                     # the AI, told what was already searched, writes another segment
+            return [{"segment": "Drilling contractors", "q": "Drilling contractors in India", "country": "IN"}]
+        return qs
+    monkeypatch.setattr(prospecting, "search_queries", searches)
+    await act(c, "prospects.start")
+    await run_research()
+    first = (await act(c, "prospects.latest"))["list"]
+    assert first["new"] == len(first["rows"]) > 0
+    await act(c, "prospects.add_target", {"list_id": first["id"], "row": 0, "person": 0})
+    await act(c, "prospects.start")
+    await run_research()
+    second = (await act(c, "prospects.latest"))["list"]
+    assert asked[1] == first["queries"]                                  # the earlier searches were passed on, not run again
+    new, old = second["rows"][:second["new"]], second["rows"][second["new"]:]
+    assert new and not {r["domain"] for r in new} & {r["domain"] for r in first["rows"]}      # only companies not shown before
+    assert [r["domain"] for r in old] == [r["domain"] for r in first["rows"]] and all(r["earlier"] for r in old)
+    assert old[0]["people"][0].get("contact_id")                         # who they already added is kept
+    # Nothing new at all: said plainly.
+    monkeypatch.setattr(prospecting, "search_queries", lambda ctx, brief, before=(): real(ctx, brief, ()))
+    rid = (await act(c, "prospects.start"))["run_id"]
+    await run_research()
+    assert (await act(c, "research.run", {"id": rid}))["run"]["summary"].startswith("No new companies")

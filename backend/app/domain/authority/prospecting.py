@@ -69,16 +69,21 @@ Q_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["queri
     "properties": {"segment": {"type": "string"}, "q": {"type": "string"}, "country": {"type": "string"}}}}}}
 
 
-async def search_queries(ctx, brief: dict) -> list:
-    """Two or three short company searches a business database understands, written from the brief by Claude."""
+async def search_queries(ctx, brief: dict, before: list = ()) -> list:
+    """Two or three short company searches a business database understands, written from the brief by Claude.
+    `before`: searches already run for this practice; new ones look elsewhere, so "Find more" finds new companies."""
     fake = {"queries": queries(brief)}
+    again = ("\nThese searches were already run for this consultant: write different ones (another segment from the brief, "
+             "a neighbouring industry that has the same problem, another city or region they serve, another company size), "
+             "so that new companies come up.") if before else ""
     data, res = await llm.complete_json(
         "large", "You write searches for a company database, to find the companies an independent consultant should approach. "
                  "Write 2 or 3 searches, one per client segment, best segment first. Each q is a short plain description of the kind of "
                  "company, as a database would describe it (industry, type, place, size words), under 12 words, e.g. 'mid-size "
                  "insurance companies in India'. country is the ISO code to filter on ('IN'), or '' for several countries. segment "
-                 "is the segment's short name.",
-        f"<brief>{json.dumps({k: brief.get(k) for k in ('positioning', 'headline', 'who')}, ensure_ascii=False)}</brief>",
+                 "is the segment's short name." + again,
+        f"<brief>{json.dumps({k: brief.get(k) for k in ('positioning', 'headline', 'who')}, ensure_ascii=False)}</brief>"
+        + (f"\n<already_searched>{json.dumps(list(before)[-12:], ensure_ascii=False)}</already_searched>" if before else ""),
         fake, max_tokens=800, schema=Q_SCHEMA, effort="low")
     await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
     qs = [q for q in (data or fake).get("queries") or [] if str(q.get("q") or "").strip()][:3]
@@ -182,10 +187,15 @@ async def build(ctx, trace=None) -> dict:
     brief = (ws.get("setup") or {}).get("brief")
     if not brief:
         raise AppError("no_brief", "Upload your niche document first, so I know who to look for.", 409)
-    sid = await tr.step("think", "Reading your brief and writing the company searches")
-    qs = await search_queries(ctx, brief)
+    # Earlier lists: their searches aren't run again and their companies aren't shown again as new ("Find more").
+    earlier = await ctx.data.prospect_lists.find({}, sort=[("at", -1)], limit=10)
+    before = [q for lst in reversed(earlier) for q in lst.get("queries") or []]
+    shown = {r["domain"] for lst in earlier for r in lst.get("rows") or [] if r.get("domain")}
+    sid = await tr.step("think", "Reading your brief and writing new company searches" if earlier else
+                        "Reading your brief and writing the company searches")
+    qs = await search_queries(ctx, brief, before)
     await tr.end(sid, chips=[q["q"] for q in qs])
-    cands, seen = [], set()
+    cands, seen = [], set(shown)
     uid = getattr(ctx, "user_id", None)
     for q in qs:
         r = await treg.call(ctx.ws_id, "treg.companies.search", {"q": q["q"], **({"country": q["country"]} if q["country"] else {}), "limit": 15},
@@ -225,21 +235,30 @@ async def build(ctx, trace=None) -> dict:
     sid = await tr.step("think", "Keeping the people who could buy your work")
     rows = await keep_buyers(ctx, brief, [dict(c, people=ps) for c, ps in zip(picked, found)])
     await tr.end(sid)
-    lst = await ctx.data.prospect_lists.insert({"status": "ready", "rows": rows, "queries": [q["q"] for q in qs], "titles": titles,
+    new = len(rows)
+    if earlier:                   # the earlier companies stay on the list, after the new ones (and the people already added)
+        kept = {r["domain"] for r in rows}
+        for r in earlier[0].get("rows") or []:
+            if r.get("domain") not in kept and len(rows) < 100:
+                rows.append(dict(r, earlier=True))
+                kept.add(r.get("domain"))
+    lst = await ctx.data.prospect_lists.insert({"status": "ready", "rows": rows, "new": new, "queries": [q["q"] for q in qs], "titles": titles,
                                                 "brief_version": (ws.get("setup") or {}).get("brief_version"), "at": now(), "by": uid})
-    named = sum(1 for r in rows if r["people"])
-    await tr.found(f"Your target list: {len(rows)} companies, {named} with a named decision-maker",
+    named = sum(1 for r in rows[:new] if r["people"])
+    await tr.found(f"Your target list: {new} {'new ' if earlier else ''}companies, {named} with a named decision-maker",
                    [{"title": p["name"], "sub": f"{p['title']} · {r['name']}", "avatar": p["name"], "url": p["linkedin"],
-                     "image": favicon(r["domain"])} for r in rows for p in r["people"]], badge="result", lane="result")
+                     "image": favicon(r["domain"])} for r in rows[:new] for p in r["people"]], badge="result", lane="result")
     if trace is None:
         await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [], "cost_paise": 0,
                                           "summary": f"Found {len(rows)} target companies from your brief, {named} with named decision-makers. "
                                                      "Review them in Authority › Book › Find targets.", "user_id": uid})
-    return {"id": lst["_id"], "rows": rows, "queries": lst["queries"], "titles": titles, "named": named}
+    return {"id": lst["_id"], "rows": rows, "new": new, "more": bool(earlier), "queries": lst["queries"], "titles": titles, "named": named}
 
 
 def _summary(out):
-    return f"Found {len(out['rows'])} target companies, {out['named']} with a named decision-maker."
+    if out.get("more") and not out.get("new"):
+        return "No new companies this time: the searches found only companies already on your list."
+    return f"Found {out.get('new', len(out['rows']))} {'new ' if out.get('more') else ''}target companies, {out['named']} with a named decision-maker."
 
 
 @action("prospects.build", "internal", roles=STAFF, agent_ok=False,
@@ -252,7 +271,9 @@ async def prospects_build(ctx, p):
         desc="Start finding target companies in the background; watch it with research.run.")
 async def prospects_start(ctx, p):
     from app.domain.authority.research_runs import start
-    rid = await start(ctx, "research", "Finding 20 target companies from your brief", "prospects")
+    more = await ctx.data.prospect_lists.find_one({})
+    rid = await start(ctx, "research", "Finding more target companies from your brief" if more else "Finding 20 target companies from your brief",
+                      "prospects")
     return {"run_id": rid}
 
 
@@ -261,7 +282,7 @@ async def prospects_latest(ctx, p):
     lst = await ctx.data.prospect_lists.find_one({}, sort=[("at", -1)])
     if not lst:
         return {"list": None}
-    return {"list": {"id": lst["_id"], "rows": lst["rows"], "queries": lst.get("queries"), "titles": lst.get("titles"),
+    return {"list": {"id": lst["_id"], "rows": lst["rows"], "new": lst.get("new", len(lst["rows"])), "queries": lst.get("queries"), "titles": lst.get("titles"),
                      "at": clean({"at": lst["at"]})["at"]}}
 
 
