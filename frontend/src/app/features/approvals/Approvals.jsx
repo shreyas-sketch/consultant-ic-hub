@@ -51,7 +51,7 @@ const ACTION_LABEL = {
   "leads.revive": "Bring back a lead", "sessions.book": "Session",
 };
 
-function Item({ a, onDone, focused, onFocus, onPeek, handle }) {
+export function Item({ a, onDone, focused, onFocus, onPeek, handle }) {
   const [edit, setEdit] = useState(false);
   // The server masks amounts ("₹ —") for roles with money hidden; an edit would send the mask, so it can only be approved as it is.
   const masked = JSON.stringify(a.preview || {}).includes("₹ —");

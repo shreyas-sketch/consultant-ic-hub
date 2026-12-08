@@ -907,8 +907,9 @@ async def chat_plan(ctx, pack, trigger, instruction, project_id, chat):
 
 def _on_its_own(trigger, rounds):
     """Scheduled and event runs follow the plan (who to write to is decided in code; Claude writes the words, checked).
-    A run the consultant starts by hand with an instruction goes to the model with the tools."""
-    return (trigger or {}).get("kind") != "by_hand"
+    Only a run the consultant starts by hand with an instruction goes to the model with the tools."""
+    t = trigger or {}
+    return t.get("kind") != "by_hand" or not t.get("asked")
 
 
 AGENTS = {

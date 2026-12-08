@@ -132,8 +132,8 @@ async def agents_run(ctx, p: RunIn):
     if p.project_id:
         await perm.project(ctx, p.project_id, act=True)
     try:
-        return await run_agent(ctx.ws_id, p.agent, trigger={"kind": "by_hand", "user_id": ctx.user_id}, project_id=p.project_id,
-                               instruction=p.instruction)
+        return await run_agent(ctx.ws_id, p.agent, trigger={"kind": "by_hand", "user_id": ctx.user_id, "asked": bool((p.instruction or "").strip())},
+                               project_id=p.project_id, instruction=p.instruction)
     except AgentOff as e:
         raise AppError("agent_off", str(e), 409)
 
