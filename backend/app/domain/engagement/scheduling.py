@@ -479,3 +479,27 @@ async def types_overview(ctx, p):
 
 
 _ = datetime
+
+
+async def notetaker_write_up(s) -> bool:
+    """The notetaker's transcript, once ready, goes to the Project Coordinator: call summary, promises, tasks.
+    Done once per session whichever way we hear first (Recall's webhook, or the job that asks every 2 minutes)."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.core.context import system_ctx
+    bot = (s.get("notetaker") or {}).get("bot_id")
+    if not bot or not s.get("project_id") or (s.get("notetaker") or {}).get("written"):
+        return False
+    text = await vendors.meetbot_transcript(bot)
+    if not text:
+        return False
+    got = await system_ctx(s["workspace_id"]).data.sessions.update({"_id": s["_id"], "notetaker.written": {"$ne": True}},
+                                                                   {"notetaker.transcript_ready": True, "notetaker.written": True})
+    if not got.modified_count:
+        return False
+    try:
+        await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended",
+                                                               "payload": {"session_id": s["_id"], "transcript": text}},
+                        project_id=s["project_id"], idem_prefix=f"notetaker:{bot}")
+    except AgentOff:
+        pass
+    return True

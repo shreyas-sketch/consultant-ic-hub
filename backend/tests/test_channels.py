@@ -11,29 +11,41 @@ from test_consultants_office import approve, office_jobs, office_owner, pending
 async def _own_whatsapp(c):
     ws = await act(c, "workspace.get")
     r = await c.get("/api/connect/whatsapp_own/start")
-    assert "fake-link" in r.json()["url"]
-    hook = await client().get(r.json()["url"].replace("http://test", "").split("/api/hooks")[1].join(["/api/hooks", ""]))
-    assert hook.status_code in (302, 307)
+    url = r.json()["url"]
+    assert "/api/connect/whatsapp_own/callback?account_id=" in url and "state=" in url
+    back = await c.get(url[url.index("/api/"):])
+    assert back.status_code in (302, 307) and "connected=whatsapp" in back.headers["location"]
+    assert (await c.get(url[url.index("/api/"):])).headers["location"].endswith("connect=failed")      # the state is single use
     conn = await get_db().connections.find_one({"workspace_id": ws["id"], "provider": "whatsapp_own"})
     assert conn and conn["via"] == "unipile"
     return ws, conn
 
 
 def wa(conn, mid, text, phone="919811100001", name="Ravi Kulkarni", **extra):
-    return {"event": "message_received", "account_type": "WHATSAPP", "account_id": conn["unipile_account_id"], "chat_id": "chat_" + phone,
-            "message_id": mid, "message": text, "sender": {"attendee_provider_id": f"{phone}@s.whatsapp.net", "attendee_name": name},
-            "account_info": {"user_id": "919800000000@s.whatsapp.net"}, **extra}
+    chat = extra.pop("chat_id", f"{phone}@s.whatsapp.net")
+    return {"id": "evt_" + mid, "type": "message.new", "account_id": conn["unipile_account_id"], "account_provider": "whatsapp",
+            "payload": {"id": mid, "object": "Message", "chat_id": chat, "sender_id": f"{phone}@s.whatsapp.net", "text": text,
+                        "is_sender": extra.pop("is_sender", False), "sender": {"id": f"{phone}@s.whatsapp.net", "display_name": name}}}
+
+
+async def hook(body):
+    """Unipile posts the event; the hub works on it just after we answer."""
+    import asyncio
+    from app.api.routes import public
+    r = (await client().post("/api/hooks/unipile/event", json=body)).json()
+    if public._unipile_tasks:
+        await asyncio.gather(*list(public._unipile_tasks))
+    return r
 
 
 async def test_a_whatsapp_enquiry_to_the_consultants_number_is_answered_from_that_number():
     c, _ = await office_owner("+919822200501")
     ws, conn = await _own_whatsapp(c)
-    h = client()
-    r = (await h.post("/api/hooks/unipile/message", json=wa(conn, "m1", "Hi, we run 3 clinics and collections take 90 days. Can we talk?"))).json()
-    assert r.get("lead")
-    pr = await get_db().projects.find_one({"_id": r["lead"]})
-    assert pr["reply_route"] == {"chat_id": "chat_919811100001", "channel": "whatsapp"}
-    assert (await h.post("/api/hooks/unipile/message", json=wa(conn, "m1", "same again"))).json().get("skipped") == "seen"
+    await hook(wa(conn, "m1", "Hi, we run 3 clinics and collections take 90 days. Can we talk?"))
+    pr = await get_db().projects.find_one({"workspace_id": ws["id"], "via": "inbox"})
+    assert pr and pr["reply_route"] == {"chat_id": "919811100001@s.whatsapp.net", "channel": "whatsapp"}
+    await hook(wa(conn, "m1", "same again"))
+    assert await get_db().projects.count_documents({"workspace_id": ws["id"], "via": "inbox"}) == 1
     await office_jobs()
     ap = [a for a in await pending(c, "messages.send") if a["project_id"] == pr["_id"]]
     assert ap and ap[0]["args"]["channel"] == "whatsapp" and "wa_template" not in ap[0]["args"]      # free text, from their own number
@@ -45,11 +57,9 @@ async def test_a_whatsapp_enquiry_to_the_consultants_number_is_answered_from_tha
 async def test_own_messages_groups_and_unknown_numbers_are_left_alone():
     c, _ = await office_owner("+919822200502")
     ws, conn = await _own_whatsapp(c)
-    h = client()
-    mine = wa(conn, "m2", "Sent by me", phone="919800000000")
-    assert (await h.post("/api/hooks/unipile/message", json=mine)).json().get("own")
-    assert (await h.post("/api/hooks/unipile/message", json=wa(conn, "m3", "hello all", is_group=True))).json().get("group")
-    assert (await h.post("/api/hooks/unipile/message", json=dict(wa(conn, "m4", "hi"), account_id="someone-else"))).json()["matched"] == 0
+    assert (await hook(wa(conn, "m2", "Sent by me", is_sender=True))).get("own")
+    assert (await hook(wa(conn, "m3", "hello all", chat_id="12036302@g.us"))).get("group")
+    assert (await hook(dict(wa(conn, "m4", "hi"), account_id="someone-else")))["matched"] == 0
     assert await get_db().projects.count_documents({"workspace_id": ws["id"], "via": "inbox"}) == 0
 
 
@@ -58,15 +68,14 @@ async def test_a_clients_message_lands_on_their_thread_not_a_new_lead():
     ws, conn = await _own_whatsapp(c)
     out = await act(c, "leads.create", {"name": "Meera Shah", "phone": "+919811100009", "message": "Need help"})
     pid = out.get("project_id") or out["project"]["id"]
-    r = (await client().post("/api/hooks/unipile/message", json=wa(conn, "m5", "Sharing the numbers now", phone="919811100009"))).json()
-    assert r["filed"] == pid
+    await hook(wa(conn, "m5", "Sharing the numbers now", phone="919811100009"))
     assert await get_db().messages.find_one({"project_id": pid, "direction": "in", "body_text": "Sharing the numbers now"})
 
 
 async def test_a_disconnected_whatsapp_tells_the_consultant():
     c, _ = await office_owner("+919822200504")
     ws, conn = await _own_whatsapp(c)
-    await client().post("/api/hooks/unipile/status", json={"AccountStatus": {"account_id": conn["unipile_account_id"], "message": "CREDENTIALS"}})
+    await hook({"type": "account.status.disconnected", "account_id": conn["unipile_account_id"], "payload": {"timestamp": "2026-12-08T10:00:00Z"}})
     assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "disconnected"
     assert await get_db().notifications.find_one({"workspace_id": ws["id"], "kind": "connection"})
 
@@ -119,8 +128,7 @@ async def test_composio_mail_and_calendar_read_their_tools_answers(monkeypatch):
 async def test_webhooks_need_the_secret(monkeypatch):
     from app.core import settings
     monkeypatch.setattr(settings, "HOOK_SECRET", "s3cret-hook")
-    assert (await client().post("/api/hooks/unipile/message", json={})).status_code == 401
-    assert (await client().post("/api/hooks/unipile/account", json={})).status_code == 401
+    assert (await client().post("/api/hooks/unipile/event", json={})).status_code == 401
 
 
 async def test_the_notetakers_transcript_is_written_up_when_recall_says_it_is_ready(monkeypatch):
@@ -152,3 +160,24 @@ async def test_the_notetakers_transcript_is_written_up_when_recall_says_it_is_re
     assert await get_db().meeting_notes.find_one({"project_id": pid})
     await client().post("/api/hooks/meetbot", json=body)                    # Recall retries: written up once
     assert (await get_db().sessions.find_one({"_id": "s-recall"}))["notetaker"]["written"] is True
+
+
+async def test_without_a_webhook_the_job_writes_the_call_up_when_the_transcript_is_ready(monkeypatch):
+    from app.core.util import now
+    from app.integrations import vendors
+    from app.workers.jobs import j_notetaker
+    c, _ = await office_owner("+919822200507")
+    out = await act(c, "leads.create", {"name": "Lata Iyer", "email": "lata@firm.example", "message": "Delivery help"})
+    pid = out.get("project_id") or out["project"]["id"]
+    ws_id = (await get_db().projects.find_one({"_id": pid}))["workspace_id"]
+    await get_db().sessions.insert_one({"_id": "s-poll", "workspace_id": ws_id, "project_id": pid, "title": "Call", "start": now(), "end": now(),
+                                        "status": "confirmed", "notetaker": {"status": "scheduled", "bot_id": "bot-2"}})
+    ready = {"text": ""}
+
+    async def transcript(bot):
+        return ready["text"]
+    monkeypatch.setattr(vendors, "meetbot_transcript", transcript)
+    assert await j_notetaker() == 0                                         # not ready yet: asked again in 2 minutes
+    ready["text"] = "Lata Iyer: Our releases slip every quarter.\nAsha: Could you send the last three release plans?"
+    assert await j_notetaker() == 1 and await j_notetaker() == 0            # written up once
+    assert await get_db().meeting_notes.find_one({"project_id": pid})

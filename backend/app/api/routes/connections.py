@@ -36,7 +36,10 @@ def _via_composio(provider):
 async def connect_start(provider: str, go: int = 0, ctx=Depends(get_ctx)):
     if provider == "whatsapp_own":       # the consultant's own number: Unipile's page shows a QR code to scan with WhatsApp
         from app.integrations import unipile
-        url = await unipile.link_url(ctx.ws_id, ctx.user_id)
+        state = token(16)
+        await get_db().oauth_states.insert_one({"_id": state, "ws": ctx.ws_id, "user": ctx.user_id, "provider": provider, "via": "unipile",
+                                                "created_at": now(), "expires_at": now() + timedelta(hours=1)})
+        url = await unipile.link_url(state)
         return RedirectResponse(url) if go else {"url": url}
     if provider not in vendors.OAUTH and not _via_composio(provider):
         raise AppError("not_found", "Unknown account type.", 404)
@@ -56,6 +59,24 @@ async def connect_start(provider: str, go: int = 0, ctx=Depends(get_ctx)):
     if vendors.mode(provider) == "fake":
         return {"url": f"{_redirect_uri(provider)}?code=fake&state={state}"}
     return {"url": vendors.oauth_url(provider, state, _redirect_uri(provider))}
+
+
+@router.get("/whatsapp_own/callback")
+async def whatsapp_callback(state: str = "", account_id: str = "", error_type: str = ""):
+    """Back from Unipile's QR page: the account it linked, and our single-use state (this user, this practice, 1 hour)."""
+    st = await get_db().oauth_states.find_one_and_delete({"_id": state, "provider": "whatsapp_own", "expires_at": {"$gt": now()}})
+    if not st or error_type or not account_id:
+        return RedirectResponse("/settings/connections?connect=failed")
+    await link_whatsapp(st["ws"], st["user"], account_id)
+    return RedirectResponse("/settings/connections?connected=whatsapp")
+
+
+async def link_whatsapp(ws, user, account_id):
+    db = get_db()
+    await db.connections.delete_many({"workspace_id": ws, "provider": "whatsapp_own"})
+    await db.connections.insert_one({"_id": new_id(), "workspace_id": ws, "user_id": user, "provider": "whatsapp_own", "via": "unipile",
+                                     "unipile_account_id": account_id, "account": "Your WhatsApp", "status": "ok", "lead_finder": True,
+                                     "created_at": now(), "deleted_at": None})
 
 
 @router.get("/{provider}/callback")

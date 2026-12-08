@@ -1,13 +1,15 @@
-"""Unipile: the consultant's own WhatsApp number (VENDOR_UNIPILE=live, UNIPILE_DSN, UNIPILE_API_KEY).
+"""Unipile (API v2): the consultant's own WhatsApp number (VENDOR_UNIPILE=live, UNIPILE_API_KEY).
 
-The consultant links their WhatsApp by scanning a QR code on Unipile's hosted page. After that:
-- messages clients send them arrive by webhook (api/routes/public.py: /api/hooks/unipile/*) and go to the enquiry hub;
+The consultant links their WhatsApp by scanning a QR code on Unipile's hosted page (POST /v2/auth/link). Unipile sends
+them back to our callback with the account id and our `state`. After that:
+- events (new messages, account status) arrive at /api/hooks/unipile/event, which this backend registers itself
+  (POST /v2/webhooks/endpoints/, admin: POST /api/admin/unipile/webhooks);
 - replies the consultant approves go out from their own number (inbox.deliver), at a human pace.
 
-WhatsApp through Unipile is not Meta's official route, so the rules from Unipile's provider limits are kept in code:
-reply only where the client wrote first (new chats only to people who already messaged), 15 s or more between two
-sends from one number, and no new chats in the first 24 hours after linking. Docs read 8 Dec 2026 (API v1).
+WhatsApp through Unipile is not Meta's official route, so the provider's limits are kept in code: 15 s or more
+between two sends from one number, and no new chats in the first 24 hours after linking. Docs read 8 Dec 2026 (v2).
 """
+import asyncio
 import logging
 import re
 import time
@@ -19,23 +21,21 @@ from app.core import settings
 from app.core.util import AppError, now
 
 log = logging.getLogger("app.unipile")
+BASE = "https://api.unipile.com/v2"
 GAP_S = 15                    # seconds between two sends from one number (Unipile: avoid intervals under 10-20 s)
 _last_send = {}               # account_id -> monotonic time of the last send in this process
+EVENTS = ["message.new", "account.add", "account.reconnect", "account.remove", "account.status.running",
+          "account.status.disconnected", "account.status.errored"]
 
 
 def live() -> bool:
-    return settings.vendor_mode("unipile") == "live" and bool(settings.UNIPILE_DSN and settings.UNIPILE_API_KEY)
+    return settings.vendor_mode("unipile") == "live" and bool(settings.UNIPILE_API_KEY)
 
 
-def _base():
-    dsn = settings.UNIPILE_DSN.removeprefix("https://").rstrip("/")
-    return f"https://{dsn}/api/v1"
-
-
-async def _call(method, path, json=None, data=None):
+async def _call(method, path, json=None):
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.request(method, _base() + path, json=json, data=data, headers={"X-API-KEY": settings.UNIPILE_API_KEY, "accept": "application/json"})
+            r = await c.request(method, BASE + path, json=json, headers={"X-API-KEY": settings.UNIPILE_API_KEY, "accept": "application/json"})
     except httpx.HTTPError:
         raise AppError("vendor_failed", "WhatsApp couldn't be reached just now. Please try again.", 502)
     try:
@@ -50,60 +50,59 @@ async def _call(method, path, json=None, data=None):
     return j
 
 
-async def link_url(ws_id: str, user_id: str) -> str:
-    """Unipile's hosted page where the consultant scans the QR code with their WhatsApp."""
+async def link_url(state: str) -> str:
+    """Unipile's hosted page where the consultant scans the QR code with their WhatsApp. `state` comes back to us."""
+    cb = f"{settings.APP_URL}/api/connect/whatsapp_own/callback"
     if not live():
-        return f"{settings.APP_URL}/api/hooks/unipile/fake-link?name={ws_id}:{user_id}&secret={settings.HOOK_SECRET}"
+        return f"{cb}?account_id=fake-wa-{state[:8]}&provider=whatsapp&state={state}"
     exp = (now() + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    j = await _call("POST", "/hosted/accounts/link", json={
-        "type": "create", "providers": ["WHATSAPP"], "api_url": "https://" + settings.UNIPILE_DSN.removeprefix("https://").rstrip("/"),
-        "expiresOn": exp, "name": f"{ws_id}:{user_id}",
-        "notify_url": f"{settings.APP_URL}/api/hooks/unipile/account?secret={settings.HOOK_SECRET}",
-        "success_redirect_url": f"{settings.APP_URL}/settings/connections?connected=whatsapp",
-        "failure_redirect_url": f"{settings.APP_URL}/settings/connections?connect=failed"})
-    if not j.get("url"):
+    j = await _call("POST", "/auth/link", json={"providers": "whatsapp", "expires_on": exp, "redirect_uri": cb, "state": state,
+                                                "config": {"whatsapp": {"allow_methods": ["qr", "pairing"]}}})
+    if not j.get("link"):
         raise AppError("vendor_failed", "WhatsApp linking couldn't start. Please try again.", 502)
-    return j["url"]
+    return j["link"]
 
 
 def wa_id(phone: str) -> str:
-    """+91 98200 00000 -> 919820000000@s.whatsapp.net (Unipile's attendee id for a WhatsApp number)."""
+    """+91 98200 00000 -> 919820000000@s.whatsapp.net (Unipile's user id for a WhatsApp number)."""
     return re.sub(r"\D", "", phone or "") + "@s.whatsapp.net"
 
 
-def phone_of(attendee_provider_id: str) -> str:
-    d = re.sub(r"\D", "", (attendee_provider_id or "").split("@")[0])
+def phone_of(user_id: str) -> str:
+    if "@lid" in (user_id or ""):
+        return ""          # a WhatsApp privacy id, not a number
+    d = re.sub(r"\D", "", (user_id or "").split("@")[0])
     return f"+{d}" if d else ""
 
 
+def is_group(chat_id: str) -> bool:
+    return "@g.us" in (chat_id or "")
+
+
 async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
-    """Send from the consultant's own number. In the chat the client wrote in when we know it, else a chat with their number."""
+    """Send from the consultant's own number: in the chat the client wrote in when we know it, else to their number."""
     account = conn.get("unipile_account_id")
     if not live():
         return {"status": "sent", "provider_id": f"fake-{int(time.time() * 1000)}", "via": "whatsapp_own"}
     wait = GAP_S - (time.monotonic() - _last_send.get(account, 0))
     if wait > 0:
-        import asyncio
         await asyncio.sleep(wait)          # ponytail: per-process pacing; a shared lock (Mongo) if we run more than one worker
-    typing = str(min(4000, 800 + 25 * len(text)))
     if chat_id:
-        j = await _call("POST", f"/chats/{chat_id}/messages", data={"text": text, "account_id": account, "typing_duration": typing})
+        j = await _call("POST", f"/{account}/chats/{chat_id}/messages/send", json={"text": text})
     else:
         linked = conn.get("created_at")
-        if linked and now() - linked < timedelta(hours=24):
+        if linked and now() - linked.replace(tzinfo=now().tzinfo) < timedelta(hours=24):
             raise AppError("too_soon", "Your WhatsApp was linked less than a day ago. To keep the number safe, new chats start tomorrow.", 409)
-        j = await _call("POST", "/chats", data={"account_id": account, "attendees_ids": wa_id(phone), "text": text})
+        j = await _call("POST", f"/{account}/chats/send", json={"users_ids": wa_id(phone), "text": text})
     _last_send[account] = time.monotonic()
     return {"status": "sent", "provider_id": j.get("message_id"), "chat_id": j.get("chat_id") or chat_id, "via": "whatsapp_own"}
 
 
 async def ensure_webhooks():
-    """Ask Unipile to tell us about new WhatsApp messages and account changes (once, at setup; safe to repeat)."""
-    hdr = [{"key": "X-Hook-Secret", "value": settings.HOOK_SECRET}]
-    out = []
-    for source, path, events in (("messaging", "message", ["message_received"]),
-                                 ("account_status", "status", ["ok", "credentials", "error", "stopped", "deleted", "reconnected"])):
-        j = await _call("POST", "/webhooks", json={"source": source, "request_url": f"{settings.APP_URL}/api/hooks/unipile/{path}",
-                                                    "name": f"consultants-office-{source}", "headers": hdr, "events": events})
-        out.append(j.get("webhook_id"))
-    return out
+    """Ask Unipile to send our events here (once, at setup). The URL carries our shared hook secret, as every hook does."""
+    url = f"{settings.APP_URL}/api/hooks/unipile/event?secret={settings.HOOK_SECRET}"
+    for w in (await _call("GET", "/webhooks/endpoints")).get("items") or []:
+        if str(w.get("url") or "").split("?")[0] == url.split("?")[0]:
+            return [w.get("id")]
+    j = await _call("POST", "/webhooks/endpoints/", json={"url": url, "trigger_events": EVENTS, "description": "Consultant's Office"})
+    return [j.get("id")]

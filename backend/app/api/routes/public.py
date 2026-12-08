@@ -1120,19 +1120,11 @@ async def meetbot_hook(body: dict):
     s = await get_db().sessions.find_one({"notetaker.bot_id": bot}) if bot else None
     if not s:
         return {"ok": True}
-    got = await get_db().sessions.update_one({"_id": s["_id"], "notetaker.written": {"$ne": True}},
-                                              {"$set": {"notetaker.transcript_ready": True, "notetaker.written": True}})
-    if got.modified_count and s.get("project_id"):
+    if s.get("project_id"):
         async def write_up():
-            from app.agents.runtime import AgentOff, run_agent
+            from app.domain.engagement.scheduling import notetaker_write_up
             try:
-                text = await vendors.meetbot_transcript(bot)
-                if text:
-                    await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended",
-                                                                           "payload": {"session_id": s["_id"], "transcript": text}},
-                                    project_id=s["project_id"], idem_prefix=f"notetaker:{bot}")
-            except AgentOff:
-                pass
+                await notetaker_write_up(s)
             except Exception:
                 logging.getLogger("app.hooks").exception("call write-up from the notetaker failed")
         t = asyncio.create_task(write_up())
@@ -1144,85 +1136,48 @@ async def meetbot_hook(body: dict):
 _ = (build, session_values, limits, clean)
 
 
-# ---------------- Unipile: the consultant's own WhatsApp ----------------
+# ---------------- Unipile (v2): the consultant's own WhatsApp ----------------
 
-def _unipile_owner(name: str):
-    ws, _, user = (name or "").partition(":")
-    return ws, user
-
-
-@hooks.post("/unipile/account")
-async def unipile_account(body: dict):
-    """Unipile's hosted page tells us a WhatsApp was linked (notify_url). `name` carries "<workspace>:<user>"."""
-    from app.core.util import new_id
-    status = str(body.get("status") or body.get("message") or "").upper()
-    ws, user = _unipile_owner(str(body.get("name") or ""))
-    acc = body.get("account_id") if isinstance(body.get("account_id"), str) else None
-    if not (ws and acc and status in ("CREATION_SUCCESS", "RECONNECTED", "OK", "")):
-        return {"ok": True, "linked": False}
-    db = get_db()
-    if not await db.workspaces.find_one({"_id": ws}):
-        return {"ok": True, "linked": False}
-    await db.connections.delete_many({"workspace_id": ws, "provider": "whatsapp_own"})
-    await db.connections.insert_one({"_id": new_id(), "workspace_id": ws, "user_id": user, "provider": "whatsapp_own", "via": "unipile",
-                                     "unipile_account_id": acc, "account": "Your WhatsApp", "status": "ok", "lead_finder": True,
-                                     "created_at": now(), "deleted_at": None})
-    return {"ok": True, "linked": True}
-
-
-@hooks.get("/unipile/fake-link")
-async def unipile_fake_link(name: str = ""):
-    """Test mode only: stands in for Unipile's QR page and links a pretend WhatsApp at once."""
-    from fastapi.responses import RedirectResponse
-    from app.integrations import unipile
-    if unipile.live():
-        return RedirectResponse("/settings/connections?connect=failed")
-    await unipile_account({"status": "CREATION_SUCCESS", "account_id": f"fake-wa-{name.split(':')[0][:8]}", "name": name})
-    return RedirectResponse("/settings/connections?connected=whatsapp")
-
-
-@hooks.post("/unipile/status")
-async def unipile_status(body: dict):
-    """The WhatsApp session changed. Anything but OK: the consultant is told to link it again (no messages arrive until then)."""
-    st = body.get("AccountStatus") if isinstance(body.get("AccountStatus"), dict) else body
-    acc, msg = st.get("account_id"), str(st.get("message") or st.get("status") or "").upper()
+@hooks.post("/unipile/event")
+async def unipile_event(body: dict):
+    """Every Unipile event: {type, account_id, payload}. New messages go to the enquiry hub; status changes keep the
+    connection's state (and tell the consultant when WhatsApp drops). Unipile waits 5 s, so nothing slow happens here."""
+    typ, acc = str(body.get("type") or ""), body.get("account_id")
+    pl = body.get("payload") if isinstance(body.get("payload"), dict) else {}
     if not isinstance(acc, str):
         return {"ok": True}
     db = get_db()
     conn = await db.connections.find_one({"provider": "whatsapp_own", "unipile_account_id": acc, "deleted_at": None})
     if not conn:
+        return {"ok": True, "matched": 0}
+    if typ.startswith("account."):
+        ok = typ in ("account.status.running", "account.reconnect", "account.add")
+        await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"status": "ok" if ok else "disconnected"}})
+        if not ok:
+            from app.core.events import notify
+            await notify(cctx(conn["workspace_id"]), "Your WhatsApp got disconnected, so new messages aren't coming in. "
+                                                     "Link it again in Settings › Connected accounts.", "connection", link="/settings/connections")
         return {"ok": True}
-    ok = msg in ("OK", "RECONNECTED", "SYNC_SUCCESS", "CREATION_SUCCESS", "CONNECTING")
-    await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"status": "ok" if ok else "disconnected"}})
-    if not ok:
-        from app.core.events import notify
-        await notify(cctx(conn["workspace_id"]), "Your WhatsApp got disconnected, so new messages aren't coming in. "
-                                                 "Link it again in Settings › Connected accounts.", "connection", link="/settings/connections")
+    if typ != "message.new":
+        return {"ok": True}
+    from app.domain.sales.hub import intake
+    from app.integrations import unipile
+    if pl.get("is_sender"):
+        return {"ok": True, "own": True}
+    chat = str(pl.get("chat_id") or "")
+    if unipile.is_group(chat):
+        return {"ok": True, "group": True}        # groups are never answered by an employee
+    sender = pl.get("sender") if isinstance(pl.get("sender"), dict) else {}
+    text = str(pl.get("text") or "")[:5000]
+    if not text.strip():
+        return {"ok": True}
+    phone = norm_phone(unipile.phone_of(str(pl.get("sender_id") or sender.get("id") or chat)))
+    import asyncio
+    task = asyncio.create_task(intake(cctx(conn["workspace_id"]), "whatsapp", str(pl.get("id") or ""), text,
+                                      name=str(sender.get("display_name") or ""), phone=phone, route={"chat_id": chat}))
+    _unipile_tasks.add(task)
+    task.add_done_callback(_unipile_tasks.discard)
     return {"ok": True}
 
 
-@hooks.post("/unipile/message")
-async def unipile_message(body: dict):
-    """A WhatsApp message on the consultant's own number. Our own outgoing messages come back too: skip those."""
-    from app.domain.sales.hub import intake
-    from app.integrations import unipile
-    if (body.get("event") or "message_received") != "message_received" or (body.get("account_type") or "WHATSAPP") != "WHATSAPP":
-        return {"ok": True}
-    if not isinstance(body.get("account_id"), str):
-        return {"ok": True, "matched": 0}
-    conn = await get_db().connections.find_one({"provider": "whatsapp_own", "unipile_account_id": body.get("account_id"), "deleted_at": None})
-    if not conn:
-        return {"ok": True, "matched": 0}
-    sender = body.get("sender") if isinstance(body.get("sender"), dict) else {}
-    info = body.get("account_info") if isinstance(body.get("account_info"), dict) else {}
-    if body.get("is_sender") or (sender.get("attendee_provider_id") and sender.get("attendee_provider_id") == info.get("user_id")):
-        return {"ok": True, "own": True}
-    if body.get("is_group") or "@g.us" in str(body.get("provider_chat_id") or ""):
-        return {"ok": True, "group": True}        # groups are never answered by an employee
-    phone = norm_phone(unipile.phone_of(str(sender.get("attendee_provider_id") or "")))
-    text = str(body.get("message") or "")[:5000]
-    if not text.strip():
-        return {"ok": True}
-    out = await intake(cctx(conn["workspace_id"]), "whatsapp", str(body.get("message_id") or ""), text, name=str(sender.get("attendee_name") or ""),
-                       phone=phone, route={"chat_id": body.get("chat_id")})
-    return {"ok": True, **{k: v for k, v in out.items() if k in ("lead", "filed", "suggested", "skipped")}}
+_unipile_tasks = set()
