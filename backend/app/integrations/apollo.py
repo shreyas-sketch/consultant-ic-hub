@@ -57,28 +57,28 @@ def person(p: dict) -> dict:
             "company": str(org.get("name") or p.get("organization_name") or "")[:120], "company_domain": domain_of(org)}
 
 
-async def enrich(ws_id, details: list, user_id=None) -> list:
+async def enrich(ws_id, details: list, user_id=None, trace=None) -> list:
     """Bulk People Enrichment, 10 at a time: one result per detail, in order ({} when Apollo found nobody)."""
     out = []
     for i in range(0, len(details), 10):
         part = details[i:i + 10]
-        j = await _call("/people/bulk_match", {"details": part}, ws_id=ws_id, user_id=user_id,
+        j = await _call("/people/bulk_match", {"details": part}, ws_id=ws_id, user_id=user_id, trace=trace,
                         ask=", ".join(d.get("name") or "a decision-maker" for d in part)[:150])
         matches = j.get("matches") or []
         out += [person(m) for m in matches] + [{}] * (len(part) - len(matches))
     return out
 
 
-async def match(ws_id, name: str, domain: str, company: str = "", linkedin: str = "", user_id=None) -> dict:
+async def match(ws_id, name: str, domain: str, company: str = "", linkedin: str = "", user_id=None, trace=None) -> dict:
     d = {"name": name, "domain": domain}
     if company:
         d["organization_name"] = company
     if linkedin and "linkedin.com/in/" in linkedin:
         d["linkedin_url"] = linkedin
-    return (await enrich(ws_id, [d], user_id))[0]
+    return (await enrich(ws_id, [d], user_id, trace))[0]
 
 
-async def candidates(ws_id, domain: str, titles=(), exclude=(), n: int = 6, user_id=None) -> list:
+async def candidates(ws_id, domain: str, titles=(), exclude=(), n: int = 6, user_id=None, trace=None) -> list:
     """Free: up to n people at `domain` whose email Apollo has verified, the consultant's buyer titles first, then senior
     roles, then managers (small companies have few "senior" people). [{id, name (first name only), title}]."""
     seen, out = {x.split()[0].lower() for x in exclude if x}, []
@@ -86,7 +86,8 @@ async def candidates(ws_id, domain: str, titles=(), exclude=(), n: int = 6, user
                                                                           {"person_seniorities": SENIOR + ["manager"]}]
     for f in tries:
         j = await _call("/mixed_people/api_search", {"q_organization_domains_list": [domain], "contact_email_status": ["verified"],
-                                                     "page": 1, "per_page": 25, **f}, ws_id=ws_id, user_id=user_id, ask=f"decision-makers at {domain}")
+                                                     "page": 1, "per_page": 25, **f}, ws_id=ws_id, user_id=user_id, trace=trace,
+                     ask=f"decision-makers at {domain}")
         for p in j.get("people") or []:
             first = str(p.get("first_name") or "").strip()
             if not p.get("id") or p.get("has_email") is False or first.lower() in seen or any(p["id"] == o["id"] for o in out):
@@ -97,8 +98,8 @@ async def candidates(ws_id, domain: str, titles=(), exclude=(), n: int = 6, user
     return out[:n]
 
 
-async def findymail(ws_id, name: str, domain: str, user_id=None) -> str:
+async def findymail(ws_id, name: str, domain: str, user_id=None, trace=None) -> str:
     """A deliverable work email for a name at a domain, or "" (a miss isn't charged)."""
-    j = await _call("/findymail", {"name": name, "domain": domain}, ws_id=ws_id, user_id=user_id, ask=f"{name}'s work email")
+    j = await _call("/findymail", {"name": name, "domain": domain}, ws_id=ws_id, user_id=user_id, trace=trace, ask=f"{name}'s work email")
     email = str(((j or {}).get("contact") or {}).get("email") or "").strip().lower()
     return email if "@" in email else ""

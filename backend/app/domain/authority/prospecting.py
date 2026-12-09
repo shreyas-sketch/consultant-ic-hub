@@ -49,9 +49,13 @@ def _first(row: dict, *keys):
 
 
 def _domain(v: str) -> str:
+    """The company's web domain from whatever a provider gives: a URL, a bare domain, or a domain with something glued on
+    (staging, 9 Dec: "cooperenergy.com.auexternal", which the email finders refuse)."""
     v = str(v or "").lower().strip()
-    v = re.sub(r"^https?://", "", v)
-    return v.split("/")[0].removeprefix("www.")
+    v = re.sub(r"^[a-z]+://", "", v)
+    v = re.split(r"[/\\?#:,;|\s]", v, maxsplit=1)[0].removeprefix("www.").strip(".")
+    m = re.match(r"^(.+\.(?:com|co|org|net|gov|edu|ac|or|ne|go)\.[a-z]{2})[a-z]+$", v)    # a country domain with a word stuck on
+    return m.group(1) if m else v
 
 
 def company_row(r: dict) -> dict:
@@ -317,13 +321,13 @@ async def lookup_email(ctx, company: dict, person: dict, trace=None) -> tuple:
     from app.integrations import apollo
     if apollo.live():
         uid = getattr(ctx, "user_id", None)
-        m = await apollo.match(ctx.ws_id, person["name"], company["domain"], company.get("name", ""), person.get("linkedin", ""), uid)
+        m = await apollo.match(ctx.ws_id, person["name"], company["domain"], company.get("name", ""), person.get("linkedin", ""), uid, trace)
         for k in ("title", "linkedin", "location"):
             if m.get(k) and not person.get(k):
                 person[k] = m[k]
         if m.get("verified"):
             return m["email"], True
-        email = await apollo.findymail(ctx.ws_id, person["name"], company["domain"], uid)
+        email = await apollo.findymail(ctx.ws_id, person["name"], company["domain"], uid, trace)
         return (email, True) if email else ("", False)
     first = person["name"].split()[0].lower() if person["name"] else "test"
     body = {"domain": company["domain"], "full_name": person["name"], **({"linkedin_url": person["linkedin"]} if person.get("linkedin") else {})}
@@ -385,10 +389,11 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
 
     async def look(c, p):
         async with sem:
-            if verified_route:
-                p["verified_check"] = True          # looked up by the verified route once, found or not
             try:
-                return await lookup_email(ctx, c, p, trace)
+                got = await lookup_email(ctx, c, p, trace)
+                if verified_route:
+                    p["verified_check"] = True      # looked up by the verified route once, found or not (an error tries again)
+                return got
             except AppError as e:
                 if e.code == "limit":
                     raise
@@ -471,14 +476,14 @@ async def top_up(ctx, rows: list, out: dict, trace=None):
     async def look(c):
         async with sem:
             try:
-                return await apollo.candidates(ctx.ws_id, c["domain"], titles, [p["name"] for p in c["people"]], user_id=uid)
+                return await apollo.candidates(ctx.ws_id, c["domain"], titles, [p["name"] for p in c["people"]], user_id=uid, trace=trace)
             except AppError:
                 return []                  # this company this time; the others carry on
     found = await asyncio.gather(*(look(c) for c in todo))
     kept = await keep_buyers(ctx, brief, [dict(c, people=f) for c, f in zip(todo, found)])
     ids = [(c, p["id"]) for c, k in zip(todo, kept) for p in k["people"][:2 - have[id(c)]]]
     try:
-        got = await apollo.enrich(ctx.ws_id, [{"id": i} for _c, i in ids], uid) if ids else []
+        got = await apollo.enrich(ctx.ws_id, [{"id": i} for _c, i in ids], uid, trace) if ids else []
     except AppError:
         got = []
     cards = []
@@ -644,6 +649,12 @@ async def sync_lists(ctx, trace=None) -> dict:
     seen, rows, copies = {}, {}, []
     for lst in lists:
         for r in lst.get("rows") or []:
+            fixed = _domain(r.get("domain"))
+            if r.get("domain") and fixed != r["domain"]:       # read wrongly before: its people are looked up again
+                r["domain"] = fixed
+                for p in r["people"]:
+                    if not p.get("contact_id") and not p.get("moved"):
+                        p.pop("verified_check", None)
             for p in r["people"]:
                 k = (r.get("domain"), p.get("name"))
                 if k in seen:

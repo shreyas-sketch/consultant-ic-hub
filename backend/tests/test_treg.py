@@ -682,3 +682,51 @@ async def test_people_the_older_finder_had_no_email_for_are_checked_once_by_the_
     n = len(asked)
     await prospecting.sync_lists(ctx)
     assert len(asked) == n and await B.notes_due(ctx) != "people to add"  # once only
+
+
+def test_a_domain_with_a_word_stuck_on_is_repaired():
+    """Staging, 9 Dec: the search gave "cooperenergy.com.auexternal"; the email finder refused it, so one person got no email."""
+    from app.domain.authority.prospecting import _domain
+    assert _domain("cooperenergy.com.auexternal") == "cooperenergy.com.au"
+    assert _domain("https://www.cooperenergy.com.au/external?x=1") == "cooperenergy.com.au"
+    for ok in ("inpex.co.jp", "sapuraenergy.com.my", "tts-asia.com", "abc.co.uk", "bank1.in"):
+        assert _domain(ok) == ok
+
+
+async def test_a_lookup_that_errors_is_tried_again_and_a_repaired_domain_is_looked_up_again(monkeypatch):
+    from app.core.context import system_ctx
+    from app.core.util import AppError
+    from app.domain.authority import prospecting
+    from app.integrations import apollo
+    c, *_ = await onboarded(monkeypatch, phone="+919822200424")
+    await act(c, "prospects.build")
+    ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
+    lst = await get_db().prospect_lists.find_one({"workspace_id": ws["_id"]})
+    r0 = lst["rows"][0]
+    for r in lst["rows"]:
+        for p in r["people"]:
+            p.pop("contact_id", None), p.pop("email", None)
+            p.update(email_missing=True, verified_check=True)                # all checked already...
+    r0["domain"] = "acmeenergy.com.auexternal"                                # ...but this company's domain was read wrongly
+    await get_db().prospect_lists.update_one({"_id": lst["_id"]}, {"$set": {"rows": lst["rows"]}})
+    await get_db().contacts.delete_many({"workspace_id": ws["_id"]})
+    asked, fail = [], [True]
+
+    async def fake(path, body=None, params=None, **kw):
+        if fail[0]:
+            raise AppError("upstream", "refused")
+        if path == "/findymail":
+            return {"contact": None}
+        asked.extend((d["name"], d["domain"]) for d in body["details"])
+        return {"matches": [{"name": d["name"], "title": "COO", "email": f"x@{d['domain']}", "email_status": "verified",
+                             "organization": {"primary_domain": d["domain"]}} for d in body["details"]]}
+    monkeypatch.setattr(apollo, "live", lambda: True)
+    monkeypatch.setattr(apollo, "_call", fake)
+    ctx = system_ctx(ws["_id"])
+    await prospecting.sync_lists(ctx)                                         # the finder errors: nobody is marked checked
+    lst = await get_db().prospect_lists.find_one({"_id": lst["_id"]})
+    assert lst["rows"][0]["domain"] == "acmeenergy.com.au"
+    assert not any(p.get("verified_check") for p in lst["rows"][0]["people"])
+    fail[0] = False
+    out = await prospecting.sync_lists(ctx)                                   # next pass: looked up, at the right domain
+    assert out["added"] >= 1 and all(d == lst["rows"][0]["domain"] for _n, d in asked)
