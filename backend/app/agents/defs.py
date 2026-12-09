@@ -122,7 +122,10 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
     c = await _contact(ctx, pr)
     notes = await ctx.data.notes.find({"project_id": pr["_id"], "kind": "enquiry"})
     text = " ".join(n["text"] for n in notes) + " " + str((trigger.get("payload") or {}).get("message") or "")
-    score, why = await fit_score(ctx, c, text, pr.get("source"))
+    # "Hi" or "can you help?" says nothing to score: say so, instead of a low number that reads like a verdict.
+    thin = len(re.findall(r"\w+", text)) < 8
+    score, why = (None, []) if thin else await fit_score(ctx, c, text, pr.get("source"))
+    scored = "Noted this lead (too early to score)" if thin else f"Scored this lead {score}/100"
     st, slots = await _next_slots(ctx)
     vals = await build(ctx, pr, c)
     times = "".join(f"<li>{fmt_dt(s)}</li>" for s in slots)
@@ -150,17 +153,18 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
                f"<p>You can pick a time for a short call here: {link}</p>" if link else
                "<p>Could we find a time for a short call? Just reply with what suits you.</p>")
             + f"<p>Speak soon,<br>{vals['consultant.name']}</p>")
-    calls = [("notes.add", {"project_id": pr["_id"], "text": f"Lead score {score}/100" + (f" — {', '.join(why)}." if why else ".")})]
+    calls = [("notes.add", {"project_id": pr["_id"], "text": "Lead score: too early to tell. They haven't said what they need yet; the reply asks them."
+                            if thin else f"Lead score {score}/100" + (f" — {', '.join(why)}." if why else ".")})]
     # Answer where they wrote: an Instagram DM or a WhatsApp to the consultant's own number gets its reply there.
     route = (pr.get("reply_route") or {}).get("channel")
     plain = " ".join(w["paragraphs"]) + (f" Here are a few times that work for me: {', '.join(fmt_dt(s) for s in slots[:3])}." if slots else "") \
         + (f" {'Or pick' if slots else 'Pick'} any time here: {link}" if link else (" Which of these suits you?" if slots else " When would suit you for a short call?"))
     if route == "instagram":
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "instagram", "body": f"{chat_hello(first)}\n\n{plain}"}))
-        return calls, f"Scored this lead {score}/100 and drafted an Instagram reply" + (f", offering {len(slots)} call times." if slots else ".")
+        return calls, f"{scored} and drafted an Instagram reply" + (f", offering {len(slots)} call times." if slots else ".")
     if route == "whatsapp" and await ctx.data.connections.find_one({"provider": "whatsapp_own"}):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "whatsapp", "body": f"{chat_hello(first)}\n\n{plain}"}))
-        return calls, f"Scored this lead {score}/100 and drafted a WhatsApp reply from your number" + (f", offering {len(slots)} call times." if slots else ".")
+        return calls, f"{scored} and drafted a WhatsApp reply from your number" + (f", offering {len(slots)} call times." if slots else ".")
     if c and c.get("email"):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "email", "subject": w["subject"], "body": body}))
     # A WhatsApp as well when the reply goes out on its own (outcome 6): it is what the client sees first on a phone.
@@ -170,7 +174,7 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
                                         "wa_params": [vals["client.first_name"], (w["paragraphs"][0] + " " if w["by"] == "ai" else "thanks for reaching out! ")
                                                       + (f"Pick a time for a short call: {link}" if link else "When would suit you for a short call?")]}))
     how = "in your voice, about what they wrote" if w["by"] == "ai" else "from your standard reply"
-    return calls, f"Scored this lead {score}/100 and drafted a reply {how}" + (f", offering {len(slots)} call times." if slots else ".")
+    return calls, f"{scored} and drafted a reply {how}" + (f", offering {len(slots)} call times." if slots else ".")
 
 
 def _lead_scripted(trigger, rounds):
@@ -1081,7 +1085,8 @@ def _new_employees():
             "engagement", "Engagement Manager",
             "You are the Engagement Manager. After the advance is paid, draft the engagement plan and measures of success from the "
             "proposal, call notes and questionnaire (plans.draft), then ask to share it (plans.publish). In delivery, draft the "
-            "problem-solving stages (delivery.draft). Where a fact is missing, say so as a question; never invent one.",
+            "problem-solving stages (delivery.draft). Where a fact is missing, say so as a question; never invent one. If the advance "
+            "isn't paid yet, still draft the plan (plans.draft keeps it internal) but don't ask to share it.",
             ["projects.get", "plans.draft", "plans.get", "plans.save", "plans.publish", "measures.save", "delivery.draft", "delivery.list"],
             model_size="large", plan=E.engagement_plan, why_text="Week one plan", wakes_on="When the advance is paid, and when delivery starts"),
         "research": AgentDef(

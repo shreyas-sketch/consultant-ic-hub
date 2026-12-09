@@ -284,6 +284,16 @@ async def rich_preview(ctx, name, args):
             return {"channel": a.get("channel", "email"), "file_id": f["_id"],
                     "subject": f"Send the proposal to {who}" + (f": {len(items)} levels" if len(items) > 1 else ""),
                     "body": (f"<p>{html.escape(a['message'])}</p>" if a.get("message") else "") + f"<ul>{lines}</ul>"}
+    if name == "messages.send" and "{{" in (a.get("body") or "") + (a.get("subject") or "") and a.get("project_id"):
+        # The consultant reads exactly what the client will get: merge fields filled as they will be at send.
+        from app.domain.documents.merge import build, fill
+        pr = await ctx.data.projects.get(a["project_id"])
+        if pr:
+            c = await ctx.data.contacts.get((pr.get("contact_ids") or [""])[0]) or {}
+            vals = await build(ctx, pr, c)
+            ch = a.get("channel", "email")
+            return {"channel": ch, "subject": fill(a.get("subject") or "", vals, False) or {"instagram": "Instagram message", "whatsapp": "WhatsApp message"}.get(ch, "Email"),
+                    "body": fill(a.get("body") or "", vals, ch == "email")}
     if name == "case_studies.request_permission":
         return {"subject": "Ask the client for permission to name them in the case study"}
     return None

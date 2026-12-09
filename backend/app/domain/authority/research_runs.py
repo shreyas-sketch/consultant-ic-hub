@@ -149,9 +149,14 @@ async def _execute(ctx, run, agent, record):
         await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "failed",
                                           "tool_calls": [], "cost_paise": 0, "summary": f"Couldn't finish \u201c{run['title']}\u201d: {e.message}",
                                           "user_id": getattr(ctx, "user_id", None)})
-    except Exception:
+    except Exception as e:
         log.exception("research run failed")
-        await ctx.data.research_runs.update({"_id": run["_id"]}, closed(status="failed", summary="Something went wrong. Try again in a minute."))
+        import traceback
+        where = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
+        # Kept for us (never shown to the consultant): what broke and where, so a failure can be traced after the logs roll over.
+        diag = f"{type(e).__name__} at {where.filename.rsplit('app', 1)[-1]}:{where.lineno}" if where else type(e).__name__
+        await ctx.data.research_runs.update({"_id": run["_id"]}, closed(status="failed", summary="Something went wrong. Try again in a minute.",
+                                                                        error=diag[:300]))
         await record(ctx, "failed", agent, summary="Research stopped")
         await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "failed",
                                           "tool_calls": [], "cost_paise": 0, "user_id": getattr(ctx, "user_id", None),

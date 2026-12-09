@@ -357,6 +357,8 @@ async def j_content_weekly():
     async def one(ws_id):
         if not await _once(ws_id, f"content:{week_of()}"):
             return 0
+        if await get_db().content_pieces.find_one({"workspace_id": ws_id, "week": week_of(), "deleted_at": None}):
+            return 0        # this week's posts already exist (made at kickoff, or by hand): never a second set for the same week
         ws = await get_db().workspaces.find_one({"_id": ws_id}, {"setup.brief": 1})
         if ((ws or {}).get("setup") or {}).get("brief"):       # practices with a brief get the researched week with pictures (queued)
             from app.domain.authority import content_studio
@@ -656,32 +658,41 @@ async def j_research_stale():
 
 async def j_notetaker():
     """Calls the notetaker sat in on in the last 3 hours: once Recall has the transcript, the call is written up.
-    (Recall's webhook does the same sooner when it's set up; this works without it.)"""
+    (Recall's webhook does the same sooner when it's set up; this works without it.)
+    Several at once: at an event many calls end together, and each write-up is a model run."""
     from app.domain.engagement.scheduling import notetaker_write_up
     db = get_db()
     n = 0
     since = now() - timedelta(hours=3)
-    async for s in db.sessions.find({"notetaker.bot_id": {"$exists": True, "$ne": None}, "notetaker.written": {"$ne": True},
-                                     "end": {"$gte": since, "$lte": now()}}).batch_size(BATCH):
-        try:
-            if await notetaker_write_up(s):
-                n += 1
-                continue
-        except Exception:
-            log.warning("notetaker transcript not ready or not readable for session %s", s["_id"], exc_info=True)
-        if aware(s["end"]) < now() - timedelta(minutes=60) and s.get("project_id"):
-            # An hour after the call and still no transcript (the recorder failed): the Coordinator asks for notes instead,
-            # once, so the call is never left with nothing.
-            got = await db.sessions.update_one({"_id": s["_id"], "notetaker.written": {"$ne": True}},
-                                               {"$set": {"notetaker.written": True, "notetaker.gave_up": True}})
-            if got.modified_count:
-                from app.agents.runtime import AgentOff, run_agent
-                try:
-                    await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended", "payload": {"session_id": s["_id"]}},
-                                    project_id=s["project_id"], idem_prefix=f"notetaker-none:{s['_id']}")
+    sem = asyncio.Semaphore(max(1, settings.NOTETAKER_CONCURRENCY))
+
+    async def one(s):
+        nonlocal n
+        async with sem:
+            try:
+                if await notetaker_write_up(s):
                     n += 1
-                except AgentOff:
-                    pass
+                    return
+            except Exception:
+                log.warning("notetaker transcript not ready or not readable for session %s", s["_id"], exc_info=True)
+            if aware(s["end"]) < now() - timedelta(minutes=60) and s.get("project_id"):
+                # An hour after the call and still no transcript (the recorder failed): the Coordinator asks for notes instead,
+                # once, so the call is never left with nothing.
+                got = await db.sessions.update_one({"_id": s["_id"], "notetaker.written": {"$ne": True}},
+                                                   {"$set": {"notetaker.written": True, "notetaker.gave_up": True}})
+                if got.modified_count:
+                    from app.agents.runtime import AgentOff, run_agent
+                    try:
+                        await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended", "payload": {"session_id": s["_id"]}},
+                                        project_id=s["project_id"], idem_prefix=f"notetaker-none:{s['_id']}")
+                        n += 1
+                    except AgentOff:
+                        pass
+                    except Exception:
+                        log.exception("asking for call notes failed for session %s", s["_id"])
+    rows = await db.sessions.find({"notetaker.bot_id": {"$exists": True, "$ne": None}, "notetaker.written": {"$ne": True},
+                                   "end": {"$gte": since, "$lte": now()}}).to_list(500)
+    await asyncio.gather(*(one(s) for s in rows))
     return n
 
 

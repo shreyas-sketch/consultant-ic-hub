@@ -16,7 +16,7 @@ LIVE_PREVIEW = {"outreach.send_batch", "content.publish", "opportunities.send_pi
 
 
 async def create_approval(ctx, action_name, args, preview, why, project_id=None, source="agent", agent=None,
-                          automation_id=None, run_id=None, step_id=None, idem=None, agent_run_id=None, engine=None):
+                          automation_id=None, run_id=None, step_id=None, idem=None, agent_run_id=None, engine=None, replace_waiting=False):
     from app.core.engines import automation_engine, employee_engine, employee_name
     key = idem or f"{ctx.agent_run_id or new_id()}:{action_name}:{new_id()[:6]}"
     agent = agent or (ctx.actor.split(":", 1)[1] if ctx.actor.startswith("agent:") else None)
@@ -43,6 +43,16 @@ async def create_approval(ctx, action_name, args, preview, why, project_id=None,
             if await ctx.data.approvals.find_one_and_update({"_id": old["_id"], "status": "pending"},
                                                             {"$set": {"status": "skipped", "decided_at": now(), "replaced_by": a["_id"]}}):
                 await log(ctx, project_id, "approval", "Replaced by a newer draft: " + (old["preview"].get("subject") or action_name), ref=old["_id"])
+    if replace_waiting and project_id:
+        # The consultant asked for this one by hand: it replaces the same kind of draft still waiting for this client
+        # (an older reply, update or send), so they never have to choose between two versions or get both sent.
+        same = {"action": action_name, "project_id": project_id, "status": "pending", "_id": {"$ne": a["_id"]}}
+        if args.get("channel"):
+            same["args.channel"] = args["channel"]
+        for old in await ctx.data.approvals.find(same):
+            if await ctx.data.approvals.find_one_and_update({"_id": old["_id"], "status": "pending"},
+                                                            {"$set": {"status": "skipped", "decided_at": now(), "replaced_by": a["_id"]}}):
+                await log(ctx, project_id, "approval", "Replaced by the draft you asked for: " + ((old.get("preview") or {}).get("subject") or action_name), ref=old["_id"])
     who = employee_name(agent) if agent else "An automation"
     what = preview.get('subject') or preview.get('summary') or action_name
     await log(ctx, project_id, "approval", (f"Prepared: {what} — waiting for your OK" if agent or automation_id else f"{who} prepared: {what} — waiting for your OK"),

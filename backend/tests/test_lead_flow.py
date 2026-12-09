@@ -103,3 +103,41 @@ async def test_the_proposal_waits_for_the_notetakers_write_up():
                                     "end": now() - timedelta(minutes=30), "status": "booked", "notetaker": {"bot_id": "b2"}})
     calls, summary = await proposal_plan(ctx, {}, {}, "", pid, None)
     assert calls == [] and "Waiting for the call" in summary
+
+
+async def test_a_one_word_enquiry_is_not_given_a_low_score():
+    from app.agents.defs import lead_plan
+    c, w, ctx = await _setup()
+    from app.domain.sales import hub
+    pid = (await hub.intake(ctx, "whatsapp", "m9", "Hi", name="", phone="", route={"chat_id": "lid-9"}))["lead"]
+    calls, summary = await lead_plan(ctx, {}, {"kind": "automation"}, "", pid, None)
+    note = next(a for t, a in calls if t == "notes.add")["text"]
+    assert note.startswith("Lead score") and "too early" in note and "/100" not in note
+    assert "too early" in summary
+
+
+async def test_a_draft_the_consultant_asked_for_replaces_the_one_waiting():
+    from app.domain.workspace.approvals import create_approval
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    a1 = await create_approval(ctx, "messages.send", {"project_id": pid, "channel": "whatsapp", "body": "old"}, {"subject": "x"}, "t", project_id=pid)
+    a2 = await create_approval(ctx, "messages.send", {"project_id": pid, "channel": "whatsapp", "body": "new"}, {"subject": "y"}, "t",
+                               project_id=pid, replace_waiting=True)
+    assert (await get_db().approvals.find_one({"_id": a1["_id"]}))["status"] == "skipped"
+    assert (await get_db().approvals.find_one({"_id": a2["_id"]}))["status"] == "pending"
+
+
+async def test_the_weekly_job_never_makes_a_second_set_of_posts_for_the_same_week(monkeypatch):
+    from app.domain.authority import content_studio
+    from app.domain.authority.content import week_of
+    from app.workers import jobs
+    c, w, ctx = await _setup()
+    await get_db().workspaces.update_one({"_id": w["_id"]}, {"$set": {"setup.brief": {"positioning": "x"}}})
+    await ctx.data.content_pieces.insert({"week": week_of(), "status": "draft", "title": "Made at kickoff", "body": "b"})
+    started = []
+
+    async def fake_start(cx, wait=False):
+        started.append(cx.ws_id)
+    monkeypatch.setattr(content_studio, "start", fake_start)
+    await jobs.j_content_weekly()
+    assert w["_id"] not in started

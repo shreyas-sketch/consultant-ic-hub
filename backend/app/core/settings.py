@@ -75,6 +75,7 @@ RUN_JOBS = _b("RUN_JOBS", "true")
 # and scheduled agents (daily brief, follow-up, collections) this many; agents call the AI.
 JOB_WS_CONCURRENCY = _i("JOB_WS_CONCURRENCY", 8)
 JOB_AGENT_CONCURRENCY = _i("JOB_AGENT_CONCURRENCY", 4)
+NOTETAKER_CONCURRENCY = _i("NOTETAKER_CONCURRENCY", 16)     # call write-ups at once (many calls end together at an event)
 # Events (and the employees they start) handled at once, each for a different practice; one practice's stay in order.
 DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 32)
 # Research runs (target list, content week) a worker does at once; each waits mostly on treg.to and Claude, so this
