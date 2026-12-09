@@ -655,11 +655,43 @@ async def office_hooks(ctx, ev, project):
             # The discovery call is written up: the Proposal Specialist drafts from what was said (it waits for the consultant's OK).
             await run_agent(ctx.ws_id, "proposal", trigger={"kind": "event", "event": et, "payload": pl}, project_id=project["_id"],
                             instruction="Draft the proposal from the call notes.", idem_prefix=f"ev:{ev['_id']}")
+        if et == "message.received" and project and not project.get("archived"):
+            await lead_wrote_again(ctx, ev, project)
         if et == "opportunity.received":
             await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "event", "event": et, "opportunity_id": pl.get("opportunity_id")},
                             instruction="Draft a reply pitch for the new speaking request.", idem_prefix=f"ev:{ev['_id']}")
     except AgentOff:
         pass
+
+
+async def lead_wrote_again(ctx, ev, project):
+    """Someone whose enquiry is already in has written again (to book a call, say), before any call is booked. Their
+    message used to sit on the thread unanswered. Now the Lead Manager reads it: if it is really about working together,
+    a reply (with call times) is drafted and waits in Approvals, replacing an older waiting reply to them; if not, the
+    project says why nothing was drafted."""
+    from app.agents.runtime import run_agent
+    from app.domain.journey.journey import current
+    from app.domain.sales.hub import genuine_follow_up
+    if current(project) not in (None, "enquiry") or project.get("booked"):
+        return
+    m = await ctx.data.messages.get((ev.get("payload") or {}).get("message_id") or "")
+    text = " ".join(str((m or {}).get("body_text") or "").split())
+    if not m or m.get("direction") != "in" or not text:
+        return
+    earlier = [x for x in await ctx.data.messages.find({"project_id": project["_id"], "direction": "in", "_id": {"$ne": m["_id"]}},
+                                                       sort=[("created_at", -1)], limit=5)]
+    notes = await ctx.data.notes.find({"project_id": project["_id"], "kind": "enquiry"}, limit=3)
+    before = " ".join([n["text"] for n in notes] + [x.get("body_text") or "" for x in reversed(earlier)])
+    yes, why = await genuine_follow_up(ctx, m.get("channel") or "", text, before)
+    if not yes:
+        await log(ctx.child(actor="agent:lead"), project["_id"], "lead",
+                  "Lead Manager read their new message: not about working together, so no reply was drafted" + (f" ({why})" if why else "") + ".",
+                  ref=m["_id"], engine="revenue")
+        return
+    await run_agent(ctx.ws_id, "lead", trigger={"kind": "follow_up", "event": "message.received",
+                                                "payload": {"message_id": m["_id"], "message": text[:3000], "channel": m.get("channel")}},
+                    project_id=project["_id"], instruction="They wrote again about working with you: reply to their latest message and offer call times.",
+                    idem_prefix=f"ev:{ev['_id']}")
 
 
 TICK_CONCURRENCY = 25

@@ -274,8 +274,8 @@ async def agent_enabled(ws_id, agent):
 async def first_reply_allowed(ctx, agent, trigger, project_id):
     """Outcome 6 opt-in. True only for the Lead Manager's first reply to a brand-new enquiry, when the
     practice has switched 'first reply without approval' on (off by default) and the account allows it."""
-    if agent != "lead" or not project_id:
-        return None
+    if agent != "lead" or not project_id or (trigger or {}).get("kind") == "follow_up":
+        return None       # (a reply to a lead who wrote again always waits for the consultant's OK)
     ws = await ctx.ws()
     st = ws.get("settings") or {}
     if not st.get("first_reply_auto"):
@@ -518,7 +518,9 @@ async def _run_agent(ws_id, agent, trigger, project_id, instruction, user_ctx, i
                         pv = await rich_preview(ctx, a.name, u.get("input") or {}) or preview_for(a.name, u.get("input") or {})
                         ap = await create_approval(ctx, a.name, u.get("input") or {}, pv,
                                                    d.why(trigger), project_id=(u.get("input") or {}).get("project_id") or project_id,
-                                                   idem=f"{idem_prefix or run_id}:{u['id']}", replace_waiting=asked_by_hand)
+                                                   idem=f"{idem_prefix or run_id}:{u['id']}",
+                                                   # A reply to a lead who wrote again replaces their older reply still waiting.
+                                                   replace_waiting=asked_by_hand or t.get("kind") == "follow_up")
                         approvals.append(ap["_id"])
                         out = {"queued_for_approval": ap["_id"], "note": "The consultant will review this before it goes out."}
                         if asked_by_hand:

@@ -36,6 +36,8 @@ class AgentDef:
 
     def why(self, trigger):
         t = (trigger or {})
+        if t.get("kind") == "follow_up":
+            return "They wrote again"
         return self.why_text or t.get("event") or t.get("kind") or self.label
 
     @property
@@ -121,11 +123,22 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
         return [], "No project to work on."
     c = await _contact(ctx, pr)
     notes = await ctx.data.notes.find({"project_id": pr["_id"], "kind": "enquiry"})
-    text = " ".join(n["text"] for n in notes) + " " + str((trigger.get("payload") or {}).get("message") or "")
+    latest = str((trigger.get("payload") or {}).get("message") or "")
+    follow_up = (trigger or {}).get("kind") == "follow_up"
+    if follow_up:
+        # They wrote again (to book a call, say): what they said before, oldest first, then the new message.
+        mid = (trigger.get("payload") or {}).get("message_id")
+        before = await ctx.data.messages.find({"project_id": pr["_id"], "direction": "in", "_id": {"$ne": mid}}, sort=[("created_at", -1)], limit=5)
+        text = " ".join([n["text"] for n in notes] + [m.get("body_text") or "" for m in reversed(before)] + [latest])
+    else:
+        text = " ".join(n["text"] for n in notes) + " " + latest
     # "Hi" or "can you help?" says nothing to score: say so, instead of a low number that reads like a verdict.
     thin = len(re.findall(r"\w+", text)) < 8
-    score, why = (None, []) if thin else await fit_score(ctx, c, text, pr.get("source"))
-    scored = "Noted this lead (too early to score)" if thin else f"Scored this lead {score}/100"
+    # A lead who writes again is scored once they've said enough, and only if they haven't been scored already.
+    rescore = not follow_up or (not thin and not await ctx.data.notes.find_one({"project_id": pr["_id"], "text": {"$regex": r"^Lead score \d"}}))
+    score, why = (None, []) if thin or not rescore else await fit_score(ctx, c, text, pr.get("source"))
+    scored = ("Read their new message" if not rescore else f"Read their new message, scored this lead {score}/100") if follow_up else \
+        "Noted this lead (too early to score)" if thin else f"Scored this lead {score}/100"
     st, slots = await _next_slots(ctx)
     vals = await build(ctx, pr, c)
     times = "".join(f"<li>{fmt_dt(s)}</li>" for s in slots)
@@ -134,18 +147,25 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
     from app.agents import compose
     ws = await ctx.ws()
     first = vals["client.first_name"]
+    task = ("Reply to the latest message from someone who enquired earlier and has written again (it is the last part of the "
+            "client data; what comes before it is what they said earlier). Answer what they say or ask in that latest message, in "
+            "a sentence or two. If they want a call, say you'd be glad to talk. If it is too thin to answer, ask one good question. "
+            "Only say about them what they wrote: never assume their situation. Don't suggest times or promise a time: the call "
+            "invitation with times is added after your words." if follow_up else
+            "Write the first reply to a new enquiry. Show you read it: in a sentence or two, name their situation in their own "
+            "terms and say how you usually help with something like it. If the enquiry is too "
+            "thin to say anything specific, thank them and ask one good question instead. Only say about them what they wrote: "
+            "never assume their situation from the problems your clients usually have. Don't ask for a call or suggest times: the "
+            "call invitation with times is added after your words.")
     w = await compose.write(
-        ctx, "Write the first reply to a new enquiry. Show you read it: in a sentence or two, name their situation in their own "
-             "terms and say how you usually help with something like it. If the enquiry is too "
-             "thin to say anything specific, thank them and ask one good question instead. Only say about them what they wrote: "
-             "never assume their situation from the problems your clients usually have. Don't ask for a call or suggest times: the "
-             "call invitation with times is added after your words.",
+        ctx, task,
         facts={"client_first_name": first, "client_company": (c or {}).get("company"),
                "offers": (ws.get("setup") or {}).get("offers"),
                "a_problem_you_often_solve_not_said_by_this_person": (ws.get("setup") or {}).get("problem")},
         client_text=text.strip(), forbid_times=True, max_words=110,
         fallback={"subject": f"Re: your enquiry, {first}",
-                  "paragraphs": [f"Thank you for reaching out{' from ' + c['company'] if c and c.get('company') else ''}. I'd be glad to help."]})
+                  "paragraphs": ["Thanks for your message. I'd be glad to talk." if follow_up else
+                                 f"Thank you for reaching out{' from ' + c['company'] if c and c.get('company') else ''}. I'd be glad to help."]})
     link = vals.get("booking.link") or ""
     body = (f"<p>Hi {html.escape(first)},</p>" + compose.as_html(w["paragraphs"])
             + ((f"<p>Could we do a short call? Here are a few times that work for me:</p><ul>{times}</ul>"
@@ -154,7 +174,7 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
                "<p>Could we find a time for a short call? Just reply with what suits you.</p>")
             + f"<p>Speak soon,<br>{vals['consultant.name']}</p>")
     calls = [("notes.add", {"project_id": pr["_id"], "text": "Lead score: too early to tell. They haven't said what they need yet; the reply asks them."
-                            if thin else f"Lead score {score}/100" + (f" — {', '.join(why)}." if why else ".")})]
+                            if thin else f"Lead score {score}/100" + (f" — {', '.join(why)}." if why else ".")})] if rescore and not (follow_up and thin) else []
     # Answer where they wrote: an Instagram DM or a WhatsApp to the consultant's own number gets its reply there.
     route = (pr.get("reply_route") or {}).get("channel")
     plain = " ".join(w["paragraphs"]) + (f" Here are a few times that work for me: {', '.join(fmt_dt(s) for s in slots[:3])}." if slots else "") \
@@ -180,6 +200,9 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
 def _lead_scripted(trigger, rounds):
     """A new enquiry gets its score and its reply with call times every time, in seconds (outcome 6)."""
     try:
+        if (trigger or {}).get("kind") == "follow_up":
+            # A lead who wrote again about working together: the reply is drafted every time, for the consultant's OK.
+            return any(c[0] == "messages.send" for c in rounds[0])
         return (trigger or {}).get("kind") == "automation" and rounds[0][0][0] == "notes.add" and rounds[0][0][1]["text"].startswith("Lead score")
     except (IndexError, KeyError, TypeError):
         return False

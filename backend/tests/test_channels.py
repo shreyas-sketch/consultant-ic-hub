@@ -70,6 +70,30 @@ async def test_a_clients_message_lands_on_their_thread_not_a_new_lead():
     assert await get_db().messages.find_one({"project_id": pid, "direction": "in", "body_text": "Sharing the numbers now"})
 
 
+async def test_a_lead_who_writes_again_to_book_a_call_gets_a_reply_in_approvals():
+    c, _ = await office_owner("+919822200506")
+    ws, conn = await _own_whatsapp(c)
+    await hook(wa(conn, "m6", "Hi, we run 3 clinics and collections take 90 days. Can we talk?", phone="919811100011"))
+    pr = await get_db().projects.find_one({"workspace_id": ws["id"], "via": "inbox"})
+    await office_jobs()
+    first = [a for a in await pending(c, "messages.send") if a["project_id"] == pr["_id"]]
+    assert len(first) == 1
+    # Later, before anyone answered, they write again asking for a call: it used to sit on the thread with no reply.
+    await hook(wa(conn, "m7", "Following up, can we book a call this week to discuss your fees?", phone="919811100011"))
+    assert await get_db().projects.count_documents({"workspace_id": ws["id"], "via": "inbox"}) == 1
+    await office_jobs()
+    now_waiting = [a for a in await pending(c, "messages.send") if a["project_id"] == pr["_id"]]
+    assert len(now_waiting) == 1 and now_waiting[0]["id"] != first[0]["id"]      # the new reply replaced the older one
+    assert now_waiting[0]["args"]["channel"] == "whatsapp" and now_waiting[0]["why"] == "They wrote again"
+    old = await get_db().approvals.find_one({"_id": first[0]["id"]})
+    assert old["status"] == "skipped" and old["replaced_by"] == now_waiting[0]["id"]
+    # A plain thank-you is not about working together: nothing new is drafted, and the project says why.
+    await hook(wa(conn, "m8", "ok thx 👍", phone="919811100011"))
+    await office_jobs()
+    assert [a["id"] for a in await pending(c, "messages.send") if a["project_id"] == pr["_id"]] == [now_waiting[0]["id"]]
+    assert await get_db().activity.find_one({"project_id": pr["_id"], "text": {"$regex": "^Lead Manager read their new message: not about"}})
+
+
 async def test_a_disconnected_whatsapp_tells_the_consultant():
     c, _ = await office_owner("+919822200504")
     ws, conn = await _own_whatsapp(c)
