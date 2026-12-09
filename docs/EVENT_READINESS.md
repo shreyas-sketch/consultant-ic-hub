@@ -312,10 +312,10 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
 | Book sweep retried a failing run every 15 min for 9 h (accented-name header bug, fixed in `d33583b`) | pauses 6 h after 3 failures in a row and tells the consultant once; failed runs keep their error type and line |
 
 **Still blocking or unproven for 50 consultants at once:**
-1. **WhatsApp linked on the day can't start new chats for 24 h** (ban protection). Replies into chats people opened work; booking-page visitors who never wrote in get email only. Ask consultants to link WhatsApp at least a day before.
-2. **AI budget ₹1,000/month per practice** (default). One staging practice spent ₹225 in a test day. At the cap every employee pauses. Raise it for event practices through the admin limits screen (founder action).
-3. **No 10-practice rehearsal and no load test on real MongoDB yet.** The 250-enquiry load test ran on mongomock with fake AI latency.
-4. **Unipile polling at 50 accounts**: about 21 calls per account every 3 min (~1,000 per 3 min), never measured against Unipile's limits.
+1. ~~WhatsApp linked on the day can't start new chats for 24 h.~~ Removed (founder, 9 Dec): new chats allowed at once; sends are still paced. Ban risk on fresh numbers is accepted.
+2. ~~AI budget ₹1,000/month.~~ Raised to ₹10,000 per practice per month for every practice (founder, 9 Dec).
+3. **No 10-practice rehearsal and no load test on real MongoDB yet** (the founder will run these). The 250-enquiry load test ran on mongomock with fake AI latency.
+4. **Unipile polling at 50 accounts**: WhatsApp is now checked every minute (email and Instagram every 3), about 21 calls per account per minute (~1,000/min at 50). The founder will test it against Unipile's limits.
 5. **One worker process runs every job** (dispatch, research, notetaker, inbox). If it restarts, everything pauses until it's back; research resumes, nothing is lost.
 6. **Manual research buttons run in the web process**: freeze deploys on event day.
 7. **No Hindi copy** (AGENTS.md requires English and Hindi).

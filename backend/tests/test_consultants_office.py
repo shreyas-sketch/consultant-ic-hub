@@ -244,7 +244,7 @@ async def test_employees_have_role_names_never_agent_and_the_same_controls():
 
 async def test_ai_budget_default_is_raised_for_the_new_employees():
     from app.core import limits
-    assert limits.REGISTRY["ai_cost_cap_paise"][2] == 100000
+    assert limits.REGISTRY["ai_cost_cap_paise"][2] == 1000000      # ₹10,000 for the event (founder, 9 Dec 2026)
     for k in ("book_outreach", "content_calendar", "proof_page", "speaking_pitches", "enquiry_target", "first_reply_auto", "lead_revival",
               "client_levels", "engagement_plans", "weekly_updates", "promise_alerts", "research_findings", "client_journey", "delivery_drafts",
               "agent_content_strategist", "agent_reporting", "book_outreach_per_month", "whatsapp_alerts_per_month"):

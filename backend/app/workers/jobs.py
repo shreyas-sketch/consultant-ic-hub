@@ -540,6 +540,8 @@ async def j_inbox_finder():
 
     async def one(conn):
         nonlocal n
+        if conn["provider"] != "whatsapp_own" and conn.get("last_scan") and aware(conn["last_scan"]) > now() - timedelta(seconds=170):
+            return          # WhatsApp is checked every minute; email and Instagram stay at every 3 (their APIs count each look)
         async with sem:
             ctx = system_ctx(conn["workspace_id"])
             # WhatsApp starts a quarter of an hour before it was linked: a message sent while linking is still answered.
@@ -726,7 +728,7 @@ JOBS = {
     "daily_brief": (j_daily_brief, "daily 07:45 IST", "Daily brief for every practice"),
     "followup": (j_followup, "daily 08:00 IST", "Follow-up Executive"),
     "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
-    "inbox_finder": (j_inbox_finder, "every 3 min", "New messages in connected inboxes and Instagram, into the enquiry hub"),
+    "inbox_finder": (j_inbox_finder, "every 1 min (WhatsApp; email and Instagram every 3)", "New messages in connected inboxes and Instagram, into the enquiry hub"),
     "inbound": (j_inbound, "every 15 s", "Sort messages the webhooks queued (WhatsApp), retrying when the AI is busy"),
     "connection_health": (j_connection_health, "every 15 min", "Show connected accounts that stopped working as Disconnected, and say so once"),
     "book_sweep": (j_book_sweep, "every 15 min", "Finish any practice's book flow left undone: people onto the Book and PR list, then this month's notes"),
@@ -787,7 +789,7 @@ def start_scheduler():
             "sessions": IntervalTrigger(minutes=1), "money": IntervalTrigger(hours=1), "recurring": CronTrigger(hour=9, minute=5),
             "project_dates": CronTrigger(hour=7, minute=30), "daily_brief": CronTrigger(hour=7, minute=45),
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
-            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "inbound": IntervalTrigger(seconds=15), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "book_sweep": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
+            "inbox_finder": IntervalTrigger(minutes=1), "notetaker": IntervalTrigger(minutes=2), "inbound": IntervalTrigger(seconds=15), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "book_sweep": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),

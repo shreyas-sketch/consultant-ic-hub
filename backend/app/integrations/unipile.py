@@ -151,9 +151,8 @@ async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
     if chat_id:
         j = await _call("POST", f"/{account}/chats/{chat_id}/messages/send", json={"text": text})
     else:
-        linked = conn.get("created_at")
-        if linked and now() - linked.replace(tzinfo=now().tzinfo) < timedelta(hours=24):
-            raise AppError("too_soon", "Your WhatsApp was linked less than a day ago. To keep the number safe, new chats start tomorrow.", 409)
+        # New chats are allowed from the moment the number is linked (founder's decision for the event, 9 Dec 2026);
+        # every send still waits its turn in send_slot, so messages never go out in a burst.
         j = await _call("POST", f"/{account}/chats/send", json={"users_ids": wa_id(phone), "text": text})
     return {"status": "sent", "provider_id": j.get("message_id"), "chat_id": j.get("chat_id") or chat_id, "via": "whatsapp_own"}
 
