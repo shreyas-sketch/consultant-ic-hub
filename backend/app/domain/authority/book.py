@@ -230,10 +230,18 @@ async def targets_update(ctx, p: TargetSet):
 TITLES = {"prof", "prof.", "dr", "dr.", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "shri", "smt", "smt."}
 
 
+# Short forms of Muhammad that open many Malaysian, Indonesian, Bangladeshi and Indian names: the person goes by the
+# name after it ("Mohd Rafek Mohd Abdul Wapat" is Rafek). The full "Muhammad" or "Mohammed" is left alone: many go by it.
+NAME_PREFIXES = {"mohd", "md", "mhd", "muhd", "mohd.", "md.", "muhd."}
+
+
 def greeting_name(name):
     """What follows "Hi": the first name, or the whole name when it starts with a title or initials
-    ("Prof Dr Muruga Poopathi Raja", "K Padmakar", "MP Singh"), so no one is greeted as "Hi K"."""
+    ("Prof Dr Muruga Poopathi Raja", "K Padmakar", "MP Singh"), so no one is greeted as "Hi K". A short form of
+    Muhammad is skipped ("Mohd Rafek ..." -> "Rafek")."""
     words = (name or "").split()
+    if len(words) > 1 and words[0].lower() in NAME_PREFIXES:
+        words = words[1:]
     if not words:
         return "there"
     w = words[0]
@@ -416,7 +424,10 @@ async def outreach_prepare(ctx, p: BatchIn):
 async def outreach_list(ctx, p):
     mk = p.month or month_key()
     rows = await ctx.data.outreach.find({"month": mk}, sort=[("created_at", 1)], limit=1000)
-    return [dict(clean({k: v for k, v in r.items() if k not in ("token", "key")})) for r in rows]
+    ws = await ctx.ws()
+    book = book_of(ws)
+    return [dict(clean({k: v for k, v in r.items() if k not in ("token", "key")}), added=added_lines(ws, book, r.get("body")))
+            for r in rows]
 
 
 class NoteEdit(P):
@@ -447,6 +458,19 @@ async def outreach_update(ctx, p: NoteEdit):
 
 class SendBatch(P):
     month: Optional[str] = None
+
+
+def added_lines(ws, book, body=""):
+    """The lines added under a note when it is sent (the preview shows them too): the book, a way to write back, and
+    the opt-out. A note that places its own {{book.link}} or {{enquiry.link}} doesn't get that line again."""
+    who = ((ws.get("profile") or {}).get("consultant_name") or ws["name"]).split()[0]
+    out = []
+    if "{{book.link}}" not in (body or ""):
+        out.append(f"Read {book.get('title') or 'the book'}")
+    if "{{enquiry.link}}" not in (body or ""):
+        out.append(f"Write to {who} if you'd like to talk about it.")
+    out.append("Don't want notes like this? Tell me and I won't write again.")
+    return out
 
 
 def _with_links(ws, o, book):

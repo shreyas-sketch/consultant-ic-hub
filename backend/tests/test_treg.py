@@ -539,3 +539,21 @@ async def test_one_failing_lookup_does_not_stop_the_others(monkeypatch):
     out = await act(c, "prospects.build")
     people = [p for r in out["rows"] for p in r["people"]]
     assert people[0].get("email_missing") and sum(1 for p in people if p.get("contact_id")) == len(people) - 1
+
+
+def test_a_short_form_of_muhammad_is_not_the_name_someone_goes_by():
+    from app.domain.authority.book import greeting_name
+    assert greeting_name("Mohd Rafek Mohd Abdul Wapat") == "Rafek"          # staging, 9 Dec: the note said "Hi Mohd"
+    assert greeting_name("Md. Hasan Rahman") == "Hasan"
+    assert greeting_name("Mohammed Al Farsi") == "Mohammed"                  # the full name is kept: many go by it
+    assert greeting_name("Mohd") == "Mohd" and greeting_name("Dr Anita Rao") == "Dr Anita Rao"
+
+
+async def test_the_note_preview_shows_the_links_added_when_it_is_sent(monkeypatch):
+    c, *_ = await onboarded(monkeypatch, phone="+919822200419")
+    await act(c, "prospects.build")
+    await act(c, "book.save", {"title": "Delivery Without Drama", "link": "https://example.com/book"})
+    await act(c, "outreach.prepare_batch", {})
+    rows = await act(c, "outreach.list", {})
+    assert rows and rows[0]["added"] == ["Read Delivery Without Drama", "Write to Smita if you'd like to talk about it.",
+                                         "Don't want notes like this? Tell me and I won't write again."]

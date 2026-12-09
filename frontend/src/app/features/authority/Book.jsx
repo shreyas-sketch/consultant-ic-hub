@@ -150,6 +150,12 @@ function NoteSheet({ n, onClose }) {
       ) : (
         <div><b>{n.subject}</b><div className="prose-dark mt-2 text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(n.body) }} /></div>
       )}
+      {n.added?.length > 0 && (
+        <div className="mt-3 border-t border-hairline pt-2 text-[13px]">
+          <span className="text-ivory-35">Added under the note when it's sent, as links:</span>
+          {n.added.map((l, i) => <p key={i} className={i === n.added.length - 1 ? "text-[12px] text-ivory-35" : "text-gold underline underline-offset-2"}>{l}</p>)}
+        </div>
+      )}
       <p className="mt-2 text-[13px] text-ivory-35">{n.email}{n.sent_at ? ` · sent ${date(n.sent_at)}` : ""}{n.skip_reason ? ` · ${n.skip_reason}` : ""}{n.status === "failed" && n.error ? ` · ${n.error}` : ""}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {draft && !editing && <Button size="sm" onClick={() => { setSubject(n.subject); setBody(n.body); setEditing(true); }}>Edit</Button>}
