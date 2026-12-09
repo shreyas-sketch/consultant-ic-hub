@@ -220,11 +220,16 @@ Log lines to search for:
 - `research run failed`
 - `ai refused`: a model error
 
-## Verified emails through Apollo (9 Dec)
-Book-list emails come from Apollo.io when `VENDOR_APOLLO=live` and `APOLLO_API_KEY` are set (web and worker); until
-then the treg finder is used as before. With Apollo (app/integrations/apollo.py):
-- each person found is matched by name and company domain (Bulk People Enrichment); only an email Apollo marks
-  `verified` is used; title, LinkedIn and place are filled in from it; an email at another employer marks them moved;
-- a new target list tops the Book list up to `BOOK_LEADS_PER_RUN` (8) people: senior people at the same companies
-  whose email Apollo has verified (People API Search, free, then enrichment, 1 credit each), up to two a company;
-- the 15-minute catch-up never searches Apollo again. Credits are recorded in tool_usage (vendor "apollo").
+## Verified emails, through treg (9 Dec)
+Book-list emails use treg's verified-email tools (app/integrations/apollo.py) whenever treg is live, unless
+`LEADS_VERIFIED_EMAILS=false`. No other account or key: treg holds the providers'.
+- Each person found: `apollo.people.bulk_enrich` by name + company domain (+ LinkedIn). Used only when Apollo marks the
+  email `verified`; fills in title, LinkedIn and place. Otherwise `findymail.search.name` (deliverable emails only,
+  about $0.02 a hit, misses free). Anything else counts as no email. An email at another employer still marks them moved.
+- A new list tops the Book list up to `BOOK_LEADS_PER_RUN` (8): `apollo.people.search` (free) at the same companies,
+  only people whose email Apollo has verified, the brief's buyer titles first, then senior roles, then managers;
+  Claude keeps the buyers (`keep_buyers`); only those are revealed (`bulk_enrich`, about $0.026 each); two a company.
+  The 15-minute catch-up never searches again.
+- Live, 9 Dec: tts-asia.com unknown to Apollo (Findymail found the named person's email); Sapura Energy 43 and INPEX
+  25 senior people with verified emails; revealed people came with verified emails at the company's own domain,
+  LinkedIn, place and employer.

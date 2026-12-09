@@ -34,7 +34,8 @@ KINDS = {"prospects": ("app.domain.authority.prospecting", "build", "_summary"),
 TOOL_LABELS = {"treg.companies.search": "Company search", "treg.people.search": "People search",
                "treg.people.email.find": "Work email finder", "treg.people.email.verify": "Email check", "treg.companies.news": "Company news",
                "treg.youtube.search.videos": "YouTube search", "harvestapi.linkedin.post.search": "LinkedIn post search",
-               "reapi.image-gen.gpt-image-2-5": "Image generation (GPT Image)"}
+               "reapi.image-gen.gpt-image-2-5": "Image generation (GPT Image)", "apollo.people.search": "People search",
+               "apollo.people.bulk_enrich": "Verified email finder", "findymail.search.name": "Verified email finder"}
 
 
 def favicon(domain: str) -> str:

@@ -119,10 +119,9 @@ def vendor_mode(name: str) -> str:
     return os.getenv(f"VENDOR_{name.upper()}", "fake").strip().lower()
 
 
-# Apollo.io (VENDOR_APOLLO=live): verified work emails for the book list (integrations/apollo.py). With it, only an email
-# Apollo marks verified is used, and each target-list run tops the Book list up to BOOK_LEADS_PER_RUN people.
-APOLLO_API_KEY = os.getenv("APOLLO_API_KEY", "").strip()
-APOLLO_MAX_CONCURRENCY = _i("APOLLO_MAX_CONCURRENCY", 10)
+# Book-list emails through treg's verified-email tools (integrations/apollo.py): only a verified email is used, and each
+# new target list tops the Book list up to BOOK_LEADS_PER_RUN people. false: the older routed email finder.
+LEADS_VERIFIED_EMAILS = _b("LEADS_VERIFIED_EMAILS", "true")
 BOOK_LEADS_PER_RUN = _i("BOOK_LEADS_PER_RUN", 8)
 
 # treg.to: pay-per-call business data, social search and image models (see integrations/treg.py).

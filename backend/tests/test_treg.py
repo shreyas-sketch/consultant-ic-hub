@@ -239,6 +239,7 @@ async def test_the_search_asks_for_the_market_and_size_band_and_keeps_only_real_
     c, *_ = await onboarded(monkeypatch, phone="+919822200411")
     sent = []
     monkeypatch.setattr(treg, "live", lambda: True)
+    monkeypatch.setattr(settings, "LEADS_VERIFIED_EMAILS", False)      # this test is about the routed email finder
     monkeypatch.setattr(settings, "TREG_TOKEN", "tok_test")
 
     class C:
@@ -507,6 +508,7 @@ async def test_a_name_with_accents_does_not_stop_the_book_flow(monkeypatch):
             built.append(headers)
             return Resp(200, {"output": {"email": f"x@{json['domain']}", "verified": True}, "_treg": {}})
     monkeypatch.setattr(treg, "live", lambda: True)
+    monkeypatch.setattr(settings, "LEADS_VERIFIED_EMAILS", False)      # this test is about the routed email finder
     monkeypatch.setattr(settings, "TREG_TOKEN", "tok_test")
     c, ws = await _ws("+919822200417")
     monkeypatch.setattr(treg.httpx, "AsyncClient", C)
@@ -606,12 +608,14 @@ async def test_with_apollo_only_verified_emails_go_on_the_book_list_and_each_run
     from app.domain.authority import prospecting
     calls = []
 
-    async def fake(path, body=None, params=None):
+    async def fake(path, body=None, params=None, **kw):
         calls.append((path, body))
+        if path == "/findymail":
+            return {"contact": None}
         if path == "/mixed_people/api_search":
             d = body["q_organization_domains_list"][0]
-            assert body["contact_email_status"] == ["verified"] and "c_suite" in body["person_seniorities"]
-            return {"people": [{"id": f"{d}:{i}", "first_name": f"Lead{i}"} for i in range(3)]}
+            assert body["contact_email_status"] == ["verified"] and ("person_titles" in body or "c_suite" in body["person_seniorities"])
+            return {"people": [{"id": f"{d}:{i}", "first_name": f"Lead{i}", "title": "Director of Operations", "has_email": True} for i in range(3)]}
         out = []
         for det in body["details"]:
             if "id" in det:
@@ -619,7 +623,7 @@ async def test_with_apollo_only_verified_emails_go_on_the_book_list_and_each_run
                 out.append({"id": det["id"], "name": f"Lead{i} Kumar", "title": "Director of Operations", "email": f"lead{i}@{d}",
                             "email_status": "verified", "linkedin_url": f"https://www.linkedin.com/in/lead{i}", "city": "Pune",
                             "country": "India", "organization": {"name": "X", "primary_domain": d}})
-            elif det["name"].startswith(("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L")):
+            elif det["name"][-1] in "13579":
                 out.append({"name": det["name"], "email": f"{det['name'].split()[0].lower()}@{det['domain']}", "email_status": "guessed",
                             "organization": {"primary_domain": det["domain"]}})                     # a guess: never used
             else:
@@ -633,10 +637,12 @@ async def test_with_apollo_only_verified_emails_go_on_the_book_list_and_each_run
     ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
     targets = await get_db().contacts.find({"workspace_id": ws["_id"], "is_target": True}).to_list(None)
     assert out["book"]["added"] == 8 and len(targets) == 8
-    guessed = {d["name"] for path, b in calls if path == "/people/bulk_match" for d in b["details"] if "name" in d and d["name"][0] in "ABCDEFGHIJKL"}
+    guessed = {d["name"] for path, b in calls if path == "/people/bulk_match" for d in b["details"] if "name" in d and d["name"][-1] in "13579"}
+    assert guessed
     assert all(t["name"] not in guessed for t in targets)                                       # no guessed email went on
     assert all("@" in t["email"] for t in targets)
     assert not await get_db().tool_usage.find_one({"workspace_id": ws["_id"], "endpoint": {"$in": ["treg.people.email.find", "treg.people.email.verify"]}})
+    assert any(p == "/findymail" for p, _ in calls)                                              # an unconfirmed match tries Findymail
     searches = sum(1 for p, _ in calls if p == "/mixed_people/api_search")
     await prospecting.sync_lists(__import__("app.core.context", fromlist=["system_ctx"]).system_ctx(ws["_id"]))
     assert sum(1 for p, _ in calls if p == "/mixed_people/api_search") == searches                # the catch-up doesn't search again

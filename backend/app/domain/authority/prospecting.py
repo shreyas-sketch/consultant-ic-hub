@@ -311,16 +311,20 @@ async def same_org(ctx, pairs: list) -> set:
 
 
 async def lookup_email(ctx, company: dict, person: dict, trace=None) -> tuple:
-    """(email, verified by the finder) for this person, or ("", False). With Apollo: only an email Apollo marks verified
-    (anything else counts as none), and the person's details are filled in from it (title, LinkedIn, place)."""
+    """(email, verified by the finder) for this person, or ("", False). With verified emails on (apollo.live): Apollo's
+    match by name and company first, used only when Apollo marks the email verified, which also fills in the person's
+    title, LinkedIn and place; then Findymail, which returns only deliverable emails. Anything else counts as none."""
     from app.integrations import apollo
     if apollo.live():
-        m = await apollo.match(ctx.ws_id, person["name"], company["domain"], company.get("name", ""), person.get("linkedin", ""),
-                               getattr(ctx, "user_id", None))
+        uid = getattr(ctx, "user_id", None)
+        m = await apollo.match(ctx.ws_id, person["name"], company["domain"], company.get("name", ""), person.get("linkedin", ""), uid)
         for k in ("title", "linkedin", "location"):
             if m.get(k) and not person.get(k):
                 person[k] = m[k]
-        return (m["email"], True) if m.get("verified") else ("", False)
+        if m.get("verified"):
+            return m["email"], True
+        email = await apollo.findymail(ctx.ws_id, person["name"], company["domain"], uid)
+        return (email, True) if email else ("", False)
     first = person["name"].split()[0].lower() if person["name"] else "test"
     body = {"domain": company["domain"], "full_name": person["name"], **({"linkedin_url": person["linkedin"]} if person.get("linkedin") else {})}
     r = await treg.call(ctx.ws_id, "treg.people.email.find", body, feature="email_find", trace=trace, ask=f"{person['name']}'s work email",
@@ -425,8 +429,9 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
 
 
 async def top_up(ctx, rows: list, out: dict, trace=None):
-    """With Apollo: when this list gave the Book list fewer than BOOK_LEADS_PER_RUN people, add senior people at the
-    same companies whose email Apollo has verified (up to two a company; companies that gave nobody first)."""
+    """With verified emails on: when this list gave the Book list fewer than BOOK_LEADS_PER_RUN people, add people at the
+    same companies whose email Apollo has verified. Found free (the consultant's buyer titles first), checked by Claude
+    as buyers like everyone else (keep_buyers), and only then revealed (paid), up to two a company."""
     from app.domain.authority.book import add_target
     from app.integrations import apollo
     if not apollo.live():
@@ -435,36 +440,48 @@ async def top_up(ctx, rows: list, out: dict, trace=None):
     if want <= 0 or out.get("off"):
         return
     cap = await limits.get(ctx, "book_targets")
-    room = [None if cap is None else max(0, int(cap) - await ctx.data.contacts.count({"is_target": True}))]
-    sid = await trace.step("call", "Verified email finder", tool="Verified email finder", query="more decision-makers with verified emails",
-                           lane="people") if trace else ""
-    cards, order = [], sorted(rows, key=lambda c: sum(1 for p in c["people"] if p.get("contact_id")))
-    for c in order:
-        if want <= 0 or (room[0] is not None and room[0] <= 0):
+    room = None if cap is None else max(0, int(cap) - await ctx.data.contacts.count({"is_target": True}))
+    if room is not None:
+        want = min(want, room)
+    if want <= 0:
+        return
+    uid = getattr(ctx, "user_id", None)
+    brief = ((await ctx.ws()).get("setup") or {}).get("brief") or {}
+    titles = [short_title(b) for b in (brief.get("who") or {}).get("buyers") or [] if short_title(b)][:5]
+    sid = await trace.step("think", "Finding more decision-makers with verified emails at these companies") if trace else ""
+    have = {id(c): sum(1 for p in c["people"] if p.get("contact_id")) for c in rows}
+    todo = sorted([c for c in rows if c.get("domain") and have[id(c)] < 2], key=lambda c: have[id(c)])
+    sem = asyncio.Semaphore(4)
+
+    async def look(c):
+        async with sem:
+            try:
+                return await apollo.candidates(ctx.ws_id, c["domain"], titles, [p["name"] for p in c["people"]], user_id=uid)
+            except AppError:
+                return []                  # this company this time; the others carry on
+    found = await asyncio.gather(*(look(c) for c in todo))
+    kept = await keep_buyers(ctx, brief, [dict(c, people=f) for c, f in zip(todo, found)])
+    ids = [(c, p["id"]) for c, k in zip(todo, kept) for p in k["people"][:2 - have[id(c)]]]
+    try:
+        got = await apollo.enrich(ctx.ws_id, [{"id": i} for _c, i in ids], uid) if ids else []
+    except AppError:
+        got = []
+    cards = []
+    for (c, _i), g in zip(ids, got):
+        if want <= 0:
             break
-        have = sum(1 for p in c["people"] if p.get("contact_id"))
-        if not c.get("domain") or have >= 2:
+        if not g.get("verified") or not same_company(g["email"], c) or any(g["name"].lower() == p["name"].lower() for p in c["people"]):
             continue
         try:
-            found = await apollo.senior_people(ctx.ws_id, c["domain"], exclude=[p["name"] for p in c["people"]],
-                                               limit=min(2 - have, want), user_id=getattr(ctx, "user_id", None))
+            contact, _ = await add_target(ctx, {"name": g["name"], "email": g["email"], "company": c["name"], "role": g["title"],
+                                                "why": c.get("why") or c.get("segment")})
         except AppError:
-            continue                       # this company this time; the next one may answer
-        for g in found:
-            if want <= 0 or (room[0] is not None and room[0] <= 0) or not same_company(g["email"], c):
-                continue
-            try:
-                contact, _ = await add_target(ctx, {"name": g["name"], "email": g["email"], "company": c["name"], "role": g["title"],
-                                                    "why": c.get("why") or c.get("segment")})
-            except AppError:
-                continue
-            if room[0] is not None:
-                room[0] -= 1
-            c["people"].append({"name": g["name"], "title": g["title"], "linkedin": g["linkedin"], "location": g["location"],
-                                "email": g["email"], "contact_id": contact["_id"], "verified": True})
-            cards.append({"title": g["name"], "sub": f"{g['title']} · {c['name']}", "badge": "verified email"})
-            out["added"] += 1
-            want -= 1
+            continue
+        c["people"].append({"name": g["name"], "title": g["title"], "linkedin": g["linkedin"], "location": g["location"],
+                            "email": g["email"], "contact_id": contact["_id"], "verified": True})
+        cards.append({"title": g["name"], "sub": f"{g['title']} · {c['name']}", "badge": "verified email"})
+        out["added"] += 1
+        want -= 1
     if trace:
         await trace.end(sid)
         if cards:

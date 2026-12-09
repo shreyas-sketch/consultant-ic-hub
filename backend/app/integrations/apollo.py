@@ -1,80 +1,37 @@
-"""Apollo.io: verified work emails for the people the Research Analyst finds (VENDOR_APOLLO=live, APOLLO_API_KEY).
+"""Verified work emails for the people the Research Analyst finds, through treg (one token, billed per hit).
 
-Why Apollo: a book note goes to a real person's inbox, so only an email Apollo itself marks "verified" is used (a
-guessed one bounces and hurts the sender). Two calls (docs read 9 Dec 2026, https://docs.apollo.io/reference):
-- People API Search, POST /api/v1/mixed_people/api_search: free, no emails; filtered to people at a company's domain,
-  senior, whose email Apollo has verified (contact_email_status[]=verified). Gives Apollo person ids.
-- Bulk People Enrichment, POST /api/v1/people/bulk_match (up to 10): name/title/email/LinkedIn/current employer for
-  those ids, or for a name at a domain. 1 credit for each person it finds, none when it finds nobody.
-Rate limits are per team and per endpoint (paid plans: enrichment 1,000 a minute, search 200 a minute); a 429 says
-how long to wait (retry-after). The key is a header (x-api-key), never in a URL.
+Why: a book note goes to a real person's inbox, so only an email the provider itself marks verified is used (a guessed
+one bounces and hurts the sender). treg's catalog (checked 9 Dec 2026, treg.to/catalog/endpoints/<id>):
+- apollo.people.search (Apollo People API Search, POST /mixed_people/api_search): free, no emails. Senior people at a
+  company's domain whose email Apollo has verified (contact_email_status=verified). Gives Apollo person ids.
+- apollo.people.bulk_enrich (POST /people/bulk_match, up to 10): name, title, LinkedIn, place, employer and the email
+  with its status; about $0.026 per person matched, unmatched free.
+- findymail.search.name: a deliverable work email from a name and domain, about $0.02, charged only on a hit (its
+  `domain` can be an alias of the one asked for).
+treg keeps the provider keys; every call is tagged, capped and recorded per practice (integrations/treg.py).
 """
-import asyncio
 import logging
 import re
 
-import httpx
-
 from app.core import settings
-from app.core.util import AppError, now
+from app.integrations import treg
 
 log = logging.getLogger("app.apollo")
-BASE = "https://api.apollo.io/api/v1"
 SENIOR = ["owner", "founder", "c_suite", "partner", "vp", "head", "director"]
-_sem = None
+TOOLS = {"/mixed_people/api_search": "apollo.people.search", "/people/bulk_match": "apollo.people.bulk_enrich",
+         "/findymail": "findymail.search.name"}
 
 
 def live() -> bool:
-    return settings.vendor_mode("apollo") == "live" and bool(settings.APOLLO_API_KEY)
+    """On when treg is (a token, live mode) and LEADS_VERIFIED_EMAILS isn't switched off."""
+    return treg.live() and settings.LEADS_VERIFIED_EMAILS
 
 
-async def _call(path: str, body: dict = None, params=None) -> dict:
-    global _sem
-    if _sem is None:
-        _sem = asyncio.Semaphore(settings.APOLLO_MAX_CONCURRENCY)
-    headers = {"x-api-key": settings.APOLLO_API_KEY, "Content-Type": "application/json", "Cache-Control": "no-cache",
-               "accept": "application/json"}
-    r = None
-    for wait in (2, 5, 10, None):
-        try:
-            async with _sem:
-                async with httpx.AsyncClient(timeout=60) as c:
-                    r = await c.post(BASE + path, json=body or {}, params=params, headers=headers)
-        except httpx.HTTPError:
-            if wait is None:
-                raise AppError("vendor_failed", "The email finder couldn't be reached. It will try again.", 502)
-            await asyncio.sleep(wait)
-            continue
-        if r.status_code == 429 or r.status_code >= 500:
-            if wait is None:
-                break
-            try:
-                wait = min(60.0, float(r.headers.get("retry-after")))
-            except (TypeError, ValueError):
-                pass
-            await asyncio.sleep(wait)
-            continue
-        break
-    try:
-        j = r.json()
-    except ValueError:
-        j = {}
-    if r.status_code >= 300:
-        log.warning("apollo refused", extra={"fields": {"path": path, "status": r.status_code, "reply": str(j)[:300]}})
-        if r.status_code in (401, 403):
-            raise AppError("vendor_failed", "The email finder's key isn't accepted (or lacks this permission). Ask us to check it.", 502)
-        raise AppError("vendor_failed", "The email finder didn't answer just now. It will try again.", 502)
-    return j
-
-
-async def _used(ws_id, endpoint, credits, user_id=None):
-    """Credits used, kept with the practice's research usage (no money: Apollo is billed to us by plan)."""
-    from app.db.tenant import Data
-    try:
-        await Data(ws_id).tool_usage.insert({"vendor": "apollo", "endpoint": endpoint, "feature": "email_find", "cost_micro": 0,
-                                             "billed_paise": 0, "credits": credits, "ok": True, "user_id": user_id, "at": now()})
-    except Exception:
-        log.exception("apollo usage not recorded")
+async def _call(path: str, body: dict = None, params=None, ws_id=None, user_id=None, trace=None, ask="") -> dict:
+    """One call through treg; the path names the tool (TOOLS). The answer is the provider's, as it sent it."""
+    r = await treg.call(ws_id, TOOLS[path], body or {}, query=params, feature="email_find", fake={}, user_id=user_id, trace=trace,
+                        ask=ask, lane="people", max_cost_usd=0.5 if path == "/people/bulk_match" else 0.1)
+    return r["output"] or {}
 
 
 def domain_of(org: dict) -> str:
@@ -105,9 +62,9 @@ async def enrich(ws_id, details: list, user_id=None) -> list:
     out = []
     for i in range(0, len(details), 10):
         part = details[i:i + 10]
-        j = await _call("/people/bulk_match", {"details": part}, params={"reveal_personal_emails": "false"})
+        j = await _call("/people/bulk_match", {"details": part}, ws_id=ws_id, user_id=user_id,
+                        ask=", ".join(d.get("name") or "a decision-maker" for d in part)[:150])
         matches = j.get("matches") or []
-        await _used(ws_id, "people/bulk_match", j.get("credits_consumed") or 0, user_id)
         out += [person(m) for m in matches] + [{}] * (len(part) - len(matches))
     return out
 
@@ -121,24 +78,27 @@ async def match(ws_id, name: str, domain: str, company: str = "", linkedin: str 
     return (await enrich(ws_id, [d], user_id))[0]
 
 
-async def senior_people(ws_id, domain: str, exclude=(), limit: int = 2, titles=None, user_id=None) -> list:
-    """Up to `limit` senior people at `domain` with an email Apollo has verified, enriched (credits only for these)."""
-    body = {"q_organization_domains_list": [domain], "person_seniorities": SENIOR, "contact_email_status": ["verified"],
-            "page": 1, "per_page": 25}
-    if titles:
-        body["person_titles"] = titles[:10]
-    j = await _call("/mixed_people/api_search", body)
-    seen = {n.lower() for n in exclude}
-    ids = []
-    for p in j.get("people") or j.get("contacts") or []:
-        first = str(p.get("first_name") or p.get("name") or "").lower()
-        if any(s.split()[0] == first for s in seen if s) and first:
-            continue                    # likely someone we already have
-        if p.get("id"):
-            ids.append(p["id"])
-        if len(ids) >= limit * 2:       # a few spare: some may not enrich to a verified email at this domain
+async def candidates(ws_id, domain: str, titles=(), exclude=(), n: int = 6, user_id=None) -> list:
+    """Free: up to n people at `domain` whose email Apollo has verified, the consultant's buyer titles first, then senior
+    roles, then managers (small companies have few "senior" people). [{id, name (first name only), title}]."""
+    seen, out = {x.split()[0].lower() for x in exclude if x}, []
+    tries = ([{"person_titles": list(titles)[:10]}] if titles else []) + [{"person_seniorities": SENIOR},
+                                                                          {"person_seniorities": SENIOR + ["manager"]}]
+    for f in tries:
+        j = await _call("/mixed_people/api_search", {"q_organization_domains_list": [domain], "contact_email_status": ["verified"],
+                                                     "page": 1, "per_page": 25, **f}, ws_id=ws_id, user_id=user_id, ask=f"decision-makers at {domain}")
+        for p in j.get("people") or []:
+            first = str(p.get("first_name") or "").strip()
+            if not p.get("id") or p.get("has_email") is False or first.lower() in seen or any(p["id"] == o["id"] for o in out):
+                continue
+            out.append({"id": p["id"], "name": first, "title": str(p.get("title") or "")[:160], "location": ""})
+        if len(out) >= n:
             break
-    if not ids:
-        return []
-    got = await enrich(ws_id, [{"id": i} for i in ids], user_id)
-    return [g for g in got if g.get("verified") and g["name"].lower() not in seen]      # the caller checks the email is at the company
+    return out[:n]
+
+
+async def findymail(ws_id, name: str, domain: str, user_id=None) -> str:
+    """A deliverable work email for a name at a domain, or "" (a miss isn't charged)."""
+    j = await _call("/findymail", {"name": name, "domain": domain}, ws_id=ws_id, user_id=user_id, ask=f"{name}'s work email")
+    email = str(((j or {}).get("contact") or {}).get("email") or "").strip().lower()
+    return email if "@" in email else ""
