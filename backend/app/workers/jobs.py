@@ -119,7 +119,7 @@ async def j_outbound():
 async def j_sessions():
     """Holds, reminders, session.starting and session.ended events, notetaker transcripts."""
     from app.domain.engagement.inbox import send_message
-    from app.domain.engagement.scheduling import cancel_session
+    from app.domain.engagement.scheduling import cancel_session, whatsapp_reachable
     from app.core.events import emit
     from app.core.util import fmt_dt
     db = get_db()
@@ -133,9 +133,13 @@ async def j_sessions():
         start = aware(s["start"])
         for off in st.get("reminders", [1440, 60]):
             if off not in s.get("reminders_sent", []) and now() >= start - timedelta(minutes=off) and now() < start:
+                if s.get("created_at") and aware(s["created_at"]) > start - timedelta(minutes=off) + timedelta(minutes=30):
+                    # Booked inside this reminder's window: the booking confirmation just told them, so no "reminder" a minute later.
+                    await db.sessions.update_one({"_id": s["_id"]}, {"$addToSet": {"reminders_sent": off}})
+                    continue
                 c = await ctx.data.contacts.get(s["contact_id"])
                 ws = await ctx.ws()
-                if c and c.get("phone"):
+                if c and await whatsapp_reachable(ctx, c, s["project_id"]):
                     await send_message(ctx, s["project_id"], c, "whatsapp", wa_template="session_reminder",
                                        wa_params=[c.get("first_name") or c["name"], ws["name"], fmt_dt(start), s.get("meet_link") or "-"],
                                        kind="reminder", idem_key=f"rem:{s['_id']}:{off}")
@@ -557,6 +561,8 @@ async def j_inbox_finder():
                     q = {"channel": "email", "ref": m["id"], "text": m.get("snippet", ""), "name": m.get("from_name") or frm.split("<")[0].strip().strip('"'),
                          "email": (frm.split("<")[-1].rstrip(">") if "<" in frm else frm).strip().lower(), "subject": m.get("subject", ""),
                          "route": {"thread_id": m.get("thread_id")}}
+                    if q["email"] and q["email"] == (conn.get("account") or "").strip().lower():
+                        continue        # mail from the consultant's own address (our booking or reminder email to them, say): not a client writing in
                 try:
                     out = await intake(ctx, q["channel"], q["ref"], q["text"], name=q.get("name") or "", phone=q.get("phone") or "",
                                        email=q.get("email") or "", ig_id=q.get("ig_id") or "", subject=q.get("subject") or "", route=q.get("route"))

@@ -145,15 +145,27 @@ async def send_code(key, ip):
 
 # ---------------- booking pages ----------------
 
+async def _booking_for(ctx, r):
+    """The enquiry a personal booking link (?r=) belongs to, and its client. Looked up inside this practice only."""
+    if not r or not isinstance(r, str) or len(r) > 40:
+        return None, None
+    pr = await ctx.data.projects.find_one({"book_token": r, "archived": {"$ne": True}})
+    c = await ctx.data.contacts.get((pr.get("contact_ids") or [None])[0]) if pr else None
+    return (pr, c) if pr and c else (None, None)
+
+
 @router.get("/{ws_slug}/book/{type_slug}")
-async def booking_get(ws_slug: str, type_slug: str):
+async def booking_get(ws_slug: str, type_slug: str, r: str = None):
     ws = await ws_by_slug(ws_slug)
     ctx = cctx(ws["_id"])
     st = await get_type(ctx, type_slug)
     if not st.get("active", True):
         raise not_found("That booking page")
+    _, c = await _booking_for(ctx, r)
+    known = {"name": c["name"] if not (c["name"] or "").startswith("+") else "", "has_phone": bool(c.get("phone")),
+             "has_email": bool(c.get("email"))} if c else None
     return {"type": {k: st.get(k) for k in ("name", "duration", "format", "questions", "price_paise", "max_attendees")} | {"id": st["_id"]},
-            "brand": await brand_of(ws)}
+            "brand": await brand_of(ws), "known": known}
 
 
 @router.get("/{ws_slug}/book/{type_slug}/slots")
@@ -172,9 +184,26 @@ async def booking_post(ws_slug: str, type_slug: str, body: dict, request: Reques
     ctx = cctx(ws["_id"])
     st = await get_type(ctx, type_slug)
     c = body.get("contact") or {}
-    if not (c.get("name") or "").strip() or not (c.get("email") or c.get("phone")):
-        raise AppError("invalid", "Please add your name and a mobile number or email.", 400)
-    contact, _ = await upsert_contact(ctx, {"name": c["name"], "phone": c.get("phone"), "email": c.get("email"), "source": "Booking page"})
+    pr, known = await _booking_for(ctx, body.get("r"))
+    if known:
+        # Their own link from our reply: the call joins their enquiry. What they typed fills in only what we didn't have.
+        from app.domain.sales.crm import norm_phone_soft
+        contact, add = known, {}
+        ph, em = norm_phone_soft(c.get("phone")), (c.get("email") or "").strip().lower()
+        if ph and not contact.get("phone") and not await ctx.data.contacts.find_one({"phone": ph}):
+            add["phone"] = ph
+        if em and not contact.get("email") and not await ctx.data.contacts.find_one({"email": em}):
+            add["email"] = em
+        given = (c.get("name") or "").strip()[:120]
+        if given and (contact.get("name") or "").startswith("+"):
+            add.update({"name": given, "first_name": given.split()[0]})     # WhatsApp hid their name and number: now we know it
+        if add:
+            await ctx.data.contacts.update({"_id": contact["_id"]}, add)
+            contact = dict(contact, **add)
+    else:
+        if not (c.get("name") or "").strip() or not (c.get("email") or c.get("phone")):
+            raise AppError("invalid", "Please add your name and a mobile number or email.", 400)
+        contact, _ = await upsert_contact(ctx, {"name": c["name"], "phone": c.get("phone"), "email": c.get("email"), "source": "Booking page"})
     for q in st.get("questions", []):
         if q.get("required") and not str((body.get("answers") or {}).get(q["id"], "")).strip():
             raise AppError("invalid", f"Please answer: {q['label']}", 400)
@@ -182,7 +211,7 @@ async def booking_post(ws_slug: str, type_slug: str, body: dict, request: Reques
     failed = []
     token = FAILED_SENDS.set(failed)
     try:
-        s = await book(ctx, st, body.get("start"), contact, None, body.get("answers"))
+        s = await book(ctx, st, body.get("start"), contact, pr["_id"] if pr else None, body.get("answers"))
     finally:
         FAILED_SENDS.reset(token)
     if contact.get("name_given"):
@@ -191,7 +220,9 @@ async def booking_post(ws_slug: str, type_slug: str, body: dict, request: Reques
                                                 f"{contact['name']}. Edit the contact if that's wrong.")
     # Only promise the confirmations that actually went out (the consultant is told about the rest).
     bad = {f["channel"] for f in failed}
-    sent = [ch for ch, addr in (("whatsapp", contact.get("phone")), ("email", contact.get("email"))) if addr and ch not in bad]
+    from app.domain.engagement.scheduling import whatsapp_reachable
+    wa = await whatsapp_reachable(ctx, contact, s["project_id"])
+    sent = [ch for ch, ok in (("whatsapp", wa), ("email", contact.get("email"))) if ok and ch not in bad]
     return {"ok": True, "session": {"start": s["start"].isoformat(), "end": s["end"].isoformat(), "meet_link": s.get("meet_link"),
                                     "label": fmt_dt(s["start"]), "confirmations": sent}}
 

@@ -6,7 +6,7 @@ EVENT_TYPES = [
     "tag.added", "questionnaire.submitted", "file.sent", "file.viewed", "file.completed",
     "contract.signed", "contract.fully_signed", "invoice.sent", "payment.claimed",
     "payment.first_paid", "invoice.paid_in_full", "payment.overdue", "session.scheduled",
-    "session.starting", "session.ended", "session.cancelled", "message.received",
+    "session.starting", "session.ended", "session.cancelled", "meeting.written_up", "message.received",
     "message.sent_by_hand", "task.completed", "approval.decided",
     # add-ons
     "rate.changed", "time.logged", "time.billed", "budget.threshold_reached", "budget.exceeded",

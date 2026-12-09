@@ -128,6 +128,8 @@ def specs():
         Ix("memberships", ["user_id", "active"]),
         Ix("projects", [WS, "stage_id", "archived", ("created_at", -1)]),
         Ix("projects", [WS, "contact_ids"]),
+        Ix("projects", [WS, "book_token"], name="projects_book_token"),
+        Ix("projects", [WS, "reply_route.chat_id"], name="projects_reply_chat"),
         Ix("contacts", [WS, "phone"]),
         Ix("contacts", [WS, "email"]),
         Ix("client_files", ["token"], unique=True),

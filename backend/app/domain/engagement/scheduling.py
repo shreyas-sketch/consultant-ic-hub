@@ -211,9 +211,11 @@ async def confirm_session(ctx, s, st=None):
     if contact.get("email"):
         await send_message(sys, s["project_id"], contact, "email", f"Booked: {st['name']} on {when}",
                            f"<p>Hi {contact.get('first_name') or contact['name']},</p><p>You're booked for <b>{st['name']}</b> on {when}.</p>"
-                           f"<p>{('Join link: ' + link) if link else ''}</p><p>{rec}</p><p><a href='{add}'>Add to Google Calendar</a></p>",
+                           + (f"<p>Join the call: <a href='{link}'>{link}</a></p>" if link else "") + (f"<p>{rec}</p>" if rec else "")
+                           + f"<p><a href='{add}'>Add to Google Calendar</a></p>",
                            kind="booking", idem_key=f"book:{s['_id']}")
-    if contact.get("phone"):
+    if await whatsapp_reachable(ctx, contact, s["project_id"]):
+        # Also when WhatsApp hid their number: it goes into the chat they wrote from, on the consultant's own number.
         await send_message(sys, s["project_id"], contact, "whatsapp", wa_template="booking_confirmed",
                            wa_params=[contact.get("first_name") or contact["name"], ws["name"], when, link or "-"], kind="booking",
                            idem_key=f"book:{s['_id']}")
@@ -223,6 +225,16 @@ async def confirm_session(ctx, s, st=None):
     if conflict:
         await notify(ctx, f"Heads up: {st['name']} on {when} overlaps the project date of \"{conflict['name']}\".", "calendar")
     return s
+
+
+async def whatsapp_reachable(ctx, contact, project_id) -> bool:
+    """Can a WhatsApp reach this client? Their number, or the chat they wrote in from on the consultant's own number."""
+    if (contact or {}).get("phone"):
+        return True
+    from app.domain.engagement.inbox import own_whatsapp
+    pr = await ctx.data.projects.get(project_id) if project_id else None
+    return bool(pr and (pr.get("reply_route") or {}).get("channel") == "whatsapp" and (pr.get("reply_route") or {}).get("chat_id")
+                and await own_whatsapp(ctx))
 
 
 async def schedule_notetaker(ctx, s, st, link):
@@ -413,6 +425,29 @@ async def sessions_reschedule(ctx, p: ReschedIn):
     return clean(new)
 
 
+@action("sessions.recording", "read", SessIn, agent_ok=False, desc="A call's notetaker transcript and a fresh link to its recording.")
+async def sessions_recording(ctx, p: SessIn):
+    s = await ctx.data.sessions.get(p.id)
+    if not s:
+        raise not_found("That session")
+    await perm.project(ctx, s["project_id"])
+    nt = s.get("notetaker") or {}
+    mn = await ctx.data.meeting_notes.find_one({"session_id": s["_id"]})
+    text = nt.get("transcript") or (mn or {}).get("transcript") or ""
+    video = None
+    if nt.get("bot_id"):
+        if not text:
+            try:
+                text = await vendors.meetbot_transcript(nt["bot_id"])
+            except Exception:
+                text = ""
+        try:
+            video = await vendors.meetbot_video(nt["bot_id"])
+        except Exception:
+            video = None
+    return {"transcript": text, "video_url": video, "summary": (mn or {}).get("summary")}
+
+
 class MarkIn(P):
     id: str
     status: str   # completed | no_show
@@ -493,7 +528,8 @@ async def notetaker_write_up(s) -> bool:
     if not text:
         return False
     got = await system_ctx(s["workspace_id"]).data.sessions.update({"_id": s["_id"], "notetaker.written": {"$ne": True}},
-                                                                   {"notetaker.transcript_ready": True, "notetaker.written": True})
+                                                                   {"notetaker.transcript_ready": True, "notetaker.written": True,
+                                                                    "notetaker.transcript": text[:100000]})
     if not got.modified_count:
         return False
     ok = False

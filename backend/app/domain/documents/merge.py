@@ -33,6 +33,18 @@ def client_base(ws) -> str:
     return f"{settings.APP_URL}/c/{ws['slug']}"
 
 
+async def book_token(ctx, project) -> str:
+    """An unguessable per-project token for the booking link (never the project id)."""
+    if project.get("book_token"):
+        return project["book_token"]
+    import secrets
+    tok = secrets.token_urlsafe(9)
+    await ctx.data.projects.update({"_id": project["_id"], "book_token": None}, {"book_token": tok})
+    fresh = await ctx.data.projects.get(project["_id"]) or {}
+    project["book_token"] = fresh.get("book_token") or tok
+    return project["book_token"]
+
+
 async def build(ctx, project=None, contact=None, extra=None) -> dict:
     ws = await ctx.ws()
     owner = await get_db().users.find_one({"_id": ws["owner_id"]}) or {}
@@ -58,6 +70,9 @@ async def build(ctx, project=None, contact=None, extra=None) -> dict:
     st = await ctx.data.session_types.find_one({"key": "discovery"}) or await ctx.data.session_types.find_one({})
     if st:
         v["booking.link"] = f"{base}/book/{st.get('slug', st['_id'])}"
+        if project and project.get("_id"):
+            # This client's own link: the call they book lands on this enquiry (same card, same chat), whatever number they type.
+            v["booking.link"] += f"?r={await book_token(ctx, project)}"
     lf = ws.get("invoice", {}).get("late_fee", {})
     v["late_fee.pct"] = f"{lf.get('pct_bp', 0) / 100:g}%"
     v.update(extra or {})

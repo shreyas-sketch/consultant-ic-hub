@@ -584,7 +584,7 @@ async def meetbot_join(ws_id, meeting_url, bot_name, join_at):
     # Recall.ai (docs read 8 Dec 2026): a scheduled bot (join_at at least 10 minutes ahead), Recall's own transcription,
     # and our workspace in metadata (strings only). It tells us transcript.done by webhook (/api/hooks/meetbot).
     body = {"meeting_url": meeting_url, "bot_name": bot_name, "metadata": {"workspace_id": str(ws_id or "")},
-            "recording_config": {"transcript": {"provider": {"recallai_streaming": {}}}}}
+            "recording_config": {"transcript": {"provider": {"recallai_streaming": {}}}, "video_mixed_mp4": {}}}
     if aware(join_at) > now() + timedelta(minutes=10):
         body["join_at"] = aware(join_at).isoformat()
     async with httpx.AsyncClient(timeout=20) as c:
@@ -627,6 +627,21 @@ async def meetbot_transcript(bot_id):
     if t.status_code >= 300:
         return ""
     return recall_lines(t.json())
+
+
+async def meetbot_video(bot_id):
+    """A fresh link to the call's recording (Recall's links are short-lived, so it is asked for when someone opens it)."""
+    if mode("meetbot") == "fake":
+        return None
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/{bot_id}/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
+    if r.status_code >= 300:
+        return None
+    for rec in r.json().get("recordings") or []:
+        url = ((((rec.get("media_shortcuts") or {}).get("video_mixed") or {}).get("data")) or {}).get("download_url")
+        if url:
+            return url
+    return None
 
 
 def recall_lines(parts) -> str:

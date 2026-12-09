@@ -425,11 +425,32 @@ async def meeting_plan(ctx, pack, trigger, instruction, project_id, chat):
 
 
 async def meeting_after(ctx, run, plan):
-    if run["trigger"] and run["trigger"].get("event") == "session.ended" or (run.get("trigger") or {}).get("kind") == "upload":
-        note = next((c for c in run["tool_calls"] if c["tool"] == "notes.add"), None)
-        if note:
-            await ctx.data.meeting_notes.insert({"project_id": run["project_id"], "session_id": ((run["trigger"] or {}).get("payload") or {}).get("session_id"),
-                                                 "summary": note["input"]["text"], "agent_run_id": run["_id"]})
+    """After a call: the write-up is kept as the call's notes (with the transcript), and the proposal is started from it."""
+    t = run.get("trigger") or {}
+    if t.get("event") != "session.ended" and t.get("kind") != "upload":
+        return
+    sid = (t.get("payload") or {}).get("session_id")
+    s = await ctx.data.sessions.get(sid) if sid else None
+    transcript = ((s or {}).get("notetaker") or {}).get("transcript") or ""
+    if not transcript and t.get("kind") == "upload":
+        mine = await ctx.data.notes.find_one({"project_id": run["project_id"], "kind": "meeting"}, sort=[("created_at", -1)])
+        transcript = (mine or {}).get("text") or ""
+    if not transcript:
+        return                       # no call to write up (the "add your notes" task was set instead)
+    if sid and await ctx.data.meeting_notes.find_one({"session_id": sid}):
+        return                       # written up already (a retry of the same call)
+    note = next((c for c in run["tool_calls"] if c["tool"] == "notes.add" and '"error"' not in (c.get("result") or "")[:20]), None)
+    if note:
+        summary = note["input"]["text"]
+    else:
+        # The write-up must never be missing: if the model ended without saving notes, the plain summary is saved.
+        summary, decisions, todos = summarise_transcript(transcript)
+        summary += ("\n\nDecisions:\n- " + "\n- ".join(decisions) if decisions else "") + ("\n\nTo-dos:\n- " + "\n- ".join(todos) if todos else "")
+        await ctx.data.notes.insert({"project_id": run["project_id"], "text": summary, "shared": False, "actor": "agent:meeting", "kind": "call"})
+    await ctx.data.meeting_notes.insert({"project_id": run["project_id"], "session_id": sid, "summary": summary,
+                                         "transcript": transcript[:100000], "agent_run_id": run["_id"]})
+    from app.core.events import emit
+    await emit(ctx, "meeting.written_up", {"session_id": sid, "type_key": (s or {}).get("type_key")}, run["project_id"])
 
 
 # ---------------- Proposal agent ----------------
@@ -496,6 +517,12 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
         return [], "No project."
     from app.domain.revenue.levels import practice_levels
     if not re.search(r"\b(estimate|quote|price it|cost it|retainer)\b", instruction or "", re.I):
+        last = await ctx.data.sessions.find_one({"project_id": pr["_id"], "status": {"$in": ["booked", "completed"]}, "start": {"$lte": now()}},
+                                                sort=[("start", -1)])
+        nt = (last or {}).get("notetaker") or {}
+        if nt.get("bot_id") and not nt.get("written") and aware(last["start"]) > now() - timedelta(hours=6):
+            # The notetaker's transcript isn't in yet: the proposal starts as soon as the call is written up, not from the enquiry.
+            return [], "Waiting for the call's write-up from the notetaker; I'll draft the proposal from it as soon as it's in."
         waiting = await _proposal_waiting(ctx, pr)
         if waiting:
             return [], f"A proposal (“{waiting['title']}”) is already prepared for this client."

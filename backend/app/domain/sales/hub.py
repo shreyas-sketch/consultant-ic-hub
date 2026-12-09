@@ -75,6 +75,14 @@ async def _intake(ctx, channel, key, text, *, name, email, phone, ig_id, subject
     from app.domain.sales.crm import create_lead
     email = (email or "").strip().lower()
     route = dict(route or {}, channel=channel)
+    # WhatsApp can hide the number (an @lid chat) and Instagram has no address: the chat itself is who they are.
+    chat = route.get("chat_id") or route.get("conversation_id")
+    same = await ctx.data.projects.find_one({f"reply_route.{'chat_id' if route.get('chat_id') else 'conversation_id'}": chat, "archived": {"$ne": True}},
+                                            sort=[("last_activity_at", -1)]) if chat and channel != "email" else None
+    if same:
+        c = await ctx.data.contacts.get((same.get("contact_ids") or [None])[0]) or {}
+        await receive(ctx, same["_id"], channel, email or phone or c.get("phone") or name or ig_id, subject, text)
+        return {"filed": same["_id"]}
     c = await _known(ctx, email, phone, ig_id)
     if c:
         pr = await ctx.data.projects.find_one({"contact_ids": c["_id"], "archived": {"$ne": True}}, sort=[("last_activity_at", -1)])

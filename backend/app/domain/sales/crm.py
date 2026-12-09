@@ -306,7 +306,7 @@ async def projects_get(ctx, p: IdIn):
     out["tasks"] = clean(await ctx.data.tasks.find({"project_id": pr["_id"]}, sort=[("done", 1), ("due_at", 1)]))
     out["notes"] = clean(await ctx.data.notes.find({"project_id": pr["_id"]}, sort=[("created_at", -1)]))
     out["invoices"] = clean(await ctx.data.invoices.find({"project_id": pr["_id"]}, sort=[("created_at", -1)]))
-    out["sessions"] = clean(await ctx.data.sessions.find({"project_id": pr["_id"]}, sort=[("start", 1)]))
+    out["sessions"] = clean(await ctx.data.sessions.find({"project_id": pr["_id"]}, sort=[("start", 1)], projection={"notetaker.transcript": 0}))
     out["runs"] = clean(await ctx.data.automation_runs.find({"project_id": pr["_id"]}, sort=[("created_at", -1)], limit=20))
     out["time_minutes"] = sum(t["minutes"] for t in await ctx.data.time_entries.find({"project_id": pr["_id"]}))
     ws = await ctx.ws()

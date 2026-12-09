@@ -665,13 +665,43 @@ function NotesTab({ p, onChange }) {
         <Textarea ai className="mt-2" placeholder="Paste a transcript or your notes from the call" value={tr} onChange={(e) => setTr(e.target.value)} />
         <Button className="mt-2" size="sm" variant="ai" busy={busy} onClick={async () => { setBusy(true); try { const r = await act("meetings.add_transcript", { project_id: p.id, text: tr }); toast(r.summary, "ai"); setTr(""); onChange(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); } }}>Write it up</Button>
       </Card>
+      {p.sessions.filter((s) => s.notetaker?.bot_id && new Date(s.start).getTime() <= Date.now() && s.status !== "cancelled").reverse().map((s) => <CallRecord key={s.id} s={s} />)}
       {p.notes.map((n) => (
         <Card key={n.id}>
-          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
+          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}{n.kind === "call" && <Chip>Call notes</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
           <p className={cx("whitespace-pre-wrap text-[14px]", n.kind === "enquiry" && "font-mono")}>{n.text}</p>
         </Card>
       ))}
     </div>
+  );
+}
+
+/** A call the notetaker sat in on: its recording (a fresh link each time) and the full transcript. */
+function CallRecord({ s }) {
+  const [rec, setRec] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const nt = s.notetaker || {};
+  const state = nt.written ? (nt.gave_up ? "The notetaker didn't get a transcript of this call." : "Written up by your Project Coordinator.")
+    : "The notetaker's transcript is on its way; the write-up follows on its own.";
+  const open = async () => {
+    setBusy(true);
+    try { setRec(await act("sessions.recording", { id: s.id })); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2"><Video size={16} className="text-teal" /><b>{s.title}</b>
+        <span className="text-[13px] text-ivory-70">{dt(s.start)}</span></div>
+      <p className="mt-1 text-[14px] text-ivory-70">{state}</p>
+      {!rec && <Button className="mt-2" size="sm" busy={busy} onClick={open}>Recording and transcript</Button>}
+      {rec && (
+        <div className="mt-2 space-y-2">
+          {rec.video_url ? <a className="inline-flex items-center gap-1 text-[14px] font-bold text-gold" href={rec.video_url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Watch the recording</a>
+            : <p className="text-[14px] text-ivory-70">No recording is available for this call yet.</p>}
+          {rec.transcript ? <details><summary className="cursor-pointer text-[14px] font-bold">Read the transcript</summary>
+            <p className="mt-2 max-h-96 overflow-y-auto whitespace-pre-wrap font-mono text-[13px]">{rec.transcript}</p></details>
+            : <p className="text-[14px] text-ivory-70">No transcript yet.</p>}
+        </div>)}
+    </Card>
   );
 }
 

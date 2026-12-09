@@ -132,7 +132,7 @@ EVENT_ENGINE = {
     "tag.added": "revenue", "questionnaire.submitted": "success", "file.sent": "revenue", "file.viewed": "revenue",
     "file.completed": "revenue", "contract.signed": "revenue", "contract.fully_signed": "revenue", "invoice.sent": "revenue",
     "payment.claimed": "revenue", "payment.first_paid": "revenue", "invoice.paid_in_full": "revenue", "payment.overdue": "revenue",
-    "session.scheduled": "success", "session.starting": "success", "session.ended": "success", "session.cancelled": "success",
+    "session.scheduled": "success", "session.starting": "success", "session.ended": "success", "session.cancelled": "success", "meeting.written_up": "success",
     "message.received": "success", "message.sent_by_hand": "success", "task.completed": "success", "approval.decided": "office",
     "rate.changed": "office", "time.logged": "office", "time.billed": "office", "budget.threshold_reached": "success",
     "budget.exceeded": "success", "retainer.period_started": "revenue", "retainer.usage_threshold": "revenue",
