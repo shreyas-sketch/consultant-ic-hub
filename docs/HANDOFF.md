@@ -219,3 +219,12 @@ Log lines to search for:
 - `inbox could not read connection`: a connection failed to read
 - `research run failed`
 - `ai refused`: a model error
+
+## Verified emails through Apollo (9 Dec)
+Book-list emails come from Apollo.io when `VENDOR_APOLLO=live` and `APOLLO_API_KEY` are set (web and worker); until
+then the treg finder is used as before. With Apollo (app/integrations/apollo.py):
+- each person found is matched by name and company domain (Bulk People Enrichment); only an email Apollo marks
+  `verified` is used; title, LinkedIn and place are filled in from it; an email at another employer marks them moved;
+- a new target list tops the Book list up to `BOOK_LEADS_PER_RUN` (8) people: senior people at the same companies
+  whose email Apollo has verified (People API Search, free, then enrichment, 1 credit each), up to two a company;
+- the 15-minute catch-up never searches Apollo again. Credits are recorded in tool_usage (vendor "apollo").

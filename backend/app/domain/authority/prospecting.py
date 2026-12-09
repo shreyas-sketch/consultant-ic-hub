@@ -19,7 +19,7 @@ import json
 import logging
 import os
 import re
-from app.core import limits
+from app.core import limits, settings
 from app.core.util import AppError, clean, now
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.integrations import llm, treg
@@ -311,7 +311,16 @@ async def same_org(ctx, pairs: list) -> set:
 
 
 async def lookup_email(ctx, company: dict, person: dict, trace=None) -> tuple:
-    """(email, verified by the finder) for this person, or ("", False)."""
+    """(email, verified by the finder) for this person, or ("", False). With Apollo: only an email Apollo marks verified
+    (anything else counts as none), and the person's details are filled in from it (title, LinkedIn, place)."""
+    from app.integrations import apollo
+    if apollo.live():
+        m = await apollo.match(ctx.ws_id, person["name"], company["domain"], company.get("name", ""), person.get("linkedin", ""),
+                               getattr(ctx, "user_id", None))
+        for k in ("title", "linkedin", "location"):
+            if m.get(k) and not person.get(k):
+                person[k] = m[k]
+        return (m["email"], True) if m.get("verified") else ("", False)
     first = person["name"].split()[0].lower() if person["name"] else "test"
     body = {"domain": company["domain"], "full_name": person["name"], **({"linkedin_url": person["linkedin"]} if person.get("linkedin") else {})}
     r = await treg.call(ctx.ws_id, "treg.people.email.find", body, feature="email_find", trace=trace, ask=f"{person['name']}'s work email",
@@ -413,6 +422,53 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
         out["added"] += 1
     await asyncio.gather(*(keep(k) for k in range(len(todo))))
     return out
+
+
+async def top_up(ctx, rows: list, out: dict, trace=None):
+    """With Apollo: when this list gave the Book list fewer than BOOK_LEADS_PER_RUN people, add senior people at the
+    same companies whose email Apollo has verified (up to two a company; companies that gave nobody first)."""
+    from app.domain.authority.book import add_target
+    from app.integrations import apollo
+    if not apollo.live():
+        return
+    want = settings.BOOK_LEADS_PER_RUN - out.get("added", 0)
+    if want <= 0 or out.get("off"):
+        return
+    cap = await limits.get(ctx, "book_targets")
+    room = [None if cap is None else max(0, int(cap) - await ctx.data.contacts.count({"is_target": True}))]
+    sid = await trace.step("call", "Verified email finder", tool="Verified email finder", query="more decision-makers with verified emails",
+                           lane="people") if trace else ""
+    cards, order = [], sorted(rows, key=lambda c: sum(1 for p in c["people"] if p.get("contact_id")))
+    for c in order:
+        if want <= 0 or (room[0] is not None and room[0] <= 0):
+            break
+        have = sum(1 for p in c["people"] if p.get("contact_id"))
+        if not c.get("domain") or have >= 2:
+            continue
+        try:
+            found = await apollo.senior_people(ctx.ws_id, c["domain"], exclude=[p["name"] for p in c["people"]],
+                                               limit=min(2 - have, want), user_id=getattr(ctx, "user_id", None))
+        except AppError:
+            continue                       # this company this time; the next one may answer
+        for g in found:
+            if want <= 0 or (room[0] is not None and room[0] <= 0) or not same_company(g["email"], c):
+                continue
+            try:
+                contact, _ = await add_target(ctx, {"name": g["name"], "email": g["email"], "company": c["name"], "role": g["title"],
+                                                    "why": c.get("why") or c.get("segment")})
+            except AppError:
+                continue
+            if room[0] is not None:
+                room[0] -= 1
+            c["people"].append({"name": g["name"], "title": g["title"], "linkedin": g["linkedin"], "location": g["location"],
+                                "email": g["email"], "contact_id": contact["_id"], "verified": True})
+            cards.append({"title": g["name"], "sub": f"{g['title']} · {c['name']}", "badge": "verified email"})
+            out["added"] += 1
+            want -= 1
+    if trace:
+        await trace.end(sid)
+        if cards:
+            await trace.found(f"{len(cards)} more decision-makers with verified emails", cards, lane="people")
 
 
 def _fake_companies(q, page=1):
@@ -523,6 +579,7 @@ async def build(ctx, trace=None) -> dict:
     new = len(rows)
     sid = await tr.step("think", "Adding the people to your Book and PR list, with a verified work email each")
     book = await to_book_list(ctx, rows[:new], trace)
+    await top_up(ctx, rows[:new], book, trace)      # a new list only: the 15-minute catch-up never searches (or spends) again
     await tr.end(sid)
     if earlier:                   # the earlier companies stay on the list, after the new ones (and the people already added)
         kept = {r["domain"] for r in rows}

@@ -596,3 +596,47 @@ async def test_an_older_draft_with_nothing_waiting_can_still_be_approved_on_the_
     d = await act(c, "content.draft", {})
     out = await act(c, "content.publish", {"id": d["id"]})
     assert out["status"] == "ready_to_post"
+
+
+async def test_with_apollo_only_verified_emails_go_on_the_book_list_and_each_run_gives_eight(monkeypatch):
+    """Staging, 9 Dec: 8 decision-makers found, 2 added; the email finder had no verified email for 5. With Apollo, only an
+    email Apollo marks verified is used, details come with it, and a new list tops the Book list up to 8 people from the
+    same companies (never in the 15-minute catch-up, which would spend again)."""
+    from app.integrations import apollo
+    from app.domain.authority import prospecting
+    calls = []
+
+    async def fake(path, body=None, params=None):
+        calls.append((path, body))
+        if path == "/mixed_people/api_search":
+            d = body["q_organization_domains_list"][0]
+            assert body["contact_email_status"] == ["verified"] and "c_suite" in body["person_seniorities"]
+            return {"people": [{"id": f"{d}:{i}", "first_name": f"Lead{i}"} for i in range(3)]}
+        out = []
+        for det in body["details"]:
+            if "id" in det:
+                d, i = det["id"].rsplit(":", 1)
+                out.append({"id": det["id"], "name": f"Lead{i} Kumar", "title": "Director of Operations", "email": f"lead{i}@{d}",
+                            "email_status": "verified", "linkedin_url": f"https://www.linkedin.com/in/lead{i}", "city": "Pune",
+                            "country": "India", "organization": {"name": "X", "primary_domain": d}})
+            elif det["name"].startswith(("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L")):
+                out.append({"name": det["name"], "email": f"{det['name'].split()[0].lower()}@{det['domain']}", "email_status": "guessed",
+                            "organization": {"primary_domain": det["domain"]}})                     # a guess: never used
+            else:
+                out.append({"name": det["name"], "email": f"{det['name'].split()[0].lower()}@{det['domain']}", "email_status": "verified",
+                            "title": "COO", "organization": {"primary_domain": det["domain"]}})
+        return {"matches": out, "credits_consumed": len(out)}
+    monkeypatch.setattr(apollo, "live", lambda: True)
+    monkeypatch.setattr(apollo, "_call", fake)
+    c, *_ = await onboarded(monkeypatch, phone="+919822200422")
+    out = await act(c, "prospects.build")
+    ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
+    targets = await get_db().contacts.find({"workspace_id": ws["_id"], "is_target": True}).to_list(None)
+    assert out["book"]["added"] == 8 and len(targets) == 8
+    guessed = {d["name"] for path, b in calls if path == "/people/bulk_match" for d in b["details"] if "name" in d and d["name"][0] in "ABCDEFGHIJKL"}
+    assert all(t["name"] not in guessed for t in targets)                                       # no guessed email went on
+    assert all("@" in t["email"] for t in targets)
+    assert not await get_db().tool_usage.find_one({"workspace_id": ws["_id"], "endpoint": {"$in": ["treg.people.email.find", "treg.people.email.verify"]}})
+    searches = sum(1 for p, _ in calls if p == "/mixed_people/api_search")
+    await prospecting.sync_lists(__import__("app.core.context", fromlist=["system_ctx"]).system_ctx(ws["_id"]))
+    assert sum(1 for p, _ in calls if p == "/mixed_people/api_search") == searches                # the catch-up doesn't search again
