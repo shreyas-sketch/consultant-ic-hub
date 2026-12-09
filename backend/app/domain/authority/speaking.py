@@ -331,6 +331,7 @@ async def from_form(ctx, form, contact, answers, labels):
 
 # ---------------- the Research Analyst finds them ----------------
 
+FOUND_SOURCE = "found by your Research Analyst"
 FIND_MAX = 12            # new opportunities a run adds at most: enough to pitch this month, few enough to read
 FIND_SEARCHES = 8        # web searches a run may make (about ₹0.85 each, on top of the model)
 
@@ -367,6 +368,127 @@ def _what_they_serve(ws) -> dict:
             "segments": [x.get("name") for x in w.get("segments") or [] if x.get("name")][:4], "buyers": (w.get("buyers") or [])[:4],
             "locations": (w.get("locations") or [])[:4], "problems": [p.get("quote") for p in b.get("problems") or []][:4],
             "book": (ws.get("book") or {}).get("title"), "book_about": (ws.get("book") or {}).get("blurb")}
+
+
+# ---- the organiser's email, read from their own pages ----
+
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}")
+AT_DOT_RE = re.compile(r"([A-Za-z0-9._%+-]+)\s*[\[\(\{]\s*at\s*[\]\)\}]\s*([A-Za-z0-9-]+(?:\s*(?:[\[\(\{]\s*dot\s*[\]\)\}]|\.)\s*[A-Za-z0-9-]+)+)", re.I)
+DOT_RE = re.compile(r"\s*(?:[\[\(\{]\s*dot\s*[\]\)\}]|\.)\s*", re.I)
+CF_RE = re.compile(r'(?:data-cfemail="|/cdn-cgi/l/email-protection#)([0-9a-fA-F]{6,})')
+NOT_MAIL = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js", ".ico")
+JUNK_DOMAINS = ("example.com", "example.org", "domain.com", "email.com", "sentry.io", "wixpress.com", "sentry-next.wixpress.com", "yourdomain.com")
+AVOID = re.compile(r"^(no-?reply|do-?not-?reply|privacy|gdpr|dpo|legal|careers?|jobs?|hr|recruit\w*|billing|accounts?|finance|"
+                   r"invoices?|abuse|webmaster|postmaster|unsubscribe|support|helpdesk|security|admin|test|name|yourname|your\.name|user|email)$", re.I)
+WANT = {"event": ("speaker", "papers", "cfp", "abstract", "programme", "program", "conference", "agenda", "content"),
+        "exhibition": ("speaker", "conference", "programme", "program", "content", "seminar"),
+        "podcast": ("guest", "podcast", "booking", "show", "host", "producer"),
+        "publication": ("editor", "contribut", "submi", "pitch", "content", "news")}
+GENERAL = ("media", "press", "pr", "events", "event", "partnership", "marketing", "info", "contact", "hello", "enquir", "inquir", "office", "team")
+# Sites that are someone else's platform: an email printed there isn't the organiser's.
+PLATFORMS = ("podcasts.apple.com", "open.spotify.com", "spotify.com", "youtube.com", "linkedin.com", "facebook.com", "x.com", "twitter.com",
+             "instagram.com", "google.com", "eventbrite.com", "meetup.com", "wikipedia.org", "medium.com", "substack.com")
+
+
+def _cf_decode(h: str) -> str:
+    try:
+        k = int(h[:2], 16)
+        return "".join(chr(int(h[i:i + 2], 16) ^ k) for i in range(2, len(h), 2))
+    except ValueError:
+        return ""
+
+
+def emails_in(page: str) -> list:
+    """Every email address printed on a page, in order: plain, mailto:, Cloudflare-protected, and "name [at] site [dot] com"."""
+    import html as H
+    from urllib.parse import unquote
+    t = H.unescape(page or "").replace("%40", "@")
+    found = EMAIL_RE.findall(t) + [_cf_decode(h) for h in CF_RE.findall(t)]
+    for user, dom in AT_DOT_RE.findall(t):
+        found.append(user + "@" + DOT_RE.sub(".", dom))
+    out = []
+    for e in found:
+        e = unquote(e).strip().strip(".").lower()
+        if not EMAIL_RE.fullmatch(e) or e.endswith(NOT_MAIL) or "@2x" in e or e.split("@")[1] in JUNK_DOMAINS or e in out:
+            continue
+        out.append(e)
+    return out
+
+
+def best_email(emails, kind, hint="") -> tuple:
+    """(email, score): the address to pitch to. One for talks, guests or articles first, then a general one; never a
+    no-reply, privacy, careers or billing address. 0 when there is none."""
+    best = ("", 0)
+    for e in emails:
+        local = e.split("@")[0]
+        if AVOID.match(local):
+            continue
+        if hint and e == hint:
+            s = 100                                       # the one the search saw, now found printed on their own page
+        elif any(w in local for w in WANT.get(kind, ())):
+            s = 80
+        elif any(local == g or local.startswith(g) for g in GENERAL):
+            s = 50 - next(i for i, g in enumerate(GENERAL) if local == g or local.startswith(g))
+        else:
+            s = 30                                        # a person's address on the page
+        if s > best[1]:
+            best = (e, s)
+    return best
+
+
+def _pages(o) -> list:
+    """Where the organiser's email would be printed: the contact or call-for-papers page, the page it was found on, the
+    site's home page, then its /contact pages. Never someone else's platform."""
+    out = []
+    for u in (o.get("contact_page"), o.get("url"), o.get("website")):
+        h = _host(u)
+        if h and not any(_same_site(h, p) for p in PLATFORMS) and u not in out:
+            out.append(u)
+    site = o.get("website") or o.get("url") or ""
+    m = re.match(r"^(https?://[^/?#]+)", site, re.I)
+    if m and _host(site) and not any(_same_site(_host(site), p) for p in PLATFORMS):
+        for path in ("", "/contact", "/contact-us"):
+            u = m.group(1) + (path or "/")
+            if u not in out and u.rstrip("/") not in [x.rstrip("/") for x in out]:
+                out.append(u)
+    return out[:6]
+
+
+async def organiser_email(o, hint="") -> tuple:
+    """(email, the page it is printed on): read from the opportunity's own pages, never guessed. ("", "") if none shows one."""
+    from app.integrations import webpage
+    best = ("", 0, "")
+    for p in _pages(o):
+        e, s = best_email(emails_in(await webpage.fetch_text(p)), o.get("kind") or "event", hint)
+        if s > best[1]:
+            best = (e, s, p)
+        if s >= 80:
+            break
+    return best[0], best[2]
+
+
+def _seen_hint(notes) -> str:
+    m = re.search(r"An address seen for them \(check it before sending\): (\S+)", notes or "")
+    return m.group(1) if m else ""
+
+
+async def find_emails(items, trace=None) -> int:
+    """Each opportunity without an organiser's email: look on its own pages (a few at a time; the page reader keeps
+    the whole process to a steady stream). Fills contact_email and says on the card where it was found."""
+    import asyncio
+    sem = asyncio.Semaphore(6)
+
+    async def one(o):
+        async with sem:
+            e, page = await organiser_email(o, _seen_hint(o.get("notes")))
+        o["email_checked_at"] = now()
+        if e:
+            lines = [x for x in (o.get("notes") or "").split("\n") if x and not x.startswith("An address seen for them")]
+            o["contact_email"], o["notes"] = e, "\n".join(lines + [f"Email from their own page: {page}"])[:2000]
+            o.setdefault("history", []).append({"at": now(), "what": f"Organiser's email found on {_host(page)}"})
+        return bool(e)
+    got = await asyncio.gather(*(one(o) for o in items if not o.get("contact_email")))
+    return sum(got)
 
 
 def _fake_found(ws) -> list:
@@ -478,7 +600,7 @@ async def find_run(ctx, trace) -> dict:
                      "contact_email": email if good else "", "url": (src or site)[:300], "website": (site or src)[:300],
                      "audience": str(o.get("audience") or "")[:200], "date": when, "notes": "\n".join(x for x in notes if x)[:2000],
                      "contact_page": (o.get("contact_page") or "")[:300] if _host(o.get("contact_page")) else "",
-                     "status": "idea", "source": "found by your Research Analyst", "found_at": now(), "pitch": None,
+                     "status": "idea", "source": FOUND_SOURCE, "found_at": now(), "pitch": None,
                      "history": [{"at": now(), "what": "Found by your Research Analyst"}]})
         names.add(_key(name))
         sites |= hosts
@@ -486,6 +608,20 @@ async def find_run(ctx, trace) -> dict:
             break
     await trace.end(sid, chips=[f"{len(kept)} new", *([f"{dropped} not backed by a search, left out"] if dropped else []),
                                 *([f"{dup} already on your list"] if dup else []), *([f"{again} found twice"] if again else [])])
+    # The organiser's email, read from their own pages: for the new ones, and for earlier ones still without one.
+    earlier = await ctx.data.opportunities.find({"source": FOUND_SOURCE, "contact_email": "", "email_checked_at": None,
+                                                 "status": {"$in": ["idea", "pitch_drafted"]}}, limit=FIND_MAX)
+    sid = await trace.step("think", "Looking for each organiser's email on their own site")
+    new_mail = await find_emails(kept)
+    old_mail = await find_emails(earlier)
+    await trace.end(sid, chips=[f"{new_mail} of {len(kept)} new with an email" if kept else "No new ones to check",
+                                *([f"{old_mail} more for ones already on your list"] if old_mail else [])])
+    queued = 0
+    for o in earlier:
+        await ctx.data.opportunities.update({"_id": o["_id"]}, {k: o[k] for k in ("contact_email", "notes", "email_checked_at", "history") if k in o})
+        if o.get("contact_email") and o["status"] == "pitch_drafted":
+            if await queue_pitch(ctx, await ctx.data.opportunities.get(o["_id"])):      # its pitch can go now: it waits for the OK
+                queued += 1
     for o in kept:
         await ctx.data.opportunities.insert(o)
     await trace.found(f"{len(kept)} new for your Speaking list", [
@@ -495,20 +631,23 @@ async def find_run(ctx, trace) -> dict:
         # The Book and PR Manager drafts the pitches (with the book), from the dispatcher: this run ends when the list is ready.
         await emit(ctx, "opportunities.found", {"count": len(kept)})
     return {"found": len(kept), "with_email": sum(1 for o in kept if o["contact_email"]), "dropped": dropped, "already": dup,
-            "searches": res["searches"]}
+            "searches": res["searches"], "earlier_emails": old_mail, "earlier_queued": queued}
 
 
 def _find_summary(out) -> str:
     n = out.get("found", 0)
+    k = out.get("earlier_emails", 0)
+    earlier = (f" I also found the organiser's email for {k} already on your list" + (", and their pitches now wait for your OK." if out.get("earlier_queued") else ".")
+               if k else "")
     if not n:
         return ("No new podcasts, events or exhibitions this time: everything the searches found is already on your list."
-                if out.get("already") else "No podcasts, events or exhibitions I could confirm this time. Try again, or add ones you know.")
+                if out.get("already") else "No podcasts, events or exhibitions I could confirm this time. Try again, or add ones you know.") + earlier
     e = out.get("with_email", 0)
     reach = ("" if e == n else " For the others, the card shows how to reach them." if e else
              " None showed an organiser's email on its own site: each card shows how to reach them, or add the email to send from here.")
     return ((f"Found {n} new podcasts, events and exhibitions for your Speaking list" if n != 1 else "Found 1 new opportunity for your Speaking list")
             + (f", {e} with the organiser's email" if e else "") + ". Your Book and PR Manager is drafting a pitch for each, with your book; "
-            "nothing is sent without your OK." + reach)
+            "nothing is sent without your OK." + reach + earlier)
 
 
 @action("opportunities.find", "internal", roles=STAFF, agent_ok=False,
@@ -518,7 +657,7 @@ async def opportunities_find(ctx, p):
     await limits.require(ctx, "speaking_pitches")
     if not ((await ctx.ws()).get("setup") or {}).get("brief"):
         raise AppError("no_brief", "Confirm your Practice Brief first, so I know which stages your buyers are at.", 409)
-    more = await ctx.data.opportunities.find_one({"source": "found by your Research Analyst"})
+    more = await ctx.data.opportunities.find_one({"source": FOUND_SOURCE})
     rid = await start(ctx, "research", "Finding more podcasts, events and exhibitions for you" if more else
                       "Finding podcasts, events and exhibitions for you", "opportunities")
     return {"run_id": rid}

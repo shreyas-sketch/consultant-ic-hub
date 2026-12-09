@@ -50,6 +50,54 @@ async def test_found_opportunities_are_only_what_the_search_returned_and_are_pit
     assert len((await act(c, "opportunities.list"))["items"]) == 3
 
 
+def _cf(email, key=0x42):
+    """How Cloudflare hides an address on a page (data-cfemail)."""
+    return f"{key:02x}" + "".join(f"{ord(ch) ^ key:02x}" for ch in email)
+
+
+PAGES = {
+    "https://leaderssummit.example/call-for-speakers":
+        '<p>Questions? <a href="mailto:privacy@leaderssummit.example">Privacy</a> · '
+        f'<a href="/cdn-cgi/l/email-protection" data-cfemail="{_cf("speakers@leaderssummit.example")}">[email protected]</a></p>',
+    "https://industryexpo.example/contact": "<p>noreply@industryexpo.example</p><p>Talks: conference [at] industryexpo [dot] example</p>"
+                                            '<img src="logo@2x.png">',
+}
+
+
+def test_emails_are_read_as_sites_print_them_and_the_right_one_is_picked():
+    from app.domain.authority.speaking import best_email, emails_in
+    got = emails_in(PAGES["https://leaderssummit.example/call-for-speakers"])
+    assert got == ["privacy@leaderssummit.example", "speakers@leaderssummit.example"]
+    assert best_email(got, "event")[0] == "speakers@leaderssummit.example"               # never privacy@
+    got = emails_in(PAGES["https://industryexpo.example/contact"])
+    assert "conference@industryexpo.example" in got and not any("2x" in e for e in got)
+    assert best_email(got, "exhibition")[0] == "conference@industryexpo.example"           # never noreply@
+    assert best_email(["jobs@x.in", "info@x.in", "guests@x.in"], "podcast")[0] == "guests@x.in"
+    assert best_email(["noreply@x.in"], "event") == ("", 0)
+
+
+async def test_the_organisers_email_is_read_from_their_own_pages_and_earlier_pitches_can_then_go(monkeypatch):
+    from app.integrations import webpage
+    c, ws = await _practice("+919822200703")
+    await act(c, "opportunities.find")
+    await drain()                                        # no pages to read yet: two of the three have no email
+    await office_jobs()
+    assert len(await pending(c, "opportunities.send_pitch")) == 1
+    # Opportunities found before the email lookup existed (staging, 10 Dec): looked at on the next search.
+    await get_db().opportunities.update_many({"workspace_id": ws["id"]}, {"$unset": {"email_checked_at": ""}})
+    monkeypatch.setattr(webpage, "FAKE_PAGES", PAGES)
+    rid = (await act(c, "opportunities.find"))["run_id"]
+    await drain()
+    items = {o["name"]: o for o in (await act(c, "opportunities.list"))["items"]}
+    assert items["Leaders Summit Pune, India"]["contact_email"] == "speakers@leaderssummit.example"
+    assert "Email from their own page: https://leaderssummit.example/call-for-speakers" in items["Leaders Summit Pune, India"]["notes"]
+    assert "check it before sending" not in items["Leaders Summit Pune, India"]["notes"]
+    assert items["Industry Expo"]["contact_email"] == "conference@industryexpo.example"
+    assert len(await pending(c, "opportunities.send_pitch")) == 3                          # all three pitches now wait for the OK
+    run = (await act(c, "research.run", {"id": rid}))["run"]
+    assert "organiser's email for 2 already on your list" in run["summary"]
+
+
 async def test_the_brief_is_needed_and_a_spent_budget_stops_the_search_with_a_plain_reason():
     c, ws = await office_owner("+919822200702")
     await get_db().workspaces.update_one({"_id": ws["id"]}, {"$unset": {"setup.brief": ""}})
