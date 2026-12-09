@@ -17,6 +17,8 @@ EVENT_TYPES = [
     "journey.step_started", "journey.step_completed", "plan.approved", "measure.updated", "result.recorded",
     "research.findings_ready", "update.sent", "case_study.published", "outreach.replied", "growth.next_level_due",
     "client.level_changed", "promise.due_soon", "enquiry.first_replied", "opportunity.received",
+    # The Research Analyst found podcasts, events and exhibitions: the Book and PR Manager pitches them
+    "opportunities.found",
     # HVC event: the Practice Brief is in place, so the team starts its first work
     "brief.ready",
     # New people on the book target list (from the Research Analyst) and a book to send them

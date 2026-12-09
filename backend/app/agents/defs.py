@@ -1090,10 +1090,12 @@ def _new_employees():
             "empty link field is fine when a file is uploaded. When own_note is true the consultant wrote the note themselves: don't pass "
             "notes, use it as written, and always queue the batch with outreach.send_batch. "
             "For the speaking and writing list, draft a pitch for each new item with opportunities.draft_pitch and send it with "
-            "opportunities.send_pitch. Never invent an opportunity: only work the list.",
+            "opportunities.send_pitch; each pitch carries a link to the consultant's book. Never invent an opportunity: only work "
+            "the list (the Research Analyst adds the podcasts, events and exhibitions it finds on the web).",
             ["book.get", "targets.list", "outreach.prepare_batch", "outreach.update_note", "outreach.send_batch", "outreach.list", "opportunities.list",
              "opportunities.draft_pitch", "opportunities.send_pitch"], plan=E.book_pr_plan,
-            scripted=lambda t, r: (t or {}).get("kind") in ("notes", "monthly"),
+            # (found: the Research Analyst's new podcasts, events and exhibitions are pitched every time, from the plan)
+            scripted=lambda t, r: (t or {}).get("kind") in ("notes", "monthly", "found"),
             why_text="Book and PR", wakes_on="When new targets are found, the 1st of each month, and when a speaking request arrives"),
         "case_study": AgentDef(
             "case_study", "Case Study Writer",

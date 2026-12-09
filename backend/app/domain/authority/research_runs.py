@@ -28,14 +28,16 @@ MAX_ATTEMPTS = 2        # a run cut off by a restart is started again once, then
 # run can be saved by the web and done by the worker.
 KINDS = {"prospects": ("app.domain.authority.prospecting", "build", "_summary"),
          "content_week": ("app.domain.authority.content_studio", "weekly_pack", "_summary"),
-         "book_notes": ("app.domain.authority.book", "notes_run", "_notes_summary")}
+         "book_notes": ("app.domain.authority.book", "notes_run", "_notes_summary"),
+         "opportunities": ("app.domain.authority.speaking", "find_run", "_find_summary")}
 
 # Plain names for the tools a step uses (the screen shows these, with the raw id in small type).
 TOOL_LABELS = {"treg.companies.search": "Company search", "treg.people.search": "People search",
                "treg.people.email.find": "Work email finder", "treg.people.email.verify": "Email check", "treg.companies.news": "Company news",
                "treg.youtube.search.videos": "YouTube search", "harvestapi.linkedin.post.search": "LinkedIn post search",
                "reapi.image-gen.gpt-image-2-5": "Image generation (GPT Image)", "apollo.people.search": "People search",
-               "apollo.people.bulk_enrich": "Verified email finder", "findymail.search.name": "Verified email finder"}
+               "apollo.people.bulk_enrich": "Verified email finder", "findymail.search.name": "Verified email finder",
+               "web_search": "Web search"}
 
 
 def favicon(domain: str) -> str:

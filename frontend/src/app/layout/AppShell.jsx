@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap } from "lucide-react";
+import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap, Mic } from "lucide-react";
 import { ENGINES, employeeName } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
@@ -18,12 +18,12 @@ export const useRole = () => { const me = useMe(); return (me.data?.workspaces |
 
 // ---------- what's where ----------
 // Five places you use every day, the three engines (each opens to its screens), and the rest of the office, folded.
-// What a business owner uses: their day, what needs them, their team, clients and conversations, and the two things
-// the team makes for them (posts and research). Everything else is reached from an employee's page or from search.
+// What a business owner uses: their day, what needs them, their team, clients and conversations, and what the team makes
+// for them (posts, research, speaking). Everything else is reached from an employee's page or from search.
 const MAIN = [
   ["/", "Today", Brain], ["/approvals", "Needs your OK", CheckCircle2], ["/agents", "Your team", Sparkles],
   ["/projects", "Clients", LayoutGrid], ["/inbox", "Inbox", InboxIcon], ["/calendar", "Calendar", CalendarDays],
-  ["/content", "Content", ImagePlus], ["/research", "Research", Search], ["/payments", "Money", Receipt],
+  ["/content", "Content", ImagePlus], ["/research", "Research", Search], ["/speaking", "Speaking", Mic], ["/payments", "Money", Receipt],
 ];
 // The three engines, and under each the screens where its work is (the employee who does it shows on hover).
 const ENGINE_NAV = [
@@ -220,7 +220,7 @@ function whereAmI(loc) {
 
 function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette, places }) {
   const [acct, setAcct] = useState(false);
-  const main = outsider ? MAIN.filter(([to]) => !["/payments", "/agents", "/research", "/content"].includes(to)) : MAIN;
+  const main = outsider ? MAIN.filter(([to]) => !["/payments", "/agents", "/research", "/content", "/speaking"].includes(to)) : MAIN;
   return (
     <div className="flex h-full flex-col">
       <div className="px-4 pb-3 pt-5">

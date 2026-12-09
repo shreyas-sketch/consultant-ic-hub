@@ -657,6 +657,10 @@ async def office_hooks(ctx, ev, project):
                             instruction="Draft the proposal from the call notes.", idem_prefix=f"ev:{ev['_id']}")
         if et == "message.received" and project and not project.get("archived"):
             await lead_wrote_again(ctx, ev, project)
+        if et == "opportunities.found":
+            await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "found", "event": et},
+                            instruction="Draft pitches, with your book, for the podcasts, events and exhibitions your Research Analyst found.",
+                            idem_prefix=f"ev:{ev['_id']}")
         if et == "opportunity.received":
             await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "event", "event": et, "opportunity_id": pl.get("opportunity_id")},
                             instruction="Draft a reply pitch for the new speaking request.", idem_prefix=f"ev:{ev['_id']}")

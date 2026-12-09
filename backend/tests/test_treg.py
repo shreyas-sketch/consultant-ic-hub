@@ -116,8 +116,15 @@ async def test_target_list_from_the_brief_puts_the_people_on_the_book_list(monke
 
 async def test_the_team_starts_its_first_work_once_the_brief_is_confirmed(monkeypatch):
     c, *_ = await onboarded(monkeypatch, phone="+919822200406")
+    from app.integrations import llm
+
+    async def web(*a, **kw):          # the brief's model is canned here (llm.live is on): so is the web search
+        return {"text": '{"opportunities": []}', "urls": set(), "searches": 0, "cost_paise": 0}
+    monkeypatch.setattr(llm, "web_research", web)
     await run_jobs()
-    assert await run_research() == 2                                  # the target list and the content week, queued for the worker
+    # The target list, the content week, and the podcasts, events and exhibitions for the Speaking list, queued for the worker
+    assert await run_research() == 3
+    assert await get_db().research_runs.count_documents({"kind": "opportunities", "status": "done"}) == 1
     ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
     runs = {r["agent"]: r for r in await get_db().agent_runs.find({"workspace_id": ws["_id"], "trigger.kind": {"$in": ["brief", "brief_kickoff", "research"]}}).to_list(None)}
     assert {"setup", "case_study", "research"} <= set(runs)

@@ -182,6 +182,51 @@ def read_json(text: str):
     return None
 
 
+# Claude's own web search (a server tool: it runs at Anthropic, no loop of ours). The basic version on purpose: it returns
+# every result as a web_search_tool_result block with its URL, so callers can keep only what the search really found.
+WEB_SEARCH_TOOL = "web_search_20250305"
+# $10 per 1,000 searches (Anthropic price list), on top of the tokens.
+WEB_SEARCH_PAISE = round(10 / 1000 * settings.USD_TO_INR * 100)
+
+
+def _search_urls(blocks) -> set:
+    urls = set()
+    for b in blocks or []:
+        if b.get("type") == "web_search_tool_result" and isinstance(b.get("content"), list):     # an error is an object, not a list
+            urls.update(r.get("url") for r in b["content"] if r.get("url"))
+        for c in b.get("citations") or []:
+            if c.get("url"):
+                urls.add(c["url"])
+    return urls
+
+
+async def web_research(size, system, prompt, max_searches=6, fake_text="", fake_urls=(), max_tokens=6000, timeout=300):
+    """One piece of research with web search. Returns {"text": the final answer, "urls": every URL the searches returned,
+    "searches": how many were run, "cost_paise": tokens and searches}. A long turn the API pauses (pause_turn) is
+    resumed, at most three times. In fake mode, fake_text is the answer and fake_urls what the searches "found"."""
+    tools = [{"type": WEB_SEARCH_TOOL, "name": "web_search", "max_uses": max_searches}]
+    msgs = [{"role": "user", "content": prompt}]
+
+    def fake(m):
+        return [{"type": "web_search_tool_result", "tool_use_id": "fake", "content": [{"type": "web_search_result", "url": u, "title": u}
+                                                                                     for u in fake_urls]},
+                {"type": "text", "text": fake_text}]
+    cost, searches, urls = 0, 0, set()
+    for _ in range(4):
+        res = await messages(size, system, msgs, tools=tools, max_tokens=max_tokens, fake=fake, timeout=timeout)
+        n = int(((res.get("usage") or {}).get("server_tool_use") or {}).get("web_search_requests") or 0)
+        if not live():
+            n = 1 if fake_urls else 0
+        searches += n
+        cost += res["cost_paise"] + n * WEB_SEARCH_PAISE
+        urls |= _search_urls(res["content"])
+        if res.get("stop_reason") != "pause_turn":
+            break
+        msgs.append({"role": "assistant", "content": res["content"]})
+    text = "".join(b.get("text", "") for b in res["content"] if b.get("type") == "text")
+    return {"text": text, "urls": urls, "searches": searches, "cost_paise": cost, "stop_reason": res.get("stop_reason")}
+
+
 async def complete_json(size, system, prompt, fake: dict, max_tokens=2000, strict=False, schema=None, effort=None, timeout=120):
     """Ask for JSON back. An unreadable answer gives `fake` (rule-based text the caller is happy to use), or with
     strict=True an empty dict, so the caller can say it failed instead of passing off canned text as the AI's.

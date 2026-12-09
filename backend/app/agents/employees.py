@@ -40,11 +40,15 @@ async def content_plan(ctx, pack, trigger, instruction, project_id, chat):
 async def book_pr_plan(ctx, pack, trigger, instruction, project_id, chat):
     t = trigger or {}
     want_batch = t.get("kind") in ("monthly", "notes") or re.search(r"batch|book|month", instruction or "", re.I) or t.get("kind") == "by_hand"
-    want_pitch = t.get("event") == "opportunity.received" or re.search(r"pitch|speak|podcast|write", instruction or "", re.I) or t.get("kind") == "by_hand"
+    found = t.get("kind") == "found"       # the Research Analyst just found podcasts, events and exhibitions: pitch them all
+    want_pitch = found or t.get("event") == "opportunity.received" or re.search(r"pitch|speak|podcast|write", instruction or "", re.I) or t.get("kind") == "by_hand"
+    if found:
+        want_batch = False
     rounds = []
     opps = []
     if want_pitch:
-        opps = await ctx.data.opportunities.find({"status": {"$in": ["idea", "inbound"]}}, sort=[("created_at", 1)], limit=5)
+        from app.domain.authority.speaking import FIND_MAX
+        opps = await ctx.data.opportunities.find({"status": {"$in": ["idea", "inbound"]}}, sort=[("created_at", 1)], limit=FIND_MAX if found else 5)
         if t.get("opportunity_id"):
             opps = [o for o in opps if o["_id"] == t["opportunity_id"]] or opps
     r1 = []

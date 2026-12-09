@@ -1,6 +1,7 @@
 """The team's first work after the Practice Brief is confirmed (event brief.ready), each piece by its own employee:
 
-- Research Analyst: twenty target companies with named decision-makers (treg.to), to review.
+- Research Analyst: twenty target companies with named decision-makers (treg.to), to review; then podcasts, events and
+  exhibitions for the Speaking list (web search), which the Book and PR Manager pitches with the book.
 - Case Study Writer: the proof file, one anonymised case story per past result in the brief, as drafts to check.
 - Chief of Staff: the 90-day plan and the first actions as dated tasks.
 
@@ -125,3 +126,10 @@ async def kickoff(ctx, ev):
         await content_studio.start(ctx)
     except Exception:
         log.exception("kickoff content week failed")
+    # The Research Analyst's stages (podcasts, events, exhibitions), which the Book and PR Manager then pitches with the book.
+    # Queued after the others: at an event the runner does every practice's target list first (runs go oldest first).
+    try:
+        if await limits.value(ctx.ws_id, "speaking_pitches"):
+            await start(ctx, "research", "Finding podcasts, events and exhibitions for you", "opportunities")
+    except Exception:
+        log.exception("kickoff speaking search failed")
