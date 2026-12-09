@@ -4,6 +4,7 @@ The state value is single-use, bound to the user and workspace, and expires
 after 10 minutes (stored in `oauth_states`, cleaned up by a TTL index).
 """
 import asyncio
+import logging
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends
@@ -14,6 +15,8 @@ from app.core import settings
 from app.core.util import AppError, new_id, now, token
 from app.db import get_db
 from app.integrations import vendors
+
+log = logging.getLogger("app.connect")
 
 router = APIRouter(prefix="/api/connect", tags=["connections"])
 STATE_TTL = timedelta(minutes=10)
@@ -39,7 +42,10 @@ async def connect_start(provider: str, go: int = 0, ctx=Depends(get_ctx)):
         state = token(16)
         await get_db().oauth_states.insert_one({"_id": state, "ws": ctx.ws_id, "user": ctx.user_id, "provider": provider, "via": "unipile",
                                                 "created_at": now(), "expires_at": now() + timedelta(hours=1)})
-        url = await unipile.link_url(state)
+        # This practice's WhatsApp that dropped is linked again as the same account (Link again), not as a new one.
+        old = await get_db().connections.find_one({"workspace_id": ctx.ws_id, "provider": "whatsapp_own", "deleted_at": None,
+                                                   "status": "disconnected", "unipile_account_id": {"$ne": None}})
+        url = await unipile.link_url(state, reconnect=(old or {}).get("unipile_account_id"))
         return RedirectResponse(url) if go else {"url": url}
     if provider not in vendors.OAUTH and not _via_composio(provider):
         raise AppError("not_found", "Unknown account type.", 404)
@@ -62,17 +68,38 @@ async def connect_start(provider: str, go: int = 0, ctx=Depends(get_ctx)):
 
 
 @router.get("/whatsapp_own/callback")
-async def whatsapp_callback(state: str = "", account_id: str = "", error_type: str = ""):
-    """Back from Unipile's QR page: the account it linked, and our single-use state (this user, this practice, 1 hour)."""
-    st = await get_db().oauth_states.find_one_and_delete({"_id": state, "provider": "whatsapp_own", "expires_at": {"$gt": now()}})
+async def whatsapp_callback(state: str = "", account_id: str = "", error_type: str = "", error_title: str = "", error_detail: str = ""):
+    """Back from Unipile's QR page: the account it linked, and our single-use state (this user, this practice, 1 hour).
+    On a failure Unipile sends error_type/error_title/error_detail; the consultant is told why, in plain words."""
+    from app.integrations import unipile
+    db = get_db()
+    log.info("whatsapp link back", extra={"fields": {"state_ok": bool(state), "account": bool(account_id), "error_type": error_type[:60],
+                                                     "error_title": error_title[:120]}})
+    st = await db.oauth_states.find_one_and_delete({"_id": state, "provider": "whatsapp_own", "expires_at": {"$gt": now()}}) if state else None
+    if error_type == "api/already_exists":
+        # This number is already linked at Unipile. If no practice holds that account (left behind by an older
+        # disconnect), clear it so the next scan works; if another practice holds it, say so.
+        existing = (error_detail or "").strip()
+        held = await db.connections.find_one({"provider": "whatsapp_own", "unipile_account_id": existing}) if existing else None
+        if held and st and held["workspace_id"] == st["ws"]:
+            await link_whatsapp(st["ws"], st["user"], existing)
+            return RedirectResponse("/settings/connections?connected=whatsapp")
+        if held:
+            return RedirectResponse("/settings/connections?connect=failed&why=elsewhere")
+        if existing.startswith("acc_"):
+            await unipile.remove_account(existing)
+        return RedirectResponse("/settings/connections?connect=failed&why=cleared")
     if not st or error_type or not account_id:
-        return RedirectResponse("/settings/connections?connect=failed")
+        return RedirectResponse("/settings/connections?connect=failed" + ("&why=expired" if not st and not error_type else ""))
     await link_whatsapp(st["ws"], st["user"], account_id)
     return RedirectResponse("/settings/connections?connected=whatsapp")
 
 
 async def link_whatsapp(ws, user, account_id):
+    from app.integrations import unipile
     db = get_db()
+    for old in await db.connections.find({"workspace_id": ws, "provider": "whatsapp_own", "unipile_account_id": {"$ne": account_id}}).to_list(None):
+        await unipile.remove_account(old.get("unipile_account_id"))      # an older link of this practice: unlinked at Unipile too
     await db.connections.delete_many({"workspace_id": ws, "provider": "whatsapp_own"})
     await db.connections.insert_one({"_id": new_id(), "workspace_id": ws, "user_id": user, "provider": "whatsapp_own", "via": "unipile",
                                      "unipile_account_id": account_id, "account": "Your WhatsApp", "status": "ok", "lead_finder": True,

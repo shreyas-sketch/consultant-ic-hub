@@ -6,22 +6,36 @@ it ends, so the screen (ResearchRun.jsx) can poll and play it live, and replay i
 - call:  one treg.to lookup: the tool, the provider that answered, how long it took, what it cost;
 - found: what came back, as cards (title, line under it, image or logo, link, a badge).
 The run also tells the Brain (agent_events) that the employee started and finished.
+
+Runs are a queue, not tasks in the web process (a deploy used to kill them): `start` saves the run with the name of its
+work (`kind`, see KINDS), and the worker claims it with a lease it renews while it works (app/workers/research.py).
+If that worker dies, the lease runs out and another worker starts the run again, once (MAX_ATTEMPTS).
 """
-import asyncio
+import importlib
 import logging
 import time
+from datetime import timedelta
 
 from app.core.util import AppError, clean, now
 from app.domain.registry import STAFF, P, action
 
 log = logging.getLogger("app.research")
-_tasks = set()      # background runs in this process (kept so they aren't garbage-collected mid-run)
+
+LEASE_SECONDS = 60      # how long a claimed run stays its worker's; renewed every 20 s while it works
+MAX_ATTEMPTS = 2        # a run cut off by a restart is started again once, then closed
+
+# The work a run can do: kind -> (module, work(ctx, trace) -> out, summary(out) -> str). Names, not functions, so a
+# run can be saved by the web and done by the worker.
+KINDS = {"prospects": ("app.domain.authority.prospecting", "build", "_summary"),
+         "content_week": ("app.domain.authority.content_studio", "weekly_pack", "_summary"),
+         "book_notes": ("app.domain.authority.book", "notes_run", "_notes_summary")}
 
 # Plain names for the tools a step uses (the screen shows these, with the raw id in small type).
 TOOL_LABELS = {"treg.companies.search": "Company search", "treg.people.search": "People search",
-               "treg.people.email.find": "Work email finder", "treg.companies.news": "Company news",
+               "treg.people.email.find": "Work email finder", "treg.people.email.verify": "Email check", "treg.companies.news": "Company news",
                "treg.youtube.search.videos": "YouTube search", "harvestapi.linkedin.post.search": "LinkedIn post search",
-               "reapi.image-gen.gpt-image-2-5": "Image generation (GPT Image)"}
+               "reapi.image-gen.gpt-image-2-5": "Image generation (GPT Image)", "apollo.people.search": "People search",
+               "apollo.people.bulk_enrich": "Verified email finder", "findymail.search.name": "Verified email finder"}
 
 
 def favicon(domain: str) -> str:
@@ -31,8 +45,8 @@ def favicon(domain: str) -> str:
 class Trace:
     """Writes one run's steps. Never raises: research must not fail because the screen couldn't be told."""
 
-    def __init__(self, ctx, run_id):
-        self.ctx, self.run_id, self.seq, self.cost_micro = ctx, run_id, 0, 0
+    def __init__(self, ctx, run_id, seq=0):
+        self.ctx, self.run_id, self.seq, self.cost_micro = ctx, run_id, seq, 0
 
     async def step(self, kind, label, **fields) -> str:
         self.seq += 1
@@ -60,47 +74,88 @@ class Trace:
         await self.step("found", label, items=items[:30], status="done", badge=badge, lane=lane)
 
 
-async def start(ctx, agent: str, title: str, work, summary_of=lambda out: "", wait=False) -> str:
-    """Start `work(trace)` in the background and return the run id at once, so the screen can watch it
-    (wait=True runs it to the end first: the worker's kick-off, and tests)."""
+async def start(ctx, agent: str, title: str, kind: str, wait=False, join: str = "running") -> str:
+    """Queue `kind`'s work (KINDS) and return the run id at once, so the screen can watch it while a worker does it.
+    wait=True claims it and does it here, to the end (tests, and callers that need the result).
+    join: a run of this kind already "running" for the practice is returned instead of starting another; with
+    join="queued", only one no worker has started yet (work that arrived after a run began needs a run of its own)."""
     from app.agents.activity import record
+    if kind not in KINDS:
+        raise ValueError(f"unknown research kind {kind}")
+    if not wait:
+        # Already running for this practice (pressed twice, or pressed while the kick-off's run goes): watch that one.
+        # Two at once found the same companies twice and paid twice (staging, 8 Dec).
+        busy = await ctx.data.research_runs.find_one({"kind": kind, "status": "running", **({"claimed_by": None} if join == "queued" else {})},
+                                                     sort=[("started_at", -1)])
+        if busy:
+            return busy["_id"]
     run = await ctx.data.research_runs.insert({"agent": agent, "title": title[:200], "status": "running", "started_at": now(),
-                                               "by": getattr(ctx, "user_id", None)})
-    tr = Trace(ctx, run["_id"])
+                                               "by": getattr(ctx, "user_id", None), "kind": kind, "attempts": 0,
+                                               "claimed_until": None, "claimed_by": None})
     await record(ctx, "started", agent, summary=title)
+    if wait:
+        run = await ctx.data.research_runs.find_one_and_update(
+            {"_id": run["_id"]}, {"$set": {"claimed_until": now() + timedelta(seconds=LEASE_SECONDS), "claimed_by": "inline", "attempts": 1}})
+        await execute(ctx, run)
+    return run["_id"]
 
-    async def _history(msg):
-        """A run that didn't finish shows in the employee's history too, not only the ones that did."""
-        await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "failed",
-                                          "tool_calls": [], "cost_paise": 0, "summary": f"{title}: {msg}", "user_id": getattr(ctx, "user_id", None)})
 
-    async def go():
-        try:
-            out = await work(tr)
-            summary = summary_of(out) or "Done."
-            await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "done", "finished_at": now(), "summary": summary,
-                                                                     "cost_micro": tr.cost_micro})
-            await record(ctx, "finished", agent, summary=summary)
+async def execute(ctx, run):
+    """Do a claimed run's work and close it (done or failed). A run started again after a restart carries on numbering
+    its steps, and the steps the cut-off attempt left 'running' are marked as interrupted."""
+    import asyncio
+    from app.agents.activity import record
+    agent = run["agent"]
+
+    async def keep_lease():         # renewed while the work goes on, so no other worker takes the run over
+        while True:
+            await asyncio.sleep(LEASE_SECONDS / 3)
+            try:
+                await ctx.data.research_runs.update({"_id": run["_id"], "status": "running", "claimed_by": run.get("claimed_by")},
+                                                    {"claimed_until": now() + timedelta(seconds=LEASE_SECONDS)})
+            except Exception:
+                log.warning("research lease not renewed", exc_info=True)
+    keeper = asyncio.create_task(keep_lease())
+    try:
+        await _execute(ctx, run, agent, record)
+    finally:
+        keeper.cancel()
+
+
+async def _execute(ctx, run, agent, record):
+    last = await ctx.data.research_steps.find_one({"run_id": run["_id"]}, sort=[("seq", -1)])
+    tr = Trace(ctx, run["_id"], seq=(last or {}).get("seq", 0))
+    if last:
+        await ctx.data.research_steps.update_many({"run_id": run["_id"], "status": "running"}, {"status": "failed", "error": "Interrupted"})
+        await tr.step("think", "Picking this up again after an interruption", status="done")
+
+    def closed(**f):
+        return dict(f, finished_at=now(), claimed_until=None)
+    try:
+        mod, fn, summ = KINDS[run["kind"]]
+        m = importlib.import_module(mod)
+        out = await getattr(m, fn)(ctx, tr)
+        summary = getattr(m, summ)(out) or "Done."
+        await ctx.data.research_runs.update({"_id": run["_id"]}, closed(status="done", summary=summary, cost_micro=tr.cost_micro))
+        await record(ctx, "finished", agent, summary=summary)
+        if isinstance(out, dict) and out.get("agent_run_id"):     # the employee's own run is the line in the feed: one line, the whole story
+            await ctx.data.agent_runs.update({"_id": out["agent_run_id"]}, {"summary": summary, "research_run_id": run["_id"]})
+        else:
             await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "done",
                                               "tool_calls": [], "cost_paise": 0, "summary": summary, "user_id": getattr(ctx, "user_id", None)})
-        except AppError as e:
-            await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "failed", "finished_at": now(), "summary": e.message,
-                                                                     "cost_micro": tr.cost_micro})
-            await record(ctx, "failed", agent, summary=e.message)
-            await _history(e.message)
-        except Exception:
-            log.exception("research run failed")
-            msg = "Something went wrong. Try again in a minute."
-            await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "failed", "finished_at": now(), "summary": msg})
-            await record(ctx, "failed", agent, summary="Research stopped")
-            await _history(msg)
-    if wait:
-        await go()
-        return run["_id"]
-    t = asyncio.create_task(go())
-    _tasks.add(t)
-    t.add_done_callback(_tasks.discard)
-    return run["_id"]
+    except AppError as e:
+        await ctx.data.research_runs.update({"_id": run["_id"]}, closed(status="failed", summary=e.message, cost_micro=tr.cost_micro))
+        await record(ctx, "failed", agent, summary=e.message)
+        await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "failed",
+                                          "tool_calls": [], "cost_paise": 0, "summary": f"Couldn't finish \u201c{run['title']}\u201d: {e.message}",
+                                          "user_id": getattr(ctx, "user_id", None)})
+    except Exception:
+        log.exception("research run failed")
+        await ctx.data.research_runs.update({"_id": run["_id"]}, closed(status="failed", summary="Something went wrong. Try again in a minute."))
+        await record(ctx, "failed", agent, summary="Research stopped")
+        await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "failed",
+                                          "tool_calls": [], "cost_paise": 0, "user_id": getattr(ctx, "user_id", None),
+                                          "summary": f"Couldn't finish “{run['title']}”: something went wrong on our side. Try again in a minute."})
 
 
 def _step_out(s):

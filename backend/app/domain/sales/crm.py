@@ -1,12 +1,12 @@
 """Contacts, projects and pipeline, notes, tags, tasks, time, lead capture."""
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from app.domain import perm
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.core.events import audit, emit, log
-from app.core.util import AppError, aware, clean, due_time, new_id, not_found, now
+from app.core.util import IST, AppError, aware, clean, due_time, new_id, not_found, now
 
 # ---------------- contacts ----------------
 
@@ -254,10 +254,14 @@ async def _project_filter(ctx, p: ProjectSearch, with_stage=True):
         f["stage_id"] = p.stage_id
     if p.created_from or p.created_to:
         rng = {}
+        # A bare date ("2026-12-09", as the employees and date pickers send) is a whole day in India: from its start
+        # to its end, so "up to today" includes what came in today.
         if p.created_from:
-            rng["$gte"] = aware(p.created_from)
+            rng["$gte"] = aware(p.created_from) if len(p.created_from) > 10 else \
+                datetime.fromisoformat(p.created_from).replace(tzinfo=IST)
         if p.created_to:
-            rng["$lte"] = aware(p.created_to)
+            rng["$lte"] = aware(p.created_to) if len(p.created_to) > 10 else \
+                datetime.fromisoformat(p.created_to).replace(tzinfo=IST) + timedelta(days=1) - timedelta(microseconds=1)
         f["created_at"] = rng
     if p.q:
         rx = {"$regex": re.escape(p.q.strip()), "$options": "i"}

@@ -14,6 +14,8 @@ import re
 from datetime import timedelta
 from typing import Optional
 
+from pydantic import Field
+
 from app.core import limits
 from app.core.events import emit, log
 from app.core.util import IST, AppError, aware, clean, fmt_date, inr, new_id, not_found, now
@@ -393,15 +395,18 @@ async def growth_context(ctx, p: CtxIn):
 
 class FlagIn(P):
     project_id: str
-    reason: str
+    # One of these keys (the schema lists them, so an employee picks one instead of guessing words).
+    reason: str = Field(json_schema_extra={"enum": list(REASONS)})
     note: str = ""
 
 
-@action("growth.flag", "internal", FlagIn, roles=STAFF, desc="Flag a client as 'next level due', with the reason and a short note on how to raise it.")
+@action("growth.flag", "internal", FlagIn, roles=STAFF,
+        desc="Flag a client as 'next level due', with the reason and a short note on how to raise it. reason is one of: "
+             + "; ".join(f"{k} ({v.lower()})" for k, v in REASONS.items()) + ".")
 async def growth_flag(ctx, p: FlagIn):
     pr = await perm.project(ctx, p.project_id, act=True)
     if p.reason not in REASONS:
-        raise AppError("invalid", "Unknown reason.", 400)
+        raise AppError("invalid", "That reason isn't one of: " + ", ".join(REASONS) + ". Pick the one that fits.", 400)
     if (pr.get("growth") or {}).get("due"):
         return {"ok": True, "already": True}
     g = {"due": True, "reason": p.reason, "reason_text": REASONS[p.reason], "note": p.note.strip()[:800], "since": now()}

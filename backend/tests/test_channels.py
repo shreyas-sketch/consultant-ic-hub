@@ -15,7 +15,7 @@ async def _own_whatsapp(c):
     assert "/api/connect/whatsapp_own/callback?account_id=" in url and "state=" in url
     back = await c.get(url[url.index("/api/"):])
     assert back.status_code in (302, 307) and "connected=whatsapp" in back.headers["location"]
-    assert (await c.get(url[url.index("/api/"):])).headers["location"].endswith("connect=failed")      # the state is single use
+    assert "connect=failed" in (await c.get(url[url.index("/api/"):])).headers["location"]      # the state is single use
     conn = await get_db().connections.find_one({"workspace_id": ws["id"], "provider": "whatsapp_own"})
     assert conn and conn["via"] == "unipile"
     return ws, conn
@@ -232,3 +232,199 @@ async def test_research_cut_off_by_a_restart_is_closed_not_left_working():
     assert await j_research_stale() == 1
     assert (await db.research_runs.find_one({"_id": "rr_old"}))["status"] == "failed"
     assert (await db.research_runs.find_one({"_id": "rr_new"}))["status"] == "running"
+
+
+async def slow_work(ctx, trace):        # research work that never ends by itself (the runner tests below)
+    import asyncio
+    await trace.step("think", "Thinking slowly")
+    await asyncio.sleep(3600)
+
+
+def slow_summary(out):
+    return "never"
+
+
+async def test_research_runs_in_the_worker_and_a_cut_off_run_is_started_again_once(monkeypatch):
+    from datetime import timedelta
+    from app.core.context import system_ctx
+    from app.core.util import now
+    from app.domain.authority import research_runs
+    from app.workers.jobs import j_research_stale
+    from app.workers.research import drain
+    db = get_db()
+    ctx = system_ctx("w-runner")
+    monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "_quick", "_quick_summary"))
+    rid = await research_runs.start(ctx, "research", "Finding targets", "prospects")
+    run = await db.research_runs.find_one({"_id": rid})
+    assert run["status"] == "running" and run["attempts"] == 0 and run["claimed_until"] is None    # queued, nothing done in the request
+    # A worker took it, wrote a step, and died: its lease ran out.
+    await db.research_runs.update_one({"_id": rid}, {"$set": {"attempts": 1, "claimed_by": "dead", "claimed_until": now() - timedelta(seconds=1)}})
+    await db.research_steps.insert_one({"_id": "s1", "workspace_id": "w-runner", "run_id": rid, "seq": 1, "kind": "call", "label": "Company search",
+                                        "status": "running", "at": now()})
+    assert await drain("w2") == 1
+    run = await db.research_runs.find_one({"_id": rid})
+    assert run["status"] == "done" and run["summary"] == "quick" and run["attempts"] == 2 and run["claimed_until"] is None
+    steps = await db.research_steps.find({"run_id": rid}).sort("seq", 1).to_list(None)
+    assert [s["seq"] for s in steps] == [1, 2, 3] and steps[0]["status"] == "failed" and steps[0]["error"] == "Interrupted"
+    assert steps[1]["label"].startswith("Picking this up again")
+    # Out of attempts and its worker gone: closed at once, not left 'working'. A run a worker still holds is left alone.
+    # (Each in its own practice: one practice runs one search of a kind at a time.)
+    gone = await research_runs.start(system_ctx("w-gone"), "research", "Finding targets", "prospects")
+    await db.research_runs.update_one({"_id": gone}, {"$set": {"attempts": 2, "claimed_by": "dead", "claimed_until": now() - timedelta(seconds=1)}})
+    held = await research_runs.start(system_ctx("w-held"), "research", "Finding targets", "prospects")
+    await db.research_runs.update_one({"_id": held}, {"$set": {"attempts": 1, "claimed_by": "alive", "claimed_until": now() + timedelta(seconds=60),
+                                                               "started_at": now() - timedelta(minutes=40)}})
+    assert await drain("w3") == 0 and await j_research_stale() == 1
+    assert (await db.research_runs.find_one({"_id": gone}))["status"] == "failed"
+    assert (await db.research_runs.find_one({"_id": held}))["status"] == "running"
+
+
+async def _quick(ctx, trace):
+    await trace.step("think", "Quick look", status="done")
+    return {}
+
+
+def _quick_summary(out):
+    return "quick"
+
+
+async def test_a_stopping_worker_hands_its_research_back_for_the_next_one(monkeypatch):
+    import asyncio
+    from app.core.context import system_ctx
+    from app.domain.authority import research_runs
+    from app.workers.research import Runner, drain
+    db = get_db()
+    monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "slow_work", "slow_summary"))
+    rid = await research_runs.start(system_ctx("w"), "research", "Finding targets", "prospects")
+    r = Runner(concurrency=1, worker="w-old").start()
+    for _ in range(100):
+        if await db.research_steps.count_documents({"run_id": rid}):
+            break
+        await asyncio.sleep(0.01)
+    assert (await db.research_runs.find_one({"_id": rid}))["claimed_by"] == "w-old"
+    await r.stop(grace=0)
+    run = await db.research_runs.find_one({"_id": rid})
+    assert run["status"] == "running" and run["claimed_until"] is None and run["attempts"] == 1    # handed back, not failed
+    monkeypatch.setitem(research_runs.KINDS, "prospects", ("test_channels", "_quick", "_quick_summary"))
+    assert await drain("w-new") == 1                                                               # the next worker finishes it
+    assert (await db.research_runs.find_one({"_id": rid}))["status"] == "done"
+
+
+async def _composio_conn(c, provider="gmail"):
+    from app.core.util import new_id, now
+    ws = await act(c, "workspace.get")
+    me = await get_db().memberships.find_one({"workspace_id": ws["id"], "role": "owner"})
+    conn = {"_id": new_id(), "workspace_id": ws["id"], "user_id": me["user_id"], "provider": provider, "via": "composio",
+            "composio_user": "u", "composio_account_id": f"acc_{provider}", "account": "smita@example.com", "lead_finder": True,
+            "created_at": now(), "deleted_at": None}
+    await get_db().connections.insert_one(conn)
+    return ws, conn
+
+
+async def test_a_revoked_gmail_shows_as_disconnected_and_the_consultant_is_told_once(monkeypatch):
+    from app.core.util import AppError
+    from app.workers.jobs import j_connection_health
+    c, _ = await office_owner("+919822200510")
+    ws, conn = await _composio_conn(c, "gmail")
+    state = {"answer": ("EXPIRED", "u")}
+
+    async def account(acc):
+        a = state["answer"]
+        if isinstance(a, Exception):
+            raise a
+        return a
+    monkeypatch.setattr(composio, "configured", lambda: True)
+    monkeypatch.setattr(composio, "account", account)
+    notes = lambda: get_db().notifications.count_documents({"workspace_id": ws["id"], "kind": "connection"})   # noqa: E731
+    assert await j_connection_health() == 1
+    row = next(x for x in await act(c, "connections.list") if x["provider"] == "gmail")
+    assert row["ok"] is False and await notes() == 1
+    assert "Gmail" in (await get_db().notifications.find_one({"workspace_id": ws["id"], "kind": "connection"}))["body"]
+    assert await j_connection_health() == 0 and await notes() == 1                     # told once, not every 15 minutes
+    state["answer"] = AppError("vendor_failed", "Composio couldn't be reached.", 502)  # can't tell: nothing changes
+    assert await j_connection_health() == 0
+    state["answer"] = ("ACTIVE", "u")                                                   # linked again on Google's side
+    assert await j_connection_health() == 1
+    assert next(x for x in await act(c, "connections.list") if x["provider"] == "gmail")["ok"] is True
+    state["answer"] = AppError("vendor_failed", "Composio didn't accept the request (404).", 502, {"http_status": 404})
+    assert await j_connection_health() == 1                                             # removed in Composio: disconnected
+    assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "disconnected"
+
+
+async def test_the_inbox_check_marks_a_composio_account_that_needs_renewing(monkeypatch):
+    from app.core.util import AppError
+    from app.integrations import vendors
+    from app.workers.jobs import j_inbox_finder
+    c, _ = await office_owner("+919822200511")
+    ws, conn = await _composio_conn(c, "instagram")
+    monkeypatch.setattr(vendors, "mode", lambda name: "composio" if name == "instagram" else "fake")
+    answers = {"err": True}
+
+    async def threads(conn_):
+        if answers["err"]:
+            raise AppError("reconnect", "Your Instagram connection needs to be renewed. Reconnect it in Settings.", 401)
+        return []
+    monkeypatch.setattr(composio_channels, "instagram_threads", threads)
+    await j_inbox_finder()
+    assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "disconnected"
+    assert await get_db().notifications.find_one({"workspace_id": ws["id"], "kind": "connection"})
+    answers["err"] = False
+    await j_inbox_finder()                                                              # reads again: shown as connected
+    assert (await get_db().connections.find_one({"_id": conn["_id"]}))["status"] == "ok"
+
+
+def test_a_chat_reply_awaiting_approval_is_named_for_its_channel():
+    from app.agents.runtime import preview_for
+    assert preview_for("messages.send", {"channel": "instagram", "body": "Hi"})["subject"] == "Instagram message"
+    assert preview_for("messages.send", {"channel": "whatsapp", "body": "Hi"})["subject"] == "WhatsApp message"
+    assert preview_for("messages.send", {"channel": "whatsapp", "wa_template": "general_update"})["subject"] == "general_update"
+    assert preview_for("messages.send", {"channel": "email", "subject": "Next steps"})["subject"] == "Next steps"
+
+
+async def test_whatsapp_sends_from_one_number_are_spaced_across_processes():
+    from app.integrations import unipile
+    waits = [await unipile.send_slot("acc1") for _ in range(3)]     # three processes asking at once get three slots
+    assert waits[0] == 0 and abs(waits[1] - unipile.GAP_S) < 1 and abs(waits[2] - 2 * unipile.GAP_S) < 1
+    assert await unipile.send_slot("acc2") == 0                       # another number has its own pace
+
+
+async def test_whatsapp_unlinks_at_unipile_relinks_as_the_same_account_and_explains_a_duplicate(monkeypatch):
+    """Staging, 9 Dec: a number linked yesterday to one practice hung at "Connecting" when scanned for another: a
+    disconnect here left it linked at Unipile, so the new link was a duplicate. Now a disconnect unlinks it there too,
+    a dropped WhatsApp is linked again as the same account, and a duplicate is cleared or explained."""
+    from app.integrations import unipile
+    removed = []
+
+    async def remove(acc):
+        removed.append(acc)
+        return True
+    monkeypatch.setattr(unipile, "remove_account", remove)
+    c, _ = await office_owner("+919822200530")
+    ws, conn = await _own_whatsapp(c)
+    acc = conn["unipile_account_id"]
+
+    # It drops: "Link again" asks Unipile to link the same account, not a new one.
+    await hook({"type": "account.status.disconnected", "account_id": acc, "payload": {}})
+    url = (await c.get("/api/connect/whatsapp_own/start")).json()["url"]
+    assert f"account_id={acc}" in url
+    back = await c.get(url[url.index("/api/"):])
+    assert "connected=whatsapp" in back.headers["location"] and removed == []           # the same account: nothing unlinked
+    conn = await get_db().connections.find_one({"workspace_id": ws["id"], "provider": "whatsapp_own"})
+    assert conn["unipile_account_id"] == acc and conn["status"] == "ok"
+
+    # Another practice scans the same number: Unipile says it's a duplicate of this practice's account.
+    other, _ = await office_owner("+919822200531")
+    url = (await other.get("/api/connect/whatsapp_own/start")).json()["url"]
+    state = url.split("state=")[1].split("&")[0]
+    r = await other.get(f"/api/connect/whatsapp_own/callback?state={state}&error_type=api/already_exists&error_title=Already%20linked&error_detail={acc}")
+    assert r.headers["location"].endswith("connect=failed&why=elsewhere")
+
+    # Disconnected here: unlinked at Unipile too, so it can be linked anywhere again.
+    await act(c, "connections.disconnect", {"id": conn["_id"]})
+    assert removed == [acc]
+
+    # A duplicate no practice holds (left at Unipile by an older disconnect) is cleared, and the consultant told to scan again.
+    url = (await other.get("/api/connect/whatsapp_own/start")).json()["url"]
+    state = url.split("state=")[1].split("&")[0]
+    r = await other.get(f"/api/connect/whatsapp_own/callback?state={state}&error_type=api/already_exists&error_detail=acc_orphan1")
+    assert r.headers["location"].endswith("why=cleared") and removed == [acc, "acc_orphan1"]

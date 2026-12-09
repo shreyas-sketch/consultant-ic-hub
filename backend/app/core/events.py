@@ -19,6 +19,8 @@ EVENT_TYPES = [
     "client.level_changed", "promise.due_soon", "enquiry.first_replied", "opportunity.received",
     # HVC event: the Practice Brief is in place, so the team starts its first work
     "brief.ready",
+    # New people on the book target list (from the Research Analyst) and a book to send them
+    "outreach.due",
 ]
 
 

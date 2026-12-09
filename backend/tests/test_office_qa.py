@@ -348,6 +348,8 @@ async def test_weekly_and_monthly_jobs_catch_up_after_a_restart_but_run_once_per
     for _ in range(3):                      # Monday, Tuesday and Wednesday runs (a missed Monday is caught up)
         await j_content_weekly()
         await j_book_monthly()
+    from tests.conftest import run_research
+    assert await run_research() == 1         # the month's book notes: queued once, done in the worker
     runs = await get_db().agent_runs.find({"agent": {"$in": ["content_strategist", "book_pr"]}}).to_list(None)
     assert sorted(r["agent"] for r in runs) == ["book_pr", "content_strategist"]
     advance_clock(days=7)

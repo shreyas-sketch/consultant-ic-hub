@@ -21,6 +21,11 @@ export function FormPage() {
   const [started, setStarted] = useState(false);
   useBrand(s.data?.brand);
   const utm = Object.fromEntries([...sp.entries()].filter(([k]) => k.startsWith("utm_") || ["gclid", "fbclid"].includes(k)));
+  // From a book note's "Write to …" link: fill in who they are, so they only write their message.
+  useEffect(() => {
+    if (utm.utm_source !== "book" || !utm.utm_content) return;
+    cget(`/api/public/e/${encodeURIComponent(utm.utm_content)}/who`).then((w) => setC((x) => ({ ...x, name: x.name || w.name, email: x.email || w.email }))).catch(() => {});
+  }, [utm.utm_source, utm.utm_content]);
   useEffect(() => { if (s.data) cpost(`/api/public/${slug}/form/${form}/event`, { kind: "view", source: utm.utm_source || (document.referrer ? "Referral" : "Direct") }).catch(() => {}); }, [s.data]); // eslint-disable-line
   function start() { if (!started) { setStarted(true); cpost(`/api/public/${slug}/form/${form}/event`, { kind: "start", source: utm.utm_source || "Direct" }).catch(() => {}); } }
   if (s.loading) return <Loading />;

@@ -21,6 +21,10 @@ class FakeComposio:
         self.calls.append(req)
         if self.down:
             raise httpx.ConnectError("down", request=req)
+        if req.method == "PUT" and req.url.host == "storage.composio.dev":
+            assert "x-api-key" not in req.headers                 # the signed upload URL never gets our key
+            self.put = (req.headers.get("content-type"), req.content)
+            return httpx.Response(200)
         assert req.headers.get("x-api-key") == "test-key"
         p, body = req.url.path, json.loads(req.content or b"{}")
         if p.endswith("/tool_router/session"):
@@ -37,6 +41,14 @@ class FakeComposio:
             if isinstance(self.status, list) and not self.status:
                 self.status = st
             return httpx.Response(200, json={"id": "ca_1", "status": st, "user_id": self.owner or self.user})
+        if p.endswith("/files/upload/request"):
+            self.upload_req = body
+            return httpx.Response(200, json={"id": "req_1", "key": "projects/pr_1/requests/linkedin/post.png", "type": "new",
+                                             "newPresignedUrl": "https://storage.composio.dev/projects/pr_1/post.png?sig=1",
+                                             "metadata": {"storage_backend": "s3"}})
+        if req.method == "PUT" and req.url.host == "storage.composio.dev":
+            self.put = (req.headers.get("content-type"), req.content)
+            return httpx.Response(200)
         if p.endswith("/tools/execute/LINKEDIN_GET_MY_INFO"):
             return httpx.Response(200, json={"successful": True, "data": self.me, "error": None})
         if p.endswith("/tools/execute/LINKEDIN_CREATE_LINKED_IN_POST"):
@@ -178,3 +190,60 @@ async def test_profile_returned_as_json_text_still_finds_the_person(fake):
     conn = await get_db().connections.find_one({"provider": "linkedin"})
     out = await vendors.linkedin_post(ws["id"], conn, "hello")
     assert out["status"] == "posted" and fake.post_body["arguments"]["author"] == "urn:li:person:XyZ789"
+
+
+async def test_an_approved_post_goes_up_with_its_picture_and_without_its_label(fake, monkeypatch):
+    """Staging, 9 Dec: the approved post went to LinkedIn as text only; its picture was left behind."""
+    c, w = await setup_owner()
+    ws = w["id"]
+    state = await connect(c, fake)
+    await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
+    monkeypatch.setattr(vendors, "mode", lambda name: "composio" if name == "linkedin" else "fake")
+    from app.core import limits
+    async def on(ctx, key):
+        return True if key == "linkedin_posting" else await real_get(ctx, key)
+    real_get = limits.get
+    monkeypatch.setattr(limits, "get", on)
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 64
+    key = await vendors.storage_put(ws, "post-1.png", png, "image/png", count=False)
+    db = get_db()
+    up = {"_id": "up_pic", "workspace_id": ws, "key": key, "name": "Post 1 image", "kind": "content_image"}
+    await db.uploads.insert_one(up)
+    await db.content_pieces.insert_one({"_id": "cp_1", "workspace_id": ws, "week": "2026-W50", "key": f"{ws}:k1", "title": "Good work, still losing money",
+                                        "hook": "Good technical work does not, on its own, make a delivery centre profitable.",
+                                        "body": "Good technical work does not, on its own, make a delivery centre profitable.\n\nSend me a message.",
+                                        "status": "draft", "image_upload_id": "up_pic", "channel": "linkedin", "planned_for": "2026-12-10"})
+    out = await act(c, "content.publish", {"id": "cp_1"})
+    assert out["status"] == "posted", out
+    assert fake.upload_req["tool_slug"] == "LINKEDIN_CREATE_LINKED_IN_POST" and fake.upload_req["mimetype"] == "image/png"
+    assert fake.put == ("image/png", png)
+    assert fake.post_body["arguments"]["images"] == [{"name": "Good work, still losing money.png", "mimetype": "image/png",
+                                                      "s3key": "projects/pr_1/requests/linkedin/post.png"}]
+    assert fake.post_body["arguments"]["commentary"].startswith("Good technical work")      # the label isn't posted
+
+
+async def test_a_picture_that_does_not_go_up_means_nothing_is_posted(fake, monkeypatch):
+    c, w = await setup_owner()
+    ws = w["id"]
+    state = await connect(c, fake)
+    await c.get(f"/api/connect/linkedin/callback?state={state}&status=success&connected_account_id=ca_1", follow_redirects=False)
+    from app.core import limits
+    real_get = limits.get
+    async def on(ctx, key):
+        return True if key == "linkedin_posting" else await real_get(ctx, key)
+    monkeypatch.setattr(limits, "get", on)
+    key = await vendors.storage_put(ws, "post-1.png", b"png", "image/png", count=False)
+    db = get_db()
+    await db.uploads.insert_one({"_id": "up_pic2", "workspace_id": ws, "key": key, "name": "Post 1 image", "kind": "content_image"})
+    await db.content_pieces.insert_one({"_id": "cp_2", "workspace_id": ws, "week": "2026-W50", "key": f"{ws}:k2", "title": "T", "hook": "H",
+                                        "body": "H\n\nBody", "status": "draft", "image_upload_id": "up_pic2", "channel": "linkedin",
+                                        "planned_for": "2026-12-10"})
+    real = composio._call
+    async def no_upload(method, path, body=None, what="LinkedIn"):
+        if path == "/files/upload/request":
+            raise composio.AppError("vendor_failed", "nope", 502)
+        return await real(method, path, body, what)
+    monkeypatch.setattr(composio, "_call", no_upload)
+    out = await act(c, "content.publish", {"id": "cp_2"})
+    assert out["status"] == "ready_to_post" and "picture" in out["error"]
+    assert not hasattr(fake, "post_body")

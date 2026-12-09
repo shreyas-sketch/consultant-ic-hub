@@ -64,13 +64,14 @@ async def _setup(monkeypatch, codes):
     monkeypatch.setattr(llm, "live", lambda: True)
     monkeypatch.setattr(llm, "model_for", model_for)
     monkeypatch.setattr(llm, "_http", lambda: s)
-    monkeypatch.setattr(llm, "_backoff", lambda attempt, ra=None: 0)
+    monkeypatch.setattr(llm, "_pause", lambda attempt, ra=None: 0)
     return s
 
 
 async def test_busy_answers_are_retried_then_succeed(monkeypatch):
     s = await _setup(monkeypatch, [429, 529, 200])
-    r = await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
+    with llm.background():                      # background work (jobs, research) retries; a person waiting gets one retry
+        r = await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
     assert r["content"][0]["text"] == "ok" and s.calls == 3
 
 
@@ -78,7 +79,7 @@ async def test_a_rejected_request_is_not_retried(monkeypatch):
     import pytest
     from app.core.util import AppError
     s = await _setup(monkeypatch, [400, 200])
-    with pytest.raises(AppError):
+    with pytest.raises(AppError), llm.background():
         await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
     assert s.calls == 1
 
@@ -86,10 +87,11 @@ async def test_a_rejected_request_is_not_retried(monkeypatch):
 async def test_still_busy_after_every_try_fails_plainly(monkeypatch):
     import pytest
     from app.core.util import AppError
-    s = await _setup(monkeypatch, [529] * llm.ATTEMPTS)
-    with pytest.raises(AppError) as e:
+    tries = llm.settings.LLM_RETRIES + 1
+    s = await _setup(monkeypatch, [529] * tries)
+    with pytest.raises(AppError) as e, llm.background():
         await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
-    assert s.calls == llm.ATTEMPTS and "busy" in e.value.message.lower()
+    assert s.calls == tries and "could not answer" in e.value.message.lower()
     assert llm._sem._value == llm.settings.LLM_MAX_CONCURRENCY       # every slot given back
 
 
@@ -98,3 +100,12 @@ async def test_an_employee_loop_asks_for_the_prompt_to_be_cached(monkeypatch):
     await llm.messages("small", "sys", [{"role": "user", "content": "hi"}], cache=True)
     await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
     assert s.bodies[0]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in s.bodies[1]
+
+
+async def test_a_person_waiting_gets_one_quick_retry_not_four(monkeypatch):
+    import pytest
+    from app.core.util import AppError
+    s = await _setup(monkeypatch, [529, 529, 200])
+    with pytest.raises(AppError):
+        await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
+    assert s.calls == 2

@@ -81,8 +81,8 @@ async def plan_tasks(ctx, brief, owner_id) -> int:
 
 async def kickoff(ctx, ev):
     """The quick first work happens at once (the proof file, the 90-day plan as tasks). The research (target list, content
-    week) takes minutes and paid lookups, so it waits its turn in the kickoff queue (jobs.j_kickoff): fifty practices
-    confirming their brief at an event never hold up anyone's enquiries."""
+    week) is queued for the worker's research runner (app/workers/research.py), so fifty practices confirming their
+    brief at an event never hold up anyone's enquiries, and a deploy doesn't cut it off."""
     from app.db import get_db
     ws = await ctx.ws()
     brief = (ws.get("setup") or {}).get("brief")
@@ -90,7 +90,7 @@ async def kickoff(ctx, ev):
         return
     # Claimed once per practice in one step, so an event handled twice never starts a second (paid) kickoff.
     got = await get_db().workspaces.update_one({"_id": ctx.ws_id, "kickoff.claimed_at": None},
-                                               {"$set": {"kickoff": {"claimed_at": now(), "research": "pending", "queued_at": now()}}})
+                                               {"$set": {"kickoff": {"claimed_at": now()}}})
     if not got.modified_count:
         return
     owner = ws.get("owner_id")
@@ -113,22 +113,15 @@ async def kickoff(ctx, ev):
               lambda n: f"Drafted your proof file from your brief: {n} case stor{'y' if n == 1 else 'ies'} to check in Authority › Proof.")
     await run("daily_brief", lambda: plan_tasks(ctx, brief, owner),
               lambda n: f"Turned your 90-day plan and first actions into {n} dated tasks.")
-    # (The target list and content week start from the kickoff queue; they show as working when they really start.)
-
-
-async def research_kickoff(ctx):
-    """The slow half of the kickoff, run by the kickoff queue: the target list, then the first content week."""
-    from app.domain.authority.prospecting import _summary, build
+    # Queued for the worker's research runner (each shown live in the Research view, and on the Brain): the target list,
+    # and the Content Strategist's first week (research, three posts, their pictures).
+    from app.domain.authority import content_studio
     from app.domain.authority.research_runs import start
-    try:                          # shown live in the Research view, and on the Brain
-        await start(ctx, "research", "Finding 20 target companies from your brief", lambda tr: build(ctx, tr), _summary, wait=True)
-    except AppError as e:
-        await ctx.data.agent_runs.insert({"agent": "research", "trigger": {"kind": "brief"}, "status": "done", "tool_calls": [],
-                                          "cost_paise": 0, "summary": f"Couldn't build your target list yet: {e.message}"})
+    try:
+        await start(ctx, "research", "Finding 20 target companies from your brief", "prospects")
     except Exception:
         log.exception("kickoff target list failed")
-    try:                          # the Content Strategist's first week: research, three posts, their pictures
-        from app.domain.authority import content_studio
-        await content_studio.start(ctx, wait=True)
+    try:
+        await content_studio.start(ctx)
     except Exception:
         log.exception("kickoff content week failed")

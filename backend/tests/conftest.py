@@ -85,12 +85,17 @@ async def ready_practice(c, upi="test@okaxis"):
 
 async def run_jobs():
     from app.automations.engine import dispatch, tick
-    from app.workers.jobs import j_inbound, j_kickoff
+    from app.workers.jobs import j_inbound
     for _ in range(4):
         await dispatch()
-        await j_kickoff()
         await j_inbound()
         await tick()
+
+
+async def run_research():
+    """Do the queued research runs, as the worker's research runner would."""
+    from app.workers.research import drain
+    return await drain("test-worker")
 
 
 async def outbox(kind=None):

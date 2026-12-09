@@ -126,8 +126,26 @@ async def _image(ctx, idea, trace, n):
     return up["_id"]
 
 
+async def ask_ok(ctx, piece):
+    """Each post waits in Needs your OK as its own item, so it can be approved (or skipped) by itself. One per post:
+    the key is the post's, so a retried run never asks twice."""
+    from app.agents.employees import rich_preview
+    from app.domain.workspace.approvals import create_approval
+    a = await create_approval(ctx, "content.publish", {"id": piece["_id"]}, await rich_preview(ctx, "content.publish", {"id": piece["_id"]}),
+                              "Your Content Strategist wrote it from your brief and what's working in your niche this week.",
+                              source="agent", agent="content_strategist", idem=f"content:{piece['_id']}", agent_run_id=None)
+    if not a.get("on_skip"):     # skipping it in Needs your OK skips the post too, so it doesn't wait on the Content page
+        await ctx.data.approvals.update({"_id": a["_id"]}, {"on_skip": {"action": "content.update", "args": {"id": piece["_id"], "skip": True}}})
+    return a
+
+
 async def weekly_pack(ctx, trace) -> dict:
     from app.domain.authority.content import week_of
+    done = await ctx.data.content_pieces.find({"run_id": trace.run_id}, sort=[("planned_for", 1)])
+    if done:                     # this run was taken over after a worker stopped: its posts are already written
+        for d in done:
+            await ask_ok(ctx, d)
+        return {"pieces": [d["_id"] for d in done], "patterns": []}
     ws = await ctx.ws()
     brief = (ws.get("setup") or {}).get("brief")
     if not brief:
@@ -170,12 +188,15 @@ async def weekly_pack(ctx, trace) -> dict:
     made = []
     for i, (p, img) in enumerate(zip(good[:3], pics), 1):
         day = now().astimezone(IST).date() + timedelta(days=2 * i)
-        doc = await ctx.data.content_pieces.insert({"week": wk, "key": f"{ctx.ws_id}:{wk}:studio:{i}:{now().timestamp():.0f}", "title": p["title"][:120],
+        doc = await ctx.data.content_pieces.insert({"week": wk, "key": f"{ctx.ws_id}:{wk}:studio:{trace.run_id}:{i}", "run_id": trace.run_id,
+                                                    "title": p["title"][:120],
                                                     "body": p["body"][:3000], "hook": p["hook"][:300], "format": p["format"][:60], "channel": "linkedin",
                                                     "status": "draft", "planned_for": day.isoformat(), "image_upload_id": img,
                                                     "sources": ["Your brief", "What's working in your niche this week"],
                                                     "drafted_by": "agent:content_strategist", "posted_at": None, "posted_how": None, "post_url": None})
         made.append(doc)
+    for doc in made:
+        await ask_ok(ctx, doc)
     imgs = [m for m in made if m.get("image_upload_id")]
     if imgs:
         await trace.found(f"{len(imgs)} pictures designed", [{"title": m["title"], "image": f"/api/uploads/{m['image_upload_id']}", "wide": True}
@@ -185,12 +206,12 @@ async def weekly_pack(ctx, trace) -> dict:
 
 def _summary(out):
     n = len(out["pieces"])
-    return f"Researched what's working in your niche and wrote {n} post{'s' if n != 1 else ''} for your OK, with pictures."
+    return f"Researched what's working in your niche and wrote {n} post{'s' if n != 1 else ''} with pictures. Each waits for your OK."
 
 
 async def start(ctx, wait=False):
     from app.domain.authority.research_runs import start as start_run
-    return await start_run(ctx, "content_strategist", "This week's posts: researching your niche", lambda tr: weekly_pack(ctx, tr), _summary, wait=wait)
+    return await start_run(ctx, "content_strategist", "This week's posts: researching your niche", "content_week", wait=wait)
 
 
 @action("content.studio_start", "internal", roles=STAFF, agent_ok=False,

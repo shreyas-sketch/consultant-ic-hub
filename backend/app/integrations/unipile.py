@@ -49,17 +49,41 @@ async def _call(method, path, json=None):
     return j
 
 
-async def link_url(state: str) -> str:
-    """Unipile's hosted page where the consultant scans the QR code with their WhatsApp. `state` comes back to us."""
+async def link_url(state: str, reconnect: str = None) -> str:
+    """Unipile's hosted page where the consultant scans the QR code with their WhatsApp. `state` comes back to us.
+    reconnect: this practice's own account that dropped. Unipile links that account again instead of making a new one
+    (a second account for the same number is refused as a duplicate, and the QR scan hangs)."""
     cb = f"{settings.APP_URL}/api/connect/whatsapp_own/callback"
     if not live():
-        return f"{cb}?account_id=fake-wa-{state[:8]}&provider=whatsapp&state={state}"
+        return f"{cb}?account_id={reconnect or 'fake-wa-' + state[:8]}&provider=whatsapp&state={state}"
     exp = (now() + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    j = await _call("POST", "/auth/link", json={"providers": "whatsapp", "expires_on": exp, "redirect_uri": cb, "state": state,
-                                                "config": {"whatsapp": {"allow_methods": ["qr", "pairing"]}}})
+    body = {"expires_on": exp, "redirect_uri": cb, "state": state}
+    if reconnect:
+        body["account_id"] = reconnect          # with account_id, Unipile's docs say not to send providers
+    else:
+        body.update({"providers": "whatsapp", "config": {"whatsapp": {"allow_methods": ["qr", "pairing"]}}})
+    j = await _call("POST", "/auth/link", json=body)
     if not j.get("link"):
         raise AppError("vendor_failed", "WhatsApp linking couldn't start. Please try again.", 502)
     return j["link"]
+
+
+async def remove_account(account_id: str) -> bool:
+    """Unlink a WhatsApp at Unipile (DELETE /v2/accounts/{id}). Without it the number stays linked there after the
+    consultant disconnects in the app, and linking it again (here or in another practice) hangs as a duplicate.
+    Never raises: disconnecting in the app always works; a miss is logged."""
+    if not live() or not account_id or str(account_id).startswith("fake-"):
+        return True
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.delete(f"{BASE}/accounts/{account_id}", headers={"X-API-KEY": settings.UNIPILE_API_KEY, "accept": "application/json"})
+    except httpx.HTTPError:
+        log.warning("unipile account not removed (unreachable)")
+        return False
+    if r.status_code < 300 or r.status_code == 404:
+        return True
+    log.warning("unipile account not removed", extra={"fields": {"status": r.status_code, "reply": r.text[:200]}})
+    return False
 
 
 def wa_id(phone: str) -> str:
@@ -88,15 +112,32 @@ def is_group(chat_id: str) -> bool:
     return "@g.us" in (chat_id or "")
 
 
-async def _pace(account):
-    """At most one send per GAP_S from one number, across every server process (web and worker): a lease that simply
-    runs out after the gap. Waits up to two minutes for its turn."""
-    from app.db.locks import acquire
-    for _ in range(240):
-        if await acquire(f"wa_pace:{account}", GAP_S):
-            return
-        await asyncio.sleep(0.5)
-    raise AppError("vendor_failed", "WhatsApp is sending other messages from your number right now. Please try again in a minute.", 503)
+async def send_slot(account: str) -> float:
+    """Book this number's next send time and return the seconds to wait for it: GAP_S after the last one booked, across
+    every process (web on approve, the worker for scheduled sends). The booking is a compare-and-swap on one row
+    (`send_pacing`), so two processes never get the same slot."""
+    from pymongo.errors import DuplicateKeyError
+
+    from app.core.util import aware
+    from app.db import get_db
+    db, key = get_db(), f"whatsapp_own:{account}"
+    for _ in range(20):
+        row = await db.send_pacing.find_one({"_id": key})
+        t = now()
+        slot = max(t, aware(row["next_at"])) if row else t
+        nxt = slot + timedelta(seconds=GAP_S)
+        if row:
+            got = (await db.send_pacing.update_one({"_id": key, "next_at": row["next_at"]}, {"$set": {"next_at": nxt}})).modified_count
+        else:
+            try:
+                await db.send_pacing.insert_one({"_id": key, "next_at": nxt})
+                got = 1
+            except DuplicateKeyError:
+                got = 0
+        if got:
+            return max(0.0, (slot - t).total_seconds())
+    log.warning("whatsapp pacing row busy; waiting a full gap")
+    return float(GAP_S)
 
 
 async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
@@ -104,7 +145,9 @@ async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
     account = conn.get("unipile_account_id")
     if not live():
         return {"status": "sent", "provider_id": f"fake-{int(time.time() * 1000)}", "via": "whatsapp_own"}
-    await _pace(account)
+    wait = await send_slot(account)
+    if wait > 0:
+        await asyncio.sleep(wait)
     if chat_id:
         j = await _call("POST", f"/{account}/chats/{chat_id}/messages/send", json={"text": text})
     else:

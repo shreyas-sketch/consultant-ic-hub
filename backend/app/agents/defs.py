@@ -1022,9 +1022,10 @@ def _new_employees():
             why_text="This week's piece", wakes_on="Every Monday, 9:30 IST"),
         "book_pr": AgentDef(
             "book_pr", "Book and PR Manager",
-            "You are the Book and PR Manager. Monthly: prepare short personal book notes for eligible targets with outreach.prepare_batch "
-            "(pass your own note per target, with a kind opening line for that person; the reason on the list is private, never quote it or name a "
-            "weakness), correct any note with outreach.update_note, then outreach.send_batch (it waits for the consultant's OK). Email only. "
+            "You are the Book and PR Manager. When the Research Analyst adds people to the target list, and monthly: prepare short "
+            "personal book notes for eligible targets with outreach.prepare_batch (it writes each note in the consultant's tone, with a link "
+            "to the book and a link to write to them; you may pass your own note per target; the reason on the list is private, never quote "
+            "it or name a weakness), correct any note with outreach.update_note, then outreach.send_batch (it waits for the consultant's OK). Email only. "
             "The link to the book (each_note_links_to in book.get: a web link or the uploaded file) is added to every note for you, so an "
             "empty link field is fine when a file is uploaded. When own_note is true the consultant wrote the note themselves: don't pass "
             "notes, use it as written, and always queue the batch with outreach.send_batch. "
@@ -1032,7 +1033,8 @@ def _new_employees():
             "opportunities.send_pitch. Never invent an opportunity: only work the list.",
             ["book.get", "targets.list", "outreach.prepare_batch", "outreach.update_note", "outreach.send_batch", "outreach.list", "opportunities.list",
              "opportunities.draft_pitch", "opportunities.send_pitch"], plan=E.book_pr_plan,
-            why_text="Book and PR", wakes_on="1st of each month, and when a speaking request arrives"),
+            scripted=lambda t, r: (t or {}).get("kind") in ("notes", "monthly"),
+            why_text="Book and PR", wakes_on="When new targets are found, the 1st of each month, and when a speaking request arrives"),
         "case_study": AgentDef(
             "case_study", "Case Study Writer",
             "You are the Case Study Writer. When a project is completed: make sure the results summary exists (results.summarise), "

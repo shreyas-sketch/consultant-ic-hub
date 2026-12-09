@@ -44,7 +44,8 @@ async def _call(method, path, body=None, what="LinkedIn"):
         if r.status_code in (401, 403) and path.startswith("/tools/"):
             raise AppError("reconnect", f"Your {what} connection needs to be renewed. Reconnect it in Settings.", 401)
         why = ((err.get("message") if isinstance(err, dict) else str(err)) or "").strip()[:200]
-        raise AppError("vendor_failed", f"Composio didn't accept the request ({r.status_code}{': ' + why if why else ''}).", 502)
+        raise AppError("vendor_failed", f"Composio didn't accept the request ({r.status_code}{': ' + why if why else ''}).", 502,
+                       {"http_status": r.status_code})
     return data
 
 
@@ -81,6 +82,44 @@ async def account(account_id: str):
     a = await _call("GET", f"/connected_accounts/{account_id}")
     owner = a.get("user_id") or (a.get("connection") or {}).get("user_id") or find_value(a, ("user_id", "userId", "entity_id"))
     return str(a.get("status") or "").upper(), owner
+
+
+BROKEN = {"FAILED", "EXPIRED", "INACTIVE", "REVOKED", "DELETED", "DISABLED"}
+
+
+async def health(account_id: str):
+    """True if the connected account works, False if it no longer does (expired, revoked, removed), None if we can't
+    tell right now (Composio unreachable, or the account is still being set up). Never raises."""
+    try:
+        status, _ = await account(account_id)
+    except AppError as e:
+        return False if e.extra.get("http_status") in (404, 410) else None
+    if status == "ACTIVE":
+        return True
+    return False if status in BROKEN else None
+
+
+async def upload_file(name: str, content: bytes, mimetype: str, tool: str, toolkit: str) -> dict:
+    """A file a tool takes as an argument ({name, mimetype, s3key}): ask Composio where to put it, then PUT the bytes
+    there, as its SDK does (the PUT's Content-Type must be the one asked for: it is part of the signature)."""
+    import hashlib
+    r = await _call("POST", "/files/upload/request", {"toolkit_slug": toolkit, "tool_slug": tool, "filename": name,
+                                                      "mimetype": mimetype, "md5": hashlib.md5(content).hexdigest()})
+    url, key = r.get("newPresignedUrl") or r.get("new_presigned_url"), r.get("key")
+    if not url or not key:
+        raise AppError("vendor_failed", "Composio didn't take the picture.", 502)
+    headers = {"Content-Type": mimetype}
+    if "azure" in str((r.get("metadata") or {}).get("storage_backend") or ""):
+        headers["x-ms-blob-type"] = "BlockBlob"
+    try:
+        async with httpx.AsyncClient(base_url=BASE, timeout=60) as c:       # an absolute URL: base_url isn't used
+            put = await c.put(url, content=content, headers=headers)
+    except httpx.HTTPError:
+        raise AppError("vendor_failed", "Composio didn't take the picture.", 502)
+    if put.status_code >= 300:
+        log.warning("composio upload refused", extra={"fields": {"status": put.status_code}})
+        raise AppError("vendor_failed", "Composio didn't take the picture.", 502)
+    return {"name": name, "mimetype": mimetype, "s3key": key}
 
 
 async def execute(slug: str, user_id: str, account_id: str, arguments: dict, what: str = "LinkedIn") -> dict:

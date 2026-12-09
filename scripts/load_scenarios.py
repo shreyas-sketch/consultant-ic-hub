@@ -109,7 +109,8 @@ async def scenario_event(practices=50, per=5, minutes=20):
             except Exception as e:
                 print("job error:", type(e).__name__, e, flush=True)
             await asyncio.sleep(secs)
-    loops = [asyncio.create_task(every(f, t)) for f, t in ((dispatch, 2), (tick, 3), (jobs.j_kickoff, 5), (jobs.j_inbound, 3))]
+    from app.workers.research import drain
+    loops = [asyncio.create_task(every(f, t)) for f, t in ((dispatch, 2), (tick, 3), (lambda: drain("load"), 3), (jobs.j_inbound, 3))]
     t0 = time.time()
     for ctx in ctxs:                     # everyone confirms their brief in the same minute
         await emit(ctx, "brief.ready", {"version": 1})
@@ -129,15 +130,17 @@ async def scenario_event(practices=50, per=5, minutes=20):
     waits = []
     while time.time() - t0 < minutes * 60:
         drafts = await get_db().approvals.find({"agent": "lead"}, {"project_id": 1, "created_at": 1}).to_list(None)
-        kicked = await get_db().workspaces.count_documents({"kickoff.research": "done"})
-        if len(drafts) >= want and kicked >= practices:
+        kicked = await get_db().research_runs.count_documents({"status": {"$in": ["done", "failed"]}})
+        queued = await get_db().research_runs.count_documents({})
+        if len(drafts) >= want and queued and kicked >= queued:
             break
         await asyncio.sleep(5)
     stop.set()
     await asyncio.gather(*loops, return_exceptions=True)
     leads = await get_db().projects.count_documents({"via": "inbox"})
     drafts = await get_db().approvals.count_documents({"agent": "lead"})
-    kicked = await get_db().workspaces.count_documents({"kickoff.research": "done"})
+    kicked = await get_db().research_runs.count_documents({"status": {"$in": ["done", "failed"]}})
+    queued = await get_db().research_runs.count_documents({})
     for a in await get_db().approvals.find({"agent": "lead"}).to_list(None):
         pr = await get_db().projects.find_one({"_id": a.get("project_id")})
         note = await get_db().notes.find_one({"project_id": a.get("project_id"), "kind": "enquiry"})
@@ -151,7 +154,7 @@ async def scenario_event(practices=50, per=5, minutes=20):
     runs_failed = await get_db().agent_runs.count_documents({"agent": "lead", "status": {"$in": ["failed", "stopped", "partial"]}})
     return (f"Event: {practices} practices x {per} enquiries in {time.time() - t0:.0f} s: {leads} leads (want {want}, "
             f"duplicates {max(0, leads - want)}), {drafts} Lead Manager drafts, enquiry-to-draft p95 {p95 and round(p95)} s, "
-            f"{kicked}/{practices} kickoffs done, {failed} events failed, {gave_up} enquiries put aside after 5 tries, "
+            f"{kicked}/{queued} kickoff research runs finished, {failed} events failed, {gave_up} enquiries put aside after 5 tries, "
             f"{stuck} still queued, {runs_failed} Lead Manager runs didn't finish")
 
 

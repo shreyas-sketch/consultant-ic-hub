@@ -301,18 +301,28 @@ const ACCOUNTS = [
   { p: "linkedin", name: "LinkedIn", sub: "Your weekly post", d: "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder." },
   { p: "zoom", name: "Zoom", sub: "Video calls", d: "Zoom links for the session types you set to Zoom." },
 ];
+const CONNECT_WHY = {
+  elsewhere: "This WhatsApp number is already linked to another practice in the app. Disconnect it there first, then connect it here.",
+  cleared: "This WhatsApp number was still linked from an earlier connection. We've cleared that. On your phone, open WhatsApp › Linked devices and remove any old entry, then press Connect again.",
+  expired: "That link had expired. Press Connect again for a new QR code.",
+  other: "The account didn't connect. Press Connect to try again. For WhatsApp, keep your phone online, and remove old entries under WhatsApp › Linked devices first.",
+};
 
 function Connections() {
   const q = useAct("connections.list");
   async function connect(p) { try { const r = await get(`/api/connect/${p}/start`); location.href = r.url; } catch (e) { toast(e.message, "error"); } }
   const has = (p) => (q.data || []).find((c) => c.provider === p && c.mine);
   const linked = ACCOUNTS.filter((a) => has(a.p)).length;
+  // Back from a sign-in that didn't finish: say why, in plain words, instead of showing nothing.
+  const sp = new URLSearchParams(location.search);
+  const failed = sp.get("connect") === "failed" ? (CONNECT_WHY[sp.get("why")] || CONNECT_WHY.other) : null;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <Kicker>Connected accounts</Kicker>
         <span className="text-[13px] text-ivory-70">{linked} of {ACCOUNTS.length} connected · nothing reaches a client without your OK</span>
       </div>
+      {failed && <p role="alert" className="rounded-input border border-alert/40 bg-alert/10 p-3 text-[14px]">{failed}</p>}
       <ul className="grid gap-3 md:grid-cols-2">
         {ACCOUNTS.map((a) => {
           const c = has(a.p);

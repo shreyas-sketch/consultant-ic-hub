@@ -59,15 +59,22 @@ def _init_sentry():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await startup()
-    sched = None
+    sched = research = None
     if settings.RUN_JOBS:
         from app.workers.jobs import start_scheduler
         sched = start_scheduler()
+    if settings.RUN_JOBS or (settings.QA_MODE and settings.QA_DB != "mongo"):
+        # Research runs are done by whoever runs jobs (the worker). An in-memory QA database can't be shared with a
+        # worker, so QA mode does them here.
+        from app.workers.research import start_runner
+        research = start_runner()
     if settings.QA_MODE and settings.QA_DB != "mongo" and int(__import__("os").getenv("WEB_CONCURRENCY", "1")) > 1:
         log.warning("QA_MODE uses an in-memory database per process: set WEB_CONCURRENCY=1 or every worker sees different data")
     log.info("web started", extra={"fields": {"version": __version__, "env": settings.ENVIRONMENT,
                                               "qa": settings.QA_MODE, "jobs": settings.RUN_JOBS}})
     yield
+    if research:
+        await research.stop(grace=5)
     if sched:
         sched.shutdown(wait=False)
     from app.db import close

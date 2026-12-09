@@ -46,7 +46,7 @@ CLIENT_DOMAIN = os.getenv("CLIENT_DOMAIN", "")
 # Railway's MongoDB service exposes MONGO_URL; DATABASE_URL is accepted too.
 MONGO_URL = os.getenv("MONGO_URL") or os.getenv("DATABASE_URL") or "mongodb://localhost:27017"
 DB_NAME = os.getenv("DB_NAME", "practice_os")
-MONGO_MAX_POOL = _i("MONGO_MAX_POOL", 50)          # per process; size for (replicas × uvicorn workers)
+MONGO_MAX_POOL = _i("MONGO_MAX_POOL", 100)          # per process; size for (replicas × uvicorn workers)
 MONGO_MIN_POOL = _i("MONGO_MIN_POOL", 2)
 MONGO_TIMEOUT_MS = _i("MONGO_TIMEOUT_MS", 5000)    # server selection / connect
 MONGO_SOCKET_TIMEOUT_MS = _i("MONGO_SOCKET_TIMEOUT_MS", 30000)
@@ -75,6 +75,14 @@ RUN_JOBS = _b("RUN_JOBS", "true")
 # and scheduled agents (daily brief, follow-up, collections) this many; agents call the AI.
 JOB_WS_CONCURRENCY = _i("JOB_WS_CONCURRENCY", 8)
 JOB_AGENT_CONCURRENCY = _i("JOB_AGENT_CONCURRENCY", 4)
+# Events (and the employees they start) handled at once, each for a different practice; one practice's stay in order.
+DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 32)
+# Research runs (target list, content week) a worker does at once; each waits mostly on treg.to and Claude, so this
+# is sized for 50 to 100 practices researching together (the HVC event), within LLM_MAX_CONCURRENCY and TREG_MAX_CONCURRENCY.
+# scripts/load_research.py, 100 practices, 15% of outside calls refused: 24/32/16 (research/Claude/events) gave target
+# lists in 5.0 min (median) and an enquiry waiting 2.2 min; 40/64/32 gave 4.1 and 1.1. Claude's limits for our key
+# (13,000 requests and 2M output tokens a minute) are far above 64 at once per process.
+RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 40)
 
 # ---- Logging ----
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -84,8 +92,14 @@ LOG_JSON = _b("LOG_JSON", "false" if QA_MODE else "true")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 MODEL_SMALL = os.getenv("MODEL_SMALL", "claude-haiku-5-5")
 MODEL_LARGE = os.getenv("MODEL_LARGE", "claude-sonnet-5-5")
-LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 32)
+LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 64)
 LLM_WAIT_SECONDS = float(os.getenv("LLM_WAIT_SECONDS", "15"))
+# Background work (jobs, research runs) queues for a free slot this long instead: nobody is waiting on a screen.
+LLM_BACKGROUND_WAIT_SECONDS = float(os.getenv("LLM_BACKGROUND_WAIT_SECONDS", "600"))
+# A rate limit, overload or dropped connection is tried again: this many times in background work, once for a person
+# waiting on a screen. The pause doubles from LLM_RETRY_BASE_SECONDS (or is what the API asks for), at most 30 s.
+LLM_RETRIES = _i("LLM_RETRIES", 4)
+LLM_RETRY_BASE_SECONDS = float(os.getenv("LLM_RETRY_BASE_SECONDS", "2"))
 # Price per million tokens in paise (input, output). Editable in Admin > Settings.
 # Haiku 5.5 $0.10 / $0.50 and Sonnet 5.5 $2 / $10 per million tokens (Anthropic price list, Nov 2026).
 PRICE_SMALL = (_i("PRICE_SMALL_IN", 850), _i("PRICE_SMALL_OUT", 4250))
@@ -105,10 +119,20 @@ def vendor_mode(name: str) -> str:
     return os.getenv(f"VENDOR_{name.upper()}", "fake").strip().lower()
 
 
+# Book-list emails through treg's verified-email tools (integrations/apollo.py): only a verified email is used, and each
+# new target list tops the Book list up to BOOK_LEADS_PER_RUN people. false: the older routed email finder.
+LEADS_VERIFIED_EMAILS = _b("LEADS_VERIFIED_EMAILS", "true")
+BOOK_LEADS_PER_RUN = _i("BOOK_LEADS_PER_RUN", 8)
+
 # treg.to: pay-per-call business data, social search and image models (see integrations/treg.py).
 TREG_TOKEN = os.getenv("TREG_TOKEN", "")
 TREG_ORG_ID = os.getenv("TREG_ORG_ID", "")          # only for reading treg's ledger and setting its caps
 TREG_MARKUP_PCT = float(os.getenv("TREG_MARKUP_PCT", "0"))   # what we add on top of treg's cost when billing a practice
+# Lookups one process makes at once (50 practices researching together stay a steady stream, not a flood), and how
+# often a rate-limited or unreachable lookup is tried again (pause doubling from TREG_RETRY_BASE_SECONDS).
+TREG_MAX_CONCURRENCY = _i("TREG_MAX_CONCURRENCY", 40)
+TREG_RETRIES = _i("TREG_RETRIES", 3)
+TREG_RETRY_BASE_SECONDS = float(os.getenv("TREG_RETRY_BASE_SECONDS", "2"))
 USD_TO_INR = float(os.getenv("USD_TO_INR", "85"))
 
 # Unipile: the consultant's own WhatsApp number (see integrations/unipile.py).
@@ -140,6 +164,9 @@ INBOUND_DOMAIN = os.getenv("INBOUND_DOMAIN", "reply.example.com")
 EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "").strip().lower()
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET", "").strip()
+# Resend allows 10 requests a second for the whole team (every key, every process). Each process paces itself to this many,
+# so the web's two workers and the worker together stay under it: 3 x 3 = 9.
+RESEND_RPS = float(os.getenv("RESEND_RPS", "3") or 3)
 # Book notes normally go only from the consultant's own inbox. true: a practice with no inbox connected sends them through Resend,
 # from EMAIL_FROM. It applies to every practice, and cold notes count against our own domain's reputation.
 BOOK_NOTES_VIA_RESEND = _b("BOOK_NOTES_VIA_RESEND", "false")

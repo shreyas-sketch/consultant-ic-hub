@@ -354,9 +354,9 @@ async def j_content_weekly():
         if not await _once(ws_id, f"content:{week_of()}"):
             return 0
         ws = await get_db().workspaces.find_one({"_id": ws_id}, {"setup.brief": 1})
-        if ((ws or {}).get("setup") or {}).get("brief"):       # practices with a brief get the researched week with pictures
+        if ((ws or {}).get("setup") or {}).get("brief"):       # practices with a brief get the researched week with pictures (queued)
             from app.domain.authority import content_studio
-            await content_studio.start(system_ctx(ws_id), wait=True)
+            await content_studio.start(system_ctx(ws_id))
             return 1
         try:
             await run_agent(ws_id, "content_strategist", trigger={"kind": "schedule"})
@@ -368,18 +368,45 @@ async def j_content_weekly():
 
 async def j_book_monthly():
     """The 1st of the month (to the 7th as a catch-up): the Book and PR Manager prepares the month's batch, once a month."""
-    from app.agents.runtime import AgentOff, run_agent
 
     async def one(ws_id):
-        if not await _once(ws_id, f"book:{month_key()}"):
+        from app.core.context import system_ctx
+        from app.domain.authority.prospecting import book_ready
+        from app.domain.authority.research_runs import start
+        ctx = system_ctx(ws_id)
+        if not book_ready(await ctx.ws()) or not await _once(ws_id, f"book:{month_key()}"):
             return 0
-        try:
-            await run_agent(ws_id, "book_pr", trigger={"kind": "monthly"}, instruction="Prepare this month's book batch.",
-                            idem_prefix=f"book:{month_key()}")
-            return 1
-        except AgentOff:
-            return 0
+        await start(ctx, "book_pr", "Drafting this month's book notes", "book_notes", join="queued")   # in the worker
+        return 1
     return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
+
+
+async def j_book_sweep():
+    """Every 15 minutes: any practice whose book flow has something left to do (people on its target lists not yet on
+    the Book and PR list, or people due a note this month with the book in) gets it done, with no button to press:
+    accounts made before the flow was automatic, a book added later, a lookup that failed, a new month. Only practices
+    with target lists or a book are looked at, and only queries until one has work."""
+    from app.domain.authority.book import notes_due
+    from app.domain.authority.research_runs import start
+    db = get_db()
+    ids = set(await db.prospect_lists.distinct("workspace_id", {"deleted_at": None}))
+    ids |= set(await db.workspaces.distinct("_id", {"book.title": {"$nin": [None, ""]}, "read_only": {"$ne": True}}))
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(ws_id):
+        async with sem:
+            try:
+                ctx = system_ctx(ws_id)
+                why = await notes_due(ctx)
+                if not why:
+                    return 0
+                await start(ctx, "book_pr", "Adding people to your Book and PR list" if why == "people to add" else "Drafting book notes",
+                            "book_notes", join="queued")
+                return 1
+            except Exception:
+                log.exception("book sweep failed for workspace %s", ws_id)
+                return 0
+    return sum(await asyncio.gather(*(one(w) for w in ids)))
 
 
 async def j_revive_quarterly():
@@ -480,6 +507,7 @@ async def j_inbox_finder():
     """Watch the consultants' connected inboxes and Instagram DMs; every new message goes to the enquiry hub
     (a client's reply lands on their thread, a new enquiry becomes a lead the Lead Manager answers)."""
     from app.domain.sales.hub import intake
+    from app.domain.workspace.connections import mark
     from app.integrations import composio_channels, unipile, vendors
     db = get_db()
     n = 0
@@ -500,9 +528,13 @@ async def j_inbox_finder():
                     msgs = await composio_channels.instagram_threads(conn) if vendors.mode("instagram") == "composio" else []
                 else:
                     msgs = await vendors.inbox_new_messages(conn, since)
-            except Exception:
+            except Exception as e:
                 log.warning("inbox could not read connection %s", conn["_id"], exc_info=True)
+                if conn.get("via") == "composio" and getattr(e, "code", "") == "reconnect":
+                    await mark(ctx, conn, False)       # revoked or expired: Settings says so, and the consultant is told once
                 return
+            if conn.get("via") == "composio":
+                await mark(ctx, conn, True)            # working again (linked again, or a passing fault)
             await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
             if conn["provider"] == "instagram" and not conn.get("last_scan"):
                 # Instagram has no "since": the first look only notes what is already there, so old DMs aren't answered.
@@ -571,56 +603,46 @@ async def j_inbound():
     return n
 
 
-def _kickoff_concurrency():
-    import os
-    return int(os.getenv("KICKOFF_CONCURRENCY", "6"))
-
-
-async def j_kickoff():
-    """The kickoff queue: each practice's target list and first content week, a few practices at a time, oldest first.
-    The quick part of the kickoff already ran when the brief was confirmed (kickoff.kickoff)."""
-    from app.domain.workspace.kickoff import research_kickoff
+async def j_connection_health():
+    """Accounts connected through Composio (Gmail, Outlook, Instagram, LinkedIn) that stopped working (expired, revoked
+    in Google or Meta, removed) show as Disconnected in Settings, and the consultant is told once; one that works again
+    shows as connected. WhatsApp needs no check: Unipile tells us itself (its account.status webhook)."""
+    from app.domain.workspace.connections import mark
+    from app.integrations import composio
+    if not composio.configured():
+        return 0
     db = get_db()
     n = 0
-    tasks = set()
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
 
-    async def one(ws_id):
-        try:
-            await research_kickoff(system_ctx(ws_id))
-        except Exception:
-            log.exception("kickoff research failed for workspace %s", ws_id)
-        await db.workspaces.update_one({"_id": ws_id}, {"$set": {"kickoff.research": "done", "kickoff.done_at": now()}})
-
-    while True:
-        if len(tasks) >= _kickoff_concurrency():
-            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            continue
-        w = await db.workspaces.find_one_and_update(
-            {"$or": [{"kickoff.research": "pending"}, {"kickoff.research": "running", "kickoff.lease": {"$lt": now()}}]},
-            {"$set": {"kickoff.research": "running", "kickoff.lease": now() + timedelta(minutes=40), "kickoff.started_at": now()}},
-            sort=[("kickoff.queued_at", 1)])
-        if not w:
-            if not tasks:
-                break
-            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            continue
-        n += 1
-        tasks.add(asyncio.create_task(one(w["_id"])))
+    async def one(c):
+        nonlocal n
+        async with sem:
+            ok = await composio.health(c["composio_account_id"])
+            if ok is not None and await mark(system_ctx(c["workspace_id"]), c, ok):
+                n += 1
+    conns = await db.connections.find({"via": "composio", "deleted_at": None, "composio_account_id": {"$nin": [None, ""]}}).to_list(None)
+    await asyncio.gather(*(one(c) for c in conns))
     return n
 
 
 async def j_research_stale():
-    """Research cut off by a restart (a deploy, a crash) would show 'working' forever: after 10 minutes with no new step
-    it is closed, and the consultant is told to start it again."""
+    """Research that can't finish would show 'working' forever. Closed, and the consultant told to start it again:
+    - a run whose worker died twice (the runner starts a cut-off run again once; research_runs.MAX_ATTEMPTS);
+    - a run nobody is working on that has shown nothing new for 10 minutes (no worker running, or an old in-process run).
+    A run a worker still holds (its lease is current) is left alone, however long it takes."""
+    from app.domain.authority.research_runs import MAX_ATTEMPTS
     db = get_db()
     n = 0
     cut = now() - timedelta(minutes=10)
-    async for r in db.research_runs.find({"status": "running", "started_at": {"$lt": cut}}):
-        last = await db.research_steps.find_one({"run_id": r["_id"]}, sort=[("seq", -1)])
-        if last and aware(last.get("at") or r["started_at"]) >= cut:
-            continue
+    async for r in db.research_runs.find({"status": "running", "$or": [{"claimed_until": None}, {"claimed_until": {"$lt": now()}}]}):
+        if (r.get("attempts") or 0) < MAX_ATTEMPTS or not r.get("kind"):
+            last = await db.research_steps.find_one({"run_id": r["_id"]}, sort=[("seq", -1)])
+            if aware((last or {}).get("at") or r["started_at"]) >= cut:
+                continue
         msg = "This was interrupted before it finished. Nothing was lost; please start it again."
-        await db.research_runs.update_one({"_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "finished_at": now(), "summary": msg}})
+        await db.research_runs.update_one({"_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "finished_at": now(), "summary": msg,
+                                                                                             "claimed_until": None}})
         await db.research_steps.update_many({"run_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "error": "Interrupted"}})
         n += 1
     return n
@@ -670,7 +692,8 @@ JOBS = {
     "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
     "inbox_finder": (j_inbox_finder, "every 3 min", "New messages in connected inboxes and Instagram, into the enquiry hub"),
     "inbound": (j_inbound, "every 15 s", "Sort messages the webhooks queued (WhatsApp), retrying when the AI is busy"),
-    "kickoff": (j_kickoff, "every 30 s", "Each new practice's target list and first content week, a few at a time"),
+    "connection_health": (j_connection_health, "every 15 min", "Show connected accounts that stopped working as Disconnected, and say so once"),
+    "book_sweep": (j_book_sweep, "every 15 min", "Finish any practice's book flow left undone: people onto the Book and PR list, then this month's notes"),
     "research_stale": (j_research_stale, "every 2 min", "Close research a restart cut off, so it never shows 'working' forever"),
     "notetaker": (j_notetaker, "every 2 min", "Write up calls once the notetaker's transcript is ready"),
     "housekeeping": (j_housekeeping, "hourly", "Expire approvals, clean codes"),
@@ -705,7 +728,9 @@ async def run_job(name, force=False):
     keeper = asyncio.create_task(_keep_lease(lock, LEASE_SECONDS))
     await db.job_runs.insert_one({"_id": rid, "job": name, "started_at": now(), "status": "running"})
     try:
-        n = await fn()
+        from app.integrations.llm import background
+        with background():                      # nobody waits on a screen: queue for the AI, and retry, rather than fail
+            n = await fn()
         secs = round(time.time() - t0, 2)
         await db.job_runs.update_one({"_id": rid}, {"$set": {"status": "ok", "items": n, "seconds": secs}})
         if n:
@@ -726,7 +751,7 @@ def start_scheduler():
             "sessions": IntervalTrigger(minutes=1), "money": IntervalTrigger(hours=1), "recurring": CronTrigger(hour=9, minute=5),
             "project_dates": CronTrigger(hour=7, minute=30), "daily_brief": CronTrigger(hour=7, minute=45),
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
-            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "inbound": IntervalTrigger(seconds=15), "kickoff": IntervalTrigger(seconds=30), "research_stale": IntervalTrigger(minutes=2), "housekeeping": IntervalTrigger(hours=1),
+            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "inbound": IntervalTrigger(seconds=15), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "book_sweep": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),

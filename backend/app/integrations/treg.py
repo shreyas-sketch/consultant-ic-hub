@@ -12,7 +12,9 @@ treg's own refusals are read from the body, never shown as is: team-level ones (
 account; a practice's own cap is explained in plain words. Fake mode (QA, tests, no token) returns the caller's
 canned answer and charges nothing.
 """
+import asyncio
 import logging
+import random
 
 import httpx
 
@@ -24,6 +26,16 @@ BASE = "https://treg.to"
 
 # A practice's own allowance at treg: safe to explain. Anything else at team level (balance, platform caps) is ours.
 _TAG_LIMITS = {"tag_spend_cap_reached", "tag_blocked"}
+_RETRY_STATUS = {408, 429, 500, 502, 503, 504}
+_sem = asyncio.Semaphore(settings.TREG_MAX_CONCURRENCY)
+
+
+def _pause(attempt, retry_after=None):
+    try:
+        asked = float(retry_after) if retry_after else 0
+    except ValueError:
+        asked = 0
+    return min(asked or settings.TREG_RETRY_BASE_SECONDS * (2 ** attempt), 30) * random.uniform(1.0, 1.25)
 
 
 def live() -> bool:
@@ -34,6 +46,14 @@ def to_paise(cost_micro: int) -> int:
     """treg bills micro-USD at cost; we bill the practice in paise, with our markup."""
     inr = cost_micro / 1_000_000 * settings.USD_TO_INR
     return round(inr * 100 * (1 + settings.TREG_MARKUP_PCT / 100))
+
+
+def _ascii(v: str) -> str:
+    """HTTP headers take ASCII only. A key built from a person's name ("Régis Delayat", "Vice-président") becomes a
+    stable fingerprint of itself, so the same lookup still gets the same key (staging, 8 Dec: one accented name stopped
+    a practice's whole book flow)."""
+    import hashlib
+    return v if v.isascii() else "u-" + hashlib.sha256(v.encode()).hexdigest()[:48]
 
 
 async def research_budget(ws_id) -> dict:
@@ -56,18 +76,20 @@ async def _record(ws_id, endpoint, feature, cost_micro, call_id, ok, served_by="
 
 
 async def call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fake=None, query: dict = None, method="POST",
-               max_cost_usd: float = 0.25, idem: str = None, user_id: str = None, trace=None, ask: str = "", preview=None, lane: str = "") -> dict:
+               max_cost_usd: float = 0.25, idem: str = None, user_id: str = None, trace=None, ask: str = "", preview=None, lane: str = "",
+               route: dict = None) -> dict:
     """{"output": ..., "cost_micro": int, "billed_paise": int, "call_id": str}. `fake` is the answer in fake mode.
     With a `trace` (research_runs.Trace) the lookup is shown live: `ask` is what was asked in plain words, and
-    `preview(output)` turns the answer into cards for the screen."""
+    `preview(output)` turns the answer into cards for the screen. `route`: treg's X-Treg-Route-* options, e.g.
+    {"Strict-Filters": "1"} (skip providers that take a filter only as a hint)."""
     if trace is None:
         return await _call(ws_id, endpoint, body, feature=feature, fake=fake, query=query, method=method, max_cost_usd=max_cost_usd,
-                           idem=idem, user_id=user_id)
+                           idem=idem, user_id=user_id, route=route)
     from app.domain.authority.research_runs import TOOL_LABELS
     sid = await trace.step("call", TOOL_LABELS.get(endpoint, endpoint), tool=TOOL_LABELS.get(endpoint, endpoint), endpoint=endpoint, query=ask[:200])
     try:
         r = await _call(ws_id, endpoint, body, feature=feature, fake=fake, query=query, method=method, max_cost_usd=max_cost_usd,
-                        idem=idem, user_id=user_id)
+                        idem=idem, user_id=user_id, route=route)
     except AppError as e:
         await trace.end(sid, status="failed", error=e.message)
         raise
@@ -83,7 +105,7 @@ async def call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fa
 
 
 async def _call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fake=None, query: dict = None, method="POST",
-                max_cost_usd: float = 0.25, idem: str = None, user_id: str = None) -> dict:
+                max_cost_usd: float = 0.25, idem: str = None, user_id: str = None, route: dict = None) -> dict:
     b = await research_budget(ws_id)
     if b["cap_paise"] is not None and b["spent_paise"] >= b["cap_paise"]:
         raise AppError("limit", "This month's research allowance is used up. It resets on the 1st, or ask us to raise it.", 402,
@@ -95,29 +117,44 @@ async def _call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, f
     meta = f"customer={ws_id},feature={feature},env={settings.ENVIRONMENT}"[:400]
     headers = {"X-Treg-Token": settings.TREG_TOKEN, "X-Treg-Meta": meta, "X-Treg-Route-Max-Cost": f"{max_cost_usd:.4f}"}
     if idem:
-        headers["Idempotency-Key"] = idem[:200]
-    try:
-        async with httpx.AsyncClient(timeout=90) as c:
-            if method == "GET":
-                r = await c.get(f"{BASE}/call/{endpoint}", params=query or body or {}, headers=headers)
-            else:
-                r = await c.request(method, f"{BASE}/call/{endpoint}", params=query, json=body or {}, headers=headers)
-    except httpx.HTTPError as e:
-        log.warning("treg unreachable", extra={"fields": {"endpoint": endpoint, "error": type(e).__name__}})
-        raise AppError("research_failed", "Research isn't available right now. Please try again in a few minutes.", 502)
-    cost = int(r.headers.get("X-Treg-Cost-Micro") or 0)
-    call_id = r.headers.get("X-Treg-Call-Id", "")
-    try:
-        j = r.json()
-    except ValueError:
-        j = {}
-    if r.status_code >= 400 or r.headers.get("X-Treg-Error"):
-        code = (j.get("error") if isinstance(j, dict) else "") or r.headers.get("X-Treg-Error-Code") or str(r.status_code)
-        await _record(ws_id, endpoint, feature, cost, call_id, False, user_id=user_id)
-        log.warning("treg refused", extra={"fields": {"endpoint": endpoint, "status": r.status_code, "code": code, "call_id": call_id}})
-        if code in _TAG_LIMITS:
-            raise AppError("limit", "Today's research allowance for your practice is used up. It resets at 5:30 am.", 402)
-        raise AppError("research_failed", "Research isn't available right now. Please try again in a few minutes.", 502)
+        headers["Idempotency-Key"] = _ascii(idem)[:200]
+    for k, v in (route or {}).items():
+        headers[f"X-Treg-Route-{k}"] = _ascii(str(v))
+    for attempt in range(settings.TREG_RETRIES + 1):
+        last = attempt >= settings.TREG_RETRIES
+        try:
+            async with _sem:
+                async with httpx.AsyncClient(timeout=90) as c:
+                    if method == "GET":
+                        r = await c.get(f"{BASE}/call/{endpoint}", params=query or body or {}, headers=headers)
+                    else:
+                        r = await c.request(method, f"{BASE}/call/{endpoint}", params=query, json=body or {}, headers=headers)
+        except httpx.HTTPError as e:
+            log.warning("treg unreachable", extra={"fields": {"endpoint": endpoint, "error": type(e).__name__, "attempt": attempt + 1}})
+            if last:
+                raise AppError("research_failed", "Research isn't available right now. Please try again in a few minutes.", 502)
+            await asyncio.sleep(_pause(attempt))
+            continue
+        cost = int(r.headers.get("X-Treg-Cost-Micro") or 0)
+        call_id = r.headers.get("X-Treg-Call-Id", "")
+        try:
+            j = r.json()
+        except ValueError:
+            j = {}
+        if r.status_code >= 400 or r.headers.get("X-Treg-Error"):
+            err = j.get("error") if isinstance(j, dict) else ""
+            err = err.get("code") or err.get("type") if isinstance(err, dict) else err
+            code = str(err or r.headers.get("X-Treg-Error-Code") or r.status_code)
+            await _record(ws_id, endpoint, feature, cost, call_id, False, user_id=user_id)
+            log.warning("treg refused", extra={"fields": {"endpoint": endpoint, "status": r.status_code, "code": code, "call_id": call_id,
+                                                         "attempt": attempt + 1}})
+            if code in _TAG_LIMITS:
+                raise AppError("limit", "Today's research allowance for your practice is used up. It resets at 5:30 am.", 402)
+            if r.status_code in _RETRY_STATUS and not last:          # busy or briefly down: try again shortly
+                await asyncio.sleep(_pause(attempt, r.headers.get("retry-after")))
+                continue
+            raise AppError("research_failed", "Research isn't available right now. Please try again in a few minutes.", 502)
+        break
     served = r.headers.get("X-Treg-Served-By", "") or endpoint
     billed = await _record(ws_id, endpoint, feature, cost, call_id, True, served_by=served, user_id=user_id)
     # treg's own routed tools (treg.*) wrap the answer as {output, raw, _treg}; a provider's tool answers verbatim

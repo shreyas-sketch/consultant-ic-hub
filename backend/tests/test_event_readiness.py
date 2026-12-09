@@ -204,36 +204,33 @@ async def test_duplicates_are_cleared_before_a_unique_index_is_built():
     assert sorted(d["_id"] for d in await db.scratch_seen.find({}).to_list(None)) == ["a", "c"]
 
 
-async def test_the_kickoff_is_claimed_once_and_its_research_waits_in_the_queue(monkeypatch):
+async def test_the_kickoff_is_claimed_once_and_its_research_is_queued_once(monkeypatch):
     import asyncio
     from app.core.context import system_ctx
     from app.domain.workspace import kickoff as K
     c, ws = await office_owner()
     w = await get_db().workspaces.find_one({})
     await get_db().workspaces.update_one({"_id": w["_id"]}, {"$set": {"setup.brief": {"proof": [], "plan": {}, "first_actions": []}}})
-    ran = []
-
-    async def research(ctx):
-        ran.append(ctx.ws_id)
-    monkeypatch.setattr(K, "research_kickoff", research)
     ctx = system_ctx(w["_id"])
     await asyncio.gather(K.kickoff(ctx, {}), K.kickoff(ctx, {}))
     assert await get_db().agent_runs.count_documents({"workspace_id": w["_id"], "trigger.kind": "brief_kickoff"}) == 1
-    assert (await get_db().workspaces.find_one({"_id": w["_id"]}))["kickoff"]["research"] == "pending" and not ran
-    from app.workers.jobs import j_kickoff
-    assert await j_kickoff() == 1 and ran == [w["_id"]]
-    assert (await get_db().workspaces.find_one({"_id": w["_id"]}))["kickoff"]["research"] == "done"
-    assert await j_kickoff() == 0                     # once per practice
+    queued = await get_db().research_runs.count_documents({"workspace_id": w["_id"]})
+    await K.kickoff(ctx, {})                         # handled again later: nothing new is started or paid for
+    assert await get_db().research_runs.count_documents({"workspace_id": w["_id"]}) == queued and queued >= 1
 
 
-async def test_an_amount_or_link_the_consultant_gave_is_queued_first_time(monkeypatch):
+def test_the_model_reads_rupees_never_paise():
+    from app.agents.runtime import rupees
+    seen = rupees({"overdue": [{"project": "Neel Shah", "amount_paise": 5000000, "paid_paise": 0}],
+                   "invoices": [{"number": "INV/1", "totals": {"due": 7500000, "paid": 0}}], "count": 2})
+    assert seen["overdue"][0]["amount"] == "₹50,000" and "amount_paise" not in seen["overdue"][0]
+    assert seen["invoices"][0]["totals"]["due"] == "₹75,000" and seen["count"] == 2
+
+
+async def test_leads_up_to_today_include_todays_leads():
+    from app.core.util import IST, now
     c, ws = await office_owner()
-    pr = await _project(c)
-    from app.domain.registry import ACTIONS
-    body = {"project_id": pr["id"], "channel": "email", "subject": "Fees",
-            "body": "<p>Hi Asha,</p><p>The fee is ₹2 lakh. Join here: https://meet.google.com/abc-defg-hij</p><p>Best, Priya</p>"}
-    seen = _live(monkeypatch, [[{"type": "tool_use", "id": "t1", "name": ACTIONS["messages.send"].tool_name, "input": body}],
-                               [{"type": "text", "text": "Queued."}]])
-    r = await act(c, "agents.run", {"agent": "followup", "project_id": pr["id"],
-                                    "instruction": "Tell Asha the fee is ₹2 lakh and send the call link https://meet.google.com/abc-defg-hij"})
-    assert len(r["approvals"]) == 1 and len(seen) == 2
+    await act(c, "projects.create", {"name": "Today's lead", "contact": {"name": "Asha Patel", "email": "asha@example.com"}})
+    today = now().astimezone(IST).date().isoformat()
+    r = await act(c, "projects.search", {"created_from": today, "created_to": today})
+    assert any(i["name"] == "Today's lead" for i in r["items"])

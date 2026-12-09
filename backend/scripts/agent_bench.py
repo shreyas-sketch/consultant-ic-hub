@@ -19,7 +19,8 @@ logging.disable(logging.WARNING)
 from app.core import settings  # noqa: E402
 from app import main as _server  # noqa: E402,F401  (registers every action)
 from app.db import get_db  # noqa: E402
-from app.core.context import system_ctx  # noqa: E402
+from app.core.context import Ctx, system_ctx
+from datetime import timedelta  # noqa: E402
 
 BRIEF, REPORT = sys.argv[1], sys.argv[2]
 out = []
@@ -70,6 +71,24 @@ async def main():
     vendors.mode = settings.vendor_mode
     from app.integrations import llm
     say("# Agent bench", now().isoformat()[:16], "| AI live:", llm.live())
+    # Every model call's tokens, so the report shows whether the prompt cache is hit (employee loops ask for it).
+    usage = {"calls": 0, "in": 0, "cache_read": 0, "cache_write": 0, "out": 0}
+    real_messages = llm.messages
+
+    async def counted(*a, **k):
+        r = await real_messages(*a, **k)
+        u = r.get("usage") or {}
+        usage["calls"] += 1
+        usage["in"] += u.get("input_tokens", 0)
+        usage["cache_read"] += u.get("cache_read_input_tokens", 0)
+        usage["cache_write"] += u.get("cache_creation_input_tokens", 0)
+        usage["out"] += u.get("output_tokens", 0)
+        return r
+    llm.messages = counted
+    # The consultant's own WhatsApp is linked (fake), so a WhatsApp enquiry is answered on WhatsApp, from their number.
+    await db.connections.insert_one({"_id": "bench_wa", "workspace_id": ws_id, "provider": "whatsapp_own", "unipile_account_id": "acc_bench",
+                                     "account": "+91 98111 00000", "status": "ok", "lead_finder": True, "created_at": now() - timedelta(days=3),
+                                     "deleted_at": None})
     from app.agents.runtime import run_agent
     from app.domain.sales.hub import intake
     from app.automations.engine import dispatch, tick
@@ -119,7 +138,6 @@ async def main():
 
     # ---------- 2. Follow-up: a quiet lead who said the budget is tight ----------
     say("\n## 2. Follow-up Executive")
-    from datetime import timedelta
     pr = await db.projects.find_one({"workspace_id": ws_id, "via": "inbox", "name": {"$regex": "Vikram"}})
     if pr:
         await db.messages.insert_one({"_id": "bench_in1", "workspace_id": ws_id, "project_id": pr["_id"], "direction": "in", "channel": "whatsapp",
@@ -198,6 +216,51 @@ async def main():
             say(f"\n### {agent} FAILED: {type(e).__name__}: {e}")
         for a in (await drafts_since(t0, agent))[:2]:
             show(a)
+    # ---------- 6. A request typed to each employee (the model decides; what it writes is checked) ----------
+    say("\n## 6. Typed instructions")
+    vik = await db.projects.find_one({"workspace_id": ws_id, "via": "inbox", "name": {"$regex": "Vikram"}}) or some
+    for agent, pid, instr in [
+            ("followup", vik["_id"], "Tell him the AI adoption review is ₹2 lakh and ask if next Tuesday suits for a call."),
+            ("lead", vik["_id"], "Reply to his last message. Keep it short and offer a call."),
+            ("proposal", vik["_id"], "Draft the proposal from our call."),
+            ("engagement", some["_id"], "Draft the engagement plan with the measures of success."),
+            ("reporting", some["_id"], "Write this week's update for the client."),
+            ("client_growth", some["_id"], "Is this client ready for the next level? Draft it if so.")]:
+        t0 = now()
+        st = time.time()
+        try:
+            r = await run_agent(ws_id, agent, trigger={"kind": "by_hand", "asked": True}, project_id=pid, instruction=instr)
+            say(f"\n### {agent}: \"{instr}\" [{time.time() - st:.0f}s] status={r.get('status')}")
+            say("summary:", (r.get("summary") or "")[:700])
+            for c in r.get("calls") or []:
+                say(f"  call {c['tool']} -> {c['verdict']}" + (f": {c['result'][:200]}" if c["verdict"] == "checked" else ""))
+        except Exception as e:
+            say(f"\n### {agent} FAILED: {type(e).__name__}: {e}")
+        for a in (await drafts_since(t0, agent))[:2]:
+            show(a)
+
+    # ---------- 7. Ask or tell (chat) ----------
+    say("\n## 7. Chat")
+    owner = Ctx(ws_id=ws_id, user_id=ws.get("owner_id"), role="owner")
+    for q in ["Which leads came in this week?", "What's overdue and who owes the most?", "What sessions do I have today?",
+              "What did Vikram Iyer ask us about?", "Draft a short WhatsApp to Vikram Iyer thanking him and saying the fee is ₹2 lakh.",
+              "Add a task to call Kavita Rao tomorrow.", "Which of my clients is closest to its budget?", "Summarise my practice in two lines."]:
+        st = time.time()
+        try:
+            r = await run_agent(ws_id, "chat", trigger={"kind": "chat"}, instruction=q, user_ctx=owner, chat_messages=[])
+            say(f"\n### Q: {q} [{time.time() - st:.0f}s] status={r.get('status')}")
+            say("A:", (r.get("summary") or "")[:800])
+            for c in r.get("calls") or []:
+                say(f"  call {c['tool']} -> {c['verdict']}")
+        except Exception as e:
+            say(f"\n### Q: {q} FAILED: {type(e).__name__}: {e}")
+
+    # ---------- Every run's status: anything unfinished is listed ----------
+    say("\n## Runs that didn't finish")
+    for r in await db.agent_runs.find({"status": {"$in": ["failed", "stopped", "partial"]}}).to_list(None):
+        say(f"- {r['agent']} [{r['status']}]: {r.get('summary', '')[:300]}")
+    say("\nModel calls:", usage["calls"], "| input tokens:", usage["in"], "| cache read:", usage["cache_read"],
+        "| cache write:", usage["cache_write"], "| output:", usage["out"])
     cost = sum(r.get("cost_paise", 0) for r in await db.agent_runs.find({}).to_list(None))
     say("\nAI cost of runs (paise):", cost)
     open(REPORT, "w", encoding="utf-8").write("\n".join(out))

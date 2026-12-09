@@ -447,11 +447,11 @@ EVENT_TRIES = 3
 
 
 def _dispatch_concurrency():
-    import os
-    return int(os.getenv("DISPATCH_CONCURRENCY", "10"))
+    from app.core import settings
+    return max(1, settings.DISPATCH_CONCURRENCY)
 
 
-async def dispatch(limit=2000):
+async def dispatch(limit=2000, concurrency=None):
     """Process new events across all workspaces, several at once. Safe to call from several workers.
 
     Events of one project (or, without a project, one practice) are handled one after another, in order; different
@@ -461,16 +461,25 @@ async def dispatch(limit=2000):
     import logging
     elog = logging.getLogger("app.dispatch")
     db = get_db()
+    conc = max(1, concurrency or _dispatch_concurrency())
     n = 0
     busy_p, busy_w = set(), set()
     handled = set()          # never claimed twice in one run, even if it outlives its lease
     tasks = set()
 
+    async def keep(ev_id):
+        """However long an event takes (an employee writing a proposal), its lease is renewed so no one else takes it."""
+        while True:
+            await asyncio.sleep(EVENT_LEASE_SECONDS / 3)
+            await db.events.update_one({"_id": ev_id, "processed": False}, {"$set": {"lease_until": now() + timedelta(seconds=EVENT_LEASE_SECONDS)}})
+
     async def one(ev):
+        keeper = asyncio.create_task(keep(ev["_id"]))
         try:
             await handle_event(ev)
             await db.events.update_one({"_id": ev["_id"]}, {"$set": {"processed": True, "processed_at": now(), "lease_until": None}})
         except Exception as e:
+            keeper.cancel()            # before setting the retry time, so the renewal can't push it back
             tries = int(ev.get("tries") or 0) + 1
             elog.exception("event failed", extra={"fields": {"event": ev.get("type"), "tries": tries}})
             last = tries >= EVENT_TRIES
@@ -479,6 +488,7 @@ async def dispatch(limit=2000):
                 "processed": last, "failed": last, "processed_at": now() if last else None,
                 "lease_until": None if last else now() + timedelta(seconds=30 * tries)}})
         finally:
+            keeper.cancel()
             if ev.get("project_id"):
                 busy_p.discard(ev["project_id"])
             else:
@@ -487,7 +497,7 @@ async def dispatch(limit=2000):
     # Keeps claiming while there is work (the job's lease is renewed while it runs): no batch end where new events wait
     # for the slowest one.
     while n < limit:
-        if len(tasks) >= _dispatch_concurrency():
+        if len(tasks) >= conc:
             _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             continue
         t = now()
@@ -638,6 +648,9 @@ async def office_hooks(ctx, ev, project):
             t = await ctx.data.tasks.get(pl["task_id"])
             if t:
                 await on_client_task_done(ctx, t)
+        if et == "outreach.due":            # the book flow runs in the worker's research queue (book.notes_run)
+            from app.domain.authority.research_runs import start
+            await start(ctx, "book_pr", "Drafting book notes for the new people on your list", "book_notes", join="queued")
         if et == "opportunity.received":
             await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "event", "event": et, "opportunity_id": pl.get("opportunity_id")},
                             instruction="Draft a reply pitch for the new speaking request.", idem_prefix=f"ev:{ev['_id']}")

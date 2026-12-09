@@ -161,3 +161,28 @@ async def test_a_pitch_drafted_by_hand_waits_in_approvals_once():
     await act(c, "opportunities.queue_send", {"id": o["id"]})       # "Approve in Approvals" pressed as well: still one card
     ap = [a for a in await act(c, "approvals.list", {}) if a["action"] == "opportunities.send_pitch"]
     assert len(ap) == 1 and ap[0]["args"] == {"id": o["id"]} and "Dock Talk" in ap[0]["preview"]["subject"] and ap[0]["employee"] == "Book and PR Manager"
+
+
+async def test_sends_are_paced_under_the_team_limit_and_a_busy_minute_is_waited_out(resend, monkeypatch):
+    """The HVC event: fifty book batches approved together share Resend's 10 a second (for the whole team). Each
+    process paces itself (RESEND_RPS), and a rate-limit refusal is retried, after Retry-After when Resend sends one."""
+    import asyncio
+    import time
+    slept = []
+    clock = [1000.0]
+
+    async def sleep(s):
+        slept.append(s)
+        clock[0] += s
+    monkeypatch.setattr(vendors.asyncio, "sleep", sleep)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(settings, "RESEND_RPS", 3)
+    vendors._resend_pace.next = 0.0
+    await asyncio.gather(*(vendors.email_send("w", f"c{i}@example.in", "Hi", "x") for i in range(7)))
+    assert len(resend.posts) == 7 and abs(sum(slept) - 2.0) < 0.01          # 7 starts at 3 a second: 2 seconds
+    resend.posts, slept[:] = [], []
+    busy = httpx.Response(429, json={"name": "rate_limit_exceeded"}, headers={"retry-after": "5"})
+    resend.replies = [(429, {"name": "rate_limit_exceeded"})] * 4 + [(200, {"id": "re-5"})]
+    r = await vendors.email_send("w", "c@example.in", "Hi", "x")
+    assert r["provider_id"] == "re-5" and len(resend.posts) == 5
+    assert vendors._retry_after(busy, 1) == 5.0

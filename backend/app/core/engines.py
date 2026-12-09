@@ -144,7 +144,7 @@ EVENT_ENGINE = {
     "measure.updated": "success", "result.recorded": "success", "research.findings_ready": "success",
     "update.sent": "success", "case_study.published": "authority", "outreach.replied": "authority",
     "growth.next_level_due": "revenue", "client.level_changed": "revenue", "promise.due_soon": "success",
-    "enquiry.first_replied": "revenue", "opportunity.received": "authority",
+    "enquiry.first_replied": "revenue", "opportunity.received": "authority", "outreach.due": "authority",
     "brief.ready": "office",
 }
 

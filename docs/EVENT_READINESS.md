@@ -248,3 +248,42 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
 - **AG2 follow-up:** move the writing into `content.draft`, `plans.draft` etc. with `compose.write`, then script those employees.
 - **AG4 edge case:** a client's own amount is allowed only from their last 5 messages.
 - **Hindi copy:** there is no English/Hindi string system in the app yet. Every new line is English only.
+
+---
+
+## 9 Dec, later: merged with `event/hvc` and tested on real Claude
+
+**Merge** (`event/hvc` had 24 new commits with overlapping event-scale work). Combined, not overwritten:
+
+| Area | Kept |
+|---|---|
+| AI client | their background mode (jobs wait up to 10 min and retry 4 times; a person waiting gets one quick retry) **plus** my shared connection pool and prompt caching |
+| Dispatcher | my per-project order and retries **plus** their lease renewal and `DISPATCH_CONCURRENCY` (32) |
+| Kickoff and research | their research runner in the worker (survives deploys, 40 at once). My separate kickoff queue was removed; my run-once claim was kept. Unfinished research now shows as "failed" in the employee history. |
+| WhatsApp pacing | their booked send slots (replaces my lease) |
+| Connected accounts | my card design **plus** their plain-language reasons when a connection fails |
+
+**Rate limits** (staging key): Sonnet and Haiku each have 10M input and 2M output tokens, and 13,000 requests, per minute. That is far above what 50 practices need.
+
+**Agent bench, real Claude** (`scripts/agent_bench.py`, extended with typed instructions, chat, an own-WhatsApp lead and cache counts; about ₹255 per run). The first run found 5 bugs, all fixed and confirmed on the second run:
+
+| Bug found | Fix |
+|---|---|
+| Chat read paise as rupees (₹50,000 shown as ₹50,00,000) | every tool result shows amounts as ₹ to the model (`runtime.rupees`) |
+| "Which leads came in this week?" said none | a date-only `created_to` now means the end of that day in IST (`projects.search`) |
+| A typed request ("tell him the fee is ₹2 lakh") was refused, not queued | typed requests are carried out and queued for the OK, doubts go in the summary (`runtime.YOURS`) |
+| Employees warned the WhatsApp 24-hour window was closed on the consultant's own number | the flag is hidden when their own WhatsApp is linked |
+| Client Growth couldn't flag a client ("Unknown reason" three times) | `growth.flag` lists its five reasons in the tool schema |
+
+**Second run, confirmed on real Claude:**
+- all 9 enquiry types sorted correctly; replies on the channel they came in on; injection ignored;
+- one call write-up; proposal at 3 levels;
+- typed requests queued;
+- chat amounts correct, and 9 leads found;
+- no run unfinished;
+- prompt cache read 743k tokens.
+
+**Still to watch:**
+- **Test data:** the bench's enquiries are about AI adoption but the staging brief is oil-and-gas delivery, so low fit scores (12–30) are correct.
+- **Overdue labels:** chat noticed overdue invoices still labelled "upcoming" in `payments.list_due`. Check this on staging.
+- **Chat formatting:** chat answers use markdown (tables, bold). Check that the chat screen renders it.
