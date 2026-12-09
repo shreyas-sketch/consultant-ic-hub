@@ -557,3 +557,42 @@ async def test_the_note_preview_shows_the_links_added_when_it_is_sent(monkeypatc
     rows = await act(c, "outreach.list", {})
     assert rows and rows[0]["added"] == ["Read Delivery Without Drama", "Write to Smita if you'd like to talk about it.",
                                          "Don't want notes like this? Tell me and I won't write again."]
+
+
+async def test_each_post_of_the_week_can_be_approved_or_skipped(monkeypatch):
+    """Staging, 9 Dec: the three posts were drafts with nothing waiting for an OK, so "Approve in Approvals" led nowhere.
+    Each post now waits in Needs your OK by itself, can be approved on the post too, and skipping either side skips both."""
+    from app.core.context import system_ctx
+    from app.domain.authority import content_studio
+    from app.domain.authority.research_runs import Trace
+    c, *_ = await onboarded(monkeypatch, phone="+919822200420")
+    await act(c, "content.studio_start")
+    await run_research()
+    ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
+    items = (await act(c, "content.list", {"tab": "needs_ok"}))["items"]
+    assert len(items) == 3 and all(i["approval_id"] for i in items)
+    waiting = (await act(c, "approvals.list", {"status": "pending"}))
+    waiting = waiting.get("items", waiting) if isinstance(waiting, dict) else waiting
+    assert sum(1 for a in waiting if a["action"] == "content.publish") == 3
+
+    one, two, three = items
+    await act(c, "approvals.approve", {"id": one["approval_id"]})                       # in Needs your OK, or the post's Approve
+    assert (await get_db().content_pieces.find_one({"_id": one["id"]}))["status"] == "ready_to_post"
+    await act(c, "approvals.skip", {"id": two["approval_id"]})                          # skipped there: the post is skipped
+    assert (await get_db().content_pieces.find_one({"_id": two["id"]}))["status"] == "skipped"
+    await act(c, "content.update", {"id": three["id"], "skip": True})                   # skipped on the post: nothing waits
+    assert (await get_db().approvals.find_one({"_id": three["approval_id"]}))["status"] == "skipped"
+
+    # A run taken over by another worker (its first worker stopped) doesn't write, or ask, a second time.
+    run = await get_db().research_runs.find_one({"workspace_id": ws["_id"], "kind": "content_week"})
+    again = await content_studio.weekly_pack(system_ctx(ws["_id"]), Trace(system_ctx(ws["_id"]), run["_id"]))
+    assert len(again["pieces"]) == 3
+    assert await get_db().content_pieces.count_documents({"workspace_id": ws["_id"], "drafted_by": "agent:content_strategist"}) == 3
+    assert await get_db().approvals.count_documents({"workspace_id": ws["_id"], "action": "content.publish"}) == 3
+
+
+async def test_an_older_draft_with_nothing_waiting_can_still_be_approved_on_the_post(monkeypatch):
+    c, *_ = await onboarded(monkeypatch, phone="+919822200421")
+    d = await act(c, "content.draft", {})
+    out = await act(c, "content.publish", {"id": d["id"]})
+    assert out["status"] == "ready_to_post"

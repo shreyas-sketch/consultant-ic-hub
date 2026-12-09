@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { keepPreviousData } from "@tanstack/react-query";
 import { Copy, ExternalLink } from "lucide-react";
-import { act, useAct } from "@/shared/api";
+import { act, useAct, useRefresh } from "@/shared/api";
 import { date } from "@/shared/lib/format";
 import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, toast } from "@/app/ui";
 import ResearchRun from "@/app/features/research/ResearchRun";
@@ -116,20 +116,32 @@ export default function Content() {
           </div>
         )}
       </Loadable>
-      <PieceSheet key={open?.id || "none"} c={open} onClose={() => { setOpen(null); q.refetch(); }} />
+      <PieceSheet key={open?.id || "none"} c={open} direct={!!q.data?.linkedin?.direct} onClose={() => { setOpen(null); q.refetch(); }} />
     </div>
   );
 }
 
-function PieceSheet({ c, onClose }) {
+function PieceSheet({ c, direct, onClose }) {
+  const refresh = useRefresh();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [url, setUrl] = useState("");
   const [edit, setEdit] = useState(false);
-  const nav = useNavigate();
+  const [approving, setApproving] = useState(false);
   if (!c) return null;
   async function run(name, extra) {
     try { await act(name, { id: c.id, ...extra }); toast("Saved"); onClose(); } catch (e) { toast(e.message, "error"); }
+  }
+  // Approving here is the same as approving it in Needs your OK: its waiting item is used when there is one, so it is
+  // never done twice. A post with nothing waiting (an older draft) is published directly.
+  async function approve() {
+    setApproving(true);
+    try {
+      const r = c.approval_id ? await act("approvals.approve", { id: c.approval_id }) : await act("content.publish", { id: c.id });
+      toast(direct ? (r?.delivered === false ? "LinkedIn didn't take it. It's ready to copy and post." : "Approved and posted.")
+        : "Approved. It's ready to copy and post on the day.");
+      refresh("approvals", "content"); onClose();
+    } catch (e) { toast(e.message, "error"); setApproving(false); }
   }
   return (
     <Sheet open={!!c} onClose={onClose} title={c.title} wide>
@@ -147,7 +159,7 @@ function PieceSheet({ c, onClose }) {
       {c.error && <p className="mt-2 text-[14px] text-gold">{c.error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {c.status === "draft" && !edit && <Button size="sm" onClick={() => { setTitle(c.title); setBody(c.body); setEdit(true); }}>Edit</Button>}
-        {c.status === "draft" && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Approve in Approvals</Button>}
+        {c.status === "draft" && !edit && <Button size="sm" variant="primary" busy={approving} onClick={approve}>{direct ? "Approve and post" : "Approve"}</Button>}
         {["ready_to_post", "draft"].includes(c.status) && <Button size="sm" icon={Copy} onClick={() => { navigator.clipboard?.writeText(`${c.title}\n\n${c.body}`); toast("Copied. Paste it into LinkedIn."); }}>Copy</Button>}
         {c.status !== "posted" && c.status !== "skipped" && <Button size="sm" variant="quiet" onClick={() => run("content.update", { skip: true })}>Skip this week</Button>}
       </div>

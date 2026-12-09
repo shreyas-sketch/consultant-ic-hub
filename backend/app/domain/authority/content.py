@@ -229,6 +229,10 @@ async def content_update(ctx, p: EditIn):
             raise AppError("invalid", "The date looks like 2026-12-08.", 400)
     if p.skip:
         ch["status"] = "skipped"
+        # Nothing waits in Needs your OK for a post that was skipped here.
+        for a in await ctx.data.approvals.find({"status": "pending", "action": "content.publish", "args.id": c["_id"]}):
+            await ctx.data.approvals.find_one_and_update({"_id": a["_id"], "status": "pending"},
+                                                         {"$set": {"status": "skipped", "decided_by": ctx.user_id, "decided_at": now()}})
     await ctx.data.content_pieces.update({"_id": c["_id"]}, ch)
     return clean(await ctx.data.content_pieces.get(c["_id"]))
 

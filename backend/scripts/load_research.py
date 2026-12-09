@@ -198,6 +198,13 @@ async def main():
               f"({len(delays)}/{len(marks)} handled)")
     else:
         print(f"An ordinary event (an enquiry): none of {len(marks)} handled in the time allowed")
+    posts = await db.content_pieces.find({"drafted_by": "agent:content_strategist"}).to_list(None)
+    asks = await db.approvals.find({"action": "content.publish", "status": "pending"}).to_list(None)
+    per = {}
+    for a in asks:
+        per[a["workspace_id"]] = per.get(a["workspace_id"], 0) + 1
+    print(f"Posts written: {len(posts)}; waiting for an OK: {len(asks)} ({sum(1 for v in per.values() if v == 3)}/{n} practices with all 3, "
+          f"{len(asks) - len({a['args']['id'] for a in asks})} asked twice)")
     if ARGS.book:
         notes = await db.outreach.find({}).to_list(None)
         ready = {}
