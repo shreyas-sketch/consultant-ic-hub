@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from "lucide-react";
+import { BrandLogo, BrandMark } from "@/app/ui/brands";
 import { act, fileToDataUrl, get, post, useAct, useRefresh } from "@/shared/api";
 import { dt, titleCase } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
@@ -288,28 +289,61 @@ function FormSheet({ f, w, onClose }) {
   );
 }
 
+// What each account does for the practice. `with`: the other Google/Microsoft services one sign-in brings.
+const ACCOUNTS = [
+  { p: "whatsapp_own", name: "WhatsApp", sub: "Your own number",
+    d: "Scan a QR code once. Enquiries to your number reach your team, and the replies you approve go from your number.", finder: true },
+  { p: "gmail", name: "Google", sub: "Gmail, Calendar and Meet", with: ["googlecalendar", "googlemeet"],
+    d: "Mail goes from your own address, replies land on the right client, and busy times in your calendar block call slots.", finder: true },
+  { p: "outlook", name: "Microsoft", sub: "Outlook mail and calendar", d: "The same as Google, for Outlook.", finder: true },
+  { p: "instagram", name: "Instagram", sub: "Messages and posts",
+    d: "Messages to your Instagram reach your team and get answered after your OK. Approved posts go out for you.", finder: true },
+  { p: "linkedin", name: "LinkedIn", sub: "Your weekly post", d: "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder." },
+  { p: "zoom", name: "Zoom", sub: "Video calls", d: "Zoom links for the session types you set to Zoom." },
+];
+
 function Connections() {
   const q = useAct("connections.list");
   async function connect(p) { try { const r = await get(`/api/connect/${p}/start`); location.href = r.url; } catch (e) { toast(e.message, "error"); } }
   const has = (p) => (q.data || []).find((c) => c.provider === p && c.mine);
+  const linked = ACCOUNTS.filter((a) => has(a.p)).length;
   return (
-    <Card className="space-y-3">
-      <Kicker>Connected accounts</Kicker>
-      {[["whatsapp_own", "Your WhatsApp", "Scan a QR code once. Enquiries to your number reach your team, and the replies you approve go from your number."],
-        ["gmail", "Google (Gmail + Calendar + Meet)", "Mail sends from your own address, replies land on projects, calendar busy times block slots."],
-        ["outlook", "Microsoft (Outlook mail + calendar)", "The same, for Outlook."], ["zoom", "Zoom", "Zoom links for session types set to Zoom."],
-        ["instagram", "Instagram", "Messages to your Instagram reach your team and get answered after your OK. Approved posts go out for you."],
-        ["linkedin", "LinkedIn", "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder."]].map(([p, l, d]) => {
-        const c = has(p);
-        return (
-          <div key={p} className="flex flex-wrap items-center gap-3 border-t border-hairline pt-3 first:border-0 first:pt-0">
-            <div className="min-w-0 flex-1"><b>{l}</b><div className="text-[13px] text-ivory-70">{c && !c.ok ? <span className="text-alert">Disconnected. Link it again so new messages reach your team.</span> : c ? `Connected: ${c.account}` : d}</div></div>
-            {c && !c.ok && <Button size="sm" onClick={() => connect(p)}>Link again</Button>}
-            {c && ["gmail", "outlook", "instagram", "whatsapp_own"].includes(p) && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Answer new enquiries" />}
-            {c ? <Button size="sm" variant="quiet" onClick={async () => { await act("connections.disconnect", { id: c.id }); q.refetch(); }}>Disconnect</Button> : <Button size="sm" onClick={() => connect(p)}>Connect</Button>}
-          </div>);
-      })}
-    </Card>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <Kicker>Connected accounts</Kicker>
+        <span className="text-[13px] text-ivory-70">{linked} of {ACCOUNTS.length} connected · nothing reaches a client without your OK</span>
+      </div>
+      <ul className="grid gap-3 md:grid-cols-2">
+        {ACCOUNTS.map((a) => {
+          const c = has(a.p);
+          const down = c && !c.ok;
+          return (
+            <li key={a.p} className={cx("flex flex-col gap-3 rounded-card border bg-panel p-4 shadow-card", down ? "border-alert/50" : c ? "border-teal/40" : "border-hairline")}>
+              <div className="flex items-start gap-3">
+                <BrandLogo brand={a.p} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <b className="text-[16px] font-semibold">{a.name}</b>
+                    {down ? <Chip tone="alert">Disconnected</Chip> : c ? <Chip tone="teal"><Check size={12} aria-hidden />Connected</Chip> : <Chip>Not connected</Chip>}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-ivory-70">
+                    {(a.with || []).map((b) => <BrandMark key={b} brand={b} />)}<span className="min-w-0 truncate">{c && !down && c.account ? c.account : a.sub}</span>
+                  </div>
+                </div>
+              </div>
+              <p className="text-[13.5px] text-ivory-70">{down ? <span className="text-alert">New messages aren't reaching your team. Link it again to fix this.</span> : a.d}</p>
+              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+                {c && a.finder && !down && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Answer new enquiries" />}
+                <span className="ml-auto flex gap-2">
+                  {down && <Button size="sm" onClick={() => connect(a.p)}>Link again</Button>}
+                  {c ? <Button size="sm" variant="quiet" onClick={async () => { await act("connections.disconnect", { id: c.id }); q.refetch(); }}>Disconnect</Button>
+                    : <Button size="sm" onClick={() => connect(a.p)}>Connect {a.name}</Button>}
+                </span>
+              </div>
+            </li>);
+        })}
+      </ul>
+    </div>
   );
 }
 

@@ -54,12 +54,25 @@ async def classify(ctx, channel, text, subject, sender_name):
 async def intake(ctx, channel, ref, text, *, name="", email="", phone="", ig_id="", subject="", route=None) -> dict:
     """One incoming message. `ref` is the channel's own message id (each is handled once). `route` is how to reply
     on this channel (whatsapp: chat_id; instagram: conversation_id, recipient)."""
+    from pymongo.errors import DuplicateKeyError
+    key = f"{channel}:{ref}"
+    if not ref:
+        return {"skipped": "seen"}
+    try:          # claimed in one step (unique key): the webhook and the poller can see the same message at the same moment
+        seen = await ctx.data.inbound_seen.insert({"key": key, "at": now()})
+    except DuplicateKeyError:
+        return {"skipped": "seen"}
+    try:
+        return await _intake(ctx, channel, key, text, name=name, email=email, phone=phone, ig_id=ig_id, subject=subject, route=route)
+    except Exception:
+        # Not handled (the AI was busy, say): forget we saw it, so the next look picks it up again. Never lose an enquiry.
+        await ctx.data.inbound_seen.hard_delete({"_id": seen["_id"]})
+        raise
+
+
+async def _intake(ctx, channel, key, text, *, name, email, phone, ig_id, subject, route):
     from app.domain.engagement.inbox import receive
     from app.domain.sales.crm import create_lead
-    key = f"{channel}:{ref}"
-    if not ref or await ctx.data.inbound_seen.find_one({"key": key}):
-        return {"skipped": "seen"}
-    await ctx.data.inbound_seen.insert({"key": key, "at": now()})
     email = (email or "").strip().lower()
     route = dict(route or {}, channel=channel)
     c = await _known(ctx, email, phone, ig_id)

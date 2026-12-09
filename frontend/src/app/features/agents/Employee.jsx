@@ -11,6 +11,9 @@ import { Button, Card, Chip, Empty, Field, Loadable, Segmented, Textarea, cx, to
 import { INK_COLOUR, PERSON } from "@/app/features/brain/people";
 import { Item } from "@/app/features/approvals/Approvals";
 import ResearchRun from "@/app/features/research/ResearchRun";
+import { useTeamLive, WorkingNow } from "@/app/features/agents/Agents";
+
+const UNFINISHED = { failed: "Didn't finish", stopped: "Stopped", partial: "Didn't finish" };
 
 // What "start work now" means for each employee. Research jobs are watched live; the rest report back in a line.
 const START = {
@@ -31,6 +34,7 @@ export default function Employee() {
   const runs = useAct("research.runs");
   const appr = useAct("approvals.list", { status: "pending" });
   const ws = useWs();
+  const team = useTeamLive();
   const admin = ["owner", "admin"].includes(ws.data?.role);
   const [watch, setWatch] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -65,6 +69,10 @@ export default function Employee() {
                 <h1 className="display text-[30px] font-medium leading-tight">{a.label}</h1>
                 <p className="mt-1 max-w-[62ch] text-[15px] text-ivory-70">{a.role}.</p>
                 <p className="mt-1 text-[13.5px] text-ivory-70">Works: {a.wakes_on}.</p>
+                <div className="mt-2">
+                  {team.working.has(key) ? <WorkingNow e={team.now[key]} className="max-w-full" />
+                    : <span className="inline-flex items-center gap-2 text-[13px] text-ivory-70"><span className={cx("h-2 w-2 rounded-full", a.enabled ? "bg-teal" : "bg-ivory-35")} aria-hidden />{a.enabled ? "Ready" : "Off"}</span>}
+                </div>
               </div>
               <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                 {start && a.enabled && <Button variant="ai" busy={busy} onClick={go}>{start.label}</Button>}
@@ -99,8 +107,9 @@ export default function Employee() {
                   <ul className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-panel shadow-card">
                     {a.runs.map((r) => (
                       <li key={r.id} className="flex items-start gap-3 px-4 py-3 text-[14px]">
-                        <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", r.status === "failed" ? "bg-alert" : "bg-teal")} aria-hidden />
-                        <span className="min-w-0 flex-1">{r.summary}</span><span className="shrink-0 text-[12.5px] text-ivory-70">{ago(r.at)}</span>
+                        <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", ["failed", "stopped", "partial"].includes(r.status) ? "bg-alert" : "bg-teal")} aria-hidden />
+                        <span className="min-w-0 flex-1">{UNFINISHED[r.status] && <b className="mr-1 font-semibold text-alert">{UNFINISHED[r.status]}:</b>}{r.summary}</span>
+                        <span className="shrink-0 text-[12.5px] text-ivory-70">{ago(r.at)}</span>
                       </li>
                     ))}
                   </ul>

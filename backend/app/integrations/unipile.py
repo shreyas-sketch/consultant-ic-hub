@@ -23,7 +23,6 @@ from app.core.util import AppError, now
 log = logging.getLogger("app.unipile")
 BASE = "https://api.unipile.com/v2"
 GAP_S = 15                    # seconds between two sends from one number (Unipile: avoid intervals under 10-20 s)
-_last_send = {}               # account_id -> monotonic time of the last send in this process
 EVENTS = ["message.new", "account.add", "account.reconnect", "account.remove", "account.status.running",
           "account.status.disconnected", "account.status.errored"]
 
@@ -89,14 +88,23 @@ def is_group(chat_id: str) -> bool:
     return "@g.us" in (chat_id or "")
 
 
+async def _pace(account):
+    """At most one send per GAP_S from one number, across every server process (web and worker): a lease that simply
+    runs out after the gap. Waits up to two minutes for its turn."""
+    from app.db.locks import acquire
+    for _ in range(240):
+        if await acquire(f"wa_pace:{account}", GAP_S):
+            return
+        await asyncio.sleep(0.5)
+    raise AppError("vendor_failed", "WhatsApp is sending other messages from your number right now. Please try again in a minute.", 503)
+
+
 async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
     """Send from the consultant's own number: in the chat the client wrote in when we know it, else to their number."""
     account = conn.get("unipile_account_id")
     if not live():
         return {"status": "sent", "provider_id": f"fake-{int(time.time() * 1000)}", "via": "whatsapp_own"}
-    wait = GAP_S - (time.monotonic() - _last_send.get(account, 0))
-    if wait > 0:
-        await asyncio.sleep(wait)          # ponytail: per-process pacing; a shared lock (Mongo) if we run more than one worker
+    await _pace(account)
     if chat_id:
         j = await _call("POST", f"/{account}/chats/{chat_id}/messages/send", json={"text": text})
     else:
@@ -104,7 +112,6 @@ async def send(conn: dict, phone: str, text: str, chat_id: str = None) -> dict:
         if linked and now() - linked.replace(tzinfo=now().tzinfo) < timedelta(hours=24):
             raise AppError("too_soon", "Your WhatsApp was linked less than a day ago. To keep the number safe, new chats start tomorrow.", 409)
         j = await _call("POST", f"/{account}/chats/send", json={"users_ids": wa_id(phone), "text": text})
-    _last_send[account] = time.monotonic()
     return {"status": "sent", "provider_id": j.get("message_id"), "chat_id": j.get("chat_id") or chat_id, "via": "whatsapp_own"}
 
 

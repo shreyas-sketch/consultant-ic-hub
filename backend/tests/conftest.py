@@ -85,8 +85,11 @@ async def ready_practice(c, upi="test@okaxis"):
 
 async def run_jobs():
     from app.automations.engine import dispatch, tick
+    from app.workers.jobs import j_inbound, j_kickoff
     for _ in range(4):
         await dispatch()
+        await j_kickoff()
+        await j_inbound()
         await tick()
 
 

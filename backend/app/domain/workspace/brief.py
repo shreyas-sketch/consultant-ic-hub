@@ -174,6 +174,31 @@ def _fake_brief(kind: str, body, name: str) -> dict:
     return b
 
 
+_read_gate = None
+
+
+def _reading():
+    """A few documents are read at once per server process; the rest wait their turn (up to 5 minutes) instead of all
+    hitting the AI together and failing with "busy". BRIEF_READ_CONCURRENCY sets how many."""
+    import contextlib
+    import os
+    global _read_gate
+    if _read_gate is None:
+        _read_gate = asyncio.Semaphore(int(os.getenv("BRIEF_READ_CONCURRENCY", "4")))
+
+    @contextlib.asynccontextmanager
+    async def gate():
+        try:
+            await asyncio.wait_for(_read_gate.acquire(), timeout=300)
+        except asyncio.TimeoutError:
+            raise AppError("busy", "Lots of people are setting up right now. Please try again in a minute.", 503)
+        try:
+            yield
+        finally:
+            _read_gate.release()
+    return gate()
+
+
 async def read_document(ctx, data_url: str, name: str) -> dict:
     kind, body = decode(data_url, name)
     if kind == "pdf":
@@ -186,9 +211,14 @@ async def read_document(ctx, data_url: str, name: str) -> dict:
         prompt = [doc, {"type": "text", "text": "Fill in these parts of the Practice Brief from this document."}]
         return await llm.complete_json("large", READ_SYSTEM, prompt, {k: fake[k] for k in sch["properties"]}, max_tokens=8000,
                                        strict=True, schema=sch, effort="high", timeout=300)
-    got = await asyncio.gather(*(part(s) for s in READ_SCHEMAS))
-    await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), sum(r.get("cost_paise", 0) for _, r in got))
-    if not all(d for d, _ in got):
+    async with _reading():
+        got = await asyncio.gather(*(part(s) for s in READ_SCHEMAS), return_exceptions=True)
+    # Whatever was read is paid for, so it is counted even when another part failed.
+    await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), sum(g[1].get("cost_paise", 0) for g in got if not isinstance(g, BaseException)))
+    err = next((g for g in got if isinstance(g, BaseException)), None)
+    if isinstance(err, AppError) and err.code == "busy":
+        raise AppError("busy", "Lots of people are setting up right now. Please try again in a minute.", 503)
+    if err or not all(d for d, _ in got):
         raise AppError("ai_failed", "I couldn't read that document. Try again, or upload the PDF version.", 502)
     merged = {}
     for d, _ in got:

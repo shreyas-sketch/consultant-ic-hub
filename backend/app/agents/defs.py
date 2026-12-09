@@ -143,16 +143,18 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
         client_text=text.strip(), forbid_times=True, max_words=110,
         fallback={"subject": f"Re: your enquiry, {first}",
                   "paragraphs": [f"Thank you for reaching out{' from ' + c['company'] if c and c.get('company') else ''}. I'd be glad to help."]})
+    link = vals.get("booking.link") or ""
     body = (f"<p>Hi {html.escape(first)},</p>" + compose.as_html(w["paragraphs"])
-            + (f"<p>Could we do a short call? Here are a few times that work for me:</p><ul>{times}</ul>"
-               f"<p>Or pick any time here: {vals.get('booking.link', '')}</p>" if slots else
-               f"<p>You can pick a time for a short call here: {vals.get('booking.link', '')}</p>")
+            + ((f"<p>Could we do a short call? Here are a few times that work for me:</p><ul>{times}</ul>"
+                + (f"<p>Or pick any time here: {link}</p>" if link else "")) if slots else
+               f"<p>You can pick a time for a short call here: {link}</p>" if link else
+               "<p>Could we find a time for a short call? Just reply with what suits you.</p>")
             + f"<p>Speak soon,<br>{vals['consultant.name']}</p>")
     calls = [("notes.add", {"project_id": pr["_id"], "text": f"Lead score {score}/100" + (f" — {', '.join(why)}." if why else ".")})]
     # Answer where they wrote: an Instagram DM or a WhatsApp to the consultant's own number gets its reply there.
     route = (pr.get("reply_route") or {}).get("channel")
     plain = " ".join(w["paragraphs"]) + (f" Here are a few times that work for me: {', '.join(fmt_dt(s) for s in slots[:3])}." if slots else "") \
-        + f" Or pick any time here: {vals.get('booking.link', '')}"
+        + (f" {'Or pick' if slots else 'Pick'} any time here: {link}" if link else (" Which of these suits you?" if slots else " When would suit you for a short call?"))
     if route == "instagram":
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "instagram", "body": f"{chat_hello(first)}\n\n{plain}"}))
         return calls, f"Scored this lead {score}/100 and drafted an Instagram reply" + (f", offering {len(slots)} call times." if slots else ".")
@@ -166,7 +168,7 @@ async def lead_plan(ctx, pack, trigger, instruction, project_id, chat):
     if c and c.get("phone") and (both or not c.get("email")):
         calls.append(("messages.send", {"project_id": pr["_id"], "channel": "whatsapp", "wa_template": "general_update",
                                         "wa_params": [vals["client.first_name"], (w["paragraphs"][0] + " " if w["by"] == "ai" else "thanks for reaching out! ")
-                                                      + f"Pick a time for a short call: {vals.get('booking.link', '')}"]}))
+                                                      + (f"Pick a time for a short call: {link}" if link else "When would suit you for a short call?")]}))
     how = "in your voice, about what they wrote" if w["by"] == "ai" else "from your standard reply"
     return calls, f"Scored this lead {score}/100 and drafted a reply {how}" + (f", offering {len(slots)} call times." if slots else ".")
 
@@ -290,7 +292,7 @@ async def followup_plan(ctx, pack, trigger, instruction, project_id, chat):
             task = ("Write a short, kind follow-up to someone who enquired and then went quiet. Remind them in one line of what they "
                     "wanted help with (from the conversation), and ask one easy question that's simple to answer. No pressure, no guilt.")
             fb, subj, tail = ["Just checking in. Is this still something you'd like help with? Happy to find a time for a short call."],\
-                "Still keen to chat?", f"Pick a time here: {v.get('booking.link', '')}"
+                "Still keen to chat?", (f"Pick a time here: {v['booking.link']}" if v.get("booking.link") else "")
         elif t[0] == "unopened":
             task = (f"Write a short note: you sent them \"{t[2]['title']}\" a couple of days ago and want to make sure it reached them. "
                     "One line on what's in it for them. No pressure.")
@@ -943,6 +945,15 @@ async def chat_plan(ctx, pack, trigger, instruction, project_id, chat):
     return [], "How can I help?"
 
 
+def _meeting_scripted(trigger, rounds):
+    """Call prep is worked out in code. So is a call that ended with nothing to read (no transcript, no notes): the plan
+    adds a task to capture notes, instead of the model writing up a call it never heard."""
+    t = trigger or {}
+    if t.get("event") in ("session.scheduled", "session.starting"):
+        return True
+    return t.get("event") == "session.ended" and not (t.get("payload") or {}).get("transcript")
+
+
 def _on_its_own(trigger, rounds):
     """Scheduled and event runs follow the plan (who to write to is decided in code; Claude writes the words, checked).
     Only a run the consultant starts by hand with an instruction goes to the model with the tools."""
@@ -957,27 +968,27 @@ AGENTS = {
                      "You are the Lead Manager for a consulting practice. For a new enquiry: score the fit (0–100) against the ideal client "
                      "and say why in a note, then write a short, warm first reply that offers 2–3 call times from availability.find_slots "
                      "and the booking link. Send it with messages.send (it will wait for the consultant's OK).",
-                     ["projects.get", "contacts.get", "availability.find_slots", "session_types.list", "notes.add", "tags.add",
+                     ["projects.get", "threads.get", "contacts.get", "availability.find_slots", "session_types.list", "notes.add", "tags.add",
                       "messages.send", "messages.draft"], plan=lead_plan, after=lead_after, scripted=_lead_scripted, why_text="New enquiry", wakes_on="New lead or inbound email",
                      default_instruction="Reply to this new enquiry and offer call slots."),
     "followup": AgentDef("followup", "Follow-up Executive",
                          "You are the Follow-up Executive. You find leads that went quiet, proposals not opened, and contracts not signed, "
                          "and write one short nudge for each. Each quarter you write one fresh message to lost leads marked No budget or "
                          "No reply, with leads.revive.",
-                         ["projects.search", "projects.get", "files.list", "files.status", "messages.send", "client_tasks.remind",
+                         ["projects.search", "projects.get", "threads.get", "files.list", "files.status", "messages.send", "client_tasks.remind",
                           "budgets.get", "retainers.statement", "leads.revive"], plan=followup_plan, scripted=_on_its_own,
                          why_text="Morning follow-up check", wakes_on="Every morning, 8:00 IST"),
     "meeting": AgentDef("meeting", "Project Coordinator",
                         "You are the Project Coordinator. Before a session: write a one-page prep brief as a note. After: turn the transcript into a summary, decisions and "
                         "to-dos; add each to-do as a task. Anything the client promised to send becomes a client task.",
-                        ["projects.get", "notes.add", "tasks.create", "client_tasks.assign"], "internal_auto", plan=meeting_plan,
-                        after=meeting_after, why_text="Session", scripted=lambda t, r: (t or {}).get("event") in ("session.scheduled", "session.starting"), wakes_on="1 hour before and right after each session"),
+                        ["projects.get", "threads.get", "notes.add", "tasks.create", "client_tasks.assign"], "internal_auto", plan=meeting_plan,
+                        after=meeting_after, why_text="Session", scripted=_meeting_scripted, wakes_on="1 hour before and right after each session"),
     "proposal": AgentDef("proposal", "Proposal Specialist",
                          "You are the Proposal Specialist. Turn call notes into a proposal the same day. When the practice has three levels, "
                          "use proposals.three_levels so the client sees all three (name, what they get, fee), with what you heard in the intro; "
                          "otherwise pick the right proposal template, write the intro and set the contract dates. Then send it with files.send "
                          "(it will wait for the consultant's OK).",
-                         ["projects.get", "templates.list", "files.create_from_template", "files.get", "files.update_block", "files.send",
+                         ["projects.get", "threads.get", "templates.list", "files.create_from_template", "files.get", "files.update_block", "files.send",
                           "proposals.three_levels", "levels.get",
                           "estimates.draft_from_text", "estimates.finalise", "estimates.to_quote", "estimates.get", "rates.resolve",
                           "reports.profitability"],
@@ -995,7 +1006,7 @@ AGENTS = {
                                    plan=builder_plan, wakes_on="In the automations screen"),
     "chat": AgentDef("chat", "Ask or tell",
                      "You answer questions about this practice's account and carry out requests with the tools you have. Keep answers short.",
-                     "*", "per_level", plan=chat_plan, kind="chat", wakes_on="Any time"),
+                     "*", "per_level", "large", plan=chat_plan, kind="chat", wakes_on="Any time"),
 }
 
 
@@ -1028,7 +1039,7 @@ def _new_employees():
             "draft an anonymised case study (case_studies.draft) with the result in the client's own numbers, ask to publish it "
             "(case_studies.publish) and send the testimonial request (messages.send). Both wait for the consultant's OK.",
             ["projects.get", "results.get", "results.summarise", "case_studies.draft", "case_studies.publish", "messages.send"],
-            model_size="large", plan=E.case_study_plan, why_text="Project completed", wakes_on="When a project is completed"),
+            model_size="large", plan=E.case_study_plan, scripted=_on_its_own, why_text="Project completed", wakes_on="When a project is completed"),
         "client_growth": AgentDef(
             "client_growth", "Client Growth Manager",
             "You are the Client Growth Manager. At the right moment (work nearly done, a result recorded, budget at 80%, a renewal "
@@ -1056,7 +1067,7 @@ def _new_employees():
             "You are the Reporting Analyst. Each week, for each client in delivery, draft a short update (updates.draft): done, "
             "next, waiting on the client, and where each measure stands; then updates.send (it waits for the consultant's OK; pass a corrected `text` if the draft needs it). "
             "When the work ends, write the results summary (results.summarise).",
-            ["updates.draft", "updates.send", "results.summarise", "measures.list"], plan=E.reporting_plan,
+            ["updates.draft", "updates.send", "results.summarise", "measures.list"], plan=E.reporting_plan, scripted=_on_its_own,
             why_text="Weekly update", wakes_on="Every Friday, 4 pm IST"),
     })
 

@@ -29,12 +29,10 @@ def wa(conn, mid, text, phone="919811100001", name="Ravi Kulkarni", **extra):
 
 
 async def hook(body):
-    """Unipile posts the event; the hub works on it just after we answer."""
-    import asyncio
-    from app.api.routes import public
+    """Unipile posts the event; the worker sorts it a few seconds later (jobs.j_inbound)."""
+    from app.workers.jobs import j_inbound
     r = (await client().post("/api/hooks/unipile/event", json=body)).json()
-    if public._unipile_tasks:
-        await asyncio.gather(*list(public._unipile_tasks))
+    await j_inbound()
     return r
 
 

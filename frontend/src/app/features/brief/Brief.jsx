@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { History, Pencil, Undo2, Upload } from "lucide-react";
 import { act, fileToDataUrl, useAct, useRefresh } from "@/shared/api";
 import { dt } from "@/shared/lib/format";
@@ -83,6 +83,12 @@ export function Changes({ changes, picked, setPicked }) {
 export function UploadDoc({ onRead, label = "Upload your niche document", variant = "ai" }) {
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    if (!busy) { setLong(false); return undefined; }
+    const t = setTimeout(() => setLong(true), 75000);
+    return () => clearTimeout(t);
+  }, [busy]);
   async function pick(file) {
     if (!file) return;
     setBusy(true);
@@ -94,7 +100,8 @@ export function UploadDoc({ onRead, label = "Upload your niche document", varian
     <>
       <input ref={input} type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
       <Button variant={variant} icon={busy ? undefined : Upload} busy={busy} onClick={() => input.current?.click()}>{busy ? "Reading your document…" : label}</Button>
-      {busy && <p className="mt-2 flex items-center gap-2 font-mono text-[13px] text-teal"><ThinkingDots /> Reading every page. This takes about a minute.</p>}
+      {busy && <p className="mt-2 flex items-start gap-2 font-mono text-[13px] text-teal" role="status" aria-live="polite"><ThinkingDots />
+        <span>{long ? "Still reading. Many consultants are setting up at once, so it can take a few minutes. Keep this page open." : "Reading every page. This usually takes about a minute."}</span></p>}
     </>
   );
 }

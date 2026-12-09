@@ -490,7 +490,8 @@ async def j_inbox_finder():
         async with sem:
             ctx = system_ctx(conn["workspace_id"])
             # WhatsApp starts a quarter of an hour before it was linked: a message sent while linking is still answered.
-            first = aware(conn.get("created_at") or now()) - timedelta(minutes=15) if conn["provider"] == "whatsapp_own" else now() - timedelta(days=1)
+            # Email starts when the inbox was linked: yesterday's real mail never turns into leads and drafts on day one.
+            first = aware(conn.get("created_at") or now()) - timedelta(minutes=15 if conn["provider"] == "whatsapp_own" else 0)
             since = aware(conn.get("last_scan") or first)
             try:
                 if conn["provider"] == "whatsapp_own":
@@ -503,24 +504,108 @@ async def j_inbox_finder():
                 log.warning("inbox could not read connection %s", conn["_id"], exc_info=True)
                 return
             await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
+            if conn["provider"] == "instagram" and not conn.get("last_scan"):
+                # Instagram has no "since": the first look only notes what is already there, so old DMs aren't answered.
+                from pymongo.errors import DuplicateKeyError
+                for m in msgs:
+                    try:
+                        await ctx.data.inbound_seen.insert({"key": f"instagram:{m['id']}", "at": now()})
+                    except DuplicateKeyError:
+                        pass
+                return
             for m in msgs:
+                if conn["provider"] == "whatsapp_own":
+                    q = {"channel": "whatsapp", "ref": m["id"], "text": m["text"], "name": m["name"],
+                         "phone": unipile.sender_phone(m["sender_id"] or m["chat_id"]), "route": {"chat_id": m["chat_id"]}}
+                elif conn["provider"] == "instagram":
+                    q = {"channel": "instagram", "ref": m["id"], "text": m["text"], "name": m.get("from_name") or "", "ig_id": m.get("from_id") or "",
+                         "route": {"conversation_id": m.get("conversation_id")}}
+                else:
+                    frm = m.get("from", "")
+                    q = {"channel": "email", "ref": m["id"], "text": m.get("snippet", ""), "name": m.get("from_name") or frm.split("<")[0].strip().strip('"'),
+                         "email": (frm.split("<")[-1].rstrip(">") if "<" in frm else frm).strip().lower(), "subject": m.get("subject", ""),
+                         "route": {"thread_id": m.get("thread_id")}}
                 try:
-                    if conn["provider"] == "whatsapp_own":
-                        phone = unipile.sender_phone(m["sender_id"] or m["chat_id"])
-                        out = await intake(ctx, "whatsapp", m["id"], m["text"], name=m["name"], phone=phone, route={"chat_id": m["chat_id"]})
-                    elif conn["provider"] == "instagram":
-                        out = await intake(ctx, "instagram", m["id"], m["text"], name=m.get("from_name") or "", ig_id=m.get("from_id") or "",
-                                           route={"conversation_id": m.get("conversation_id")})
-                    else:
-                        frm = m.get("from", "")
-                        email = (frm.split("<")[-1].rstrip(">") if "<" in frm else frm).strip().lower()
-                        out = await intake(ctx, "email", m["id"], m.get("snippet", ""), name=m.get("from_name") or frm.split("<")[0].strip().strip('"'),
-                                           email=email, subject=m.get("subject", ""), route={"thread_id": m.get("thread_id")})
+                    out = await intake(ctx, q["channel"], q["ref"], q["text"], name=q.get("name") or "", phone=q.get("phone") or "",
+                                       email=q.get("email") or "", ig_id=q.get("ig_id") or "", subject=q.get("subject") or "", route=q.get("route"))
                     n += 1 if out.get("lead") else 0
                 except Exception:
-                    log.warning("inbox message not handled", exc_info=True)
+                    # This inbox won't show the message again (we read from last_scan on): queue it, so it is tried again.
+                    log.warning("inbox message not handled yet; queued to try again", exc_info=True)
+                    await ctx.data.inbound_pending.insert(dict(q, at=now(), tries=1))
     conns = await db.connections.find({"provider": {"$in": ["gmail", "outlook", "instagram", "whatsapp_own"]}, "lead_finder": True, "deleted_at": None}).to_list(None)
     await asyncio.gather(*(one(c) for c in conns))
+    return n
+
+
+async def j_inbound():
+    """Messages the webhooks queued (inbound_pending): sorted here, where the AI can wait its turn. One that fails is tried
+    again on the next run (up to 5 times), then left for the consultant with a note: never dropped silently."""
+    from app.domain.sales.hub import intake
+    db = get_db()
+    n = 0
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(q):
+        nonlocal n
+        async with sem:
+            ctx = system_ctx(q["workspace_id"])
+            try:
+                await intake(ctx, q["channel"], q["ref"], q["text"], name=q.get("name") or "", phone=q.get("phone") or "",
+                             email=q.get("email") or "", ig_id=q.get("ig_id") or "", subject=q.get("subject") or "", route=q.get("route"))
+                await db.inbound_pending.delete_one({"_id": q["_id"]})
+                n += 1
+            except Exception:
+                log.warning("queued message not handled yet", exc_info=True)
+                tries = int(q.get("tries") or 0) + 1
+                if tries >= 5:
+                    await db.inbound_pending.delete_one({"_id": q["_id"]})
+                    await ctx.data.suggested_leads.insert({"msg_id": f"{q['channel']}:{q['ref']}", "status": "new", "via": q["channel"],
+                                                           "why": "Couldn't be sorted automatically: please look",
+                                                           "lead": {"name": q.get("name") or q.get("phone") or "", "phone": q.get("phone") or "",
+                                                                    "message": (q.get("text") or "")[:2000], "source": q["channel"].capitalize()}})
+                else:
+                    await db.inbound_pending.update_one({"_id": q["_id"]}, {"$set": {"tries": tries}})
+    rows = await db.inbound_pending.find({}).sort("at", 1).to_list(300)
+    await asyncio.gather(*(one(q) for q in rows))
+    return n
+
+
+def _kickoff_concurrency():
+    import os
+    return int(os.getenv("KICKOFF_CONCURRENCY", "6"))
+
+
+async def j_kickoff():
+    """The kickoff queue: each practice's target list and first content week, a few practices at a time, oldest first.
+    The quick part of the kickoff already ran when the brief was confirmed (kickoff.kickoff)."""
+    from app.domain.workspace.kickoff import research_kickoff
+    db = get_db()
+    n = 0
+    tasks = set()
+
+    async def one(ws_id):
+        try:
+            await research_kickoff(system_ctx(ws_id))
+        except Exception:
+            log.exception("kickoff research failed for workspace %s", ws_id)
+        await db.workspaces.update_one({"_id": ws_id}, {"$set": {"kickoff.research": "done", "kickoff.done_at": now()}})
+
+    while True:
+        if len(tasks) >= _kickoff_concurrency():
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
+        w = await db.workspaces.find_one_and_update(
+            {"$or": [{"kickoff.research": "pending"}, {"kickoff.research": "running", "kickoff.lease": {"$lt": now()}}]},
+            {"$set": {"kickoff.research": "running", "kickoff.lease": now() + timedelta(minutes=40), "kickoff.started_at": now()}},
+            sort=[("kickoff.queued_at", 1)])
+        if not w:
+            if not tasks:
+                break
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
+        n += 1
+        tasks.add(asyncio.create_task(one(w["_id"])))
     return n
 
 
@@ -551,9 +636,24 @@ async def j_notetaker():
     async for s in db.sessions.find({"notetaker.bot_id": {"$exists": True, "$ne": None}, "notetaker.written": {"$ne": True},
                                      "end": {"$gte": since, "$lte": now()}}).batch_size(BATCH):
         try:
-            n += 1 if await notetaker_write_up(s) else 0
+            if await notetaker_write_up(s):
+                n += 1
+                continue
         except Exception:
             log.warning("notetaker transcript not ready or not readable for session %s", s["_id"], exc_info=True)
+        if aware(s["end"]) < now() - timedelta(minutes=60) and s.get("project_id"):
+            # An hour after the call and still no transcript (the recorder failed): the Coordinator asks for notes instead,
+            # once, so the call is never left with nothing.
+            got = await db.sessions.update_one({"_id": s["_id"], "notetaker.written": {"$ne": True}},
+                                               {"$set": {"notetaker.written": True, "notetaker.gave_up": True}})
+            if got.modified_count:
+                from app.agents.runtime import AgentOff, run_agent
+                try:
+                    await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended", "payload": {"session_id": s["_id"]}},
+                                    project_id=s["project_id"], idem_prefix=f"notetaker-none:{s['_id']}")
+                    n += 1
+                except AgentOff:
+                    pass
     return n
 
 
@@ -569,6 +669,8 @@ JOBS = {
     "followup": (j_followup, "daily 08:00 IST", "Follow-up Executive"),
     "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
     "inbox_finder": (j_inbox_finder, "every 3 min", "New messages in connected inboxes and Instagram, into the enquiry hub"),
+    "inbound": (j_inbound, "every 15 s", "Sort messages the webhooks queued (WhatsApp), retrying when the AI is busy"),
+    "kickoff": (j_kickoff, "every 30 s", "Each new practice's target list and first content week, a few at a time"),
     "research_stale": (j_research_stale, "every 2 min", "Close research a restart cut off, so it never shows 'working' forever"),
     "notetaker": (j_notetaker, "every 2 min", "Write up calls once the notetaker's transcript is ready"),
     "housekeeping": (j_housekeeping, "hourly", "Expire approvals, clean codes"),
@@ -624,7 +726,7 @@ def start_scheduler():
             "sessions": IntervalTrigger(minutes=1), "money": IntervalTrigger(hours=1), "recurring": CronTrigger(hour=9, minute=5),
             "project_dates": CronTrigger(hour=7, minute=30), "daily_brief": CronTrigger(hour=7, minute=45),
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
-            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "research_stale": IntervalTrigger(minutes=2), "housekeeping": IntervalTrigger(hours=1),
+            "inbox_finder": IntervalTrigger(minutes=3), "notetaker": IntervalTrigger(minutes=2), "inbound": IntervalTrigger(seconds=15), "kickoff": IntervalTrigger(seconds=30), "research_stale": IntervalTrigger(minutes=2), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),

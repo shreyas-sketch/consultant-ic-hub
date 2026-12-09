@@ -496,10 +496,17 @@ async def notetaker_write_up(s) -> bool:
                                                                    {"notetaker.transcript_ready": True, "notetaker.written": True})
     if not got.modified_count:
         return False
+    ok = False
     try:
-        await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended",
-                                                               "payload": {"session_id": s["_id"], "transcript": text}},
-                        project_id=s["project_id"], idem_prefix=f"notetaker:{bot}")
+        r = await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended",
+                                                                   "payload": {"session_id": s["_id"], "transcript": text}},
+                            project_id=s["project_id"], idem_prefix=f"notetaker:{bot}")
+        ok = (r or {}).get("status") not in ("failed", "stopped")
     except AgentOff:
-        pass
-    return True
+        ok = True             # the Coordinator is off: nothing to retry
+    finally:
+        if not ok:
+            # The write-up didn't happen (the AI was busy, say): let the next check try again, up to three times.
+            tries = int((s.get("notetaker") or {}).get("tries") or 0) + 1
+            await system_ctx(s["workspace_id"]).data.sessions.update({"_id": s["_id"]}, {"notetaker.written": tries >= 3, "notetaker.tries": tries})
+    return ok

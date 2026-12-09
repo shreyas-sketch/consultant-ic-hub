@@ -1,0 +1,250 @@
+# Event readiness: agents and system — blockers and fixes
+
+Reviewed 9 Dec 2026 against `event/hvc` @ `d402568`. Every item is from reading the code; nothing here has been run yet.
+Goal: 50 consultants at once, and no employee stops or gives a vague answer during the event.
+
+Status key: **BLOCKER** = will fail at the event · **RISK** = likely to embarrass · **GAP** = not tested.
+
+---
+
+## Part 1 — The agents
+
+### How an employee runs (so the findings make sense)
+`runtime.run_agent` → it builds a context pack (practice, brief, project, 5 notes, 12 activity lines). Then it takes one of two paths:
+- **Scripted**: the plan in `defs.py`/`employees.py` decides the tool calls in code. Claude only writes the words, through `compose.write` + `compose.check`.
+- **Model loop**: Claude picks the tools itself, for up to 8 steps, with a ₹25 cap per run.
+
+| Employee | Model | Scripted when | Otherwise |
+|---|---|---|---|
+| Lead Manager | Haiku | automation trigger | model loop |
+| Follow-up, Accounts | Haiku | anything but a typed instruction | model loop |
+| Proposal | Opus | 3 levels set | model loop |
+| Project Coordinator | Haiku | call prep only | **model loop for every write-up** |
+| Content, Book/PR, Case Study, Client Growth, Engagement, Research, Reporting | mixed | **never** | **always model loop** |
+| Chief of Staff | none | always (no AI) | — |
+| Ask or tell (chat) | Haiku | never | model loop with **all 260 tools** |
+
+All tool lists were checked. Every tool an employee names exists and is allowed for agents.
+
+### Agent findings
+
+**AG1 — BLOCKER: a run can report work it never did.** `runtime.py:384-385`
+- When a model-loop run ends without final text, the summary falls back to the *fake plan's* summary. That happens when it hits the 8-step limit, when Haiku refuses (Haiku has no server-side fallback), or when the reply is thinking only.
+- Examples:
+  - chat answers "No new leads in that period." to an unrelated question;
+  - a hand-started Proposal run says "Drafted a retainer proposal… waiting for your OK" when nothing was drafted.
+- This breaks the rule against faking a status. It is also the main source of "vague or wrong output".
+- **Fix:** in live model-loop runs, never use the plan summary. Build an honest line from the tool calls that actually ran ("Queued 1 message for your OK; stopped before finishing: …"), and mark the run `partial`.
+
+**AG2 — RISK: the delivery employees depend on the model loop, and most of their tools are templates.** HANDOFF §8.6
+- I checked each action's code.
+- **These write their own words with the AI:**
+  - `updates.draft` (Reporting, through `compose.write`);
+  - `case_studies.draft` (through `_write_story`).
+- **These are rule-based templates:**
+  - `content.draft` (`draft_piece`);
+  - `outreach.prepare_batch` (`note_for`);
+  - `plans.draft`, `findings.find`, `delivery.draft`, `proposals.next_level`.
+  - In those employees the model loop is what supplies the words: `content.draft{title, body}`, `prepare_batch{notes}`, `plans.save`, `findings.save`.
+- So scripting them all would make output **more generic**, not less.
+- **Fix:**
+  - script only **Reporting** and **Case Study** (`scripted=_on_its_own`);
+  - keep the model loop for the rest, hardened by AG1, AG6 and AG11;
+  - later, move the writing into those actions with `compose.write` (as `updates.draft` does), then script them.
+- At the event this matters less. Content for practices with a brief goes through `content_studio`, which already uses AI and the checker. Engagement, Research and Client Growth need a client in delivery.
+- Re-run the bench after any change: its "all pass" covered the model-loop path.
+
+**AG3 — BLOCKER: duplicate or vague call write-ups, and a write-up can be lost.**
+- On `session.ended` the dispatcher runs the Coordinator in model-loop mode. If the notetaker's transcript isn't ready yet, Haiku improvises a vague note or task.
+- If it *is* ready (likely when dispatch is backlogged, S1), the dispatcher writes the call up, and so does the notetaker path (`notetaker_write_up`). The result is two sets of tasks, client-task approvals and meeting notes.
+- `notetaker_write_up` sets `written: True` before running. If that run fails (AI busy), the write-up is never retried.
+- **Fix:**
+  - when the session has a notetaker bot, the dispatcher skips the write-up and the notetaker path owns it;
+  - with no bot and no transcript, follow the plan (scripted "add your notes" task);
+  - reset `written` when the run fails.
+
+**AG4 — RISK: client messages from model loops skip the checker.**
+- `compose.check` runs only inside scripted plans and the content studio.
+- When the model calls `messages.send` itself (chat, any typed instruction, delivery employees), the body goes to Approvals unchecked.
+- With "first reply without approval" switched on, a typed-instruction Lead run can **auto-send** an unchecked body.
+- **Fix:** a separate check for full bodies. **Don't reuse `compose.check` as it is**: it rejects greetings, sign-offs and links, so every model-written message would fail and the run would loop until it stopped.
+  - The full-body check strips the HTML.
+  - It allows the greeting and sign-off.
+  - It allows links only on the practice's own base URLs (booking, `/f/`, `/i/`, portal).
+  - It allows amounts found in the brief's offers and levels and in the project's invoices.
+  - It still refuses other links, other amounts, placeholders and never-say lines.
+  - Problems go back to the model as a tool error (`is_error: true`) so it fixes them in its next step.
+
+**AG5 — RISK: chat sends ~29k tokens of tools on every turn.**
+- 260 tool schemas (~115 KB), up to 8 turns, with no prompt caching. That is slow, and Haiku choosing among 260 tools is the weakest tool selection in the product.
+- It also eats the shared rate limit during the event.
+- **Fix:**
+  - `cache_control` on the last tool and the system prompt in `llm.messages`. Cache reads are about 10× cheaper and don't count against input-tokens-per-minute.
+  - Then trim chat to the read tools plus a short list of internal ones.
+
+**AG6 — RISK: Opus model-loop runs can hit the ₹25 cap ("this task was getting too long").**
+- At ₹340/M input + ₹1,700/M output, 8 Opus steps with growing context and thinking can pass ₹25.
+- The cap is checked *after* the call, so the run stops half way.
+- **Fix:**
+  - for Opus, a cap of ₹60 (to be confirmed on the bench);
+  - check the projected cost before the next step and finish cleanly (AG1's honest summary).
+
+**AG7 — RISK: wasted AI calls before a model-loop run.**
+- `d.plan(...)` always runs, even when the run then goes to the model loop.
+- A typed instruction to Follow-up still runs up to 8 `compose.write` calls; Lead still runs the fit score plus a reply draft, then throws them away. That costs latency and money.
+- **Fix:** skip the plan in live mode when the run won't be scripted. Do this **only for agents whose scripted rule reads the trigger alone** (`_on_its_own`, Coordinator prep).
+  - Proposal's rule (`_proposal_scripted`) reads the plan's rounds. A typed instruction with three levels set is scripted today, and skipping its plan would silently move it to the model loop.
+
+**AG8 — RISK: AI failures inside a scripted step are final.**
+- Under load, `plans.draft` etc. answer "The AI could not answer right now", and that becomes the run's summary.
+- Event and journey runs are keyed once, so nothing retries.
+- **Fix:**
+  - LLM retries (system fix S3);
+  - one automatic re-run for a failed event or journey-triggered run, through the event retry (S2).
+
+**AG9 — small:**
+- tool errors go back without `is_error: true`;
+- `stop_reason: max_tokens` with a cut-off `tool_use` is executed anyway;
+- a Lead reply with no booking page prints "Or pick any time here: " followed by an empty link, so drop the line when the link is empty;
+- a WhatsApp reply without the consultant's own number uses `general_update`, which drops the call times (HANDOFF §8.4).
+
+**AG11 — BLOCKER (retrieval): the model can't see most of what it reads.**
+- Every tool result is cut to **4,000 characters** (`runtime.py:377`).
+- `projects.get` returns the contacts, then **up to 150 activity rows**, then the notes, files, tasks, invoices and sessions.
+- In practice the model sees the contacts and part of the activity, and **never the notes, files, tasks or invoices**. Answers like "I couldn't find any notes" or a generic proposal come from this.
+- The message thread is in neither the context pack (5 notes, 12 activity lines) nor the tools of Lead, Follow-up, Proposal and Coordinator. `threads.get` exists, but they can't call it.
+- "Reply to her last email" is therefore answered without the email.
+- **Fix:**
+  - `context_pack` adds the last 4 messages (direction, channel, date, 600 characters each) inside `client_data`;
+  - when an agent calls `projects.get`, it gets a compact version (activity 15, notes 8 trimmed to 800 characters, files, tasks, invoice totals), not the screen's full dump;
+  - raise the tool-result limit to 12,000 characters, cutting at a whole item, never mid-JSON;
+  - add `threads.get` to Lead, Follow-up, Proposal and Coordinator.
+
+**AG12 — checked, OK:** every `agent_<x>` limit defaults to on (`limits.py:67`), so no employee is switched off by the account plan, unless an admin preset overrides it. Check this on the event signup plan.
+
+**Not measured yet:** the real stop and failure counts and the cost per run on staging. The read-only query (`agent_runs` grouped by agent and status, max `cost_paise`, runs claiming work with no tool calls) couldn't run because Railway SSH reset the connection. Run it before building, to confirm AG1 and AG6 with numbers.
+
+**AG10 — GAP: the agent bench doesn't test what the event will use most.** `scripts/agent_bench.py` never runs:
+- chat;
+- a typed instruction to any employee (the model-loop path);
+- Instagram- or WhatsApp-routed replies;
+- the brief read, the target list or the content week;
+- any AI-busy failure.
+
+**Add to the bench:**
+- 15 chat questions an attendee would ask;
+- one typed instruction per employee;
+- an IG/WA lead;
+- a 30% injected `ai_failed` run, which must show 0 silent stops and 0 invented summaries.
+
+---
+
+## Part 2 — The system under 50 at once (from the earlier review)
+
+| # | | Problem | Where |
+|---|---|---|---|
+| S1 | BLOCKER | Events are handled one at a time; each new practice's kickoff (target list + content week, minutes each) blocks every lead, call prep and proposal for everyone | `automations/engine.py:445`, `kickoff.py` |
+| S2 | BLOCKER | A failing event is marked done and dropped, with no retry | `engine.py:456-459` |
+| S3 | BLOCKER | No retry on Anthropic 429/529; "Busy" after 15 s waiting for a slot; new HTTP client per call | `integrations/llm.py` |
+| S4 | BLOCKER | Brief upload = 3 Opus calls with the full PDF each; 50 uploads → 150 calls against 64 slots; paid-but-unmetered on partial failure | `workspace/brief.py:177` |
+| S5 | BLOCKER | An enquiry is marked seen before the AI sorts it; if the AI is busy, it is lost. The webhook sorts in the busy web process | `sales/hub.py:60-73`, `api/routes/public.py` |
+| S6 | BLOCKER | No indexes on `inbound_seen`, `research_steps`, `research_runs`; the research screen polls every 0.7 s | `db/indexes.py` |
+| S7 | RISK | Duplicate WhatsApp leads (webhook + poller, no unique key). A unique index needs a dedupe first, or the deploy fails | `hub.py`, `indexes.py` |
+| S8 | RISK | The first Gmail/Outlook scan reads 24 h of real mail; Instagram has no baseline | `workers/jobs.py:493` |
+| S9 | RISK | WhatsApp send pacing is per process (3 processes today): ban risk | `integrations/unipile.py` |
+| S10 | RISK | ₹1,000 monthly AI budget per practice can pause employees on event day | `core/limits.py:29` |
+| S11 | RISK | Kickoff run-once guard is check-then-insert | `kickoff.py:84` |
+| S12 | RISK | Research runs live in the web process and die on deploy | `research_runs.py:93` |
+| S13 | GAP | No load test with real AI latency, no rehearsal | `docs/LOAD_TEST.md` |
+
+The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff queue, rolling dispatcher with retries, LLM retries, upload gate, insert-first dedupe with rollback, indexes plus a dedupe migration, cross-process pacing, first-scan baselines, and a slow-fake-AI load test.
+
+---
+
+## Founder actions (not code)
+- Confirm the Anthropic rate-limit tier. Step 0 reads it from the response headers.
+- Raise `ai_cost_cap_paise` for event practices (admin limits).
+- Fix the production `PRICE_*` overrides before any promotion (HANDOFF §5).
+- Freeze deploys on event day.
+- WhatsApp end to end is still unconfirmed with a real one-to-one message (HANDOFF §8.1).
+
+## Order of work
+1. **Agents first:**
+   - AG1 (honest summaries);
+   - AG11 (retrieval);
+   - AG3 (write-up);
+   - AG4 (full-body check);
+   - AG2 (script Reporting and Case Study);
+   - AG7 (skip unused plans);
+   - AG5 (cache plus trimmed chat tools);
+   - AG6 (cost cap);
+   - AG9.
+2. **System:**
+   - step 0 (measure);
+   - S3 (LLM retries);
+   - S1 and S2 (dispatcher and kickoff);
+   - S5 to S7 (intake, indexes);
+   - S4 (upload gate);
+   - S8 and S9;
+   - S12 later.
+3. **Prove it:**
+   - extended bench (AG10) before and after;
+   - load test with `FAKE_LLM_LATENCY`;
+   - 10-practice rehearsal on staging.
+
+---
+
+## Status — 9 Dec 2026, branch `fix/event-readiness` (not merged, not deployed)
+
+**Models:** the large model is now **Sonnet 5.5** (`claude-sonnet-5-5`, ₹170/₹850 per million tokens in `PRICE_LARGE_*`); the small model stays Haiku 5.5. Chat moved to the large model.
+- **Check on staging** that `admin_settings._id="ai"` has no `model_large`/`price_large` override, and that no `MODEL_LARGE`/`PRICE_LARGE_*` variables are set on web or worker.
+- Either of those would keep Opus.
+
+**Done:**
+
+| | What changed |
+|---|---|
+| AG1 | A model run that ends without words says only what really happened (`partial`, never the plan's summary). Refusals are said plainly. The UI marks unfinished runs. |
+| AG3 | Calls with a notetaker are written up once (dispatcher skips them). A call with nothing to read gets a "add your notes" task, not an improvised write-up. A failed write-up is retried up to 3 times. |
+| AG4 | Messages the model writes itself are checked before queueing: links only to the practice's own pages, amounts only from the brief, levels, project or the client's own words, no placeholders, no never-say lines. Problems go back to the model to fix. |
+| AG2 | Reporting and Case Study follow their plans on their own triggers. The rest stay on the model loop (their actions are templates; see AG2). |
+| AG5 | The employee loop caches its prompt (`cache_control`); chat uses Sonnet. |
+| AG6 | Per-run cap by model size (₹25 small / ₹60 large), checked *before* a step; the run stops with what it did. |
+| AG7 | No plan is worked out for runs that go to the model anyway (except Proposal). |
+| AG9 | Tool errors go back with `is_error`; the Lead reply never prints an empty booking link. |
+| AG11 | The model reads a compact project (notes, open tasks, files, invoices, last activity) and the last 4 messages. `threads.get` was added to Lead, Follow-up, Proposal and Coordinator. The result limit is 12,000 characters. |
+| S1/S2 | Rolling dispatcher (10 at once, `DISPATCH_CONCURRENCY`). Events of one project run in order. A failed event is retried after 30 s and 60 s, then marked `failed`. |
+| S1/S11 | Kickoff is claimed atomically. The proof file and plan run at once. The target list and content week wait in the kickoff queue (`j_kickoff`, `KICKOFF_CONCURRENCY`=6). |
+| S3 | AI client: one connection pool; retries 408/409/429/5xx/529 with backoff and `retry-after` (4 attempts, slot released while waiting); a timeout is retried once. |
+| S4 | Brief reads are gated (`BRIEF_READ_CONCURRENCY`=4 per process, wait up to 5 min); partial cost is metered; honest "busy room" copy on the upload screen. |
+| S5 | The WhatsApp webhook queues into `inbound_pending`; the worker sorts every 15 s (`j_inbound`), retrying 5 times, then leaves a suggested lead. `intake` claims with a unique key and forgets the claim if sorting fails. |
+| S6/S7 | Indexes on `inbound_seen` (unique, deduped first), `research_steps`, `research_runs` and `inbound_pending`. |
+| S8 | The first email scan starts when the inbox was linked. Instagram's first look is a baseline (nothing is answered). |
+| S9 | WhatsApp pacing is a Mongo lease per number, shared by all processes. |
+| Review fixes | **Dispatcher** keeps claiming while there is work (no batch end); **tick** is a rolling pool (25), so a Lead Manager step starts as soon as a slot is free. **Poller:** an email the AI couldn't sort is queued to `inbound_pending` (the inbox won't show it again). **Message check** also allows amounts and links from the consultant's own request or chat, their book and website, and the client's call links. **Chat** runs at `effort=medium`. **Notetaker:** with no transcript an hour after the call, the Coordinator adds an "add your notes" task once. **Load test:** fake AI calls now hold a real AI slot. |
+| UI | Team page: live "N employees working right now", a total waiting for your OK, and a card per employee showing what they're doing now. Employee page: Working now / Ready / Off, and "Didn't finish" on unfinished work. A research run that never started says why instead of showing empty counters. Failed research shows in the history. Checked at 360 px and 1280 px. **Connections:** Settings › Connected accounts is now a card per account with its real logo (WhatsApp, Google with Calendar and Meet, Microsoft Outlook, Instagram, LinkedIn, Zoom; Simple Icons, CC0, inlined in `app/ui/brands.jsx`, no new package), a Connected / Disconnected / Not connected status, the linked address, and the actions. Approvals, the Inbox, the Project page and Updates show each message's real channel mark; Instagram messages used to show an email icon. |
+
+**Tests:**
+- backend 492 passed (3 known Windows-only PDF failures), 13 new in `tests/test_event_readiness.py`;
+- frontend lint clean.
+
+**Load test** (`FAKE_LLM_LATENCY=5-15 FAKE_LLM_FAIL_PCT=20 python ../scripts/load_scenarios.py event`; in-memory DB, one process, 32 AI slots, every AI call 5–15 s and 1 in 5 failing):
+- 50 practices × 5 enquiries in 465 s: 250 leads, 0 duplicates, 250 Lead Manager drafts;
+- 50/50 kickoffs done;
+- 0 failed events, 0 enquiries lost or put aside, 0 Lead Manager runs unfinished;
+- lead created → draft p95 5 s. This doesn't include the queue wait before the lead is created (up to one 15 s `j_inbound` cycle plus sorting).
+- Not yet measured: real MongoDB, real Anthropic rate limits.
+
+**New settings** (put on web and worker):
+- `LLM_WAIT_SECONDS=600` on the **worker** only;
+- `DISPATCH_CONCURRENCY`, `KICKOFF_CONCURRENCY`, `BRIEF_READ_CONCURRENCY`, sized from the real rate limits (step 0);
+- `FAKE_LLM_LATENCY` and `FAKE_LLM_FAIL_PCT` are for load tests only.
+
+**Still open:**
+- **Rate limits:** step 0 (read the real Anthropic limits) was blocked by Railway SSH.
+- **Bench:** the extended agent bench (AG10) with real Claude, before and after.
+- **Rehearsal:** a 10-practice rehearsal on staging.
+- **S12:** manual research buttons still run in the web process, so freeze deploys on event day.
+- **AG2 follow-up:** move the writing into `content.draft`, `plans.draft` etc. with `compose.write`, then script those employees.
+- **AG4 edge case:** a client's own amount is allowed only from their last 5 messages.
+- **Hindi copy:** there is no English/Hindi string system in the app yet. Every new line is English only.

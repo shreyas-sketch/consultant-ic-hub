@@ -69,6 +69,11 @@ async def start(ctx, agent: str, title: str, work, summary_of=lambda out: "", wa
     tr = Trace(ctx, run["_id"])
     await record(ctx, "started", agent, summary=title)
 
+    async def _history(msg):
+        """A run that didn't finish shows in the employee's history too, not only the ones that did."""
+        await ctx.data.agent_runs.insert({"agent": agent, "trigger": {"kind": "research", "run_id": run["_id"]}, "status": "failed",
+                                          "tool_calls": [], "cost_paise": 0, "summary": f"{title}: {msg}", "user_id": getattr(ctx, "user_id", None)})
+
     async def go():
         try:
             out = await work(tr)
@@ -82,11 +87,13 @@ async def start(ctx, agent: str, title: str, work, summary_of=lambda out: "", wa
             await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "failed", "finished_at": now(), "summary": e.message,
                                                                      "cost_micro": tr.cost_micro})
             await record(ctx, "failed", agent, summary=e.message)
+            await _history(e.message)
         except Exception:
             log.exception("research run failed")
-            await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "failed", "finished_at": now(),
-                                                                     "summary": "Something went wrong. Try again in a minute."})
+            msg = "Something went wrong. Try again in a minute."
+            await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "failed", "finished_at": now(), "summary": msg})
             await record(ctx, "failed", agent, summary="Research stopped")
+            await _history(msg)
     if wait:
         await go()
         return run["_id"]

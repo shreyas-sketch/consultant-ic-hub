@@ -442,21 +442,79 @@ async def apply_stage_rules(ctx, ev, project):
     return project
 
 
-async def dispatch(limit=300):
-    """Process new events across all workspaces. Safe to call from several workers."""
+EVENT_LEASE_SECONDS = 600      # an event can start an employee run (a model call or several)
+EVENT_TRIES = 3
+
+
+def _dispatch_concurrency():
+    import os
+    return int(os.getenv("DISPATCH_CONCURRENCY", "10"))
+
+
+async def dispatch(limit=2000):
+    """Process new events across all workspaces, several at once. Safe to call from several workers.
+
+    Events of one project (or, without a project, one practice) are handled one after another, in order; different
+    projects run side by side, so one slow employee run never holds up everyone else's enquiries. An event that fails
+    is tried again (after 30 s, then 60 s), and after three tries is put aside as failed: it never stops the others.
+    """
+    import logging
+    elog = logging.getLogger("app.dispatch")
     db = get_db()
     n = 0
-    while n < limit:
-        ev = await db.events.find_one_and_update({"processed": False, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now()}}]},
-                                                 {"$set": {"lease_until": now() + timedelta(seconds=LEASE_SECONDS)}},
-                                                 sort=[("created_at", 1)])
-        if not ev:
-            break
-        n += 1
+    busy_p, busy_w = set(), set()
+    handled = set()          # never claimed twice in one run, even if it outlives its lease
+    tasks = set()
+
+    async def one(ev):
         try:
             await handle_event(ev)
+            await db.events.update_one({"_id": ev["_id"]}, {"$set": {"processed": True, "processed_at": now(), "lease_until": None}})
+        except Exception as e:
+            tries = int(ev.get("tries") or 0) + 1
+            elog.exception("event failed", extra={"fields": {"event": ev.get("type"), "tries": tries}})
+            last = tries >= EVENT_TRIES
+            await db.events.update_one({"_id": ev["_id"]}, {"$set": {
+                "tries": tries, "error": f"{type(e).__name__}: {getattr(e, 'message', '') or str(e)}"[:300],
+                "processed": last, "failed": last, "processed_at": now() if last else None,
+                "lease_until": None if last else now() + timedelta(seconds=30 * tries)}})
         finally:
-            await db.events.update_one({"_id": ev["_id"]}, {"$set": {"processed": True, "processed_at": now()}})
+            if ev.get("project_id"):
+                busy_p.discard(ev["project_id"])
+            else:
+                busy_w.discard(ev["workspace_id"])
+
+    # Keeps claiming while there is work (the job's lease is renewed while it runs): no batch end where new events wait
+    # for the slowest one.
+    while n < limit:
+        if len(tasks) >= _dispatch_concurrency():
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
+        t = now()
+        q = {"processed": False, "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]}
+        skip = [{"_id": {"$in": list(handled)}}] if handled else []
+        if busy_p:
+            skip.append({"project_id": {"$in": list(busy_p)}})
+        if busy_w:
+            skip.append({"project_id": None, "workspace_id": {"$in": list(busy_w)}})
+        if skip:
+            q = {"$and": [q, {"$nor": skip}]}
+        ev = await db.events.find_one_and_update(q, {"$set": {"lease_until": t + timedelta(seconds=EVENT_LEASE_SECONDS)}},
+                                                 sort=[("created_at", 1)])
+        if not ev:
+            if not tasks:
+                break
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)   # its project's next event may be free now
+            continue
+        n += 1
+        handled.add(ev["_id"])
+        if ev.get("project_id"):
+            busy_p.add(ev["project_id"])
+        else:
+            busy_w.add(ev["workspace_id"])
+        tasks.add(asyncio.create_task(one(ev)))
+    if tasks:
+        await asyncio.wait(tasks)
     return n
 
 
@@ -500,6 +558,12 @@ async def _handle_event(ev):
     if ev["type"] in ("session.scheduled", "session.starting", "session.ended") and pid:
         from app.agents.runtime import AgentOff, run_agent
         sid = (ev.get("payload") or {}).get("session_id")
+        if ev["type"] == "session.ended" and sid:
+            # A call the notetaker sat in on is written up once, from its transcript, by the notetaker path
+            # (scheduling.notetaker_write_up): writing it up here as well would give the client two sets of tasks.
+            s = await ctx.data.sessions.get(sid)
+            if ((s or {}).get("notetaker") or {}).get("bot_id"):
+                return
         if ev["type"] in ("session.scheduled", "session.starting") and sid:
             # The prep brief is written once, as soon as the call is booked (not an hour before it as well).
             from app.db import get_db
@@ -581,49 +645,51 @@ async def office_hooks(ctx, ev, project):
         pass
 
 
-TICK_BATCH = 500
 TICK_CONCURRENCY = 25
 
 
-async def tick(limit=5000):
-    """Run every due step.
+TICK_LEASE_SECONDS = 600     # a step can be an employee run (several model calls, with retries)
 
-    Claims due runs in batches (one indexed query per batch, then a conditional
-    update per run, so two workers never take the same run) and works through
-    them concurrently.
+
+async def tick(limit=5000):
+    """Run every due step, up to TICK_CONCURRENCY at once.
+
+    Claims one due run at a time (a conditional update, so two workers never take the same run) and keeps a rolling set
+    running: a new enquiry's Lead Manager step starts as soon as a slot is free, never after a whole batch.
     """
     db = get_db()
     done = 0
-    sem = asyncio.Semaphore(TICK_CONCURRENCY)
+    tasks = set()
+    handled = set()
 
     async def one(r):
-        async with sem:
-            if r["status"] == "waiting" and r.get("waiting_for") and not r.get("event_arrived") \
-                    and aware(r["wake_at"]) < aware(r["waiting_for"]["until"]):
-                await db.automation_runs.update_one({"_id": r["_id"]}, {"$set": {"lease_until": None}})
-                return
-            r["status"] = "running"
-            await execute(r)
+        if r["status"] == "waiting" and r.get("waiting_for") and not r.get("event_arrived")                 and aware(r["wake_at"]) < aware(r["waiting_for"]["until"]):
+            await db.automation_runs.update_one({"_id": r["_id"]}, {"$set": {"lease_until": None}})
+            return
+        r["status"] = "running"
+        await execute(r)
 
     while done < limit:
+        if len(tasks) >= TICK_CONCURRENCY:
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
         t = now()
-        due = await db.automation_runs.find(
-            {"status": {"$in": ["running", "waiting"]}, "wake_at": {"$lte": t},
-             "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]},
-            {"_id": 1}).sort("wake_at", 1).limit(min(TICK_BATCH, limit - done)).to_list(None)
-        if not due:
-            break
-        claimed = []
-        for d in due:
-            r = await db.automation_runs.find_one_and_update(
-                {"_id": d["_id"], "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]},
-                {"$set": {"lease_until": t + timedelta(seconds=LEASE_SECONDS)}})
-            if r:
-                claimed.append(r)
-        if not claimed:
-            break
-        await asyncio.gather(*[one(r) for r in claimed])
-        done += len(claimed)
+        q = {"status": {"$in": ["running", "waiting"]}, "wake_at": {"$lte": t},
+             "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]}
+        if handled:
+            q["_id"] = {"$nin": list(handled)}
+        r = await db.automation_runs.find_one_and_update(q, {"$set": {"lease_until": t + timedelta(seconds=TICK_LEASE_SECONDS)}},
+                                                         sort=[("wake_at", 1)])
+        if not r:
+            if not tasks:
+                break
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
+        handled.add(r["_id"])
+        done += 1
+        tasks.add(asyncio.create_task(one(r)))
+    if tasks:
+        await asyncio.wait(tasks)
     return done
 
 

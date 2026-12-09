@@ -197,10 +197,23 @@ export default function ResearchRun({ id, onDone }) {
     ? view.shown.reduce((n, s) => n + (s.kind === "found" ? 0 : s.ms || 0), 0) / 1000
     : Math.max(0, (end - new Date(run.started_at).getTime()) / 1000);
   function replay() { setPlaying(true); setVisible(0); }
+  if (!working && run.status === "failed" && !steps.length) {
+    // It never got going (no brief yet, the research allowance used up...): say why plainly, no empty counters.
+    return (
+      <div className="flex flex-wrap items-start gap-3 rounded-frame border border-hairline bg-panel p-4 shadow-card md:p-5" role="status">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white" style={{ background: INK_COLOUR[p?.engine] || "#23308A" }}><Icon size={19} /></span>
+        <div className="min-w-0 flex-1 basis-[220px]">
+          <div className="kicker">{employeeName(run.agent)}</div>
+          <b className="block text-[17px]">{run.title}</b>
+          <p className="mt-1 text-[15px]">{run.summary || "This didn't start."} <Chip tone="alert">Didn't start</Chip></p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-4 rounded-frame border border-teal/40 bg-panel p-4 shadow-teal md:p-5">
       <div className="flex flex-wrap items-center gap-3">
-        <span className={cx("grid h-11 w-11 place-items-center rounded-full text-white", working && "animate-pulse")} style={{ background: INK_COLOUR[p?.engine] || "#23308A" }}><Icon size={19} /></span>
+        <span className={cx("grid h-11 w-11 place-items-center rounded-full text-white", working && "motion-safe:animate-pulse")} style={{ background: INK_COLOUR[p?.engine] || "#23308A" }}><Icon size={19} /></span>
         <div className="min-w-0 flex-1"><div className="kicker kicker-ai">{employeeName(run.agent)}{working ? " · working" : ""}</div><b className="block text-[17px]">{run.title}</b></div>
         {!working && steps.length > 0 && <button onClick={replay} className="inline-flex items-center gap-1.5 rounded-full border border-teal/60 px-3 py-1.5 text-[13px] font-semibold text-teal hover:bg-teal/10"><Play size={13} />Replay the run</button>}
         {playing && <button onClick={() => { setPlaying(false); setVisible(steps.length); }} className="inline-flex items-center gap-1.5 rounded-full border border-hairline px-3 py-1.5 text-[13px] font-semibold"><Square size={12} />Stop</button>}
@@ -233,7 +246,7 @@ export default function ResearchRun({ id, onDone }) {
         {view.shown.filter((s) => s.kind !== "found").map((s, i, a) => <LogLine key={s.seq} s={s} last={i === a.length - 1} />)}
         {working && <div className="text-[12px] text-teal">▍</div>}
       </div>
-      {!working && run.summary && <p className="rise text-[15px] font-semibold">{run.summary} <Chip tone="gold">{run.status === "done" ? "Done" : "Stopped"}</Chip></p>}
+      {!working && run.summary && <p className="rise text-[15px] font-semibold">{run.summary} <Chip tone={run.status === "done" ? "gold" : "alert"}>{run.status === "done" ? "Done" : "Stopped"}</Chip></p>}
     </div>
   );
 }

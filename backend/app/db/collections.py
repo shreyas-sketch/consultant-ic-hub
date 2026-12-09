@@ -22,6 +22,8 @@ TENANT_COLLECTIONS = [
     "findings", "delivery_docs", "results", "level_events",
     # HVC event: the Practice Brief (drafts, versions, proposed changes)
     "briefs", "tool_usage", "prospect_lists", "research_runs", "research_steps", "inbound_seen",
+    # messages that came in by webhook, waiting for the worker to sort them (hub.intake), so a busy AI never loses one
+    "inbound_pending",
     # the brain's live activity: employees starting, handing on and finishing work (app/agents/activity.py)
     "agent_events",
 ]

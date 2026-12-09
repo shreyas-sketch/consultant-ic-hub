@@ -1177,12 +1177,11 @@ async def unipile_event(body: dict):
     if not text.strip():
         return {"ok": True}
     phone = unipile.sender_phone(str(pl.get("sender_id") or sender.get("id") or chat))
-    import asyncio
-    task = asyncio.create_task(intake(cctx(conn["workspace_id"]), "whatsapp", str(pl.get("id") or ""), text,
-                                      name=str(sender.get("display_name") or ""), phone=phone, route={"chat_id": chat}))
-    _unipile_tasks.add(task)
-    task.add_done_callback(_unipile_tasks.discard)
+    # Queued, not sorted here: the worker sorts it within seconds (jobs.j_inbound) and tries again if the AI is busy,
+    # so a message is never lost and this web process stays free for the people using the app.
+    _ = intake
+    await cctx(conn["workspace_id"]).data.inbound_pending.insert({
+        "channel": "whatsapp", "ref": str(pl.get("id") or ""), "text": text, "name": str(sender.get("display_name") or ""),
+        "phone": phone, "route": {"chat_id": chat}, "at": now(), "tries": 0})
     return {"ok": True}
 
-
-_unipile_tasks = set()

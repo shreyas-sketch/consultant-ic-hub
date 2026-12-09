@@ -83,13 +83,13 @@ LOG_JSON = _b("LOG_JSON", "false" if QA_MODE else "true")
 # ---- AI ----
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 MODEL_SMALL = os.getenv("MODEL_SMALL", "claude-haiku-5-5")
-MODEL_LARGE = os.getenv("MODEL_LARGE", "claude-opus-5-5")
+MODEL_LARGE = os.getenv("MODEL_LARGE", "claude-sonnet-5-5")
 LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 32)
 LLM_WAIT_SECONDS = float(os.getenv("LLM_WAIT_SECONDS", "15"))
 # Price per million tokens in paise (input, output). Editable in Admin > Settings.
-# Haiku 5.5 $0.10 / $0.50 and Opus 5.5 $4 / $20 per million tokens (Anthropic price list, Nov 2026).
+# Haiku 5.5 $0.10 / $0.50 and Sonnet 5.5 $2 / $10 per million tokens (Anthropic price list, Nov 2026).
 PRICE_SMALL = (_i("PRICE_SMALL_IN", 850), _i("PRICE_SMALL_OUT", 4250))
-PRICE_LARGE = (_i("PRICE_LARGE_IN", 34000), _i("PRICE_LARGE_OUT", 170000))
+PRICE_LARGE = (_i("PRICE_LARGE_IN", 17000), _i("PRICE_LARGE_OUT", 85000))
 USD_TO_INR_NOTE = "Prices above assume about ₹85 per US$. Check the current price list before launch."
 
 # Vendor modes: live | fake | off. QA_MODE forces fake.

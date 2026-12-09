@@ -2,14 +2,16 @@
 // update, on what date, and what was said after it.
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { ArrowRight, Mail, MessageCircle } from "lucide-react";
+import { ArrowRight, Mail } from "lucide-react";
+import { BrandMark } from "@/app/ui/brands";
 import { useAct } from "@/shared/api";
 import { date, dayLabel, dt, plural } from "@/shared/lib/format";
 import { who } from "@/app/lib/office";
 import { Button, Card, Chip, Empty, Input, Loadable, PageHeader, Segmented, Select, Stat, cx } from "@/app/ui";
 
 const PAGE = 30;
-const CH = { email: ["Email", Mail], whatsapp: ["WhatsApp", MessageCircle] };
+const WhatsAppMark = ({ size }) => <BrandMark brand="whatsapp" size={size} />;
+const CH = { email: ["Email", Mail], whatsapp: ["WhatsApp", WhatsAppMark] };
 
 export default function Updates() {
   const [client, setClient] = useState("");

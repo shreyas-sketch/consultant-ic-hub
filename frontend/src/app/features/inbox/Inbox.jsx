@@ -1,7 +1,8 @@
 import { employeeName } from "@/app/lib/office";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { ArrowLeft, Mail, MessageCircle, Reply, Sparkles } from "lucide-react";
+import { ArrowLeft, Reply, Sparkles } from "lucide-react";
+import { ChannelIcon } from "@/app/ui/brands";
 import { useKeys, usePageTitle } from "@/app/layout/places";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, dt } from "@/shared/lib/format";
@@ -20,7 +21,7 @@ export default function Inbox() {
   useKeys({ j: () => open(Math.min(rows.length - 1, i + 1)), k: () => open(Math.max(0, i - 1)), r: () => open(Math.max(0, i), true) }, rows.length > 0);
   return (
     <div>
-      <PageHeader kicker="Inbox" title="Every conversation," accent="unread first" sub="Email and WhatsApp in one list. Replies land on the right project." />
+      <PageHeader kicker="Inbox" title="Every conversation," accent="unread first" sub="Email, WhatsApp and Instagram in one list. Replies land on the right client." />
       <div className="md:grid md:grid-cols-[340px_1fr] md:gap-5">
         <div className={cx(projectId && "hidden md:block")}>
           <Segmented value={f} onChange={setF} options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread" }]} />
@@ -29,7 +30,7 @@ export default function Inbox() {
               {(list) => <Card className="p-1">{list.map((t) => (
                 <div key={t.thread_id} className={cx("group relative rounded-input hover:bg-panel-raised", projectId === t.project_id && "bg-panel-raised")}>
                   <button onClick={() => nav(`/inbox/${t.project_id}`)} className="flex w-full gap-3 px-3 py-3 text-left">
-                    {t.channel === "whatsapp" ? <MessageCircle size={17} className="mt-0.5 shrink-0 text-ivory-70" /> : <Mail size={17} className="mt-0.5 shrink-0 text-ivory-70" />}
+                    <ChannelIcon channel={t.channel} size={17} className="mt-0.5 text-ivory-70" />
                     <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><b className="truncate">{t.contact || t.project}</b>{t.unread > 0 && <Chip tone="gold">{t.unread}</Chip>}<span className="ml-auto shrink-0 text-[12px] text-ivory-35 group-hover:invisible group-focus-within:invisible">{ago(t.at)}</span></span>
                       <span className="block truncate text-[13px] text-ivory-70">{t.direction === "in" ? "" : "You: "}{t.preview}</span></span>
                   </button>
@@ -99,7 +100,7 @@ function Thread({ pid }) {
             {d.messages.filter((m) => m.status !== "draft").map((m) => (
               <div key={m.id} className={cx("max-w-[88%] rounded-card border p-3", m.direction === "in" ? "border-hairline bg-panel" : "ml-auto border-hairline bg-panel-raised")}>
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-[12px] text-ivory-35">
-                  {m.channel === "whatsapp" ? <MessageCircle size={12} /> : <Mail size={12} />}
+                  <ChannelIcon channel={m.channel} size={12} />
                   {m.direction === "in" ? "Client" : m.actor?.startsWith("agent:") ? <span className="text-teal">{employeeName(m.actor)}</span> : "You"}
                   · {dt(m.created_at)}{m.direction === "out" && <span className={m.status === "failed" || m.status === "bounced" ? "text-alert" : ""}>· {m.status}</span>}
                 </div>

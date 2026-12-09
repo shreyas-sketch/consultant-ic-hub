@@ -100,7 +100,8 @@ async def test_employees_are_told_to_queue_work_not_to_ask(monkeypatch):
         seen.append(system)
         return await real(size, system, *a, **k)
     monkeypatch.setattr(runtime.llm, "messages", spy)
-    await act(c, "agents.run", {"agent": "reporting", "project_id": pr["id"]})
+    # Reporting now follows its plan on its own triggers (it writes through updates.draft); Engagement still uses the model loop.
+    await act(c, "agents.run", {"agent": "engagement", "project_id": pr["id"]})
     assert seen and runtime.QUEUE in seen[0]
 
 

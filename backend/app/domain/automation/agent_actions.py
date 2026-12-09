@@ -40,7 +40,7 @@ async def agents_list(ctx, p):
         out.append({"agent": name, "label": d.label, "role": d.role, "engine": d.engine, "engine_name": ENGINES[d.engine]["name"],
                     "utility": name in UTILITIES, "wakes_on": d.wakes_on, "autonomy": s.get("autonomy", d.default_mode),
                     "default_mode": d.default_mode, "enabled": s.get("enabled", True), "instructions": s.get("instructions", ""),
-                    "max_cost_paise": int(s.get("max_cost_paise") or MAX_COST_PER_RUN), "model_size": d.model_size,
+                    "max_cost_paise": int(s.get("max_cost_paise") or MAX_COST_PER_RUN.get(d.model_size, MAX_COST_PER_RUN["small"])), "model_size": d.model_size,
                     "available": await limits.value(ctx.ws_id, f"agent_{name}"),
                     "runs": [{"id": r["_id"], "summary": r["summary"], "status": r["status"], "at": clean(r)["created_at"],
                               "cost_paise": r["cost_paise"], "approvals": len(r.get("approvals", []))} for r in runs],

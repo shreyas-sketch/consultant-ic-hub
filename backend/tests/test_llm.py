@@ -20,26 +20,81 @@ async def test_schema_effort_and_fallback_reach_the_request(monkeypatch):
             return {"content": [{"type": "text", "text": '{"a": 1}'}], "usage": {"input_tokens": 10, "output_tokens": 5}, "stop_reason": "end_turn"}
 
     class C:
-        def __init__(self, timeout):
-            sent["timeout"] = timeout
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-        async def post(self, url, json, headers):
-            sent.update(body=json, headers=headers)
+        async def post(self, url, json, headers, timeout):
+            sent.update(body=json, headers=headers, timeout=timeout)
             return R()
 
     async def model_for(size):
         return "claude-opus-5-5", (34000, 170000)
     monkeypatch.setattr(llm, "live", lambda: True)
     monkeypatch.setattr(llm, "model_for", model_for)
-    monkeypatch.setattr(llm.httpx, "AsyncClient", C)
+    monkeypatch.setattr(llm, "_http", lambda: C())
     schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"], "additionalProperties": False}
     data, _ = await llm.complete_json("large", "sys", "hi", {}, schema=schema, effort="high", timeout=300)
     assert data == {"a": 1} and sent["timeout"] == 300
     assert sent["body"]["output_config"] == {"effort": "high", "format": {"type": "json_schema", "schema": schema}}
     assert sent["body"]["fallbacks"] == "default" and "server-side-fallback" in sent["headers"]["anthropic-beta"]
+
+
+class _Seq:
+    """A fake Anthropic that answers with the given status codes in turn (200 = a normal answer)."""
+    def __init__(self, codes):
+        self.codes, self.calls, self.bodies = list(codes), 0, []
+
+    async def post(self, url, json, headers, timeout):
+        self.calls += 1
+        self.bodies.append(json)
+        code = self.codes.pop(0)
+
+        class R:
+            status_code = code
+            headers = {"retry-after": "0"}
+            text = "busy"
+
+            def json(self):
+                return {"content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 1, "output_tokens": 1}, "stop_reason": "end_turn"}
+        return R()
+
+
+async def _setup(monkeypatch, codes):
+    s = _Seq(codes)
+
+    async def model_for(size):
+        return "claude-haiku-5-5", (850, 4250)
+    monkeypatch.setattr(llm, "live", lambda: True)
+    monkeypatch.setattr(llm, "model_for", model_for)
+    monkeypatch.setattr(llm, "_http", lambda: s)
+    monkeypatch.setattr(llm, "_backoff", lambda attempt, ra=None: 0)
+    return s
+
+
+async def test_busy_answers_are_retried_then_succeed(monkeypatch):
+    s = await _setup(monkeypatch, [429, 529, 200])
+    r = await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
+    assert r["content"][0]["text"] == "ok" and s.calls == 3
+
+
+async def test_a_rejected_request_is_not_retried(monkeypatch):
+    import pytest
+    from app.core.util import AppError
+    s = await _setup(monkeypatch, [400, 200])
+    with pytest.raises(AppError):
+        await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
+    assert s.calls == 1
+
+
+async def test_still_busy_after_every_try_fails_plainly(monkeypatch):
+    import pytest
+    from app.core.util import AppError
+    s = await _setup(monkeypatch, [529] * llm.ATTEMPTS)
+    with pytest.raises(AppError) as e:
+        await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
+    assert s.calls == llm.ATTEMPTS and "busy" in e.value.message.lower()
+    assert llm._sem._value == llm.settings.LLM_MAX_CONCURRENCY       # every slot given back
+
+
+async def test_an_employee_loop_asks_for_the_prompt_to_be_cached(monkeypatch):
+    s = await _setup(monkeypatch, [200, 200])
+    await llm.messages("small", "sys", [{"role": "user", "content": "hi"}], cache=True)
+    await llm.messages("small", "sys", [{"role": "user", "content": "hi"}])
+    assert s.bodies[0]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in s.bodies[1]

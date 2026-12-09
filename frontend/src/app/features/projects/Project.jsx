@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { Archive, Bot, CalendarDays, Copy, ExternalLink, FileText, Mail, MessageCircle, Plus, Receipt, Sparkles, Video } from "lucide-react";
+import { Archive, Bot, CalendarDays, Copy, ExternalLink, FileText, Mail, Plus, Receipt, Sparkles, Video } from "lucide-react";
+import { BrandMark } from "@/app/ui/brands";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, date, dt, fromDateInput, hm, inr, istDateInput, plural, titleCase } from "@/shared/lib/format";
 import { BudgetBar, ClientTaskSheet, LogTimeSheet, TimeInvoiceSheet } from "@/app/widgets/billing";
@@ -218,7 +219,7 @@ function Composer({ p, onSent }) {
       ) : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented value={ch} onChange={setCh} options={[{ value: "email", label: <span className="flex items-center gap-1"><Mail size={14} />Email</span> }, { value: "whatsapp", label: <span className="flex items-center gap-1"><MessageCircle size={14} />WhatsApp</span> }]} />
+            <Segmented value={ch} onChange={setCh} options={[{ value: "email", label: <span className="flex items-center gap-1"><Mail size={14} />Email</span> }, { value: "whatsapp", label: <span className="flex items-center gap-1"><BrandMark brand="whatsapp" size={14} />WhatsApp</span> }]} />
             {drafted && <AgentChip />}
           </div>
           {ch === "whatsapp" && !windowOpen && <p className="text-[13px] text-ivory-70">WhatsApp only allows free text within 24 hours of the client's last message. This goes as the approved "update" template.</p>}
