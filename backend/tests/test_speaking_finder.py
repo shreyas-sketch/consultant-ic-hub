@@ -74,6 +74,8 @@ def test_emails_are_read_as_sites_print_them_and_the_right_one_is_picked():
     assert best_email(got, "exhibition")[0] == "conference@industryexpo.example"           # never noreply@
     assert best_email(["jobs@x.in", "info@x.in", "guests@x.in"], "podcast")[0] == "guests@x.in"
     assert best_email(["noreply@x.in"], "event") == ("", 0)
+    # A chat widget's inbox (seen on staging, 10 Dec) is never the organiser's address.
+    assert emails_in("<p>hxgrjmwm@incoming.intercom.io · events@the-eic.com</p>") == ["events@the-eic.com"]
 
 
 async def test_the_organisers_email_is_read_from_their_own_pages_and_earlier_pitches_can_then_go(monkeypatch):

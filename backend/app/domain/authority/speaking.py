@@ -377,6 +377,9 @@ AT_DOT_RE = re.compile(r"([A-Za-z0-9._%+-]+)\s*[\[\(\{]\s*at\s*[\]\)\}]\s*([A-Za
 DOT_RE = re.compile(r"\s*(?:[\[\(\{]\s*dot\s*[\]\)\}]|\.)\s*", re.I)
 CF_RE = re.compile(r'(?:data-cfemail="|/cdn-cgi/l/email-protection#)([0-9a-fA-F]{6,})')
 NOT_MAIL = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js", ".ico")
+# Help-desk, chat and mailing services: an address there is a widget's inbox, not the organiser.
+SERVICE_DOMAINS = ("intercom.io", "intercom-mail.com", "zendesk.com", "freshdesk.com", "helpscout.net", "hubspot.com", "hs-inbox.com",
+                   "mailchimp.com", "list-manage.com", "sendgrid.net", "mailgun.org", "crisp.email", "tawk.to", "drift.com", "gorgias.com")
 JUNK_DOMAINS = ("example.com", "example.org", "domain.com", "email.com", "sentry.io", "wixpress.com", "sentry-next.wixpress.com", "yourdomain.com")
 AVOID = re.compile(r"^(no-?reply|do-?not-?reply|privacy|gdpr|dpo|legal|careers?|jobs?|hr|recruit\w*|billing|accounts?|finance|"
                    r"invoices?|abuse|webmaster|postmaster|unsubscribe|support|helpdesk|security|admin|test|name|yourname|your\.name|user|email)$", re.I)
@@ -409,7 +412,9 @@ def emails_in(page: str) -> list:
     out = []
     for e in found:
         e = unquote(e).strip().strip(".").lower()
-        if not EMAIL_RE.fullmatch(e) or e.endswith(NOT_MAIL) or "@2x" in e or e.split("@")[1] in JUNK_DOMAINS or e in out:
+        dom = e.split("@")[-1]
+        if (not EMAIL_RE.fullmatch(e) or e.endswith(NOT_MAIL) or "@2x" in e or dom in JUNK_DOMAINS or e in out
+                or any(dom == s or dom.endswith("." + s) for s in SERVICE_DOMAINS)):
             continue
         out.append(e)
     return out
