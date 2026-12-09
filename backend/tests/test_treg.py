@@ -646,3 +646,39 @@ async def test_with_apollo_only_verified_emails_go_on_the_book_list_and_each_run
     searches = sum(1 for p, _ in calls if p == "/mixed_people/api_search")
     await prospecting.sync_lists(__import__("app.core.context", fromlist=["system_ctx"]).system_ctx(ws["_id"]))
     assert sum(1 for p, _ in calls if p == "/mixed_people/api_search") == searches                # the catch-up doesn't search again
+
+
+async def test_people_the_older_finder_had_no_email_for_are_checked_once_by_the_verified_one(monkeypatch):
+    """Staging, 9 Dec: 13 people on earlier lists were "no email". With verified emails on, each is looked up once more
+    by the catch-up (no button), added when a verified email turns up, and never looked up a third time."""
+    from app.core.context import system_ctx
+    from app.domain.authority import book as B, prospecting
+    from app.integrations import apollo
+    c, *_ = await onboarded(monkeypatch, phone="+919822200423")
+    await act(c, "prospects.build")                                       # the older finder (treg fake): emails found or not
+    ws = await get_db().workspaces.find_one({"profile.consultant_name": "Smita Sinha"})
+    lst = await get_db().prospect_lists.find_one({"workspace_id": ws["_id"]})
+    people = [p for r in lst["rows"] for p in r["people"]]
+    for p in people:                                                      # as on staging: the older finder found none
+        p.pop("contact_id", None), p.pop("email", None)
+        p["email_missing"] = True
+    await get_db().prospect_lists.update_one({"_id": lst["_id"]}, {"$set": {"rows": lst["rows"]}})
+    await get_db().contacts.delete_many({"workspace_id": ws["_id"]})
+    ctx = system_ctx(ws["_id"])
+    assert await B.notes_due(ctx) == ""                                   # verified route off: nothing to redo
+    asked = []
+
+    async def fake(path, body=None, params=None, **kw):
+        if path == "/findymail":
+            return {"contact": None}
+        asked.extend(d["name"] for d in body["details"])
+        return {"matches": [{"name": d["name"], "title": "COO", "email": f"{d['name'].split()[-1].lower()}@{d['domain']}",
+                             "email_status": "verified", "organization": {"primary_domain": d["domain"]}} for d in body["details"]]}
+    monkeypatch.setattr(apollo, "live", lambda: True)
+    monkeypatch.setattr(apollo, "_call", fake)
+    assert await B.notes_due(ctx) == "people to add"                      # the sweep sees them: no button needed
+    out = await prospecting.sync_lists(ctx)
+    assert out["added"] == len({(r["domain"], p["name"]) for r in lst["rows"] for p in r["people"]}) and asked
+    n = len(asked)
+    await prospecting.sync_lists(ctx)
+    assert len(asked) == n and await B.notes_due(ctx) != "people to add"  # once only

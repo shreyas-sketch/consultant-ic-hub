@@ -356,6 +356,15 @@ async def find_email(ctx, company: dict, person: dict, trace=None) -> tuple:
     return "", "unverified"
 
 
+def pending(p: dict) -> bool:
+    """Not looked up yet: never checked, or (with verified emails on) marked "no email" by the older finder and not yet
+    checked by the verified one (once each: staging, 9 Dec, 13 people with no email in Shreyas A practice's lists)."""
+    from app.integrations import apollo
+    if p.get("contact_id") or p.get("moved"):
+        return False
+    return not p.get("email_missing") or (apollo.live() and not p.get("verified_check"))
+
+
 async def to_book_list(ctx, rows: list, trace=None) -> dict:
     """Everyone found goes onto the Book and PR Manager's target list by themselves, with a verified work email at
     their company (consultants have no time to add people one by one). People whose email is now at another employer
@@ -368,11 +377,16 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
         return out
     cap = await limits.get(ctx, "book_targets")
     room = [None if cap is None else max(0, int(cap) - await ctx.data.contacts.count({"is_target": True}))]
-    todo = [(c, p) for c in rows for p in c["people"] if not (p.get("contact_id") or p.get("email_missing") or p.get("moved"))]
+    todo = [(c, p) for c in rows for p in c["people"] if pending(p)]
     sem = asyncio.Semaphore(5)
+
+    from app.integrations import apollo
+    verified_route = apollo.live()
 
     async def look(c, p):
         async with sem:
+            if verified_route:
+                p["verified_check"] = True          # looked up by the verified route once, found or not
             try:
                 return await lookup_email(ctx, c, p, trace)
             except AppError as e:
@@ -423,6 +437,7 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
             p["email_missing"] = True
             return
         p.update(email=email, contact_id=contact["_id"])
+        p.pop("email_missing", None)
         out["added"] += 1
     await asyncio.gather(*(keep(k) for k in range(len(todo))))
     return out
@@ -635,13 +650,15 @@ async def sync_lists(ctx, trace=None) -> dict:
                     copies.append((k, p))
                     continue
                 seen[k] = p
-                if not (p.get("contact_id") or p.get("email_missing") or p.get("moved")):
+                if pending(p):
                     rows.setdefault(r.get("domain"), dict(r, people=[]))["people"].append(p)
     out = await to_book_list(ctx, list(rows.values()), trace) if rows else {"added": 0, "no_email": 0, "moved": 0, "off": False, "full": False}
     for k, p in copies:              # the same person on another list: same answer
-        for f in ("contact_id", "email", "email_missing", "moved", "now_at"):
-            if seen[k].get(f) is not None and p.get(f) is None:
+        for f in ("contact_id", "email", "email_missing", "moved", "now_at", "verified_check", "title", "linkedin", "location"):
+            if seen[k].get(f) is not None and (p.get(f) is None or f in ("verified_check", "contact_id", "email")):
                 p[f] = seen[k][f]
+        if p.get("contact_id"):
+            p.pop("email_missing", None)
     for lst in lists:
         await ctx.data.prospect_lists.update({"_id": lst["_id"]}, {"rows": lst["rows"]})
     return out

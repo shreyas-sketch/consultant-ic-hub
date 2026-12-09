@@ -650,7 +650,7 @@ def _notes_summary(out):
 async def notes_due(ctx) -> str:
     """Why this practice's book flow should run now, or "": people on its recent target lists not yet looked up, or
     (with the book in) people on the Book and PR list due a note this month, within the month's cap."""
-    from app.domain.authority.prospecting import book_ready
+    from app.domain.authority.prospecting import book_ready, pending
     from app.integrations import treg
     if not await limits.get(ctx, "book_outreach"):
         return ""
@@ -662,7 +662,7 @@ async def notes_due(ctx) -> str:
             aware(last["started_at"]) > max(now() - timedelta(hours=2), _STARTED):
         return ""                          # it just failed: again in two hours, not every fifteen minutes (or after a new release)
     for lst in await ctx.data.prospect_lists.find({}, sort=[("at", -1)], limit=10):
-        if any(not (p.get("contact_id") or p.get("email_missing") or p.get("moved")) for r in lst.get("rows") or [] for p in r["people"]):
+        if any(pending(p) for r in lst.get("rows") or [] for p in r["people"]):
             if (await treg.research_budget(ctx.ws_id))["state"] != "reached":
                 return "people to add"
             break
