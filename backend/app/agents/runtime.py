@@ -57,12 +57,6 @@ YOURS = ("- The consultant asked for this in their own words. Do what they asked
          "- To write to a client, find their project yourself (search tools) and use it; never ask the consultant for an id.\n")
 
 
-# The consultant pressed Run (with or without words): they want to see work, not a reason there is none.
-BY_HAND = ("- The consultant started you by hand. Always leave something they can use: the draft itself (kept internal and not "
-           "shared or sent if it can't go out yet), with each missing fact asked as a question. Never end with only a reason why "
-           "not; if something blocks sending, draft anyway and say in one line what must happen before it goes out.\n")
-
-
 class AgentOff(Exception):
     pass
 
@@ -396,7 +390,7 @@ async def _run_agent(ws_id, agent, trigger, project_id, instruction, user_ctx, i
     allowed = [a for a in ACTIONS.values() if a.agent_ok and (d.tools == "*" or a.name in d.tools) and ctx.role in a.roles]
     tools = [tool_schema(a) for a in allowed]
     asked_by_hand = (trigger or {}).get("kind") in ("by_hand", "chat") and bool((instruction or "").strip())
-    system = GUARD + (QUEUE if chat_messages is None else "") + (YOURS if asked_by_hand else "") + (BY_HAND if (trigger or {}).get("kind") == "by_hand" else "") + d.prompt + (f"\nThe consultant's standing instructions for you: {settings.get('instructions')}" if settings.get("instructions") else "")
+    system = GUARD + (QUEUE if chat_messages is None else "") + (YOURS if asked_by_hand else "") + d.prompt + (f"\nThe consultant's standing instructions for you: {settings.get('instructions')}" if settings.get("instructions") else "")
     short, transcript = await with_transcript(ctx, agent, trigger, project_id)
     user_text = (f"Trigger: {json.dumps(short, default=str)[:800]}\nInstruction: {instruction or d.default_instruction}\n"
                  f"Context: {json.dumps({k: v for k, v in pack.items() if k != 'client_data'}, default=str)}\n"

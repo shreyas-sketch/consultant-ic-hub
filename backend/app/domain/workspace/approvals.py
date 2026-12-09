@@ -49,6 +49,8 @@ async def create_approval(ctx, action_name, args, preview, why, project_id=None,
         same = {"action": action_name, "project_id": project_id, "status": "pending", "_id": {"$ne": a["_id"]}}
         if args.get("channel"):
             same["args.channel"] = args["channel"]
+        if args.get("id"):
+            same["args.id"] = args["id"]       # the same file, update or task: a different one is never withdrawn
         for old in await ctx.data.approvals.find(same):
             if await ctx.data.approvals.find_one_and_update({"_id": old["_id"], "status": "pending"},
                                                             {"$set": {"status": "skipped", "decided_at": now(), "replaced_by": a["_id"]}}):

@@ -435,14 +435,20 @@ async def meeting_after(ctx, run, plan):
         return
     sid = (t.get("payload") or {}).get("session_id")
     s = await ctx.data.sessions.get(sid) if sid else None
-    transcript = ((s or {}).get("notetaker") or {}).get("transcript") or ""
-    if not transcript and t.get("kind") == "upload":
+    if not s and t.get("kind") == "upload":
+        # Notes pasted by hand (the notetaker failed, or wasn't there): they belong to the latest call on this project.
+        s = await ctx.data.sessions.find_one({"project_id": run["project_id"], "start": {"$lte": now()},
+                                              "status": {"$in": ["booked", "completed"]}}, sort=[("start", -1)])
+        sid = (s or {}).get("_id")
+    transcript = ""
+    if t.get("kind") == "upload":
         mine = await ctx.data.notes.find_one({"project_id": run["project_id"], "kind": "meeting"}, sort=[("created_at", -1)])
-        transcript = (mine or {}).get("text") or ""
+        transcript = (mine or {}).get("text") or ((t.get("payload") or {}).get("transcript") or "")
+    transcript = transcript or ((s or {}).get("notetaker") or {}).get("transcript") or ""
     if not transcript:
         return                       # no call to write up (the "add your notes" task was set instead)
-    if sid and await ctx.data.meeting_notes.find_one({"session_id": sid}):
-        return                       # written up already (a retry of the same call)
+    if sid and t.get("kind") != "upload" and await ctx.data.meeting_notes.find_one({"session_id": sid}):
+        return                       # written up already (a retry of the same call); notes pasted by hand are always kept
     note = next((c for c in run["tool_calls"] if c["tool"] == "notes.add" and '"error"' not in (c.get("result") or "")[:20]), None)
     if note:
         summary = note["input"]["text"]

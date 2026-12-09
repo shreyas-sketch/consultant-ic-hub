@@ -403,6 +403,8 @@ async def j_book_sweep():
         async with sem:
             try:
                 ctx = system_ctx(ws_id)
+                if await _book_stuck(ws_id):
+                    return 0
                 why = await notes_due(ctx)
                 if not why:
                     return 0
@@ -413,6 +415,23 @@ async def j_book_sweep():
                 log.exception("book sweep failed for workspace %s", ws_id)
                 return 0
     return sum(await asyncio.gather(*(one(w) for w in ids)))
+
+
+async def _book_stuck(ws_id) -> bool:
+    """Three book runs in a row failed: stop retrying every 15 minutes (each try pays for lookups) and tell the
+    consultant once. It tries again 6 hours after the last failure, or as soon as a run succeeds (the button still works)."""
+    db = get_db()
+    last = await db.research_runs.find({"workspace_id": ws_id, "kind": "book_notes", "status": {"$in": ["done", "failed"]}},
+                                       {"status": 1, "finished_at": 1}).sort("started_at", -1).limit(3).to_list(3)
+    if len(last) < 3 or any(r["status"] != "failed" for r in last):
+        return False
+    if aware(last[0].get("finished_at") or now()) < now() - timedelta(hours=6):
+        return False
+    if await _once(ws_id, f"book_stuck:{last[0]['_id']}"):      # told once per stuck spell
+        from app.core.events import notify
+        await notify(system_ctx(ws_id), "Your Book and PR Manager couldn't finish its last three runs, so it has paused for a few hours. "
+                                        "Nothing went out. You can still start it from Book.", "alert", link="/book")
+    return True
 
 
 async def j_revive_quarterly():

@@ -141,3 +141,45 @@ async def test_the_weekly_job_never_makes_a_second_set_of_posts_for_the_same_wee
     monkeypatch.setattr(content_studio, "start", fake_start)
     await jobs.j_content_weekly()
     assert w["_id"] not in started
+
+
+async def test_a_draft_for_a_different_file_is_never_withdrawn():
+    from app.domain.workspace.approvals import create_approval
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    a1 = await create_approval(ctx, "files.send", {"id": "contract-1", "channel": "email"}, {"subject": "x"}, "t", project_id=pid)
+    a2 = await create_approval(ctx, "files.send", {"id": "proposal-1", "channel": "email"}, {"subject": "y"}, "t", project_id=pid,
+                               replace_waiting=True)
+    for a in (a1, a2):
+        assert (await get_db().approvals.find_one({"_id": a["_id"]}))["status"] == "pending"
+
+
+async def test_notes_pasted_after_the_notetaker_failed_still_start_the_proposal():
+    from app.agents import defs
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    await ctx.data.sessions.insert({"_id": "sess-3", "project_id": pid, "type_key": "discovery", "start": now() - timedelta(hours=2),
+                                    "end": now() - timedelta(hours=1), "status": "booked", "notetaker": {"bot_id": "b3", "written": True, "gave_up": True}})
+    await ctx.data.notes.insert({"project_id": pid, "kind": "meeting", "text": "They want a delivery playbook; budget about 3 lakh; decide by Friday."})
+    run = {"_id": "run-3", "project_id": pid, "tool_calls": [{"tool": "notes.add", "input": {"text": "Summary: playbook, 3 lakh."}, "result": "{}"}],
+           "trigger": {"kind": "upload", "event": "session.ended", "payload": {}}}
+    await defs.meeting_after(ctx, run, None)
+    mn = await ctx.data.meeting_notes.find_one({"session_id": "sess-3"})
+    assert mn and "delivery playbook" in mn["transcript"]
+    ev = await get_db().events.find_one({"type": "meeting.written_up", "project_id": pid})
+    assert ev and ev["payload"]["type_key"] == "discovery"
+    calls, summary = await defs.proposal_plan(ctx, {}, {}, "", pid, None)
+    assert calls, summary            # the proposal is planned, not waiting
+
+
+async def test_the_book_sweep_stops_retrying_after_three_failures_in_a_row():
+    from app.workers.jobs import _book_stuck
+    c, w, ctx = await _setup()
+    for i in range(3):
+        await get_db().research_runs.insert_one({"_id": f"r{i}", "workspace_id": w["_id"], "kind": "book_notes", "status": "failed",
+                                                 "started_at": now() - timedelta(minutes=30 - i), "finished_at": now() - timedelta(minutes=29 - i)})
+    assert await _book_stuck(w["_id"]) and await _book_stuck(w["_id"])
+    assert await get_db().notifications.count_documents({"workspace_id": w["_id"], "body": {"$regex": "Book and PR Manager"}}) == 1
+    await get_db().research_runs.insert_one({"_id": "r9", "workspace_id": w["_id"], "kind": "book_notes", "status": "done",
+                                             "started_at": now(), "finished_at": now()})
+    assert not await _book_stuck(w["_id"])
