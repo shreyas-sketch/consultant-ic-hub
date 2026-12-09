@@ -288,13 +288,24 @@ function FormSheet({ f, w, onClose }) {
   );
 }
 
+const CONNECT_WHY = {
+  elsewhere: "This WhatsApp number is already linked to another practice in the app. Disconnect it there first, then connect it here.",
+  cleared: "This WhatsApp number was still linked from an earlier connection. We've cleared that. On your phone, open WhatsApp › Linked devices and remove any old entry, then press Connect again.",
+  expired: "That link had expired. Press Connect again for a new QR code.",
+  other: "The account didn't connect. Press Connect to try again. For WhatsApp, keep your phone online, and remove old entries under WhatsApp › Linked devices first.",
+};
+
 function Connections() {
   const q = useAct("connections.list");
   async function connect(p) { try { const r = await get(`/api/connect/${p}/start`); location.href = r.url; } catch (e) { toast(e.message, "error"); } }
   const has = (p) => (q.data || []).find((c) => c.provider === p && c.mine);
+  // Back from a sign-in that didn't finish: say why, in plain words, instead of showing nothing.
+  const sp = new URLSearchParams(location.search);
+  const failed = sp.get("connect") === "failed" ? (CONNECT_WHY[sp.get("why")] || CONNECT_WHY.other) : null;
   return (
     <Card className="space-y-3">
       <Kicker>Connected accounts</Kicker>
+      {failed && <p role="alert" className="rounded-input border border-alert/40 bg-alert/10 p-3 text-[14px]">{failed}</p>}
       {[["whatsapp_own", "Your WhatsApp", "Scan a QR code once. Enquiries to your number reach your team, and the replies you approve go from your number."],
         ["gmail", "Google (Gmail + Calendar + Meet)", "Mail sends from your own address, replies land on projects, calendar busy times block slots."],
         ["outlook", "Microsoft (Outlook mail + calendar)", "The same, for Outlook."], ["zoom", "Zoom", "Zoom links for session types set to Zoom."],

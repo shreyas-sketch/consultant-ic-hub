@@ -54,7 +54,11 @@ async def connections_update(ctx, p: ConnIn):
 
 @action("connections.disconnect", "destructive", ConnIn, agent_ok=False, desc="Disconnect an account.")
 async def connections_disconnect(ctx, p: ConnIn):
-    if not await ctx.data.connections.find_one({"_id": p.id, "user_id": ctx.user_id}, include_deleted=True):
+    c = await ctx.data.connections.find_one({"_id": p.id, "user_id": ctx.user_id}, include_deleted=True)
+    if not c:
         raise not_found("That connection")
+    if c.get("provider") == "whatsapp_own" and c.get("unipile_account_id"):
+        from app.integrations import unipile
+        await unipile.remove_account(c["unipile_account_id"])     # unlinked at Unipile too, so the number can be linked again
     await ctx.data.connections.hard_delete({"_id": p.id, "user_id": ctx.user_id})
     return await connections_list(ctx, None)

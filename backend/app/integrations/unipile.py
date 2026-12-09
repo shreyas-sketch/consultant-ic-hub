@@ -49,17 +49,41 @@ async def _call(method, path, json=None):
     return j
 
 
-async def link_url(state: str) -> str:
-    """Unipile's hosted page where the consultant scans the QR code with their WhatsApp. `state` comes back to us."""
+async def link_url(state: str, reconnect: str = None) -> str:
+    """Unipile's hosted page where the consultant scans the QR code with their WhatsApp. `state` comes back to us.
+    reconnect: this practice's own account that dropped. Unipile links that account again instead of making a new one
+    (a second account for the same number is refused as a duplicate, and the QR scan hangs)."""
     cb = f"{settings.APP_URL}/api/connect/whatsapp_own/callback"
     if not live():
-        return f"{cb}?account_id=fake-wa-{state[:8]}&provider=whatsapp&state={state}"
+        return f"{cb}?account_id={reconnect or 'fake-wa-' + state[:8]}&provider=whatsapp&state={state}"
     exp = (now() + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    j = await _call("POST", "/auth/link", json={"providers": "whatsapp", "expires_on": exp, "redirect_uri": cb, "state": state,
-                                                "config": {"whatsapp": {"allow_methods": ["qr", "pairing"]}}})
+    body = {"expires_on": exp, "redirect_uri": cb, "state": state}
+    if reconnect:
+        body["account_id"] = reconnect          # with account_id, Unipile's docs say not to send providers
+    else:
+        body.update({"providers": "whatsapp", "config": {"whatsapp": {"allow_methods": ["qr", "pairing"]}}})
+    j = await _call("POST", "/auth/link", json=body)
     if not j.get("link"):
         raise AppError("vendor_failed", "WhatsApp linking couldn't start. Please try again.", 502)
     return j["link"]
+
+
+async def remove_account(account_id: str) -> bool:
+    """Unlink a WhatsApp at Unipile (DELETE /v2/accounts/{id}). Without it the number stays linked there after the
+    consultant disconnects in the app, and linking it again (here or in another practice) hangs as a duplicate.
+    Never raises: disconnecting in the app always works; a miss is logged."""
+    if not live() or not account_id or str(account_id).startswith("fake-"):
+        return True
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.delete(f"{BASE}/accounts/{account_id}", headers={"X-API-KEY": settings.UNIPILE_API_KEY, "accept": "application/json"})
+    except httpx.HTTPError:
+        log.warning("unipile account not removed (unreachable)")
+        return False
+    if r.status_code < 300 or r.status_code == 404:
+        return True
+    log.warning("unipile account not removed", extra={"fields": {"status": r.status_code, "reply": r.text[:200]}})
+    return False
 
 
 def wa_id(phone: str) -> str:

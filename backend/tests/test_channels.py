@@ -15,7 +15,7 @@ async def _own_whatsapp(c):
     assert "/api/connect/whatsapp_own/callback?account_id=" in url and "state=" in url
     back = await c.get(url[url.index("/api/"):])
     assert back.status_code in (302, 307) and "connected=whatsapp" in back.headers["location"]
-    assert (await c.get(url[url.index("/api/"):])).headers["location"].endswith("connect=failed")      # the state is single use
+    assert "connect=failed" in (await c.get(url[url.index("/api/"):])).headers["location"]      # the state is single use
     conn = await get_db().connections.find_one({"workspace_id": ws["id"], "provider": "whatsapp_own"})
     assert conn and conn["via"] == "unipile"
     return ws, conn
@@ -388,3 +388,45 @@ async def test_whatsapp_sends_from_one_number_are_spaced_across_processes():
     waits = [await unipile.send_slot("acc1") for _ in range(3)]     # three processes asking at once get three slots
     assert waits[0] == 0 and abs(waits[1] - unipile.GAP_S) < 1 and abs(waits[2] - 2 * unipile.GAP_S) < 1
     assert await unipile.send_slot("acc2") == 0                       # another number has its own pace
+
+
+async def test_whatsapp_unlinks_at_unipile_relinks_as_the_same_account_and_explains_a_duplicate(monkeypatch):
+    """Staging, 9 Dec: a number linked yesterday to one practice hung at "Connecting" when scanned for another: a
+    disconnect here left it linked at Unipile, so the new link was a duplicate. Now a disconnect unlinks it there too,
+    a dropped WhatsApp is linked again as the same account, and a duplicate is cleared or explained."""
+    from app.integrations import unipile
+    removed = []
+
+    async def remove(acc):
+        removed.append(acc)
+        return True
+    monkeypatch.setattr(unipile, "remove_account", remove)
+    c, _ = await office_owner("+919822200530")
+    ws, conn = await _own_whatsapp(c)
+    acc = conn["unipile_account_id"]
+
+    # It drops: "Link again" asks Unipile to link the same account, not a new one.
+    await hook({"type": "account.status.disconnected", "account_id": acc, "payload": {}})
+    url = (await c.get("/api/connect/whatsapp_own/start")).json()["url"]
+    assert f"account_id={acc}" in url
+    back = await c.get(url[url.index("/api/"):])
+    assert "connected=whatsapp" in back.headers["location"] and removed == []           # the same account: nothing unlinked
+    conn = await get_db().connections.find_one({"workspace_id": ws["id"], "provider": "whatsapp_own"})
+    assert conn["unipile_account_id"] == acc and conn["status"] == "ok"
+
+    # Another practice scans the same number: Unipile says it's a duplicate of this practice's account.
+    other, _ = await office_owner("+919822200531")
+    url = (await other.get("/api/connect/whatsapp_own/start")).json()["url"]
+    state = url.split("state=")[1].split("&")[0]
+    r = await other.get(f"/api/connect/whatsapp_own/callback?state={state}&error_type=api/already_exists&error_title=Already%20linked&error_detail={acc}")
+    assert r.headers["location"].endswith("connect=failed&why=elsewhere")
+
+    # Disconnected here: unlinked at Unipile too, so it can be linked anywhere again.
+    await act(c, "connections.disconnect", {"id": conn["_id"]})
+    assert removed == [acc]
+
+    # A duplicate no practice holds (left at Unipile by an older disconnect) is cleared, and the consultant told to scan again.
+    url = (await other.get("/api/connect/whatsapp_own/start")).json()["url"]
+    state = url.split("state=")[1].split("&")[0]
+    r = await other.get(f"/api/connect/whatsapp_own/callback?state={state}&error_type=api/already_exists&error_detail=acc_orphan1")
+    assert r.headers["location"].endswith("why=cleared") and removed == [acc, "acc_orphan1"]
