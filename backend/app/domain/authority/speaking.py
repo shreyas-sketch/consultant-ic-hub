@@ -447,7 +447,8 @@ async def find_run(ctx, trace) -> dict:
         await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), more.get("cost_paise", 0))
     found = [h for h in {_host(u) for u in res["urls"]} if h]
     sid = await trace.step("think", "Checking each one against what the searches found")
-    kept, dropped, dup = [], 0, 0
+    kept, dropped, dup, again = [], 0, 0, 0
+    listed = set(names), set(sites)          # what was on the list before this run (the rest are repeats within the answer)
     for o in (data or {}).get("opportunities") or []:
         name = " ".join(str(o.get("name") or "").split())[:160]
         kind = o.get("kind") if o.get("kind") in KINDS else "event"
@@ -458,7 +459,10 @@ async def find_run(ctx, trace) -> dict:
             dropped += 1                  # nothing the searches returned backs it up: never put on the list
             continue
         if _key(name) in names or any(_same_site(h, s) for h in hosts for s in sites):
-            dup += 1
+            if _key(name) in listed[0] or any(_same_site(h, s) for h in hosts for s in listed[1]):
+                dup += 1
+            else:
+                again += 1          # the same one twice in this answer
             continue
         email = str(o.get("contact_email") or "").strip().lower()
         good = bool(re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email)) and any(_same_site(email.split("@")[1], h) for h in hosts)
@@ -481,7 +485,7 @@ async def find_run(ctx, trace) -> dict:
         if len(kept) >= FIND_MAX:
             break
     await trace.end(sid, chips=[f"{len(kept)} new", *([f"{dropped} not backed by a search, left out"] if dropped else []),
-                                *([f"{dup} already on your list"] if dup else [])])
+                                *([f"{dup} already on your list"] if dup else []), *([f"{again} found twice"] if again else [])])
     for o in kept:
         await ctx.data.opportunities.insert(o)
     await trace.found(f"{len(kept)} new for your Speaking list", [
@@ -500,9 +504,11 @@ def _find_summary(out) -> str:
         return ("No new podcasts, events or exhibitions this time: everything the searches found is already on your list."
                 if out.get("already") else "No podcasts, events or exhibitions I could confirm this time. Try again, or add ones you know.")
     e = out.get("with_email", 0)
+    reach = ("" if e == n else " For the others, the card shows how to reach them." if e else
+             " None showed an organiser's email on its own site: each card shows how to reach them, or add the email to send from here.")
     return ((f"Found {n} new podcasts, events and exhibitions for your Speaking list" if n != 1 else "Found 1 new opportunity for your Speaking list")
             + (f", {e} with the organiser's email" if e else "") + ". Your Book and PR Manager is drafting a pitch for each, with your book; "
-            "nothing is sent without your OK." + ("" if e == n else " For the others, the card shows how to reach them."))
+            "nothing is sent without your OK." + reach)
 
 
 @action("opportunities.find", "internal", roles=STAFF, agent_ok=False,

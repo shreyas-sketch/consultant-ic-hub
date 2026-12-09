@@ -43,7 +43,11 @@ export default function Speaking() {
         <Button size="sm" onClick={() => setAdd(true)}>Add to the list</Button>
         <Button variant="quiet" size="sm" busy={busy} onClick={pitchAll}>Draft pitches</Button>
       </div>
-      {runId && <div className="mb-3"><ResearchRun id={runId} onDone={() => { setFinding(false); q.refetch(); refresh("opportunities", "approvals"); }} /></div>}
+      {runId && <div className="mb-3"><ResearchRun id={runId} onDone={() => {
+        setFinding(false); q.refetch(); refresh("opportunities", "approvals");
+        // The pitches are drafted just after the list is ready (by the Book and PR Manager): show them as they land.
+        [8, 20, 45].forEach((s) => setTimeout(() => { q.refetch(); refresh("approvals"); }, s * 1000));
+      }} /></div>}
       <Segmented value={filter} onChange={setFilter} options={[{ value: "", label: "All" }, { value: "idea", label: "To pitch" }, { value: "inbound", label: "Requests" },
         { value: "pitch_drafted", label: "To send" }, { value: "pitched", label: "Pitched" }, { value: "accepted", label: "Accepted" }]} />
       <div className="mt-3">
