@@ -51,10 +51,13 @@ async def create_approval(ctx, action_name, args, preview, why, project_id=None,
             same["args.channel"] = args["channel"]
         if args.get("id"):
             same["args.id"] = args["id"]       # the same file, update or task: a different one is never withdrawn
+        a["replaced"] = []
         for old in await ctx.data.approvals.find(same):
             if await ctx.data.approvals.find_one_and_update({"_id": old["_id"], "status": "pending"},
                                                             {"$set": {"status": "skipped", "decided_at": now(), "replaced_by": a["_id"]}}):
-                await log(ctx, project_id, "approval", "Replaced by the draft you asked for: " + ((old.get("preview") or {}).get("subject") or action_name), ref=old["_id"])
+                what = (old.get("preview") or {}).get("subject") or action_name
+                a["replaced"].append(what)
+                await log(ctx, project_id, "approval", "Replaced by the draft you asked for: " + what, ref=old["_id"])
     who = employee_name(agent) if agent else "An automation"
     what = preview.get('subject') or preview.get('summary') or action_name
     await log(ctx, project_id, "approval", (f"Prepared: {what} — waiting for your OK" if agent or automation_id else f"{who} prepared: {what} — waiting for your OK"),

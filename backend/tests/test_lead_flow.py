@@ -125,6 +125,7 @@ async def test_a_draft_the_consultant_asked_for_replaces_the_one_waiting():
                                project_id=pid, replace_waiting=True)
     assert (await get_db().approvals.find_one({"_id": a1["_id"]}))["status"] == "skipped"
     assert (await get_db().approvals.find_one({"_id": a2["_id"]}))["status"] == "pending"
+    assert a2["replaced"] == ["x"]          # what the employee is told it replaced, and nothing else
 
 
 async def test_the_weekly_job_never_makes_a_second_set_of_posts_for_the_same_week(monkeypatch):

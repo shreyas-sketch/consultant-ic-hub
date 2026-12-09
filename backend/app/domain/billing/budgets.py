@@ -284,6 +284,9 @@ async def budgets_forecast(ctx, p: ProjIn):
 async def budgets_at_risk(ctx, p):
     rows = await ctx.data.projects.find({"budget.pct": {"$gte": 80}, "archived": False, **perm.visible_filter(ctx)}, sort=[("budget.pct", -1)])
     items = [{"project_id": r["_id"], "project": r["name"], **r["budget"]} for r in rows]
+    for i in items:        # readable with its unit (a time budget counts minutes: "34 hours of 40 hours")
+        if i.get("type") in ("fee", "time") and isinstance(i.get("used"), (int, float)) and isinstance(i.get("amount"), (int, float)):
+            i["used_label"], i["amount_label"] = fmt_amount(i, i["used"]), fmt_amount(i, i["amount"])
     over = [i for i in items if i["pct"] >= 100]
     return {"items": items, "summary": ("No project is near its budget." if not items else
                                         f"{len(over)} over budget, {len(items) - len(over)} past 80%: "

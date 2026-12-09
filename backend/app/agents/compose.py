@@ -7,6 +7,7 @@ problems named; after that the plain template is used and the run says so. In fa
 """
 import html
 import json
+import logging
 import re
 
 from app.core import limits
@@ -107,7 +108,7 @@ async def write(ctx, task: str, *, facts=None, client_text="", fallback: dict, m
                 "No greeting and no sign-off: both are added for you.")
     allowed = facts_json + " " + (client_text or "")
     problems = []
-    for attempt in range(2):
+    for attempt in range(3):
         p = prompt if not problems else prompt + "\nYour last draft had these problems; fix them:\n- " + "\n- ".join(problems)
         try:
             data, res = await llm.complete_json(size, system_prompt(v), p, {}, max_tokens=800, strict=True)
@@ -116,9 +117,32 @@ async def write(ctx, task: str, *, facts=None, client_text="", fallback: dict, m
         await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
         paras = [str(x) for x in (data.get("paragraphs") or []) if str(x).strip()]
         problems = check(paras, allowed, max_words, forbid_times, v.get("never_say"))
+        if problems and all(p.startswith("It is ") and " words. Keep it under" in p for p in problems):
+            # Only too long: keep their words, cut at the last whole sentence that fits (never a template instead).
+            paras, problems = _trim(paras, max_words), []
+            problems = check(paras, allowed, max_words, forbid_times, v.get("never_say")) if paras else ["It is empty."]
         if not problems:
             subj = " ".join(str(data.get("subject") or "").split())[:120]
             bad_subj = LINK.search(subj) or INTERNAL.search(subj) or [m for m in MONEY.finditer(subj) if _digits(m.group(0)) not in
                                                                          {_digits(x.group(0)) for x in MONEY.finditer(allowed)}]
             return {"subject": fallback.get("subject") if (not subj or bad_subj) else subj, "paragraphs": paras, "by": "ai", "problems": []}
+    logging.getLogger("app.compose").warning("draft fell back to the template", extra={"fields": {"problems": [p[:60] for p in problems]}})
     return dict(out, problems=problems)
+
+
+def _trim(paragraphs, max_words) -> list:
+    """The paragraphs, cut at the last whole sentence that keeps them under max_words."""
+    out, n = [], 0
+    for p in paragraphs:
+        keep = []
+        for sent in re.split(r"(?<=[.!?])\s+", p.strip()):
+            w = len(sent.split())
+            if n + w > max_words:
+                break
+            keep.append(sent)
+            n += w
+        if keep:
+            out.append(" ".join(keep))
+        if len(keep) < len(re.split(r"(?<=[.!?])\s+", p.strip())):
+            break
+    return out

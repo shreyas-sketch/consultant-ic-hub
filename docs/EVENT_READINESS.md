@@ -287,3 +287,36 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
 - **Test data:** the bench's enquiries are about AI adoption but the staging brief is oil-and-gas delivery, so low fit scores (12–30) are correct.
 - **Overdue labels:** chat noticed overdue invoices still labelled "upcoming" in `payments.list_due`. Check this on staging.
 - **Chat formatting:** chat answers use markdown (tables, bold). Check that the chat screen renders it.
+
+---
+
+## 9 Dec, evening: lead → call → proposal flow, employee fixes, what still blocks the event
+
+**Found on staging data (3 practices) and fixed** (`66c394a`, `5797351`, `2dcd1d8`, deployed 20:15 IST):
+
+| Found | Fix |
+|---|---|
+| Same WhatsApp chat (hidden number, `@lid`) made a new lead per message: 2 cards each for 2 people | intake files later messages from the same chat / IG conversation onto the existing project |
+| One booking link for everyone: a WhatsApp lead booking from it got a new contact and a second card | each reply carries the lead's own link (`?r=<token>`); the call books onto their project; typed phone/email only fill gaps; token looked up inside the practice only |
+| Booking confirmation and reminders needed a saved phone: WhatsApp leads with a hidden number got nothing | sent into their WhatsApp chat on the consultant's own number; confirmation page shows the Meet link |
+| "Reminder" one minute after booking | reminders whose window had already started at booking are skipped |
+| Our own booking email read back in as a client message | mail from the connected account's own address is skipped |
+| Proposal ran 30 min after the call, often before the transcript | proposal waits for the write-up; `meeting.written_up` starts it (also when notes are pasted after the notetaker failed) |
+| Write-up could be missing if the model saved no note | plain summary saved as a fallback; transcript kept on the session and with the call notes |
+| No recording anywhere | Recall records video; Notes shows each call with "Recording and transcript" (fresh link on open) |
+| Every practice got two W50 content weeks (kickoff + Wednesday catch-up) | weekly job skips a week that already has posts |
+| "Lead score 8/100" for "Hi" | too-short enquiries are noted "too early to score" |
+| Two versions of a typed request's draft waiting | a draft asked for by hand replaces the waiting draft of the same file/thread |
+| Approval preview showed `{{client.first_name}}` | previews fill merge fields as the send will |
+| Call write-ups ran one at a time (each a model run) | 16 at once (`NOTETAKER_CONCURRENCY`) |
+| Book sweep retried a failing run every 15 min for 9 h (accented-name header bug, fixed in `d33583b`) | pauses 6 h after 3 failures in a row and tells the consultant once; failed runs keep their error type and line |
+
+**Still blocking or unproven for 50 consultants at once:**
+1. **WhatsApp linked on the day can't start new chats for 24 h** (ban protection). Replies into chats people opened work; booking-page visitors who never wrote in get email only. Ask consultants to link WhatsApp at least a day before.
+2. **AI budget ₹1,000/month per practice** (default). One staging practice spent ₹225 in a test day. At the cap every employee pauses. Raise it for event practices through the admin limits screen (founder action).
+3. **No 10-practice rehearsal and no load test on real MongoDB yet.** The 250-enquiry load test ran on mongomock with fake AI latency.
+4. **Unipile polling at 50 accounts**: about 21 calls per account every 3 min (~1,000 per 3 min), never measured against Unipile's limits.
+5. **One worker process runs every job** (dispatch, research, notetaker, inbox). If it restarts, everything pauses until it's back; research resumes, nothing is lost.
+6. **Manual research buttons run in the web process**: freeze deploys on event day.
+7. **No Hindi copy** (AGENTS.md requires English and Hindi).
+8. **Recall webhook** isn't confirmed registered; the 2-minute poller covers it (write-ups land 2–5 min after transcripts).
