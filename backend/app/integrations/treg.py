@@ -48,6 +48,14 @@ def to_paise(cost_micro: int) -> int:
     return round(inr * 100 * (1 + settings.TREG_MARKUP_PCT / 100))
 
 
+def _ascii(v: str) -> str:
+    """HTTP headers take ASCII only. A key built from a person's name ("Régis Delayat", "Vice-président") becomes a
+    stable fingerprint of itself, so the same lookup still gets the same key (staging, 8 Dec: one accented name stopped
+    a practice's whole book flow)."""
+    import hashlib
+    return v if v.isascii() else "u-" + hashlib.sha256(v.encode()).hexdigest()[:48]
+
+
 async def research_budget(ws_id) -> dict:
     cap = await limits.value(ws_id, "research_cost_cap_paise", await limits._ws_created(ws_id))
     spent = (await limits.usage(ws_id)).get("research_cost_paise", 0)
@@ -109,9 +117,9 @@ async def _call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, f
     meta = f"customer={ws_id},feature={feature},env={settings.ENVIRONMENT}"[:400]
     headers = {"X-Treg-Token": settings.TREG_TOKEN, "X-Treg-Meta": meta, "X-Treg-Route-Max-Cost": f"{max_cost_usd:.4f}"}
     if idem:
-        headers["Idempotency-Key"] = idem[:200]
+        headers["Idempotency-Key"] = _ascii(idem)[:200]
     for k, v in (route or {}).items():
-        headers[f"X-Treg-Route-{k}"] = str(v)
+        headers[f"X-Treg-Route-{k}"] = _ascii(str(v))
     for attempt in range(settings.TREG_RETRIES + 1):
         last = attempt >= settings.TREG_RETRIES
         try:

@@ -29,6 +29,9 @@ from app.domain.registry import ADMINS, STAFF, P, action
 EMAIL_RX = re.compile(r"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$")
 
 
+_STARTED = now()     # when this process started: a run that failed before a new release is tried again at once
+
+
 def book_of(ws) -> dict:
     return (ws or {}).get("book") or {}
 
@@ -629,6 +632,11 @@ async def notes_due(ctx) -> str:
         return ""
     if await ctx.data.research_runs.find_one({"kind": "book_notes", "status": "running"}):
         return ""                          # one is queued or running: it will see everything
+    from datetime import timedelta
+    last = await ctx.data.research_runs.find_one({"kind": "book_notes"}, sort=[("started_at", -1)])
+    if last and last.get("status") == "failed" and last.get("started_at") and \
+            aware(last["started_at"]) > max(now() - timedelta(hours=2), _STARTED):
+        return ""                          # it just failed: again in two hours, not every fifteen minutes (or after a new release)
     for lst in await ctx.data.prospect_lists.find({}, sort=[("at", -1)], limit=10):
         if any(not (p.get("contact_id") or p.get("email_missing") or p.get("moved")) for r in lst.get("rows") or [] for p in r["people"]):
             if (await treg.research_budget(ctx.ws_id))["state"] != "reached":

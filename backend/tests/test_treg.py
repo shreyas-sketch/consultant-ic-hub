@@ -483,3 +483,59 @@ async def test_an_account_left_behind_catches_up_by_itself_with_no_button(monkey
 
 async def _none():
     return None
+
+
+async def test_a_name_with_accents_does_not_stop_the_book_flow(monkeypatch):
+    """Staging, 8-9 Dec: an accented name went into the lookup's request header, the request couldn't be built, and the
+    whole run failed every fifteen minutes. Headers are ASCII now (the same name, the same key), and one person's
+    failure never stops the others."""
+    import httpx as real_httpx
+    built = []
+
+    class C:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def request(self, method, url, params=None, json=None, headers=None):
+            real_httpx.Request(method, url, headers=headers)       # what httpx does first: fails on non-ASCII headers
+            built.append(headers)
+            return Resp(200, {"output": {"email": f"x@{json['domain']}", "verified": True}, "_treg": {}})
+    monkeypatch.setattr(treg, "live", lambda: True)
+    monkeypatch.setattr(settings, "TREG_TOKEN", "tok_test")
+    c, ws = await _ws("+919822200417")
+    monkeypatch.setattr(treg.httpx, "AsyncClient", C)
+    from app.core.context import system_ctx
+    from app.domain.authority.prospecting import lookup_email
+    ctx = system_ctx(ws)
+    one = await lookup_email(ctx, {"domain": "promutuel.ca"}, {"name": "Régis Délayat", "linkedin": ""})
+    again = await lookup_email(ctx, {"domain": "promutuel.ca"}, {"name": "Régis Délayat", "linkedin": ""})
+    assert one[0] == "x@promutuel.ca" and all(h["Idempotency-Key"].isascii() for h in built)
+    assert built[0]["Idempotency-Key"] == built[1]["Idempotency-Key"]                  # same person, same key: no second charge
+
+
+async def test_one_failing_lookup_does_not_stop_the_others(monkeypatch):
+    from app.domain.authority import prospecting
+    c, *_ = await onboarded(monkeypatch, phone="+919822200418")
+    real = prospecting.lookup_email
+
+    async def flaky(ctx, company, person, trace=None):
+        if person is first[0]:
+            raise UnicodeEncodeError("ascii", "é", 0, 1, "not ascii")
+        return await real(ctx, company, person, trace)
+    first = []
+    monkeypatch.setattr(prospecting, "lookup_email", flaky)
+    orig = prospecting.to_book_list
+
+    async def tbl(ctx, rows, trace=None):
+        first.append(rows[0]["people"][0])
+        return await orig(ctx, rows, trace)
+    monkeypatch.setattr(prospecting, "to_book_list", tbl)
+    out = await act(c, "prospects.build")
+    people = [p for r in out["rows"] for p in r["people"]]
+    assert people[0].get("email_missing") and sum(1 for p in people if p.get("contact_id")) == len(people) - 1

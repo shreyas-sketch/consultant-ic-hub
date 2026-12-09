@@ -16,12 +16,15 @@ so a consultant for India and Canada got insurers in Peru, Italy and the US, wit
 """
 import asyncio
 import json
+import logging
 import os
 import re
 from app.core import limits
 from app.core.util import AppError, clean, now
 from app.domain.registry import ADMINS, STAFF, P, action
 from app.integrations import llm, treg
+
+log = logging.getLogger("app.research")
 
 N = 20
 MIN_FIT = 50          # a company Claude scores below this is left off: fewer, real leads rather than padding
@@ -363,6 +366,9 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
                 if e.code == "limit":
                     raise
                 return "", False
+            except Exception:            # one person's lookup must never stop everyone else's
+                log.exception("email lookup failed for %s at %s", p.get("name"), c.get("domain"))
+                return "", False
     found = await asyncio.gather(*(look(c, p) for c, p in todo))
     # Domains that don't look like the company's: Claude knows which are the same group (one question for the list).
     odd = [k for k, (c, _p) in enumerate(todo) if found[k][0] and not same_company(found[k][0], c)]
@@ -386,6 +392,8 @@ async def to_book_list(ctx, rows: list, trace=None) -> dict:
                 except AppError as e:
                     if e.code == "limit":
                         raise
+                except Exception:
+                    log.exception("email check failed for %s", email)
             if not sure:
                 p["email_missing"] = True
                 out["no_email"] += 1
