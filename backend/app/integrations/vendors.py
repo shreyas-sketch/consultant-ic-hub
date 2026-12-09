@@ -190,6 +190,32 @@ RESEND_URL = "https://api.resend.com"
 RESEND_WHY = {401: "the email key isn't valid", 403: "the sending domain isn't verified in Resend, or the key can't use it", 422: "Resend refused the address or the content"}
 
 
+class _Pace:
+    """At most `rps` starts a second in this process, whoever asks: fifty book batches approved at once share it."""
+    def __init__(self):
+        self.lock, self.next = None, 0.0
+
+    async def wait(self, rps):
+        import time
+        if self.lock is None:
+            self.lock = asyncio.Lock()
+        async with self.lock:
+            t = time.monotonic()
+            if self.next > t:
+                await asyncio.sleep(self.next - t)
+            self.next = max(t, self.next) + 1 / max(rps, 0.1)
+
+
+_resend_pace = _Pace()
+
+
+def _retry_after(r, wait):
+    try:
+        return min(30.0, float(r.headers.get("retry-after")))
+    except (TypeError, ValueError):
+        return wait + random.random()
+
+
 async def _resend_send(to, subject, html, reply_to, from_name):
     """One email through Resend. The same Idempotency-Key on every try, so a retry never sends it twice."""
     body = {"from": formataddr((from_name or settings.BRAND_NAME, settings.EMAIL_FROM)), "to": [to], "subject": subject, "html": html}
@@ -198,11 +224,14 @@ async def _resend_send(to, subject, html, reply_to, from_name):
     headers = {"Authorization": f"Bearer {settings.RESEND_API_KEY}", "Idempotency-Key": new_id()}
     r = None
     async with httpx.AsyncClient(timeout=20) as c:
-        for wait in (1, 2, None):
+        # 10 requests a second for the whole team: paced here, and a 429 that isn't a used-up quota is waited out
+        # (Retry-After when Resend gives one), so a busy minute at the event delays notes instead of failing them.
+        for wait in (1, 2, 4, 8, None):
+            await _resend_pace.wait(settings.RESEND_RPS)
             r = await c.post(f"{RESEND_URL}/emails", headers=headers, json=body)
             if wait is None or not (r.status_code >= 500 or r.status_code == 429 and "quota" not in r.text):
                 break
-            await asyncio.sleep(wait)      # 10 requests a second per team: a large book batch can touch it
+            await asyncio.sleep(_retry_after(r, wait))
     if r.status_code < 300:
         return {"status": "sent", "provider_id": r.json().get("id"), "via": "resend"}
     log.error("Resend refused an email: %s %s", r.status_code, r.text[:300])

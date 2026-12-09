@@ -46,7 +46,7 @@ CLIENT_DOMAIN = os.getenv("CLIENT_DOMAIN", "")
 # Railway's MongoDB service exposes MONGO_URL; DATABASE_URL is accepted too.
 MONGO_URL = os.getenv("MONGO_URL") or os.getenv("DATABASE_URL") or "mongodb://localhost:27017"
 DB_NAME = os.getenv("DB_NAME", "practice_os")
-MONGO_MAX_POOL = _i("MONGO_MAX_POOL", 50)          # per process; size for (replicas × uvicorn workers)
+MONGO_MAX_POOL = _i("MONGO_MAX_POOL", 100)          # per process; size for (replicas × uvicorn workers)
 MONGO_MIN_POOL = _i("MONGO_MIN_POOL", 2)
 MONGO_TIMEOUT_MS = _i("MONGO_TIMEOUT_MS", 5000)    # server selection / connect
 MONGO_SOCKET_TIMEOUT_MS = _i("MONGO_SOCKET_TIMEOUT_MS", 30000)
@@ -76,10 +76,13 @@ RUN_JOBS = _b("RUN_JOBS", "true")
 JOB_WS_CONCURRENCY = _i("JOB_WS_CONCURRENCY", 8)
 JOB_AGENT_CONCURRENCY = _i("JOB_AGENT_CONCURRENCY", 4)
 # Events (and the employees they start) handled at once, each for a different practice; one practice's stay in order.
-DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 16)
+DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 32)
 # Research runs (target list, content week) a worker does at once; each waits mostly on treg.to and Claude, so this
-# is sized for 50 practices researching together (the HVC event), within LLM_MAX_CONCURRENCY and TREG_MAX_CONCURRENCY.
-RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 24)
+# is sized for 50 to 100 practices researching together (the HVC event), within LLM_MAX_CONCURRENCY and TREG_MAX_CONCURRENCY.
+# scripts/load_research.py, 100 practices, 15% of outside calls refused: 24/32/16 (research/Claude/events) gave target
+# lists in 5.0 min (median) and an enquiry waiting 2.2 min; 40/64/32 gave 4.1 and 1.1. Claude's limits for our key
+# (13,000 requests and 2M output tokens a minute) are far above 64 at once per process.
+RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 40)
 
 # ---- Logging ----
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -89,7 +92,7 @@ LOG_JSON = _b("LOG_JSON", "false" if QA_MODE else "true")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 MODEL_SMALL = os.getenv("MODEL_SMALL", "claude-haiku-5-5")
 MODEL_LARGE = os.getenv("MODEL_LARGE", "claude-opus-5-5")
-LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 32)
+LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 64)
 LLM_WAIT_SECONDS = float(os.getenv("LLM_WAIT_SECONDS", "15"))
 # Background work (jobs, research runs) queues for a free slot this long instead: nobody is waiting on a screen.
 LLM_BACKGROUND_WAIT_SECONDS = float(os.getenv("LLM_BACKGROUND_WAIT_SECONDS", "600"))
@@ -156,6 +159,9 @@ INBOUND_DOMAIN = os.getenv("INBOUND_DOMAIN", "reply.example.com")
 EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "").strip().lower()
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET", "").strip()
+# Resend allows 10 requests a second for the whole team (every key, every process). Each process paces itself to this many,
+# so the web's two workers and the worker together stay under it: 3 x 3 = 9.
+RESEND_RPS = float(os.getenv("RESEND_RPS", "3") or 3)
 # Book notes normally go only from the consultant's own inbox. true: a practice with no inbox connected sends them through Resend,
 # from EMAIL_FROM. It applies to every practice, and cold notes count against our own domain's reputation.
 BOOK_NOTES_VIA_RESEND = _b("BOOK_NOTES_VIA_RESEND", "false")

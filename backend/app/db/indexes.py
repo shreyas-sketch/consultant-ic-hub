@@ -90,6 +90,8 @@ def specs():
         Ix("job_runs", ["job", ("started_at", -1)]),
         # Research runner and research_stale: queued and running research across practices.
         Ix("research_runs", ["status", "claimed_until"], name="research_queue"),
+        # Per practice: "is one of this kind running?", its latest run (the 15-minute sweep asks for every practice).
+        Ix("research_runs", [WS, "kind", ("started_at", -1)], name="research_runs_by_kind"),
         Ix("research_steps", ["run_id", ("seq", -1)], name="research_steps_by_run"),
         Ix("job_runs", ["started_at"], ttl=settings.RETAIN_JOB_RUNS_DAYS * DAY, name="started_at_ttl"),
         Ix("vendor_log", ["at"], ttl=settings.RETAIN_VENDOR_LOG_DAYS * DAY, name="at_ttl"),
@@ -190,6 +192,8 @@ def specs():
         Ix("outreach", ["token"], unique=True, sparse=True),
         Ix("content_pieces", ["key"], unique=True),
         Ix("content_pieces", [WS, "status", "planned_for"]),
+        Ix("content_pieces", [WS, "week"]),
+        Ix("content_pieces", [WS, "run_id"], sparse=True),
         Ix("updates", ["key"], unique=True),
         Ix("updates", [WS, "project_id", ("created_at", -1)]),
         Ix("findings", ["key"], unique=True),
