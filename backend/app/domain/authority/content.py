@@ -241,6 +241,24 @@ class IdIn(P):
     id: str
 
 
+def post_text(c) -> str:
+    """What goes on LinkedIn. A post the Content Strategist wrote opens with its own hook, and its title is only a label
+    for the list, so it isn't posted; an older piece (an article with a heading) keeps its title on top."""
+    return c["body"] if c.get("hook") else f"{c['title']}\n\n{c['body']}"
+
+
+async def post_image(ctx, c):
+    """The post's picture, to go up with it. A picture that can't be read means nothing is posted (it falls back to copy
+    and post): a post is never published without the picture it was approved with."""
+    from app.integrations import vendors
+    if not c.get("image_upload_id"):
+        return None
+    up = await ctx.data.uploads.get(c["image_upload_id"])
+    if not up:
+        raise AppError("vendor_failed", "The post's picture couldn't be found, so nothing was posted. Copy it and post it yourself.", 404)
+    return {"name": f"{(c.get('title') or 'post')[:40]}.png", "mimetype": "image/png", "data": await vendors.storage_get(up["key"])}
+
+
 @action("content.publish", "external", IdIn, roles=STAFF,
         desc="Publish an approved piece: post it to LinkedIn if connected, otherwise mark it ready to copy and post.")
 async def content_publish(ctx, p: IdIn):
@@ -258,7 +276,7 @@ async def content_publish(ctx, p: IdIn):
         if not claim:
             return clean(await ctx.data.content_pieces.get(c["_id"]))
         try:
-            r = await vendors.linkedin_post(ctx.ws_id, conn, f"{c['title']}\n\n{c['body']}")
+            r = await vendors.linkedin_post(ctx.ws_id, conn, post_text(c), await post_image(ctx, c))
             await ctx.data.content_pieces.update({"_id": c["_id"]}, {"status": "posted", "posted_at": now(), "posted_how": "linkedin",
                                                                      "post_url": r.get("url"), "post_id": r.get("post_id")})
         except Exception as e:     # LinkedIn refused or couldn't be reached: copy and post instead, never "posting" forever

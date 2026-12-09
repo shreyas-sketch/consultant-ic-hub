@@ -335,20 +335,22 @@ async def access_token(conn):
 
 # ---------------- LinkedIn (outcome 2: weekly thinking) ----------------
 
-async def linkedin_post(ws_id, conn, text):
+async def linkedin_post(ws_id, conn, text, image=None):
     """Post on the consultant's own LinkedIn. Returns {"status": "posted", "post_id", "url"}.
 
     live: LinkedIn's Posts API for the signed-in member (written to the public docs, not yet tested
     against a live app); fake: recorded in the vendor log; off: refused, so the screen falls back
-    to "copy and post". Never reports a post that LinkedIn didn't accept."""
+    to "copy and post". Never reports a post that LinkedIn didn't accept.
+    image: {"name", "mimetype", "data"} goes up with the post; if it can't, nothing is posted (a post is never
+    published without the picture it was approved with)."""
     m = mode("linkedin")
     if m == "off" or not conn:
         _off("Posting to LinkedIn")
     if m == "fake":
-        d = await _log("linkedin", ws_id, text=text[:3000])
+        d = await _log("linkedin", ws_id, text=text[:3000], image=(image or {}).get("name"))
         return {"status": "posted", "post_id": d["_id"], "url": f"https://www.linkedin.com/feed/update/urn:li:share:{d['_id']}/"}
     if m == "composio" or conn.get("via") == "composio":
-        return await _linkedin_post_composio(conn, text)
+        return await _linkedin_post_composio(conn, text, image)
     tok = await access_token(conn)
     failed = AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
     try:
@@ -358,9 +360,31 @@ async def linkedin_post(ws_id, conn, text):
                 raise _reconnect("linkedin")
             if me.status_code >= 300 or not (me.json() or {}).get("sub"):
                 raise failed
-            body = {"author": f"urn:li:person:{me.json()['sub']}", "commentary": little_text(text)[:3000], "visibility": "PUBLIC",
+            author = f"urn:li:person:{me.json()['sub']}"
+            body = {"author": author, "commentary": little_text(text)[:3000], "visibility": "PUBLIC",
                     "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
                     "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False}
+            if image:
+                # Images API: initializeUpload gives an upload URL and the image's URN; PUT the bytes; the post names it.
+                for ver in linkedin_versions():
+                    up = await c.post("https://api.linkedin.com/rest/images?action=initializeUpload",
+                                      json={"initializeUploadRequest": {"owner": author}},
+                                      headers={"Authorization": f"Bearer {tok}", "LinkedIn-Version": ver,
+                                               "X-Restli-Protocol-Version": "2.0.0", "Content-Type": "application/json"})
+                    if up.status_code != 426:
+                        break
+                if up.status_code in (401, 403):
+                    raise _reconnect("linkedin")
+                v = (up.json() or {}).get("value") or {} if up.status_code < 300 else {}
+                if not v.get("uploadUrl") or not v.get("image"):
+                    log.warning("linkedin image refused", extra={"fields": {"status": up.status_code, "reply": up.text[:300]}})
+                    raise failed
+                put = await c.put(v["uploadUrl"], content=image["data"], headers={"Authorization": f"Bearer {tok}",
+                                                                                   "Content-Type": image["mimetype"]})
+                if put.status_code >= 300:
+                    log.warning("linkedin image upload refused", extra={"fields": {"status": put.status_code}})
+                    raise failed
+                body["content"] = {"media": {"id": v["image"]}}
             # LinkedIn versions live about a year. Ask for a recent one; if LinkedIn says that month isn't active
             # (426), step back a month, so the app keeps posting without anyone editing a version string.
             for ver in linkedin_versions():
@@ -380,7 +404,7 @@ async def linkedin_post(ws_id, conn, text):
     return {"status": "posted", "post_id": pid, "url": f"https://www.linkedin.com/feed/update/{pid}/" if pid else None}
 
 
-async def _linkedin_post_composio(conn, text):
+async def _linkedin_post_composio(conn, text, image=None):
     """Same promise as the direct path (never reports a post LinkedIn didn't accept), through Composio's tools."""
     from app.integrations import composio
     if conn.get("via") != "composio" or not conn.get("composio_account_id"):
@@ -394,6 +418,13 @@ async def _linkedin_post_composio(conn, text):
         log.warning("composio linkedin: no person id in GET_MY_INFO", extra={"fields": {"keys": list(me)[:20] if isinstance(me, dict) else type(me).__name__}})
         raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
     body = {"author": f"urn:li:person:{pid}", "commentary": little_text(text)[:3000], "visibility": "PUBLIC", "lifecycleState": "PUBLISHED"}
+    if image:
+        try:
+            body["images"] = [await composio.upload_file(image["name"], image["data"], image["mimetype"],
+                                                         "LINKEDIN_CREATE_LINKED_IN_POST", "linkedin")]
+        except AppError:
+            raise AppError("vendor_failed", "LinkedIn didn't take the picture, so nothing was posted. Copy the post and "
+                                            "post it with the picture yourself, then mark it posted.", 502)
     out = await composio.execute("LINKEDIN_CREATE_LINKED_IN_POST", uid, aid, body)
     post = composio.find_value(out, ("x-restli-id", "x_restli_id", "post_id", "postId", "urn", "id", "share_urn"))
     url = f"https://www.linkedin.com/feed/update/{post}/" if post and post.startswith("urn:li:") else None

@@ -160,7 +160,7 @@ function PieceSheet({ c, direct, onClose }) {
       <div className="mt-3 flex flex-wrap gap-2">
         {c.status === "draft" && !edit && <Button size="sm" onClick={() => { setTitle(c.title); setBody(c.body); setEdit(true); }}>Edit</Button>}
         {c.status === "draft" && !edit && <Button size="sm" variant="primary" busy={approving} onClick={approve}>{direct ? "Approve and post" : "Approve"}</Button>}
-        {["ready_to_post", "draft"].includes(c.status) && <Button size="sm" icon={Copy} onClick={() => { navigator.clipboard?.writeText(`${c.title}\n\n${c.body}`); toast("Copied. Paste it into LinkedIn."); }}>Copy</Button>}
+        {["ready_to_post", "draft"].includes(c.status) && <Button size="sm" icon={Copy} onClick={() => { navigator.clipboard?.writeText(c.hook ? c.body : `${c.title}\n\n${c.body}`); toast("Copied. Paste it into LinkedIn."); }}>Copy</Button>}
         {c.status !== "posted" && c.status !== "skipped" && <Button size="sm" variant="quiet" onClick={() => run("content.update", { skip: true })}>Skip this week</Button>}
       </div>
       {c.status === "posted" && !c.post_url && (
