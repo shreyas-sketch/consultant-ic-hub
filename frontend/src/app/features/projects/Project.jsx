@@ -25,6 +25,7 @@ export default function Project() {
   const nav = useNavigate();
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [booking, setBooking] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const pd = q.data;
   const first = pd?.contacts?.[0]?.first_name || pd?.contacts?.[0]?.name?.split(" ")[0] || "the client";
   usePageTitle(pd?.name);
@@ -66,7 +67,7 @@ export default function Project() {
           {p.value_paise !== null && p.value_paise > 0 && <span className="tnum font-bold text-gold">{inr(p.value_paise)}</span>}
           <div className="flex w-full flex-wrap gap-2 md:ml-auto md:w-auto">
             <LevelPicker p={p} onChange={reload} />
-            <Button size="sm" variant="ai" icon={Bot} onClick={async () => { try { const r = await act("agents.run", { agent: "proposal", project_id: id }); toast(r.summary, "ai"); reload(); } catch (e) { toast(e.message, "error"); } }}>Draft proposal</Button>
+            <Button size="sm" variant="ai" icon={Bot} busy={drafting} disabled={drafting} onClick={async () => { if (drafting) return; setDrafting(true); try { const r = await act("agents.run", { agent: "proposal", project_id: id }); toast(r.summary, "ai"); reload(); } catch (e) { toast(e.message, "error"); } finally { setDrafting(false); } }}>{drafting ? "Drafting…" : "Draft proposal"}</Button>
             {!p.archived ? <Button size="sm" variant="quiet" icon={Archive} onClick={() => setArchiveOpen(true)}>Archive</Button> :
               <Button size="sm" variant="quiet" onClick={async () => { await act("projects.unarchive", { id }); reload(); }}>Unarchive</Button>}
           </div>
@@ -96,6 +97,7 @@ export default function Project() {
               {openTasks.length > 0 && <details className="mb-3 rounded-card border border-hairline bg-panel p-3 lg:hidden"><summary className="font-bold">{plural(openTasks.length, "open task")}</summary>
                 <TaskList tasks={openTasks} onChange={reload} /></details>}
               <div className="mb-3 lg:hidden"><SessionsCard p={p} onChange={reload} /></div>
+              {(() => { const last = calls(p)[0]; return last ? <div className="mb-3"><CallRecord s={last} /></div> : null; })()}
               <Composer p={p} onSent={reload} />
               <Activity items={p.activity} />
             </>
@@ -694,7 +696,7 @@ function NotesTab({ p, onChange }) {
         <Textarea ai className="mt-2" placeholder="Paste a transcript or your notes from the call" value={tr} onChange={(e) => setTr(e.target.value)} />
         <Button className="mt-2" size="sm" variant="ai" busy={busy} onClick={async () => { setBusy(true); try { const r = await act("meetings.add_transcript", { project_id: p.id, text: tr }); toast(r.summary, "ai"); setTr(""); onChange(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); } }}>Write it up</Button>
       </Card>
-      {p.sessions.filter((s) => s.notetaker?.bot_id && new Date(s.start).getTime() <= Date.now() && s.status !== "cancelled").reverse().map((s) => <CallRecord key={s.id} s={s} />)}
+      {calls(p).map((s) => <CallRecord key={s.id} s={s} />)}
       {p.notes.map((n) => (
         <Card key={n.id}>
           <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} agent={n.actor.slice(6)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}{n.kind === "call" && <Chip>Call notes</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
@@ -705,13 +707,17 @@ function NotesTab({ p, onChange }) {
   );
 }
 
+/** Calls the notetaker was sent to, newest first. */
+const calls = (p) => p.sessions.filter((s) => s.notetaker?.bot_id && new Date(s.start).getTime() <= Date.now() && s.status !== "cancelled")
+  .sort((a, b) => new Date(b.start) - new Date(a.start));
+
 /** A call the notetaker sat in on: its recording (a fresh link each time) and the full transcript. */
 function CallRecord({ s }) {
   const [rec, setRec] = useState(null);
   const [busy, setBusy] = useState(false);
   const nt = s.notetaker || {};
-  const state = nt.written ? (nt.gave_up ? "The notetaker didn't get a transcript of this call." : "Written up by your Project Coordinator.")
-    : "The notetaker's transcript is on its way; the write-up follows on its own.";
+  const state = nt.written ? (nt.gave_up ? (nt.why || "The notetaker didn't get a recording of this call.") : "Written up by your Project Coordinator: the notes are below, and your team has taken the next steps.")
+    : "The notetaker is on it. The write-up follows on its own a minute or two after the call ends.";
   const open = async () => {
     setBusy(true);
     try { setRec(await act("sessions.recording", { id: s.id })); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
@@ -721,7 +727,7 @@ function CallRecord({ s }) {
       <div className="flex flex-wrap items-center gap-2"><Video size={16} className="text-teal" /><b>{s.title}</b>
         <span className="text-[13px] text-ivory-70">{dt(s.start)}</span></div>
       <p className="mt-1 text-[14px] text-ivory-70">{state}</p>
-      {!rec && <Button className="mt-2" size="sm" busy={busy} onClick={open}>Recording and transcript</Button>}
+      {!rec && !nt.gave_up && <Button className="mt-2" size="sm" busy={busy} onClick={open}>Watch the recording and read the transcript</Button>}
       {rec && (
         <div className="mt-2 space-y-2">
           {rec.video_url ? <a className="inline-flex items-center gap-1 text-[14px] font-bold text-gold" href={rec.video_url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Watch the recording</a>

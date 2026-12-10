@@ -3,7 +3,7 @@ database lease lock so each job runs once even with several workers."""
 import asyncio
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -678,46 +678,47 @@ async def j_research_stale():
 
 
 async def j_notetaker():
-    """Calls the notetaker sat in on in the last 3 hours: once Recall has the transcript, the call is written up.
-    (Recall's webhook does the same sooner when it's set up; this works without it.)
-    Several at once: at an event many calls end together, and each write-up is a model run."""
-    from app.domain.engagement.scheduling import notetaker_write_up
+    """Calls the notetaker is in or was in (started in the last 6 hours). Each one is asked where it is, every 2 minutes:
+    - done with a recording: the call is written up at once, even when it ended before its booked end;
+    - waiting to be let in: the consultant is told once to click Admit;
+    - left with no recording: the consultant is told why in plain words, and asked for their notes straight away.
+    (Recall's webhook writes a call up sooner when it's set up; this works without it.)"""
+    from app.core.events import notify
+    from app.domain.engagement.scheduling import notetaker_gave_up, notetaker_write_up
+    from app.integrations import vendors
     db = get_db()
     n = 0
-    since = now() - timedelta(hours=3)
     sem = asyncio.Semaphore(max(1, settings.NOTETAKER_CONCURRENCY))
 
     async def one(s):
         nonlocal n
+        nt = s.get("notetaker") or {}
         async with sem:
+            st = await vendors.meetbot_state(nt["bot_id"])
             try:
-                if await notetaker_write_up(s):
+                if st["code"] in ("done", "call_ended", "recording_done", "analysis_done") and st["recorded"] and await notetaker_write_up(s):
                     n += 1
                     return
             except Exception:
-                log.warning("notetaker transcript not ready or not readable for session %s", s["_id"], exc_info=True)
-            if aware(s["end"]) < now() - timedelta(minutes=60) and s.get("project_id"):
-                from app.integrations import vendors
-                if await vendors.meetbot_in_call(s["notetaker"]["bot_id"]):
-                    # The call ran longer than booked (an instant call has no real end): wait for it, never give up mid-call.
-                    await db.sessions.update_one({"_id": s["_id"]}, {"$set": {"end": now() + timedelta(minutes=15)}})
-                    return
-                # An hour after the call and still no transcript (the recorder failed): the Coordinator asks for notes instead,
-                # once, so the call is never left with nothing.
-                got = await db.sessions.update_one({"_id": s["_id"], "notetaker.written": {"$ne": True}},
-                                                   {"$set": {"notetaker.written": True, "notetaker.gave_up": True}})
-                if got.modified_count:
-                    from app.agents.runtime import AgentOff, run_agent
-                    try:
-                        await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended", "payload": {"session_id": s["_id"]}},
-                                        project_id=s["project_id"], idem_prefix=f"notetaker-none:{s['_id']}")
-                        n += 1
-                    except AgentOff:
-                        pass
-                    except Exception:
-                        log.exception("asking for call notes failed for session %s", s["_id"])
-    rows = await db.sessions.find({"notetaker.bot_id": {"$exists": True, "$ne": None}, "notetaker.written": {"$ne": True},
-                                   "end": {"$gte": since, "$lte": now()}}).to_list(500)
+                log.warning("notetaker write-up failed for session %s", s["_id"], exc_info=True)
+                return
+            ctx = system_ctx(s["workspace_id"])
+            if st["code"] == "in_waiting_room" and not nt.get("admit_nudged"):
+                since = aware(datetime.fromisoformat(st["since"].replace("Z", "+00:00"))) if st.get("since") else now()
+                if now() - since >= timedelta(seconds=60):
+                    got = await db.sessions.update_one({"_id": s["_id"], "notetaker.admit_nudged": {"$ne": True}}, {"$set": {"notetaker.admit_nudged": True}})
+                    if got.modified_count:
+                        await notify(ctx, f"Your notetaker is waiting to be let into \u201c{s.get('title') or 'your call'}\u201d. "
+                                          "In Google Meet, click Admit so it can record the call.", "notetaker", link=f"/projects/{s['project_id']}")
+                return
+            if (st["code"] in ("done", "fatal") and not st["recorded"]) or (
+                    st["code"] in ("done", "fatal", "unknown") and aware(s["end"]) < now() - timedelta(minutes=60)):
+                why = vendors.BOT_WHY.get(st.get("sub_code") or "", "The notetaker couldn't record this call.")
+                if await notetaker_gave_up(s, why):
+                    n += 1
+
+    rows = await db.sessions.find({"notetaker.bot_id": {"$exists": True, "$ne": None}, "notetaker.written": {"$ne": True}, "status": {"$ne": "cancelled"},
+                                   "start": {"$gte": now() - timedelta(hours=6), "$lte": now()}}).to_list(500)
     await asyncio.gather(*(one(s) for s in rows))
     return n
 

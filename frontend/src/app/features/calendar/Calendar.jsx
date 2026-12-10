@@ -185,7 +185,7 @@ function InstantSheet({ open, onClose }) {
       setDone(r);
     } catch (e) { tab?.close(); toast(e.message, "error"); } finally { setBusy(false); }
   }
-  const bot = { scheduled: "The notetaker is joining now.", limit: "No notetaker this time: this month's notetaker hours are used up.",
+  const bot = { scheduled: "The notetaker is joining now. When it asks to join in Google Meet, click Admit, or it can't record.", limit: "No notetaker this time: this month's notetaker hours are used up.",
     refused: "The notetaker couldn't join. Add your notes on the client's page after the call." };
   return (
     <Sheet open={open} onClose={close} title="Meet now">

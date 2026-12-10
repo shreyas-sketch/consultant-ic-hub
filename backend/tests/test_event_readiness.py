@@ -89,11 +89,27 @@ def test_the_model_reads_notes_and_tasks_even_on_a_long_project():
     assert len(seen["recent_activity"]) == 15
 
 
-def test_a_call_with_nothing_to_read_is_never_written_up_by_the_model():
-    from app.agents.defs import _meeting_scripted
+async def test_a_call_with_nothing_to_read_is_never_written_up_by_the_model(monkeypatch):
+    """After a call the plan decides (round 2, 10 Dec): with nothing to read it adds an "add your notes" task and never calls
+    the AI; with a transcript, Claude writes it up from the transcript (defs.write_up_call), and only then."""
+    from app.agents import defs
+    from app.agents.defs import _meeting_scripted, meeting_plan
+    from app.core.context import system_ctx
     assert _meeting_scripted({"event": "session.ended", "payload": {}}, [])
-    assert not _meeting_scripted({"event": "session.ended", "payload": {"transcript": "Asha: hello"}}, [])
+    assert _meeting_scripted({"event": "session.ended", "payload": {"transcript": "Asha: hello"}}, [])
     assert _meeting_scripted({"event": "session.starting"}, [])
+    asked = []
+
+    async def write_up(ctx, pr, transcript):
+        asked.append(transcript)
+        return None
+    monkeypatch.setattr(defs, "write_up_call", write_up)
+    ctx = system_ctx("ws-nothing")
+    pr = await ctx.data.projects.insert({"name": "Asha", "contact_ids": []})
+    calls, summary = await meeting_plan(ctx, {}, {"event": "session.ended", "payload": {}}, "", pr["_id"], None)
+    assert [c[0] for c in calls] == ["tasks.create"] and not asked
+    await meeting_plan(ctx, {}, {"event": "session.ended", "payload": {"transcript": "Asha: we need help"}}, "", pr["_id"], None)
+    assert asked == ["Asha: we need help"]
 
 
 async def test_a_new_enquiry_reply_never_prints_an_empty_booking_link(monkeypatch):

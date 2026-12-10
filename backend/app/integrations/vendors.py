@@ -629,21 +629,38 @@ async def meetbot_transcript(bot_id):
     return recall_lines(t.json())
 
 
-_IN_CALL = {"joining_call", "in_waiting_room", "in_call_not_recording", "in_call_recording", "recording_permission_allowed"}
+# Why a bot left without a recording, in the consultant's words (Recall's sub-codes, read 10 Dec 2026).
+BOT_WHY = {
+    "timeout_exceeded_waiting_room": "The notetaker waited to be let into the call and nobody admitted it. In Google Meet, click Admit when the notetaker asks to join.",
+    "bot_kicked_from_waiting_room": "The notetaker was turned away at the door of the call.",
+    "bot_kicked_from_call": "The notetaker was removed from the call.",
+    "meeting_not_started": "The call never started while the notetaker was waiting.",
+    "timeout_exceeded_noone_joined": "Nobody joined the call while the notetaker was there.",
+    "timeout_exceeded_only_bots_detected_using_participant_events": "Only the notetaker was in the call.",
+    "meeting_password_incorrect": "The call needs a passcode the notetaker didn't have.",
+    "google_meet_sign_in_required": "This Google Meet only lets in signed-in people from the host's organisation.",
+    "recording_permission_denied": "The host didn't allow the notetaker to record.",
+}
 
 
-async def meetbot_in_call(bot_id) -> bool:
-    """Is the notetaker still in the call (it ran longer than booked)? Recall's latest status_changes code. False when
-    unsure, so a call is never waited on forever."""
+async def meetbot_state(bot_id) -> dict:
+    """Where the notetaker is: {"code", "sub_code", "since", "recorded"}. code is Recall's latest status (joining_call,
+    in_waiting_room, in_call_recording, call_ended, done, fatal, ...); recorded: a recording exists."""
     if mode("meetbot") == "fake":
-        return False
+        return {"code": "done", "sub_code": None, "since": None, "recorded": True}
     try:
         async with httpx.AsyncClient(timeout=20) as c:
             r = await c.get(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/{bot_id}/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
-        changes = r.json().get("status_changes") or [] if r.status_code < 300 else []
-        return bool(changes) and (changes[-1].get("code") in _IN_CALL)
-    except Exception:  # noqa: BLE001 - unsure means not in the call
-        return False
+        if r.status_code >= 300:
+            return {"code": "unknown", "sub_code": None, "since": None, "recorded": False}
+        j = r.json()
+    except Exception:  # noqa: BLE001 - unknown: the caller waits and asks again
+        return {"code": "unknown", "sub_code": None, "since": None, "recorded": False}
+    changes = j.get("status_changes") or []
+    last = changes[-1] if changes else {}
+    ended = next((x for x in reversed(changes) if x.get("code") in ("call_ended", "fatal")), {})
+    return {"code": last.get("code") or "scheduled", "sub_code": ended.get("sub_code") or last.get("sub_code"), "since": last.get("created_at"),
+            "recorded": bool(j.get("recordings"))}
 
 
 async def meetbot_video(bot_id):

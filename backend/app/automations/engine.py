@@ -19,7 +19,7 @@ from pymongo.errors import DuplicateKeyError
 from app.domain.registry import call
 from app.core.context import system_ctx
 from app.db import get_db
-from app.core.events import log
+from app.core.events import log, notify
 from app.core.util import AppError, aware, new_id, now
 
 TRIGGERS = {
@@ -652,14 +652,21 @@ async def office_hooks(ctx, ev, project):
             from app.domain.authority.research_runs import start
             await start(ctx, "book_pr", "Drafting book notes for the new people on your list", "book_notes", join="queued")
         if et == "meeting.written_up" and project and not project.get("archived") and project.get("contact_ids"):
-            if pl.get("type_key") in ("discovery", "instant") and (project.get("journey") or {}).get("step") in (None, "enquiry", "first_meeting", "proposal"):
-                # A first call is written up: the Proposal Specialist drafts from what was said (it waits for the consultant's OK).
+            # What the call decided (app/agents/defs.write_up_call) says who works next. Anything to the client waits for the OK.
+            out = pl.get("outcome")
+            early = (project.get("journey") or {}).get("step") in (None, "enquiry", "first_meeting", "proposal")
+            if out == "proposal" or (out is None and early and pl.get("type_key") in ("discovery", "instant")):
                 await run_agent(ctx.ws_id, "proposal", trigger={"kind": "event", "event": et, "payload": pl}, project_id=project["_id"],
                                 instruction="Draft the proposal from the call notes.", idem_prefix=f"ev:{ev['_id']}")
+                from app.domain.success.plans import redraft_from_call
+                await redraft_from_call(ctx, project["_id"])
+            elif out == "not_a_fit":
+                await notify(ctx, f"{project['name']}: the call says it isn't a fit for now, so no proposal was drafted. "
+                                  "Archive the lead, or ask your Follow-up Executive to keep in touch.", "agent", link=f"/projects/{project['_id']}")
             else:
-                # Any other client call: the Follow-up Executive sends the recap with the agreed next steps (after the OK).
+                # Later, another call, or an existing client: the Follow-up Executive drafts the right note from the call.
                 await run_agent(ctx.ws_id, "followup", trigger={"kind": "event", "event": et, "payload": pl}, project_id=project["_id"],
-                                instruction="Send the client a recap of the call with the agreed next steps.", idem_prefix=f"ev:{ev['_id']}:recap")
+                                instruction="Write to the client after the call, from the call notes.", idem_prefix=f"ev:{ev['_id']}:recap")
         if et == "message.received" and project and not project.get("archived"):
             await lead_wrote_again(ctx, ev, project)
         if et == "opportunities.found":

@@ -83,9 +83,35 @@ async def test_a_call_that_runs_long_is_waited_for_not_given_up_on(monkeypatch):
         return ""
 
     async def still_in(bot_id):
-        return True
+        return {"code": "in_call_recording", "sub_code": None, "since": None, "recorded": True}
     monkeypatch.setattr(vendors, "meetbot_transcript", nothing_yet)
-    monkeypatch.setattr(vendors, "meetbot_in_call", still_in)
+    monkeypatch.setattr(vendors, "meetbot_state", still_in)
     await j_notetaker()
     s = await get_db().sessions.find_one({"_id": r["session_id"]})
-    assert not s["notetaker"].get("gave_up") and s["end"].replace(tzinfo=None) > now().replace(tzinfo=None)
+    assert not s["notetaker"].get("gave_up") and not s["notetaker"].get("written")
+
+
+async def test_a_notetaker_left_in_the_waiting_room_is_explained_and_asks_for_notes_at_once(monkeypatch):
+    from app.integrations import vendors
+    from app.workers.jobs import j_notetaker
+    c, w, ctx = await _setup()
+    await _calendar(c, w)
+    r = await act(c, "sessions.instant", {"mode": "start", "minutes": 30})
+    state = {"code": "in_waiting_room", "sub_code": None, "since": "2026-01-01T00:00:00Z", "recorded": False}
+
+    async def where(bot_id):
+        return dict(state)
+
+    async def no_text(bot_id):
+        return ""
+    monkeypatch.setattr(vendors, "meetbot_state", where)
+    monkeypatch.setattr(vendors, "meetbot_transcript", no_text)
+    await j_notetaker()
+    await j_notetaker()
+    nudges = await get_db().notifications.find({"workspace_id": w["_id"], "body": {"$regex": "click Admit"}}).to_list(None)
+    assert len(nudges) == 1                                                  # told once to let it in
+    state.update(code="done", sub_code="timeout_exceeded_waiting_room")
+    await j_notetaker()
+    s = await get_db().sessions.find_one({"_id": r["session_id"]})
+    assert s["notetaker"]["gave_up"] and "nobody admitted it" in s["notetaker"]["why"]
+    assert await get_db().tasks.find_one({"workspace_id": w["_id"], "title": {"$regex": "Add your notes"}})

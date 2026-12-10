@@ -95,14 +95,32 @@ async def test_a_call_is_always_written_up_with_its_transcript_and_then_the_prop
     assert "sales playbook" in out["transcript"]
 
 
-async def test_the_proposal_waits_for_the_notetakers_write_up():
-    from app.agents.defs import proposal_plan
+async def test_the_proposal_is_never_drafted_from_the_enquiry_while_the_call_is_unwritten(monkeypatch):
+    """Pressed during or right after the call: never a proposal from the enquiry. While the call is on it waits (said
+    plainly, not handed to the model); once the recording is in, the call is written up first and the proposal follows."""
+    from app.agents.defs import _proposal_scripted, proposal_plan
+    from app.integrations import vendors
     c, w, ctx = await _setup()
     pid = (await _wa_lead(ctx))["lead"]
-    await ctx.data.sessions.insert({"_id": "sess-2", "project_id": pid, "type_key": "discovery", "start": now() - timedelta(hours=1),
-                                    "end": now() - timedelta(minutes=30), "status": "booked", "notetaker": {"bot_id": "b2"}})
+    await ctx.data.sessions.insert({"_id": "sess-2", "project_id": pid, "type_key": "discovery", "start": now() - timedelta(minutes=10),
+                                    "end": now() + timedelta(minutes=20), "status": "booked", "notetaker": {"bot_id": "b2"}})
+
+    async def in_call(bot_id):
+        return {"code": "in_call_recording", "sub_code": None, "since": None, "recorded": True}
+    monkeypatch.setattr(vendors, "meetbot_state", in_call)
     calls, summary = await proposal_plan(ctx, {}, {}, "", pid, None)
-    assert calls == [] and "Waiting for the call" in summary
+    assert calls == [[]] and "still going" in summary and _proposal_scripted({}, calls)
+    assert not await ctx.data.meeting_notes.find_one({"session_id": "sess-2"})
+
+    async def done(bot_id):
+        return {"code": "done", "sub_code": None, "since": None, "recorded": True}
+    monkeypatch.setattr(vendors, "meetbot_state", done)
+    calls, summary = await proposal_plan(ctx, {}, {}, "", pid, None)
+    assert calls == [[]] and "Wrote up the call" in summary
+    s = await ctx.data.sessions.get("sess-2")
+    assert s["notetaker"]["written"] and s["ended_emitted"] and s["status"] == "completed"           # ended now, not at 20 min
+    assert await ctx.data.meeting_notes.find_one({"session_id": "sess-2"})
+    assert await get_db().events.find_one({"type": "meeting.written_up", "project_id": pid})          # the proposal follows from this
 
 
 async def test_a_one_word_enquiry_is_not_given_a_low_score():
@@ -250,3 +268,58 @@ async def test_after_a_later_client_call_the_followup_executive_drafts_the_recap
     a = await ctx.data.approvals.find_one({"project_id": pid, "action": "messages.send", "agent": "followup"})
     assert a, run["summary"]
     assert not await ctx.data.agent_runs.find_one({"agent": "proposal", "project_id": pid})      # no proposal for a later call
+
+
+def _call(outcome, **kw):
+    return {"call": dict({"summary": "We talked about the sales team.", "decisions": [], "next_steps": [], "outcome_why": "",
+                          "facts": {"problem": "Sales depend on the founder", "budget": "", "timeline": "", "decision_makers": "", "objections": ""},
+                          "follow_up_on": "", "proposal_brief": "", "outcome": outcome}, **kw)}
+
+
+async def _written_up(ctx, pid, sid, plan):
+    from app.agents import defs
+    from app.automations.engine import handle_event
+    await ctx.data.sessions.insert({"_id": sid, "project_id": pid, "type_key": "discovery", "start": now() - timedelta(hours=1),
+                                    "end": now() - timedelta(minutes=30), "status": "completed",
+                                    "notetaker": {"bot_id": "b-" + sid, "written": True, "transcript": "Client: We need help with sales."}})
+    run = {"_id": "run-" + sid, "project_id": pid, "tool_calls": [], "trigger": {"kind": "event", "event": "session.ended", "payload": {"session_id": sid}}}
+    await defs.meeting_after(ctx, run, ([], "", plan))
+    await handle_event(await get_db().events.find_one({"type": "meeting.written_up", "project_id": pid}))
+
+
+async def test_a_not_now_call_gets_a_kind_note_and_a_check_back_date_never_a_proposal():
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    contact_id = (await ctx.data.projects.get(pid))["contact_ids"][0]
+    await ctx.data.contacts.update({"_id": contact_id}, {"email": "ravi@firm.in", "first_name": "Ravi"})
+    await _written_up(ctx, pid, "s-later", _call("follow_up_later", follow_up_on="2027-02-01", outcome_why="Let's revisit after Q4"))
+    pr = await ctx.data.projects.get(pid)
+    assert pr["follow_up_at"].strftime("%Y-%m-%d") == "2027-02-01" and pr["call_facts"]["outcome"] == "follow_up_later"
+    assert not await ctx.data.agent_runs.find_one({"agent": "proposal", "project_id": pid})
+    assert await ctx.data.approvals.find_one({"project_id": pid, "agent": "followup", "action": "messages.send"})
+    mn = await ctx.data.meeting_notes.find_one({"session_id": "s-later"})
+    assert mn["outcome"] == "follow_up_later" and mn["facts"]["problem"]
+
+
+async def test_a_call_that_asks_for_a_proposal_starts_the_proposal_even_on_a_later_call():
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    await ctx.data.projects.update({"_id": pid}, {"journey": {"step": "delivery", "status": "active", "steps": {}}})
+    await _written_up(ctx, pid, "s-prop", _call("proposal", proposal_brief="Level 2, a sales playbook over 3 months"))
+    run = await ctx.data.agent_runs.find_one({"agent": "proposal", "project_id": pid})
+    assert run and run["reason"] == "the call notes were ready"
+
+
+async def test_the_morning_check_back_comes_on_the_promised_day_and_not_as_a_went_quiet_nudge():
+    from app.agents.defs import followup_plan
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    contact_id = (await ctx.data.projects.get(pid))["contact_ids"][0]
+    await ctx.data.contacts.update({"_id": contact_id}, {"email": "ravi@firm.in", "first_name": "Ravi"})
+    await ctx.data.projects.update({"_id": pid}, {"follow_up_at": now() + timedelta(days=20), "last_activity_at": now() - timedelta(days=10)})
+    calls, _ = await followup_plan(ctx, {}, {"kind": "schedule"}, "", None, None)
+    assert not [x for x in calls if x[1].get("project_id") == pid]                       # not before the day they asked for
+    await ctx.data.projects.update({"_id": pid}, {"follow_up_at": now() - timedelta(hours=1)})
+    calls, _ = await followup_plan(ctx, {}, {"kind": "schedule"}, "", None, None)
+    assert [x for x in calls if x[1].get("project_id") == pid]
+    assert (await ctx.data.projects.get(pid))["follow_up_at"] is None                    # once, as promised

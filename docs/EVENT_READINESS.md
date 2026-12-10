@@ -372,3 +372,33 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
   - **Chosen:** Nano Banana 2.1 as the default, because it's fastest with 50 at once, with GPT Image medium as the automatic fallback. That's about ₹4 an image, 3 a week per practice.
   - A number the post doesn't state is never printed on the picture.
 
+### Round 2, evening (10 Dec): after the call (found on staging with the founder's test calls)
+
+**Found:**
+- **Write-up waited for the booked end.** The instant call with Ritesh ended at 18:09 IST and Recall had the transcript, but the poller only looked after the booked end (18:37), and Recall's webhook isn't registered. "Draft proposal" pressed in between handed the run to the model, which saw only the next day's booked call and refused. It was pressed 5 times, giving 5 runs.
+- **Three morning discovery calls:** the notetaker waited 20 minutes in the Meet waiting room and nobody admitted it (`timeout_exceeded_waiting_room`), so there was no recording at all. The system said only "No recording yet".
+- **Write-ups:** made by a rule-based summary or the model loop. A call that said "not now" was never handled.
+
+**Fixed:**
+- **Poller** (`j_notetaker`, every 2 min) asks Recall where each notetaker is, for calls started in the last 6 hours:
+  - done with a recording: written up at once, and the call ends now (`scheduling.end_now`, which raises `session.ended`, so the journey moves to Proposal);
+  - waiting to be admitted for over a minute: one notification ("click Admit");
+  - left without a recording: the plain reason (`vendors.BOT_WHY`) is shown on the call and in a notification, and the "add your notes" task comes at once.
+- **Write-up from the transcript:** Claude (Sonnet) reads the whole call (`defs.write_up_call`, inside `<client_data>`) and returns:
+  - facts (problem, budget, timeline, decision-makers, objections), summary, decisions;
+  - next steps, each with owner and date: the consultant's become tasks, the client's become client tasks;
+  - the **outcome**: proposal / follow_up_later / next_call / not_a_fit / continue, with the words that show it and a check-back date.
+  - It is saved on the call notes and the project (`call_facts`, `follow_up_at`). The rule-based summary stays as the fallback when the AI can't answer.
+- **What happens next, by outcome:**
+  - proposal: Proposal Specialist drafts all three levels from the call (waits for the OK), and a draft engagement plan made before the call is redone from it;
+  - not now: Follow-up Executive drafts a kind note that keeps the door open, then a check-in on the promised day (the morning run). No "went quiet" nudges before then;
+  - next call: a recap with the booking link;
+  - not a fit: no proposal, and the consultant is told.
+- **Draft proposal pressed during or right after a call:** it never drafts from the enquiry. If the recording is in, it writes the call up first, and the proposal follows on its own. If the call is still on, it says so. It no longer hands over to the model to go looking.
+- **Screens:**
+  - the latest call (recording, transcript, or why there's none) shows on the client's Activity tab as well as Notes;
+  - "Draft proposal" can't be pressed twice;
+  - Meet now and the prep note say "click Admit when the notetaker asks to join".
+
+**Founder action:** register Recall's webhook (`/api/hooks/meetbot?secret=<HOOK_SECRET>`, events `bot.done` and `transcript.done`), so write-ups land in seconds instead of within 2 minutes.
+

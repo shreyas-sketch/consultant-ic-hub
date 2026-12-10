@@ -634,6 +634,39 @@ async def types_overview(ctx, p):
 _ = datetime
 
 
+async def end_now(s):
+    """The call is over (the notetaker has its recording): it ends now, not at its booked end, so the journey moves on
+    and the write-up isn't held back. Raised once, whichever of this or the sessions job comes first."""
+    from app.core.context import system_ctx
+    if s.get("ended_emitted"):
+        return
+    ctx = system_ctx(s["workspace_id"])
+    end = min(aware(s["end"]), now())
+    got = await ctx.data.sessions.update({"_id": s["_id"], "ended_emitted": {"$ne": True}},
+                                         {"ended_emitted": True, "end": end, "status": "completed" if s.get("status") == "booked" else s.get("status")})
+    if got.modified_count:
+        await emit(ctx, "session.ended", {"session_id": s["_id"], "type_key": s.get("type_key"), "type_id": s.get("type_id")}, s["project_id"])
+
+
+async def notetaker_gave_up(s, why: str) -> bool:
+    """The notetaker has nothing to give for this call: say why, and the Project Coordinator asks for the consultant's notes now."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.core.context import system_ctx
+    ctx = system_ctx(s["workspace_id"])
+    got = await ctx.data.sessions.update({"_id": s["_id"], "notetaker.written": {"$ne": True}},
+                                         {"notetaker.written": True, "notetaker.gave_up": True, "notetaker.why": why[:300]})
+    if not got.modified_count or not s.get("project_id"):
+        return False
+    await notify(ctx, f"No recording of \u201c{s.get('title') or 'your call'}\u201d: {why} Paste your notes on the client's page and your team "
+                      "takes it from there.", "notetaker", link=f"/projects/{s['project_id']}?tab=notes")
+    try:
+        await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended", "payload": {"session_id": s["_id"]}},
+                        project_id=s["project_id"], idem_prefix=f"notetaker-none:{s['_id']}")
+    except AgentOff:
+        pass
+    return True
+
+
 async def notetaker_write_up(s) -> bool:
     """The notetaker's transcript, once ready, goes to the Project Coordinator: call summary, promises, tasks.
     Done once per session whichever way we hear first (Recall's webhook, or the job that asks every 2 minutes)."""
@@ -650,6 +683,7 @@ async def notetaker_write_up(s) -> bool:
                                                                     "notetaker.transcript": text[:100000]})
     if not got.modified_count:
         return False
+    await end_now(s)
     ok = False
     try:
         r = await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended",
