@@ -238,6 +238,23 @@ async def followup_event(ctx, trigger, project_id):
         return [], "No contact on this project."
     v = await build(ctx, pr, c)
     first = v["client.first_name"]
+    if ev == "meeting.written_up":
+        # After a call that doesn't lead to a proposal: a short recap with what was agreed, who does what and by when,
+        # written only from the call notes (checked), waiting for the consultant's OK.
+        from app.agents import compose
+        mn = await ctx.data.meeting_notes.find_one({"session_id": pl.get("session_id")}) if pl.get("session_id") else None
+        mn = mn or await ctx.data.meeting_notes.find_one({"project_id": pr["_id"]}, sort=[("created_at", -1)])
+        if not mn or not (mn.get("summary") or "").strip():
+            return [], "No call notes to recap."
+        nxt = re.search(r"next (?:meeting|call)|follow-up date|catch up", mn["summary"], re.I)
+        w = await compose.write(ctx, "Write a short recap of today's call for the client: thank them, then the next steps that were "
+                                     "agreed, each with who does it and by when, exactly as in the notes. Nothing that isn't in the notes.",
+                                facts={"client_first_name": first, "project": pr["name"]}, client_text=mn["summary"][:3000], max_words=140,
+                                fallback={"subject": "Notes from our call", "paragraphs": ["Thank you for the call today. I'll follow up on "
+                                                                                           "the next steps we agreed."]})
+        tail = f"Book our next call here: {v['booking.link']}" if nxt and v.get("booking.link") else ""
+        args = await reply_args(ctx, pr, c, first, w["subject"], w["paragraphs"], tail)
+        return ([("messages.send", args)], "Drafted a recap of the call with the agreed next steps.") if args else ([], "No way to reach this client.")
     if ev == "budget.threshold_reached":
         b = pr.get("budget") or {}
         left = [t["title"] for t in await ctx.data.tasks.find({"project_id": pr["_id"], "done": False, "audience": {"$ne": "client"}}, limit=5)]

@@ -1,0 +1,281 @@
+{
+ "summary": {
+  "gpt-low-today": {
+   "ok": "6/6",
+   "p50_s": 17.700000000000003,
+   "p95_s": 19.3,
+   "usd_each": 0.005,
+   "errors": []
+  },
+  "gpt-medium": {
+   "ok": "6/6",
+   "p50_s": 18.9,
+   "p95_s": 19.3,
+   "usd_each": 0.01,
+   "errors": []
+  },
+  "nano-2.1": {
+   "ok": "6/6",
+   "p50_s": 16.5,
+   "p95_s": 23.1,
+   "usd_each": 0.0455,
+   "errors": []
+  },
+  "nano-3": {
+   "ok": "6/6",
+   "p50_s": 18.5,
+   "p95_s": 21.0,
+   "usd_each": 0.0515,
+   "errors": []
+  },
+  "nano-pro": {
+   "ok": "6/6",
+   "p50_s": 14.05,
+   "p95_s": 14.7,
+   "usd_each": 0.1398,
+   "errors": []
+  }
+ },
+ "rows": [
+  {
+   "variant": "gpt-low-today",
+   "post": 0,
+   "secs": 22.7,
+   "usd": 0.005,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-low-today",
+   "post": 1,
+   "secs": 16.3,
+   "usd": 0.005,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-low-today",
+   "post": 2,
+   "secs": 17.1,
+   "usd": 0.005,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-low-today",
+   "post": 3,
+   "secs": 19.3,
+   "usd": 0.005,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-low-today",
+   "post": 4,
+   "secs": 18.3,
+   "usd": 0.005,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-low-today",
+   "post": 5,
+   "secs": 16.0,
+   "usd": 0.005,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-medium",
+   "post": 0,
+   "secs": 19.3,
+   "usd": 0.01,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-medium",
+   "post": 1,
+   "secs": 19.0,
+   "usd": 0.01,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-medium",
+   "post": 2,
+   "secs": 18.8,
+   "usd": 0.01,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-medium",
+   "post": 3,
+   "secs": 16.1,
+   "usd": 0.01,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-medium",
+   "post": 4,
+   "secs": 21.1,
+   "usd": 0.01,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "gpt-medium",
+   "post": 5,
+   "secs": 18.1,
+   "usd": 0.01,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-2.1",
+   "post": 0,
+   "secs": 23.1,
+   "usd": 0.043811,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-2.1",
+   "post": 1,
+   "secs": 13.5,
+   "usd": 0.043104,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-2.1",
+   "post": 2,
+   "secs": 15.5,
+   "usd": 0.045945,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-2.1",
+   "post": 3,
+   "secs": 17.5,
+   "usd": 0.050136,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-2.1",
+   "post": 4,
+   "secs": 34.6,
+   "usd": 0.04514,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-2.1",
+   "post": 5,
+   "secs": 14.0,
+   "usd": 0.044903,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-3",
+   "post": 0,
+   "secs": 13.5,
+   "usd": 0.047171,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-3",
+   "post": 1,
+   "secs": 21.0,
+   "usd": 0.054647,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-3",
+   "post": 2,
+   "secs": 18.6,
+   "usd": 0.052448,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-3",
+   "post": 3,
+   "secs": 18.4,
+   "usd": 0.052484,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-3",
+   "post": 4,
+   "secs": 13.0,
+   "usd": 0.04715,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-3",
+   "post": 5,
+   "secs": 25.0,
+   "usd": 0.05511,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-pro",
+   "post": 0,
+   "secs": 14.3,
+   "usd": 0.140098,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-pro",
+   "post": 1,
+   "secs": 13.1,
+   "usd": 0.140026,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-pro",
+   "post": 2,
+   "secs": 13.7,
+   "usd": 0.13909,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-pro",
+   "post": 3,
+   "secs": 14.7,
+   "usd": 0.14049,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-pro",
+   "post": 4,
+   "secs": 17.1,
+   "usd": 0.139694,
+   "ok": true,
+   "error": ""
+  },
+  {
+   "variant": "nano-pro",
+   "post": 5,
+   "secs": 13.8,
+   "usd": 0.13946,
+   "ok": true,
+   "error": ""
+  }
+ ]
+}

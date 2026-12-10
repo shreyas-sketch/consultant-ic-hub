@@ -185,6 +185,9 @@ async def confirm_session(ctx, s, st=None):
     conn = await host_connection(ctx, host) if host else None
     link = None
     ev = {}
+    from app.core import settings
+    if st.get("video") == "zoom" and not settings.ZOOM_BOT_READY:     # Meet only until the notetaker can join Zoom (round 2)
+        st = dict(st, video="meet")
     if s["format"] == "video" and st.get("video", "meet") == "zoom":
         zconn = await ctx.data.connections.find_one({"provider": "zoom", "user_id": host})
         link = await vendors.zoom_create(ctx.ws_id, zconn, st["name"], s["start"], st["duration"])

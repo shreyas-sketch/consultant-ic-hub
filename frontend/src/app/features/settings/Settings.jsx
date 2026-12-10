@@ -299,7 +299,6 @@ const ACCOUNTS = [
   { p: "instagram", name: "Instagram", sub: "Messages and posts",
     d: "Messages to your Instagram reach your team and get answered after your OK. Approved posts go out for you.", finder: true },
   { p: "linkedin", name: "LinkedIn", sub: "Your weekly post", d: "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder." },
-  { p: "zoom", name: "Zoom", sub: "Video calls", d: "Zoom links for the session types you set to Zoom." },
 ];
 const CONNECT_WHY = {
   elsewhere: "This WhatsApp number is already linked to another practice in the app. Disconnect it there first, then connect it here.",

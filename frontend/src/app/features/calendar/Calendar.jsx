@@ -87,7 +87,7 @@ function SessionTypes() {
         {(rows) => rows.map((t) => (
           <Card key={t.id} className="flex flex-wrap items-center gap-3">
             <span className="h-3 w-3 rounded-full" style={{ background: t.color }} />
-            <div className="min-w-0 flex-1"><b>{t.name}</b><div className="text-[13px] text-ivory-70">{t.duration} min · {t.format === "video" ? (t.video === "zoom" ? "Zoom" : "Google Meet") : t.format.replace("_", " ")}{t.max_attendees > 1 ? ` · up to ${t.max_attendees}` : ""}{t.notetaker ? " · notetaker on" : ""}{t.price_paise ? ` · ${inr(t.price_paise)}` : ""}</div></div>
+            <div className="min-w-0 flex-1"><b>{t.name}</b><div className="text-[13px] text-ivory-70">{t.duration} min · {t.format === "video" ? "Google Meet" : t.format.replace("_", " ")}{t.max_attendees > 1 ? ` · up to ${t.max_attendees}` : ""}{t.notetaker ? " · notetaker on" : ""}{t.price_paise ? ` · ${inr(t.price_paise)}` : ""}</div></div>
             <button onClick={() => { navigator.clipboard?.writeText(t.link); toast("Booking link copied"); }} className="flex items-center gap-1 text-[13px] font-bold text-gold"><Copy size={14} /> Link</button>
             <Button size="sm" variant="quiet" onClick={() => setEdit(t)}>Edit</Button>
           </Card>
@@ -112,7 +112,7 @@ function TypeSheet({ t, onClose }) {
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Name"><Input value={f.name} onChange={s("name")} /></Field>
         <Field label="Format"><Select value={f.format} onChange={s("format")} options={[{ value: "video", label: "Video" }, { value: "phone", label: "Phone" }, { value: "in_person", label: "In person" }]} /></Field>
-        {f.format === "video" && <Field label="Video link"><Select value={f.video} onChange={s("video")} options={[{ value: "meet", label: "Google Meet" }, { value: "zoom", label: "Zoom" }]} /></Field>}
+        {f.format === "video" && <p className="text-[13px] text-ivory-70">Video calls get a Google Meet link from your connected Google Calendar.</p>}
         <Field label="Duration (minutes)"><Input inputMode="numeric" value={f.duration} onChange={s("duration", 1)} /></Field>
         <Field label="Start times every (minutes)"><Input inputMode="numeric" value={f.increment} onChange={s("increment", 1)} /></Field>
         <Field label="Buffer before / after (minutes)"><div className="flex gap-2"><Input inputMode="numeric" value={f.buffer_before} onChange={s("buffer_before", 1)} /><Input inputMode="numeric" value={f.buffer_after} onChange={s("buffer_after", 1)} /></div></Field>

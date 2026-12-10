@@ -350,3 +350,25 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
 - Follow-up email draft after a call: not added, because the proposal is the follow-up for client calls.
 - Known companies are skipped after the search returns, not excluded at the provider: it isn't known whether quickenrich accepts a domain exclude.
 - Review fixes: only real employees count as "Started by" (never the system, a person or a client). A call that runs past its end is waited for while the notetaker is still in it (`vendors.meetbot_in_call`), instead of being given up on.
+
+### Round 2, later (10 Dec)
+- **Zoom removed:** the card is gone from Settings and the option from session types. Any session type still set to Zoom books with Meet until `ZOOM_BOT_READY`.
+- **Staging is live** on web and worker for AI, email, WhatsApp (Unipile), the notetaker (Recall), storage and treg, with Google/Outlook calendar and mail, Instagram and LinkedIn through Composio. Only Zoom isn't live.
+- **Next steps after a call:**
+  - First calls (discovery or instant, early in the journey) go to the Proposal Specialist, as before.
+  - Every other client call goes to the Follow-up Executive, which drafts a recap with the agreed next steps, who does what and by when, written only from the call notes. It adds the booking link when a next call was agreed, and it waits for the consultant's OK.
+  - Internal meetings get notes and tasks only.
+- **Post images, bake-off through treg on staging** (`scripts/image_bakeoff.py`, images in `docs/evidence/images/`). Six posts per model; median and slowest single times are p50 and p95.
+
+| Model | 6 posts | p50 / p95 | 50 at once (p50 / p95, all done in) | Cost each |
+|---|---|---|---|---|
+| GPT Image 2.5 low, old brief (before) | 6/6 | 17.7 / 19.3 s | | $0.005 |
+| GPT Image 2.5 medium, new brief | 6/6 | 18.9 / 19.3 s | 50/50: 22.9 / 34.0 s, 43 s | $0.010 |
+| Nano Banana 2.1 | 6/6 | 16.5 / 23.1 s | 50/50: 16.0 / 24.1 s, 30 s | $0.046 |
+| Nano Banana 3 | 6/6 | 18.5 / 21.0 s | | $0.052 |
+| Nano Banana Pro | 6/6 | 14.1 / 14.7 s | | $0.140 |
+
+  - The new brief (format, up to 8 words from the post, scene) is what fixed the look. Every model spelled the words right.
+  - **Chosen:** Nano Banana 2.1 as the default, because it's fastest with 50 at once, with GPT Image medium as the automatic fallback. That's about ₹4 an image, 3 a week per practice.
+  - A number the post doesn't state is never printed on the picture.
+

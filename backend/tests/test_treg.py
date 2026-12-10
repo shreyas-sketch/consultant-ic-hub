@@ -776,3 +776,11 @@ async def test_a_lookup_that_errors_is_tried_again_and_a_repaired_domain_is_look
     fail[0] = False
     out = await prospecting.sync_lists(ctx)                                   # next pass: looked up, at the right domain
     assert out["added"] >= 1 and all(d == lst["rows"][0]["domain"] for _n, d in asked)
+
+
+def test_the_picture_prints_only_words_from_the_post_and_never_an_unstated_number():
+    from app.domain.authority.content_studio import image_prompt
+    p = {"body": "For 3 years revenue stayed flat.", "image_format": "stat card", "image_text": "3 years. Same revenue.", "image_prompt": "a flat line"}
+    assert '"3 years. Same revenue."' in image_prompt(p)
+    assert "No words or letters" in image_prompt(dict(p, image_text="Revenue up 40%"))          # 40 isn't in the post
+    assert "Format: editorial illustration" in image_prompt(dict(p, image_format="meme"))

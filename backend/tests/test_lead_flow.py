@@ -229,3 +229,24 @@ async def test_the_system_or_a_person_is_never_shown_as_the_employee_who_handed_
     assert runs and all(r.get("caused_by") in (None, "meeting", "lead", "proposal", "followup") for r in runs), [r.get("caused_by") for r in runs]
     assert not await ctx.data.agent_events.find_one({"kind": "handoff", "agent": {"$in": ["system", "user", "client"]}})
     assert not await get_db().events.find_one({"actor": {"$in": ["agent:system", "agent:user", "agent:client"]}})
+
+
+async def test_after_a_later_client_call_the_followup_executive_drafts_the_recap_with_next_steps():
+    from app.automations.engine import handle_event
+    from app.core.events import emit
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    contact_id = (await ctx.data.projects.get(pid))["contact_ids"][0]
+    await ctx.data.contacts.update({"_id": contact_id}, {"email": "client@firm.in", "first_name": "Ravi"})
+    await ctx.data.projects.update({"_id": pid}, {"journey": {"step": "delivery", "status": "active", "steps": {}}})
+    await ctx.data.sessions.insert({"_id": "sess-4", "project_id": pid, "type_key": "review", "start": now() - timedelta(hours=1),
+                                    "end": now() - timedelta(minutes=30), "status": "completed", "contact_id": contact_id})
+    await ctx.data.meeting_notes.insert({"project_id": pid, "session_id": "sess-4", "summary": "Next steps: Ravi shares the Q3 numbers by Friday."})
+    await emit(ctx, "meeting.written_up", {"session_id": "sess-4", "type_key": "review"}, pid)
+    ev = await get_db().events.find_one({"type": "meeting.written_up", "project_id": pid})
+    await handle_event(ev)
+    run = await ctx.data.agent_runs.find_one({"agent": "followup", "project_id": pid})
+    assert run and run["reason"] == "the call notes were ready", run
+    a = await ctx.data.approvals.find_one({"project_id": pid, "action": "messages.send", "agent": "followup"})
+    assert a, run["summary"]
+    assert not await ctx.data.agent_runs.find_one({"agent": "proposal", "project_id": pid})      # no proposal for a later call

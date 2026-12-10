@@ -9,6 +9,8 @@ The posts land in Content as drafts with their images; nothing is posted until t
 Every step is shown live in the research view (research_runs).
 """
 import asyncio
+import re
+import base64
 import json
 import logging
 from datetime import timedelta
@@ -22,8 +24,23 @@ from app.domain.registry import STAFF, P, action
 from app.integrations import llm, treg, vendors
 
 log = logging.getLogger("app.content")
-IMAGE_STYLE = ("Clean, modern editorial illustration on a plain white background, indigo and warm gold accents, flat shapes, "
-               "lots of space. No words or letters, no logos, no real people's faces.")
+IMAGE_STYLE = ("Modern, premium editorial style, deep indigo and warm gold on an off-white background, generous space, square 1:1. "
+               "No other text, no logos, no watermarks, no real people's faces.")
+IMAGE_FORMATS = ["quote card", "stat card", "simple diagram", "editorial illustration"]
+# Picked by a bake-off on staging, 10 Dec 2026 (scripts/image_bakeoff.py, docs/evidence/images): same quality as GPT Image at
+# medium with the new brief, and faster with 50 at once (p95 24 s against 34 s). GPT Image is the fallback.
+IMAGE_TOOL, IMAGE_MODEL = "google-ai.image-gen.gemini-nano-banana-2-1", "gemini-nano-banana-2.1"
+
+
+def image_prompt(p: dict) -> str:
+    """The picture brief: format, the few words to print (only words from the post itself) and the scene."""
+    words = (p.get("image_text") or "").strip()
+    body = p.get("body") or ""
+    if words and any(n not in body for n in re.findall(r"\d[\d,.]*", words)):
+        words = ""                     # a number the post doesn't state never goes on the picture
+    fmt = p.get("image_format") if p.get("image_format") in IMAGE_FORMATS else "editorial illustration"
+    say = f'The only words in the image, spelled exactly: "{words}". Large, clear, legible type. ' if words else "No words or letters. "
+    return f"A LinkedIn post image for an independent business consultant. Format: {fmt}. {p.get('image_prompt') or ''}. {say}{IMAGE_STYLE}"
 
 
 def _post_cards(out):
@@ -62,10 +79,11 @@ def _fake_videos(kw):
 PLAN_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["patterns", "posts"], "properties": {
     "patterns": {"type": "array", "items": {"type": "string"}},
     "posts": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                                         "required": ["title", "format", "hook", "body", "problem", "image_prompt"],
+                                         "required": ["title", "format", "hook", "body", "problem", "image_format", "image_text", "image_prompt"],
                                          "properties": {"title": {"type": "string"}, "format": {"type": "string"}, "hook": {"type": "string"},
                                                         "body": {"type": "string"}, "problem": {"type": "string"},
-                                                        "image_prompt": {"type": "string"}}}}}}
+                                                        "image_format": {"type": "string", "enum": IMAGE_FORMATS},
+                                                        "image_text": {"type": "string"}, "image_prompt": {"type": "string"}}}}}}
 
 
 async def plan(ctx, brief, posts, videos, problems=None):
@@ -73,7 +91,7 @@ async def plan(ctx, brief, posts, videos, problems=None):
     fake = {"patterns": ["Open with the reader's problem", "One idea per post", "End with a question"],
             "posts": [{"title": f"Post {i + 1}", "format": "short story", "hook": (brief.get("positioning") or "")[:80],
                        "body": (brief.get("positioning") or "Here is how I help.") + "\n\nIf this sounds like you, send me a message.",
-                       "problem": ((brief.get("problems") or [{}])[0] or {}).get("quote", ""), "image_prompt": "A simple path from tangled to straight"}
+                       "problem": ((brief.get("problems") or [{}])[0] or {}).get("quote", ""), "image_format": "editorial illustration", "image_text": "", "image_prompt": "A simple path from tangled to straight"}
                       for i in range(3)]}
     research = {"linkedin_posts": [{"author": p["title"], "response": p["badge"], "text": p.get("text", "")} for p in posts],
                 "youtube_videos": [{"title": x["title"], "seen": x["sub"]} for x in videos]}
@@ -85,7 +103,9 @@ async def plan(ctx, brief, posts, videos, problems=None):
         "posts and videos in <research> have in common (hook, format, length, tone). Then write 3 LinkedIn posts for this consultant "
         "that use those patterns for their own niche. Each: a title (internal), the format, the opening hook line, the full post "
         "(120 to 220 words, short paragraphs, plain words, no hashtags, no emojis, ending with an easy invitation to message them), "
-        "the client problem it speaks to, and a one-line idea for a simple illustration (no words in the image). Rules: write only "
+        "the client problem it speaks to, and its picture: image_format (a quote card or stat card for a sharp line or a number the post "
+        "states, a simple diagram for steps, an editorial illustration for a story), image_text (at most 8 words to print on it, taken "
+        "from the post itself, or empty), and image_prompt (the scene in one line). Rules: write only "
         "from <you>; never copy a line from <research>; never invent a number, client, result or credential; the problem sentences "
         "are what clients might say, so never present them as a real client's words; follow every never-claim rule."
         + (f"\nYour last attempt had these problems; fix them:\n- " + "\n- ".join(problems) if problems else ""),
@@ -95,10 +115,38 @@ async def plan(ctx, brief, posts, videos, problems=None):
     return data or fake
 
 
-async def _image(ctx, idea, trace, n):
-    """One illustration: submit, wait (checking is free), copy it into our storage. None if it doesn't come."""
-    r = await treg.call(ctx.ws_id, "reapi.image-gen.gpt-image-2-5", {"model": "gpt-image-2.5-flare-official", "prompt": f"{idea}. {IMAGE_STYLE}",
-                                                                     "size": "1024x1024", "quality": "low", "n": 1},
+async def _image(ctx, prompt, trace, n):
+    """One picture into our storage: Nano Banana first (answers in one call), GPT Image if it fails. None if neither comes."""
+    data = None
+    try:
+        r = await treg.call(ctx.ws_id, IMAGE_TOOL, {"contents": [{"parts": [{"text": prompt}]}],
+                                                    "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"imageSize": "1K", "aspectRatio": "1:1"}}},
+                            query={"model": IMAGE_MODEL, "fields": "candidates(content(parts(inlineData))),usageMetadata"},
+                            feature="content_image", fake={}, max_cost_usd=0.08, trace=trace, ask=f"the picture for post {n}",
+                            user_id=getattr(ctx, "user_id", None))
+        for part in (((r["output"] or {}).get("candidates") or [{}])[0].get("content") or {}).get("parts") or []:
+            if (part.get("inlineData") or {}).get("data"):
+                data = base64.b64decode(part["inlineData"]["data"])
+                break
+        if r.get("fake"):
+            return None
+    except AppError as e:
+        if e.code == "limit":
+            raise
+    if data is None:
+        data = await _gpt_image(ctx, prompt, trace, n)
+    if not data:
+        return None
+    key = await vendors.storage_put(ctx.ws_id, f"post-{n}.png", data, "image/png")
+    up = await ctx.data.uploads.insert({"key": key, "name": f"Post {n} image", "kind": "content_image", "project_id": None,
+                                        "client_visible": False, "by_client": False})
+    return up["_id"]
+
+
+async def _gpt_image(ctx, prompt, trace, n):
+    """The fallback: GPT Image at medium quality. Submit, wait (checking is free), download."""
+    r = await treg.call(ctx.ws_id, "reapi.image-gen.gpt-image-2-5", {"model": "gpt-image-2.5-flare-official", "prompt": prompt,
+                                                                     "size": "1024x1024", "quality": "medium", "n": 1},
                         feature="content_image", fake={"id": "", "status": "completed"}, max_cost_usd=0.05, trace=trace,
                         ask=f"the picture for post {n}", user_id=getattr(ctx, "user_id", None))
     tid = (r["output"] or {}).get("id")
@@ -118,12 +166,7 @@ async def _image(ctx, idea, trace, n):
         return None
     async with httpx.AsyncClient(timeout=60) as c:
         img = await c.get(url)
-    if img.status_code >= 300:
-        return None
-    key = await vendors.storage_put(ctx.ws_id, f"post-{n}.png", img.content, "image/png")
-    up = await ctx.data.uploads.insert({"key": key, "name": f"Post {n} image", "kind": "content_image", "project_id": None,
-                                        "client_visible": False, "by_client": False})
-    return up["_id"]
+    return img.content if img.status_code < 300 else None
 
 
 async def ask_ok(ctx, piece):
@@ -181,7 +224,7 @@ async def weekly_pack(ctx, trace) -> dict:
     wk = week_of(now().astimezone(IST).date() + timedelta(days=1))
     async def picture(i, p):
         try:
-            return await _image(ctx, p["image_prompt"], trace, i)
+            return await _image(ctx, image_prompt(p), trace, i)
         except AppError:
             return None
     pics = await asyncio.gather(*(picture(i, p) for i, p in enumerate(good[:3], 1)))     # the three pictures at once
