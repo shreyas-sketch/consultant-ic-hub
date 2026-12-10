@@ -720,7 +720,7 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
         if waiting:
             return [], f"A proposal (“{waiting['title']}”) is already prepared for this client."
         ws = await ctx.ws()
-        automatic = (trigger or {}).get("kind") in ("event", "journey") or not (instruction or "").strip() or instruction.startswith("Draft the proposal from the call")
+        automatic = (trigger or {}).get("kind") in ("event", "journey")      # by hand, the practice's own proposal templates are used below
         if len(practice_levels(ws)) < 3:
             mn = await ctx.data.meeting_notes.find_one({"project_id": pr["_id"]}, sort=[("created_at", -1)])
             opts = [o for o in (mn or {}).get("options") or [] if o.get("name") and int(o.get("fee_rupees") or 0) > 0][:3]
