@@ -401,4 +401,12 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
   - Meet now and the prep note say "click Admit when the notetaker asks to join".
 
 **Founder action:** register Recall's webhook (`/api/hooks/meetbot?secret=<HOOK_SECRET>`, events `bot.done` and `transcript.done`), so write-ups land in seconds instead of within 2 minutes.
+- **Live check on the Ritesh call (after the deploy):**
+  - The write-up read the real transcript correctly: outcome "proposal", Ritesh chose tier 2 (₹2 lakh), the problem in his words, and the task "Send the tier 2 proposal". The journey moved to Proposal.
+  - The Proposal Specialist then refused: that practice has **no levels** in Settings › Levels and no prices in its brief. The only template carried other prices, and it (rightly) wouldn't send wrong prices.
+  - It also ran twice: once from the write-up, and again from the journey's Proposal step.
+- **Fixed:**
+  - With no three levels, the proposal is built from the options said on the call (`proposals.from_call`), with the client's choice first. Every fee must appear in the call's transcript, or it's refused.
+  - With no levels and no fee said, it says exactly what's missing (and tells the consultant) instead of guessing.
+  - When a notetaker was on the call, the journey's Proposal step doesn't start a second proposal: the write-up owns it.
 

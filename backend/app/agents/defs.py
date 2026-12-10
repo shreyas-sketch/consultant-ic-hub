@@ -461,7 +461,7 @@ async def prep_brief(ctx, pr, s, c, pack):
 
 OUTCOMES = ("proposal", "follow_up_later", "next_call", "not_a_fit", "continue")
 CALL_SCHEMA = {"type": "object", "additionalProperties": False,
-               "required": ["summary", "decisions", "facts", "next_steps", "outcome", "outcome_why", "follow_up_on", "proposal_brief"],
+               "required": ["summary", "decisions", "facts", "next_steps", "outcome", "outcome_why", "follow_up_on", "proposal_brief", "options"],
                "properties": {
                    "summary": {"type": "string"}, "decisions": {"type": "array", "items": {"type": "string"}},
                    "facts": {"type": "object", "additionalProperties": False,
@@ -471,7 +471,12 @@ CALL_SCHEMA = {"type": "object", "additionalProperties": False,
                                                              "properties": {"what": {"type": "string"}, "owner": {"type": "string", "enum": ["consultant", "client"]},
                                                                             "due": {"type": "string"}}}},
                    "outcome": {"type": "string", "enum": list(OUTCOMES)}, "outcome_why": {"type": "string"},
-                   "follow_up_on": {"type": "string"}, "proposal_brief": {"type": "string"}}}
+                   "follow_up_on": {"type": "string"}, "proposal_brief": {"type": "string"},
+                   "options": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                                                          "required": ["name", "fee_rupees", "what", "weeks", "chosen"],
+                                                          "properties": {"name": {"type": "string"}, "fee_rupees": {"type": "integer"},
+                                                                         "what": {"type": "string"}, "weeks": {"type": "integer"},
+                                                                         "chosen": {"type": "boolean"}}}}}}
 FACT_LABELS = (("problem", "The problem"), ("budget", "Budget"), ("timeline", "Timeline"), ("decision_makers", "Decision-makers"),
                ("objections", "Objections or worries"))
 
@@ -499,7 +504,9 @@ async def write_up_call(ctx, pr, transcript) -> Optional[dict]:
                      "this), continue (an existing client's working call); outcome_why: the words from the call that show it; "
                      "follow_up_on: for follow_up_later, the day to check back (YYYY-MM-DD) from what they said, else empty; "
                      "proposal_brief: for proposal, what to propose in two or three lines (scope, which of the consultant's levels fits "
-                     "and why, any fee or start date they discussed), else empty.",
+                     "and why, any fee or start date they discussed), else empty; options: each way of working together that was "
+                     "offered on the call WITH a fee said out loud (name, fee_rupees as a whole number of rupees, what it includes as "
+                     "said, weeks if a length was said else 0, chosen: true for the one the client picked); none if no fee was said.",
             f"<practice_levels>{levels}</practice_levels>\n<client>{pr.get('name')}</client>\n"
             + data_section({"transcript": transcript[:TRANSCRIPT_CHARS]}, TRANSCRIPT_CHARS * 2),
             {}, max_tokens=3000, schema=CALL_SCHEMA, effort="low")
@@ -615,7 +622,7 @@ async def meeting_after(ctx, run, plan):
     w = (plan[2] if isinstance(plan, tuple) and len(plan) > 2 and isinstance(plan[2], dict) else {}).get("call") or {}
     await ctx.data.meeting_notes.insert({"project_id": run["project_id"], "session_id": sid, "summary": summary,
                                          "transcript": transcript[:100000], "agent_run_id": run["_id"],
-                                         **({k: w.get(k) for k in ("outcome", "outcome_why", "facts", "next_steps", "follow_up_on", "proposal_brief")} if w else {})})
+                                         **({k: w.get(k) for k in ("outcome", "outcome_why", "facts", "next_steps", "follow_up_on", "proposal_brief", "options")} if w else {})})
     if w:
         ch = {"call_facts": dict(w.get("facts") or {}, outcome=w["outcome"], at=now())}
         if w["outcome"] == "follow_up_later":
@@ -633,7 +640,7 @@ def _proposal_scripted(trigger, rounds):
     if rounds == [[]]:          # waiting for the call's write-up: say so, never go looking on its own
         return True
     try:
-        return rounds[0][0][0] == "proposals.three_levels"
+        return rounds[0][0][0] in ("proposals.three_levels", "proposals.from_call")
     except (IndexError, TypeError):
         return False
 
@@ -713,6 +720,28 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
         if waiting:
             return [], f"A proposal (“{waiting['title']}”) is already prepared for this client."
         ws = await ctx.ws()
+        automatic = (trigger or {}).get("kind") in ("event", "journey") or not (instruction or "").strip() or instruction.startswith("Draft the proposal from the call")
+        if len(practice_levels(ws)) < 3:
+            mn = await ctx.data.meeting_notes.find_one({"project_id": pr["_id"]}, sort=[("created_at", -1)])
+            opts = [o for o in (mn or {}).get("options") or [] if o.get("name") and int(o.get("fee_rupees") or 0) > 0][:3]
+            if opts:
+                heard = await what_we_heard(ctx, pr)
+                rounds = [[("proposals.from_call", {"project_id": pr["_id"], "intro": heard, "session_id": mn.get("session_id")})],
+                          [lambda res: ("files.send", {"id": res["proposals.from_call"]["id"], "channel": "email",
+                                                       "message": "Thank you for the conversation. Here is the proposal we discussed."})
+                           if (res.get("proposals.from_call") or {}).get("id") else None]]
+
+                def sc(res):
+                    f = res.get("proposals.from_call") or {}
+                    return f.get("error") or (f"Drafted the proposal from the call: {len(opts)} option{'s' if len(opts) != 1 else ''} at the fees "
+                                              "you said, with the one they chose first. It waits for your OK before it goes out.")
+                return rounds, sc
+            if automatic:
+                await notify(ctx, f"{pr['name']}: the call asked for a proposal, but no fee was said on the call and your three levels "
+                                  "aren't set. Set them in Settings › Levels (or say the fee) and press Draft proposal.", "agent",
+                             link=f"/projects/{pr['_id']}")
+                return [[]], ("No proposal yet: no fee was said on the call and your three levels aren't set in Settings › Levels. "
+                              "Set them and press Draft proposal; it's built from them and the call notes.")
         if len(practice_levels(ws)) >= 3:
             heard = await what_we_heard(ctx, pr)
             rounds = [[("proposals.three_levels", {"project_id": pr["_id"], "intro": heard})],
@@ -1206,7 +1235,7 @@ AGENTS = {
                          "otherwise pick the right proposal template, write the intro and set the contract dates. Then send it with files.send "
                          "(it will wait for the consultant's OK).",
                          ["projects.get", "threads.get", "templates.list", "files.create_from_template", "files.get", "files.update_block", "files.send",
-                          "proposals.three_levels", "levels.get",
+                          "proposals.three_levels", "proposals.from_call", "levels.get",
                           "estimates.draft_from_text", "estimates.finalise", "estimates.to_quote", "estimates.get", "rates.resolve",
                           "reports.profitability"],
                          plan=proposal_plan, model_size="large", scripted=_proposal_scripted, why_text="After the discovery call", wakes_on="After a discovery call, or on request"),

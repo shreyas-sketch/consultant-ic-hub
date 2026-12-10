@@ -160,6 +160,11 @@ async def on_step_started(ctx, ev, pr):
         "next_level": [("client_growth", "near_end")],
         "proof": [("case_study", "Draft the case study and the testimonial request.")],
     }.get(step, [])
+    if step == "proposal":
+        last = await ctx.data.sessions.find_one({"project_id": pr["_id"], "start": {"$lte": now()}, "status": {"$ne": "cancelled"}}, sort=[("start", -1)])
+        if ((last or {}).get("notetaker") or {}).get("bot_id"):
+            # The notetaker was on the call: its write-up starts the proposal (or a follow-up), never this step as well.
+            jobs = []
     ran = []
     for agent, instr in jobs:
         try:

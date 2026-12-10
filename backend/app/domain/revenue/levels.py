@@ -318,6 +318,47 @@ async def proposals_three_levels(ctx, p: ThreeIn):
     return await file_out(ctx, await ctx.data.client_files.get(f["_id"]))
 
 
+class FromCallIn(P):
+    project_id: str
+    intro: str = ""
+    session_id: Optional[str] = None
+
+
+@action("proposals.from_call", "internal", FromCallIn, roles=STAFF,
+        desc="Create the proposal from the options and fees agreed on the latest call (when the practice has no three levels). Nothing is sent.")
+async def proposals_from_call(ctx, p: FromCallIn):
+    """Each option is one the call offered with a fee said out loud: the fee must be in the transcript, never made up.
+    The one the client chose comes first."""
+    from app.domain.documents.files import create_file, file_out
+    pr = await perm.project(ctx, p.project_id, act=True)
+    q = {"project_id": pr["_id"], **({"session_id": p.session_id} if p.session_id else {})}
+    mn = await ctx.data.meeting_notes.find_one(q, sort=[("created_at", -1)])
+    said = {round(v) for v, _ in money_in((mn or {}).get("transcript") or "")}
+    opts = [o for o in (mn or {}).get("options") or [] if o.get("name") and round(int(o.get("fee_rupees") or 0)) in said][:3]
+    if not opts:
+        raise AppError("no_fee", "No fee was said on the call, so there's nothing to price the proposal from. Set your levels in Settings › Levels.", 400)
+    t = await proposal_template(ctx)
+    if not t:
+        raise AppError("no_template", "No proposal template found.", 400)
+    opts.sort(key=lambda o: not o.get("chosen"))
+    items = [{"id": new_id()[:10], "name": o["name"][:80], "desc": (o.get("what") or "")[:300], "price_paise": int(o["fee_rupees"]) * 100,
+              "qty": 1, "kind": "package", "pay_full": False} for o in opts]
+    pages = copy.deepcopy(t["body"]["pages"])
+    for pg in pages:
+        for b in pg.get("blocks", []):
+            if b["type"] == "services":
+                b["items"], b["select"] = items, "single"
+            if b["type"] == "text" and "<h1>" in b.get("html", "") and p.intro:
+                b["html"] = b["html"] + f"<p><b>What I heard:</b> {html.escape(p.intro[:1200])}</p>"
+    _no_guesses(pages, await ctx.ws())
+    start = (now() + timedelta(days=7)).astimezone(IST).date()
+    weeks = next((int(o["weeks"]) for o in opts if o.get("chosen") and 1 <= int(o.get("weeks") or 0) <= 260), 12)
+    _set_dates(pages, start, start + timedelta(weeks=weeks))
+    f = await create_file(ctx, pr, pages, f"Proposal: {opts[0]['name'][:60]}", template_id=t["_id"])
+    await log(ctx, pr["_id"], "file", "Proposal drafted from the options agreed on the call", ref=f["_id"])
+    return await file_out(ctx, await ctx.data.client_files.get(f["_id"]))
+
+
 class NextIn(P):
     project_id: str
     note: str = ""

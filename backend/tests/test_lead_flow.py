@@ -323,3 +323,43 @@ async def test_the_morning_check_back_comes_on_the_promised_day_and_not_as_a_wen
     calls, _ = await followup_plan(ctx, {}, {"kind": "schedule"}, "", None, None)
     assert [x for x in calls if x[1].get("project_id") == pid]
     assert (await ctx.data.projects.get(pid))["follow_up_at"] is None                    # once, as promised
+
+
+async def test_with_no_levels_the_proposal_is_built_from_the_fees_said_on_the_call_and_never_invents_one():
+    """Staging, 10 Dec: tiers offered on the call (Rs 1, 2 and 3 lakh), the client chose tier 2, and the practice had no
+    levels. The proposal carries those options, the chosen one first, at the fees said; a fee nobody said is refused."""
+    from app.agents.defs import _proposal_scripted, proposal_plan
+    c, w, ctx = await _setup()
+    await get_db().workspaces.update_one({"_id": w["_id"]}, {"$set": {"levels": []}})
+    pid = (await _wa_lead(ctx))["lead"]
+    opts = [{"name": "Tier 1", "fee_rupees": 100000, "what": "A roadmap", "weeks": 0, "chosen": False},
+            {"name": "Tier 2", "fee_rupees": 200000, "what": "Roadmap and 8 weeks of support", "weeks": 8, "chosen": True},
+            {"name": "Tier 3", "fee_rupees": 900000, "what": "Made up", "weeks": 0, "chosen": False}]           # nobody said 9 lakh
+    await ctx.data.meeting_notes.insert({"project_id": pid, "session_id": "s-t", "summary": "Ritesh chose tier 2.", "facts": {"problem": "where to start"},
+                                         "transcript": "Consultant: Tier 1 is 1 lakh, tier 2 is 2 lakhs, tier 3 is 3 lakhs.\nRitesh: Tier 2 suits me.",
+                                         "options": opts, "outcome": "proposal"})
+    rounds, summary = await proposal_plan(ctx, {}, {"kind": "event", "event": "meeting.written_up"}, "", pid, None)
+    assert _proposal_scripted({}, rounds) and rounds[0][0][0] == "proposals.from_call"
+    f = await act(c, "proposals.from_call", {"project_id": pid, "session_id": "s-t", "intro": "You want to know where to start."})
+    items = next(b["items"] for pg in f["pages"] for b in pg["blocks"] if b["type"] == "services")
+    assert [(i["name"], i["price_paise"]) for i in items] == [("Tier 2", 20000000), ("Tier 1", 10000000)]
+    await ctx.data.meeting_notes.update({"session_id": "s-t"}, {"options": [dict(opts[2], chosen=True)]})
+    await act(c, "proposals.from_call", {"project_id": pid, "session_id": "s-t"}, status=400)
+
+
+async def test_with_no_levels_and_no_fee_said_the_automatic_proposal_says_what_is_missing():
+    from app.agents.defs import _proposal_scripted, proposal_plan
+    c, w, ctx = await _setup()
+    await get_db().workspaces.update_one({"_id": w["_id"]}, {"$set": {"levels": []}})
+    pid = (await _wa_lead(ctx))["lead"]
+    rounds, summary = await proposal_plan(ctx, {}, {"kind": "event", "event": "meeting.written_up"}, "", pid, None)
+    assert rounds == [[]] and _proposal_scripted({}, rounds) and "Settings › Levels" in summary
+
+
+async def test_proposals_from_another_practices_call_are_not_reachable():
+    c, w, ctx = await _setup()
+    other = system_ctx("someone-else")
+    theirs = await other.data.projects.insert({"name": "Theirs", "contact_ids": ["x"]})
+    await other.data.meeting_notes.insert({"project_id": theirs["_id"], "transcript": "Fee is 2 lakhs.",
+                                           "options": [{"name": "A", "fee_rupees": 200000, "what": "", "weeks": 0, "chosen": True}]})
+    await act(c, "proposals.from_call", {"project_id": theirs["_id"]}, status=404)
