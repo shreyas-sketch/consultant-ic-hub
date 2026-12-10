@@ -629,6 +629,23 @@ async def meetbot_transcript(bot_id):
     return recall_lines(t.json())
 
 
+_IN_CALL = {"joining_call", "in_waiting_room", "in_call_not_recording", "in_call_recording", "recording_permission_allowed"}
+
+
+async def meetbot_in_call(bot_id) -> bool:
+    """Is the notetaker still in the call (it ran longer than booked)? Recall's latest status_changes code. False when
+    unsure, so a call is never waited on forever."""
+    if mode("meetbot") == "fake":
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/{bot_id}/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
+        changes = r.json().get("status_changes") or [] if r.status_code < 300 else []
+        return bool(changes) and (changes[-1].get("code") in _IN_CALL)
+    except Exception:  # noqa: BLE001 - unsure means not in the call
+        return False
+
+
 async def meetbot_video(bot_id):
     """A fresh link to the call's recording (Recall's links are short-lived, so it is asked for when someone opens it)."""
     if mode("meetbot") == "fake":

@@ -697,6 +697,11 @@ async def j_notetaker():
             except Exception:
                 log.warning("notetaker transcript not ready or not readable for session %s", s["_id"], exc_info=True)
             if aware(s["end"]) < now() - timedelta(minutes=60) and s.get("project_id"):
+                from app.integrations import vendors
+                if await vendors.meetbot_in_call(s["notetaker"]["bot_id"]):
+                    # The call ran longer than booked (an instant call has no real end): wait for it, never give up mid-call.
+                    await db.sessions.update_one({"_id": s["_id"]}, {"$set": {"end": now() + timedelta(minutes=15)}})
+                    return
                 # An hour after the call and still no transcript (the recorder failed): the Coordinator asks for notes instead,
                 # once, so the call is never left with nothing.
                 got = await db.sessions.update_one({"_id": s["_id"], "notetaker.written": {"$ne": True}},

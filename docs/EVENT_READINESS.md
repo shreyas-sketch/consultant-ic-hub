@@ -335,7 +335,7 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
 | Meet now | Calendar › Meet now (`sessions.instant`) starts a Google Meet this minute, or sends the notetaker to a pasted Meet or Teams link, and the notetaker joins at once. With a client: it goes on their card, the journey moves on, and the link can go to them by email or WhatsApp. Without one: it goes to one archived "Internal meetings" place (no lead, no pipeline, no client messages; `client_tasks.assign` refuses a project with no client). No prep, reminders or "starting" for a call that has already begun. Instant client calls start the proposal after the write-up, like discovery calls. |
 | Call write-ups | The note opens with Budget, Timeline, Decision-makers, The problem, Objections and Next date (only what was said), then the summary, the decisions, and the next steps with owner and date. |
 
-**Tests:** backend 540 passed. The 5 failures are the known Windows-only ones (3 PDF, 2 file encoding) and also fail without these changes. New: `tests/test_instant_meeting.py` (4, including cross-tenant), the hand-off chain test in `test_lead_flow.py`, and the dry-repeat test in `test_treg.py`. The frontend lints clean and builds.
+**Tests:** backend 542 passed. The 5 failures are the known Windows-only ones (3 PDF, 2 file encoding) and also fail without these changes. New: `tests/test_instant_meeting.py` (4, including cross-tenant), the hand-off chain test in `test_lead_flow.py`, and the dry-repeat test in `test_treg.py`. The frontend lints clean and builds.
 
 **Zoom: blocked for the event (founder action).**
 - Since Feb/Mar 2026, a bot can join a Zoom meeting outside its own account only with an on-behalf-of token. The token comes from our Zoom app (`user:read:token`, `GET /users/me/token?type=onbehalf`), authorised by a user who is in the meeting.
@@ -348,3 +348,5 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
 - Image bake-off: needs treg's catalog, or a Google AI key.
 - Zoom booking choice: waits on the founder action above.
 - Follow-up email draft after a call: not added, because the proposal is the follow-up for client calls.
+- Known companies are skipped after the search returns, not excluded at the provider: it isn't known whether quickenrich accepts a domain exclude.
+- Review fixes: only real employees count as "Started by" (never the system, a person or a client). A call that runs past its end is waited for while the notetaker is still in it (`vendors.meetbot_in_call`), instead of being given up on.

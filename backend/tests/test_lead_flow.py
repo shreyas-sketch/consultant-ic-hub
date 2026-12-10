@@ -211,3 +211,21 @@ async def test_the_proposal_shows_it_was_started_by_the_coordinator_after_the_ca
     runs = await act(c, "agents.list")
     shown = next(a for a in runs["agents"] if a["agent"] == "proposal")["runs"]
     assert shown and shown[0]["caused_by"] == "meeting"
+
+
+async def test_the_system_or_a_person_is_never_shown_as_the_employee_who_handed_work_on():
+    """Events raised by the system (a call's end, a journey move) or by a person start employees with no "Started by"."""
+    from app.automations.engine import handle_event
+    from app.core.events import emit
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    sid = "sess-3"
+    await ctx.data.sessions.insert({"_id": sid, "project_id": pid, "type_key": "discovery", "start": now() - timedelta(hours=1),
+                                    "end": now() - timedelta(minutes=30), "status": "completed", "contact_id": "x", "notetaker": {"status": "off"}})
+    await emit(ctx, "session.ended", {"session_id": sid, "type_key": "discovery"}, pid)
+    for ev in await get_db().events.find({"workspace_id": w["_id"], "processed": False}).to_list(None):
+        await handle_event(ev)
+    runs = await ctx.data.agent_runs.find({"project_id": pid})
+    assert runs and all(r.get("caused_by") in (None, "meeting", "lead", "proposal", "followup") for r in runs), [r.get("caused_by") for r in runs]
+    assert not await ctx.data.agent_events.find_one({"kind": "handoff", "agent": {"$in": ["system", "user", "client"]}})
+    assert not await get_db().events.find_one({"actor": {"$in": ["agent:system", "agent:user", "agent:client"]}})

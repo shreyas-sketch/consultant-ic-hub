@@ -64,11 +64,18 @@ def reason(trigger) -> str:
     return _WHY.get(t.get("event") or "") or _KIND.get(t.get("kind") or "") or ""
 
 
+def employee(key):
+    """key if it is one of the employees round the brain; None for the system, a person, a client, chat or setup."""
+    from app.agents.defs import AGENTS
+    from app.agents.runtime import QUIET
+    return key if key in AGENTS and key not in QUIET else None
+
+
 @contextmanager
 def caused_by(actor_or_agent):
     """Everything started inside this block was set off by this employee's work."""
     agent = agent_of(actor_or_agent) or (actor_or_agent if actor_or_agent and ":" not in str(actor_or_agent) else None)
-    token = _cause.set(agent)
+    token = _cause.set(employee(agent))
     try:
         yield
     finally:

@@ -26,6 +26,10 @@ async def test_start_a_meet_now_with_a_client_sends_the_notetaker_at_once_and_sk
     assert pr["contact_ids"] == [contact["_id"]] and not pr.get("internal")
     assert await get_db().events.find_one({"type": "session.scheduled", "project_id": pr["_id"]})      # the journey moves on
     assert await get_db().messages.find_one({"project_id": pr["_id"], "channel": "email", "kind": "booking"})
+    week = await act(c, "calendar.list", {"date_from": s["start"].isoformat() if hasattr(s["start"], "isoformat") else s["start"],
+                                          "date_to": s["end"].isoformat() if hasattr(s["end"], "isoformat") else s["end"]})
+    assert any(i.get("id") == s["_id"] for i in week)                  # a call with no session type shows on the week
+    assert (await act(c, "projects.get", {"id": pr["_id"]}))["id"] == pr["_id"]
     from app.workers.jobs import j_sessions
     await j_sessions()
     assert not await get_db().events.find_one({"type": "session.starting", "payload.session_id": s["_id"]})
@@ -61,3 +65,27 @@ async def test_a_contact_from_another_practice_is_not_found():
     theirs = await system_ctx("someone-else").data.contacts.insert({"name": "Not yours", "email": "x@y.in"})
     await act(c, "sessions.instant", {"mode": "start", "contact_id": theirs["_id"]}, status=404)
     assert not await get_db().sessions.find_one({"contact_id": theirs["_id"]})
+
+
+async def test_a_call_that_runs_long_is_waited_for_not_given_up_on(monkeypatch):
+    """An instant call has no real end: while the notetaker is still in the call, the poller waits instead of writing
+    "add your notes" and then skipping the real transcript."""
+    from datetime import timedelta
+    from app.core.util import now
+    from app.integrations import vendors
+    from app.workers.jobs import j_notetaker
+    c, w, ctx = await _setup()
+    await _calendar(c, w)
+    r = await act(c, "sessions.instant", {"mode": "start", "minutes": 30})
+    await get_db().sessions.update_one({"_id": r["session_id"]}, {"$set": {"end": now() - timedelta(minutes=90)}})
+
+    async def nothing_yet(bot_id):
+        return ""
+
+    async def still_in(bot_id):
+        return True
+    monkeypatch.setattr(vendors, "meetbot_transcript", nothing_yet)
+    monkeypatch.setattr(vendors, "meetbot_in_call", still_in)
+    await j_notetaker()
+    s = await get_db().sessions.find_one({"_id": r["session_id"]})
+    assert not s["notetaker"].get("gave_up") and s["end"].replace(tzinfo=None) > now().replace(tzinfo=None)

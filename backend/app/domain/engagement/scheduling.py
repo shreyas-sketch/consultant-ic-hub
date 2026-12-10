@@ -498,7 +498,7 @@ async def sessions_instant(ctx, p: InstantIn):
             sent.append("email")
         if "whatsapp" in p.notify and await whatsapp_reachable(ctx, contact, pr["_id"]):
             await send_message(ctx, pr["_id"], contact, "whatsapp", wa_template="booking_confirmed",
-                               wa_params=[first, ws["name"], "now", link], kind="booking", idem_key=f"instant:{sid}")
+                               wa_params=[first, ws["name"], "right now", link], kind="booking", idem_key=f"instant:{sid}")
             sent.append("whatsapp")
     await log(ctx, pr["_id"], "session", f"{title} started now" + (" with the notetaker" if s["notetaker"].get("status") == "scheduled" else ""), ref=sid)
     if contact:
