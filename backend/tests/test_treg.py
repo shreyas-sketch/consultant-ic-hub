@@ -194,7 +194,7 @@ async def test_find_more_runs_new_searches_and_shows_only_new_companies_as_new(m
     asked = []
     real = prospecting.search_queries
 
-    async def searches(ctx, brief, before=()):
+    async def searches(ctx, brief, before=(), dry=False):
         asked.append(list(before))
         plan = await real(ctx, brief, before)
         if before:                                     # the AI, told what was already searched, writes another segment
@@ -216,10 +216,49 @@ async def test_find_more_runs_new_searches_and_shows_only_new_companies_as_new(m
     assert [r["domain"] for r in old] == [r["domain"] for r in first["rows"]] and all(r["earlier"] for r in old)
     assert old[0]["people"][0].get("contact_id")                         # who they already added is kept
     # Nothing new at all: said plainly.
-    monkeypatch.setattr(prospecting, "search_queries", lambda ctx, brief, before=(): real(ctx, brief, ()))
+    monkeypatch.setattr(prospecting, "search_queries", lambda ctx, brief, before=(), dry=False: real(ctx, brief, ()))
     rid = (await act(c, "prospects.start"))["run_id"]
     await run_research()
-    assert (await act(c, "research.run", {"id": rid}))["run"]["summary"].startswith("No new companies")
+    said = (await act(c, "research.run", {"id": rid}))["run"]["summary"]
+    assert said.startswith("No new companies") and ("remembered" in said or "came back empty" in said), said
+
+
+async def test_a_dry_repeat_run_looks_in_new_places_and_never_repicks_rejects(monkeypatch):
+    """A repeat run whose searches give back only known companies widens once (dry=True) and finds new ones; companies
+    the AI turned down are remembered and never offered to it again."""
+    from app.domain.authority import prospecting
+    c, *_ = await onboarded(monkeypatch, phone="+919822200411")
+    plan = {"searches": [{"segment": "Refiners", "industry": "Oil and Gas", "q": "Refiners in India", "country": "IN"}], "sizes": []}
+    wide = {"searches": [{"segment": "Pipeline operators", "industry": "Pipeline Transportation", "q": "Pipeline operators in India",
+                          "country": "IN"}], "sizes": []}
+    dry_calls = []
+
+    async def searches(ctx, brief, before=(), dry=False):
+        dry_calls.append(dry)
+        return wide if dry else plan
+    monkeypatch.setattr(prospecting, "search_queries", searches)
+
+    async def same_page(ctx, s, sizes, page, trace, uid):       # the database keeps giving back the same companies
+        return prospecting._fake_companies(s, 1)["companies"]
+    monkeypatch.setattr(prospecting, "find_companies", same_page)
+    offered = []
+    real_pick = prospecting.pick
+
+    async def pick(ctx, brief, cands):
+        offered.append({x["domain"] for x in cands})
+        kept = await real_pick(ctx, brief, cands)
+        return kept[:3]                                          # the rest are a poor fit
+    monkeypatch.setattr(prospecting, "pick", pick)
+    await act(c, "prospects.start")
+    await run_research()
+    first = (await act(c, "prospects.latest"))["list"]
+    assert first["new"] == 3 and dry_calls == [False]
+    await act(c, "prospects.start")
+    await run_research()
+    second = (await act(c, "prospects.latest"))["list"]
+    assert dry_calls[-1] is True                                 # ran dry, so it looked somewhere new
+    assert second["new"] > 0 and all(r["domain"].startswith("pipeline") for r in second["rows"][:second["new"]])
+    assert not offered[1] & offered[0]                           # neither the kept nor the turned-down companies came back
 
 
 def test_size_bands_come_from_the_brief():
@@ -273,7 +312,7 @@ async def test_the_search_asks_for_the_market_and_size_band_and_keeps_only_real_
                               "_treg": {}}, {"X-Treg-Cost-Micro": "7000"})
     monkeypatch.setattr(treg.httpx, "AsyncClient", C)
 
-    async def plan(ctx, brief, before=()):
+    async def plan(ctx, brief, before=(), dry=False):
         return {"searches": [{"segment": "Banks", "industry": "Banking", "country": "IN", "q": "mid-size banks in India"},
                              {"segment": "Insurers", "industry": "Insurance", "country": "IN", "q": "mid-size insurers in India"}],
                 "sizes": ["1000 - 4999"]}

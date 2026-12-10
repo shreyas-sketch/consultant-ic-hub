@@ -393,6 +393,121 @@ async def sessions_book(ctx, p: BookIn):
     return clean(s)
 
 
+class InstantIn(P):
+    mode: str = "start"                 # start: a new Meet now; link: send the notetaker to a meeting already going
+    url: Optional[str] = None
+    contact_id: Optional[str] = None    # who it's with; none: an internal meeting (notes and tasks only)
+    minutes: int = 45
+    notify: list = []                   # "email", "whatsapp": send the client the link
+    title: Optional[str] = None
+
+
+_MEETING_HOSTS = ("meet.google.com", "teams.microsoft.com", "teams.live.com")
+
+
+def meeting_link_ok(url: str) -> str:
+    """A link the notetaker can join, or a plain reason it can't."""
+    from urllib.parse import urlparse
+    from app.core import settings
+    u = urlparse((url or "").strip())
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or not host:
+        return "Paste the full meeting link, starting with https://"
+    if host == "zoom.us" or host.endswith(".zoom.us"):
+        return "" if settings.ZOOM_BOT_READY else ("The notetaker can't join Zoom calls yet. Start a Google Meet here instead, "
+                                                   "or add your notes to the client's page after the call.")
+    if host in _MEETING_HOSTS:
+        return ""
+    return "The notetaker joins Google Meet and Microsoft Teams links."
+
+
+async def internal_project(ctx):
+    """One place per practice for meetings with no client: kept archived, so it never counts as a lead, a client or
+    pipeline, and no client-facing employee ever works on it. Notes and tasks from those calls land here."""
+    pr = await ctx.data.projects.find_one({"internal": True})
+    if pr:
+        return pr
+    from app.domain.sales.crm import first_stage
+    st = await first_stage(ctx)
+    return await ctx.data.projects.insert({"name": "Internal meetings", "contact_ids": [], "type": "Internal", "stage_id": st["_id"],
+                                           "value_paise": 0, "source": "", "tags": [], "owner_id": ctx.user_id, "team_ids": [],
+                                           "booked": False, "archived": True, "archived_reason": "Internal meetings", "internal": True,
+                                           "custom": {}, "shared_details": {}, "portal_link_on": False, "last_activity_at": now(),
+                                           "stage_entered_at": now(), "via": "instant_meeting", "level": None})
+
+
+@action("sessions.instant", "external", InstantIn, roles=STAFF, agent_ok=False,
+        desc="Start a meeting now (a new Google Meet) or send the notetaker to a meeting link; the call is written up afterwards.")
+async def sessions_instant(ctx, p: InstantIn):
+    minutes = max(15, min(int(p.minutes or 45), 180))
+    contact = None
+    if p.contact_id:
+        contact = await ctx.data.contacts.get(p.contact_id)
+        if not contact:
+            raise AppError("no_contact", "That contact wasn't found.", 404)
+    if p.mode == "link":
+        why = meeting_link_ok(p.url or "")
+        if why:
+            raise AppError("bad_link", why, 400)
+    elif p.mode != "start":
+        raise AppError("bad_mode", "Choose start a Meet now, or send the notetaker to a link.", 400)
+    if contact:
+        open_pr = await ctx.data.projects.find_one({"contact_ids": contact["_id"], "archived": {"$ne": True}}, sort=[("created_at", -1)])
+        if open_pr:
+            pr = open_pr
+        else:
+            from app.domain.sales.crm import create_project
+            pr = await create_project(ctx, {"name": f"{contact['name']} — Call", "contact_ids": [contact["_id"]], "source": contact.get("source") or "Call",
+                                            "owner_id": ctx.user_id})
+        title = p.title or f"Call with {contact['name']}"
+    else:
+        pr = await internal_project(ctx)
+        title = p.title or "Internal meeting"
+    start = now()
+    end = start + timedelta(minutes=minutes)
+    link, ev = (p.url or "").strip(), {}
+    if p.mode == "start":
+        conn = await host_connection(ctx, ctx.user_id)
+        r = await vendors.calendar_create_event(ctx.ws_id, conn, title, start, end, [contact.get("email")] if contact and contact.get("email") else [],
+                                                want_meet=True)
+        link = r.get("meet_link")
+        if not link:
+            raise AppError("no_calendar", "Connect Google Calendar in Settings › Connected accounts to start a Meet from here.", 409)
+        ev[ctx.user_id] = r.get("event_id")
+    sid = new_id()
+    # Already started: no prep brief, no reminders, no "starting soon" (prep_at, reminders_sent, starting_emitted are set).
+    s = {"_id": sid, "type_id": None, "type_key": "instant", "title": title, "host_ids": [ctx.user_id],
+         "contact_id": contact["_id"] if contact else None, "project_id": pr["_id"], "start": start, "end": end, "status": "booked",
+         "buffer_before": 0, "buffer_after": 0, "lock_keys": [], "hold_expires_at": None, "file_id": None, "reserve_requires": [],
+         "answers": {}, "reminders_sent": [1440, 60], "starting_emitted": True, "prep_at": start, "meet_link": link,
+         "calendar_event_ids": ev, "notetaker": {"status": "off"}, "format": "video", "price_paise": 0, "attendee_count": 1,
+         "internal": not contact}
+    await ctx.data.sessions.insert(s)
+    s["notetaker"] = await schedule_notetaker(ctx, s, {"name": title, "duration": minutes}, link)
+    await ctx.data.sessions.update({"_id": sid}, {"notetaker": s["notetaker"]})
+    sent = []
+    if contact and p.notify:
+        from app.domain.engagement.inbox import send_message
+        ws = await ctx.ws()
+        who = ws["profile"].get("consultant_name") or ws["name"]
+        first = contact.get("first_name") or contact["name"]
+        if "email" in p.notify and contact.get("email"):
+            await send_message(ctx, pr["_id"], contact, "email", f"Join the call with {who} now",
+                               f"<p>Hi {first},</p><p>{who} is ready for the call now. Join here: <a href='{link}'>{link}</a></p>",
+                               kind="booking", idem_key=f"instant:{sid}")
+            sent.append("email")
+        if "whatsapp" in p.notify and await whatsapp_reachable(ctx, contact, pr["_id"]):
+            await send_message(ctx, pr["_id"], contact, "whatsapp", wa_template="booking_confirmed",
+                               wa_params=[first, ws["name"], "now", link], kind="booking", idem_key=f"instant:{sid}")
+            sent.append("whatsapp")
+    await log(ctx, pr["_id"], "session", f"{title} started now" + (" with the notetaker" if s["notetaker"].get("status") == "scheduled" else ""), ref=sid)
+    if contact:
+        # The client's journey moves as for a booked call (no prep: prep_at is set). An internal meeting raises nothing here.
+        await emit(ctx, "session.scheduled", {"session_id": sid, "type_key": "instant", "type_id": None}, pr["_id"])
+    return {"session_id": sid, "project_id": pr["_id"], "meet_link": link, "notetaker": s["notetaker"].get("status"), "sent": sent,
+            "internal": not contact}
+
+
 class SessIn(P):
     id: str
 

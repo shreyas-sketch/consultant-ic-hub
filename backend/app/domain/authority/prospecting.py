@@ -30,6 +30,7 @@ N = 20
 MIN_FIT = 50          # a company Claude scores below this is left off: fewer, real leads rather than padding
 ROWS = 10             # companies asked per search: the price dial (about $0.005 a company)
 MAX_SEARCHES = 5
+WIDEN_BELOW = 5        # fewer new companies than this on a repeat run: plan searches in new places, once
 # The company database's size bands, exactly as it takes them (checked live).
 SIZES = ["20 - 99", "100 - 249", "250 - 499", "500 - 999", "1000 - 4999", "5000 - 9999", ">10000"]
 _BANDS = [(20, 99), (100, 249), (250, 499), (500, 999), (1000, 4999), (5000, 9999), (10000, 10 ** 9)]
@@ -126,12 +127,16 @@ Q_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["searc
                                                            "country": {"type": "string"}, "q": {"type": "string"}}}}}}
 
 
-async def search_queries(ctx, brief: dict, before: list = ()) -> dict:
+async def search_queries(ctx, brief: dict, before: list = (), dry: bool = False) -> dict:
     """{"searches": [{segment, industry, country, q}], "sizes": [band]}: the company searches, planned from the brief by
     Claude. `before`: searches already run for this practice; new ones look elsewhere as well ("Find more")."""
     fake = queries(brief)
     again = ("\nThese searches were already run for this consultant (they will be paged further anyway): add different ones "
              "where the brief allows (another segment, a neighbouring industry with the same problem, another country they serve).") if before else ""
+    if dry:
+        again += ("\nThose searches have run dry: they now return only companies already found. Write only different ones: a "
+                  "neighbouring industry whose companies have the same problem, the next company size up or down, or another "
+                  "country the consultant could serve. Never repeat an industry and country already searched.")
     data, res = await llm.complete_json(
         "large", "You plan searches in a company database, to find the companies an independent consultant should approach. "
                  f"Write one search per client segment and country they serve, best segment and main country first, at most {MAX_SEARCHES}. "
@@ -188,9 +193,7 @@ async def find_companies(ctx, s: dict, sizes: list, page: int, trace, uid) -> li
         except AppError as e:
             if e.code == "limit":
                 raise
-        if page > 1:                   # the next page of a search that has run out: nothing more to find there
-            return []
-        try:
+        try:                           # also on a later page: the database ran out, the routed search may know others
             r = await treg.call(ctx.ws_id, "treg.companies.search", {"industry": s["industry"], "country": s["country"], "limit": 15},
                                 fake=_fake_companies(s), route={"Strict-Filters": "1"}, max_cost_usd=0.1, **common)
             if _rows(r["output"]):
@@ -198,7 +201,7 @@ async def find_companies(ctx, s: dict, sizes: list, page: int, trace, uid) -> li
         except AppError as e:
             if e.code == "limit":
                 raise
-    if page > 1 or not s["q"]:
+    if not s["q"]:
         return []
     r = await treg.call(ctx.ws_id, "treg.companies.search", {"q": s["q"], **({"country": s["country"]} if s["country"] else {}), "limit": 15},
                         fake=_fake_companies(s), **common)
@@ -555,9 +558,12 @@ async def build(ctx, trace=None) -> dict:
     # Earlier lists: their companies aren't shown again as new, and a search already run goes on to its next page.
     earlier = await ctx.data.prospect_lists.find({}, sort=[("at", -1)], limit=10)
     before = [q for lst in reversed(earlier) for q in lst.get("queries") or []]
-    shown = {r["domain"] for lst in earlier for r in lst.get("rows") or [] if r.get("domain")}
+    # Every company ever listed or turned down for this practice (not only the last 10 lists): never paid for twice.
+    every = await ctx.data.prospect_lists.find({}, projection={"rows.domain": 1, "rejected": 1, "pages": 1})
+    shown = {r["domain"] for lst in every for r in lst.get("rows") or [] if r.get("domain")}
+    shown |= {d for lst in every for d in lst.get("rejected") or []}
     pages = {}
-    for lst in earlier:
+    for lst in every:
         for k, pg in (lst.get("pages") or {}).items():
             pages[k] = max(pages.get(k, 0), pg)
     sid = await tr.step("think", "Reading your brief and planning new company searches" if earlier else
@@ -567,20 +573,38 @@ async def build(ctx, trace=None) -> dict:
     await tr.end(sid, chips=[q["q"] or q["industry"] for q in qs] + ([f"{', '.join(sizes)} employees"] if sizes else []))
     cands, seen = [], set(shown)
     uid = getattr(ctx, "user_id", None)
-    used = {}
-    for q in qs:
-        k = _key(q, sizes)
-        if k in used:
-            continue
-        used[k] = pages.get(k, 0) + 1
-        for row in await find_companies(ctx, q, sizes, used[k], trace, uid):
-            c = company_row(row)
-            if c["name"] and c["domain"] and c["domain"] not in seen:
+    used, tally = {}, {"found": 0, "already": 0}
+
+    async def run(qs, sizes):
+        for q in qs:
+            k = _key(q, sizes)
+            if k in used:
+                continue
+            used[k] = pages.get(k, 0) + 1
+            for row in await find_companies(ctx, q, sizes, used[k], trace, uid):
+                c = company_row(row)
+                if not (c["name"] and c["domain"]):
+                    continue
+                tally["found"] += 1
+                if c["domain"] in seen:
+                    tally["already"] += (c["domain"] in shown)
+                    continue
                 seen.add(c["domain"])
                 cands.append(dict(c, segment=q["segment"]))
+    await run(qs, sizes)
+    widened = []
+    if earlier and len(cands) < WIDEN_BELOW:      # the usual searches have run dry: look somewhere new, once
+        sid = await tr.step("think", "Those searches found only companies you already have; looking in new places")
+        more = await search_queries(ctx, brief, before + [q["q"] or q["industry"] for q in qs], dry=True)
+        widened = [q for q in more["searches"] if _key(q, more["sizes"]) not in used and _key(q, more["sizes"]) not in pages]
+        await tr.end(sid, chips=[q["q"] or q["industry"] for q in widened])
+        await run(widened, more["sizes"])
+        qs = qs + widened
     sid = await tr.step("think", f"Checking which of {len(cands)} companies fit your niche")
     picked = await pick(ctx, brief, cands) if cands else []
     await tr.end(sid)
+    kept_domains = {c["domain"] for c in picked}
+    rejected = [c["domain"] for c in cands if c["domain"] not in kept_domains]
     await tr.found(f"{len(picked)} companies fit", [{"title": c["name"], "sub": c["why"], "image": favicon(c["domain"]),
                                                      "url": f"https://{c['domain']}", "badge": c.get("segment", ""), "score": c.get("fit")} for c in picked],
                    badge="shortlist", lane="shortlist")
@@ -626,6 +650,7 @@ async def build(ctx, trace=None) -> dict:
                 kept.add(r.get("domain"))
     lst = await ctx.data.prospect_lists.insert({"status": "ready", "rows": rows, "new": new, "queries": [q["q"] or q["industry"] for q in qs],
                                                 "pages": used, "sizes": sizes, "titles": titles, "book": book,
+                                                "rejected": rejected, "tally": dict(tally, poor_fit=len(rejected)),
                                                 "brief_version": (ws.get("setup") or {}).get("brief_version"), "at": now(), "by": uid})
     named = sum(1 for r in rows[:new] if r["people"])
     await tr.found(f"Your target list: {new} {'new ' if earlier else ''}companies, {named} with a named decision-maker",
@@ -638,6 +663,7 @@ async def build(ctx, trace=None) -> dict:
                                           "summary": f"Found {new} target companies from your brief, {named} with named decision-makers. "
                                                      "Review them in Authority › Book › Find targets.", "user_id": uid})
     return {"id": lst["_id"], "rows": rows, "new": new, "more": bool(earlier), "queries": lst["queries"], "titles": titles, "named": named,
+            "tally": dict(tally, poor_fit=len(rejected)), "searches": len(used),
             "book": book, "book_ready": book_ready(ws)}
 
 
@@ -693,7 +719,12 @@ async def book_notes_due(ctx):
 
 def _summary(out):
     if out.get("more") and not out.get("new"):
-        return "No new companies this time: the searches found only companies already on your list."
+        t = out.get("tally") or {}
+        if not t.get("found"):
+            return f"No new companies this time: the {out.get('searches') or ''} searches came back empty. Try again next week, or add another market to your brief."
+        bits = [f"{t['already']} already on your list or turned down before" if t.get("already") else "", f"{t['poor_fit']} not a good fit" if t.get("poor_fit") else ""]
+        return (f"No new companies this time: the searches found {t['found']} companies, " + " and ".join(b for b in bits if b)
+                + ". Those are remembered, so the next search looks elsewhere.")
     s = f"Found {out.get('new', len(out['rows']))} {'new ' if out.get('more') else ''}target companies, {out['named']} with a named decision-maker."
     b = out.get("book") or {}
     if b.get("added"):

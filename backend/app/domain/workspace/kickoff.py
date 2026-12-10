@@ -115,13 +115,15 @@ async def kickoff(ctx, ev):
               lambda n: f"Turned your 90-day plan and first actions into {n} dated tasks.")
     # Queued for the worker's research runner (each shown live in the Research view, and on the Brain): the target list,
     # and the Content Strategist's first week (research, three posts, their pictures).
+    from app.agents.activity import caused_by
     from app.domain.authority import content_studio
     from app.domain.authority.research_runs import start
-    try:
-        await start(ctx, "research", "Finding 20 target companies from your brief", "prospects")
-    except Exception:
-        log.exception("kickoff target list failed")
-    try:
-        await content_studio.start(ctx)
-    except Exception:
-        log.exception("kickoff content week failed")
+    with caused_by("daily_brief"):      # the Chief of Staff hands the brief to the Research Analyst and the Content Strategist
+        try:
+            await start(ctx, "research", "Finding 20 target companies from your brief", "prospects")
+        except Exception:
+            log.exception("kickoff target list failed")
+        try:
+            await content_studio.start(ctx)
+        except Exception:
+            log.exception("kickoff content week failed")

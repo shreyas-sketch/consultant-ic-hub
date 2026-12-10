@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { useAct } from "@/shared/api";
 import { ago } from "@/shared/lib/format";
-import { ENGINES } from "@/app/lib/office";
+import { ENGINES, employeeName } from "@/app/lib/office";
 import { Chip, Loadable, PageHeader, cx } from "@/app/ui";
 import { INK_COLOUR, PERSON } from "@/app/features/brain/people";
 
@@ -16,7 +16,35 @@ export function useTeamLive() {
   const working = new Set(q.data?.working || []);
   const now = {};
   for (const e of q.data?.events || []) if (e.kind === "started" && working.has(e.agent) && !now[e.agent]) now[e.agent] = e;
-  return { working, now };
+  const handoffs = (q.data?.events || []).filter((e) => e.kind === "handoff").slice(0, 5);
+  return { working, now, handoffs };
+}
+
+/** The latest hand-offs between employees: how the team passes work along. */
+function Handoffs({ items }) {
+  if (!items.length) return null;
+  return (
+    <section aria-labelledby="ho-h" className="mb-6">
+      <h2 id="ho-h" className="mb-2 text-[17px] font-semibold">Passed along just now</h2>
+      <ol className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-panel shadow-card" aria-live="polite">
+        {items.map((e) => (
+          <li key={e.id} className="flex items-start gap-3 px-4 py-2.5 text-[14px]">
+            <span className="mt-1.5 flex shrink-0 items-center gap-1" aria-hidden>
+              <span className="h-2 w-2 rounded-full" style={{ background: INK_COLOUR[PERSON[e.agent]?.engine] || "currentColor" }} />
+              <ChevronRight size={12} className="text-ivory-35" />
+              <span className="h-2 w-2 rounded-full" style={{ background: INK_COLOUR[PERSON[e.to]?.engine] || "currentColor" }} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <Link to={`/agents/${e.agent}`} className="font-semibold hover:underline">{employeeName(e.agent)}</Link> passed work to{" "}
+              <Link to={`/agents/${e.to}`} className="font-semibold hover:underline">{employeeName(e.to)}</Link>
+              {(e.project_name || e.summary) && <span className="block line-clamp-1 text-[12.5px] text-ivory-70">{e.project_name ? `${e.project_name}: ` : ""}{e.summary}</span>}
+            </span>
+            <span className="shrink-0 text-[12.5px] text-ivory-70">{ago(e.at)}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }
 
 export function WorkingNow({ e, label, className }) {
@@ -48,6 +76,7 @@ export default function Employees() {
           {total ? <Link to="/approvals" className="font-semibold text-gold hover:underline">{total} thing{total === 1 ? "" : "s"} waiting for your OK</Link> : "Nothing waits for your OK."}
         </span>
       </div>
+      <Handoffs items={live.handoffs} />
       <Loadable q={q}>
         {(d) => (
           <div className="space-y-8">

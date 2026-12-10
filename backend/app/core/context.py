@@ -58,3 +58,9 @@ class Ctx:
 
 def system_ctx(ws_id: str, actor="system", via="system") -> Ctx:
     return Ctx(ws_id=ws_id, user_id=None, role="system", actor=actor, via=via)
+
+
+# The employee whose work is being handled right now (an agent key such as "lead"), if any: set by
+# app/agents/activity.caused_by; events raised meanwhile carry that employee (app/core/events.emit).
+import contextvars  # noqa: E402
+agent_cause: contextvars.ContextVar = contextvars.ContextVar("agent_cause", default=None)

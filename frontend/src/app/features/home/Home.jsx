@@ -8,7 +8,6 @@ import { ago, greeting, inr, plural, time, todayLabel } from "@/shared/lib/forma
 import { useMe, useRole } from "@/app/layout/AppShell";
 import { HEALTH } from "@/app/lib/office";
 import { Button, Card, Chip, ErrorCard, Sheet, SkeletonList, cx, toast } from "@/app/ui";
-import { EmployeeSheet } from "@/app/features/brain/BrainStage";
 import { BrainCanvas, useBrainData, useDecide } from "@/app/features/brain/kit";
 import { sentence, useAgentActivity } from "@/app/features/brain/activity";
 import { PEOPLE, PERSON } from "@/app/features/brain/people";
@@ -91,9 +90,9 @@ function Activity({ activity, name, onPick }) {
             <li key={e.id} className="flex items-start gap-3 py-3">
               <span className="mt-[9px] h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p ? COLOURS[PEOPLE[p.i].engine] : "#151B42", opacity: e.kind === "started" ? 0.5 : 1 }} aria-hidden />
               <div className="min-w-0 flex-1">
-                <p className={cx("text-[16px] leading-snug", e.kind === "handoff" ? "font-extrabold" : "font-bold", e.kind === "failed" && "text-alert")}>
+                <button onClick={() => onPick(e.agent)} className={cx("text-left text-[16px] leading-snug hover:underline", e.kind === "handoff" ? "font-extrabold" : "font-bold", e.kind === "failed" && "text-alert")}>
                   {sentence(e, name)}
-                </p>
+                </button>
                 {(e.project_name || e.summary) && (
                   <p className="mt-0.5 line-clamp-2 text-[14.5px] text-ivory-70">
                     {e.project_name && <b className="font-bold text-ivory">{e.project_name}</b>}{e.project_name && e.summary ? ": " : ""}{e.summary}
@@ -115,7 +114,7 @@ function NeelHome({ d, setupCard, role }) {
   const me = useMe();
   const data = useBrainData();
   const { state, decide } = useDecide();
-  const [open, setOpen] = useState(null);
+  const open = (k) => k && nav(`/agents/${k}`);
   const [current, setCurrent] = useState(null);
   const [latest, setLatest] = useState(null);
   const activity = useAgentActivity();
@@ -133,7 +132,7 @@ function NeelHome({ d, setupCard, role }) {
           </p>
         </div>
         {setupCard && <div className="mx-auto mt-6 max-w-[900px]">{setupCard}</div>}
-        <BrainCanvas data={data} skin={SKIN} className="mx-auto mt-4 h-[420px] max-w-[1180px] md:h-[600px] xl:h-[650px]" onPick={setOpen}
+        <BrainCanvas data={data} skin={SKIN} className="mx-auto mt-4 h-[420px] max-w-[1180px] md:h-[600px] xl:h-[650px]" onPick={open}
           activity={activity} onCurrent={setCurrent} onLand={(w) => { setLatest(w); setCurrent(null); }}
           onLive={(e) => { if (e.kind !== "started") { setCurrent(null); setLatest({ who: name(e.agent), summary: e.kind === "handoff" ? `handed on to the ${name(e.to)}. ${e.summary}` : e.summary }); } }}
           onYou={() => document.getElementById("stamp")?.scrollIntoView({ behavior: "smooth" })} youLabel={(n) => (n ? `${n} to stamp` : "All stamped")} />
@@ -145,7 +144,7 @@ function NeelHome({ d, setupCard, role }) {
           {LEGEND.map(([k, l]) => <li key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOURS[k] }} />{l}</li>)}
         </ul>
         <div className="mt-6"><Knows areas={data.brain.data?.areas} uses={current !== null ? PEOPLE[current].uses : []} /></div>
-        <Activity activity={activity} name={name} onPick={setOpen} />
+        <Activity activity={activity} name={name} onPick={open} />
       </section>
 
       <section id="stamp" aria-labelledby="stamp-h" className="scroll-mt-40">
@@ -162,7 +161,7 @@ function NeelHome({ d, setupCard, role }) {
                 <div className={cx("flex flex-1 flex-col", stamped && "opacity-45")}>
                   <p className="flex items-center gap-2 text-[13.5px] font-bold text-ivory-70">
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: p ? COLOURS[p.engine] : "#151B42" }} />
-                    {p ? <button onClick={() => setOpen(a.agent)} className="hover:underline">{a.employee}</button> : a.employee || "Your office"}
+                    {p ? <button onClick={() => open(a.agent)} className="hover:underline">{a.employee}</button> : a.employee || "Your office"}
                     <span className="ml-auto font-normal">{ago(a.created_at)}</span>
                   </p>
                   <p className="mt-2.5 text-[18px] font-extrabold leading-snug">{a.preview?.subject || a.why}</p>
@@ -191,7 +190,6 @@ function NeelHome({ d, setupCard, role }) {
       )}
       {d?.goal && <Progress goal={d.goal} levels={d.levels} quarter={d.quarter} nav={nav} />}
       {role && role !== "member" && <SuggestedLeads nav={nav} />}
-      <EmployeeSheet agent={open && data.byKey[open]} person={open && PERSON[open]} waiting={open ? data.waiting[open] || 0 : 0} role={data.role} onClose={() => setOpen(null)} nav={nav} />
     </div>
   );
 }

@@ -184,3 +184,30 @@ async def test_the_book_sweep_stops_retrying_after_three_failures_in_a_row():
     await get_db().research_runs.insert_one({"_id": "r9", "workspace_id": w["_id"], "kind": "book_notes", "status": "done",
                                              "started_at": now(), "finished_at": now()})
     assert not await _book_stuck(w["_id"])
+
+
+async def test_the_proposal_shows_it_was_started_by_the_coordinator_after_the_call_notes():
+    """Hand-offs are saved on the work itself: an event raised while an employee's work is handled carries that
+    employee, and the run it sets off says who started it and why (Team page, Employee page, the client's relay)."""
+    from app.agents import defs
+    from app.agents.activity import caused_by
+    from app.automations.engine import handle_event
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    sid = "sess-2"
+    await ctx.data.sessions.insert({"_id": sid, "project_id": pid, "type_key": "discovery", "start": now() - timedelta(hours=1),
+                                    "end": now() - timedelta(minutes=30), "status": "booked", "contact_id": "x",
+                                    "notetaker": {"bot_id": "b2", "written": True, "transcript": "Client: We need a pricing review."}})
+    run = {"_id": "run-2", "project_id": pid, "tool_calls": [], "trigger": {"kind": "event", "event": "session.ended", "payload": {"session_id": sid}}}
+    with caused_by("meeting"):
+        await defs.meeting_after(ctx, run, None)
+    ev = await get_db().events.find_one({"type": "meeting.written_up", "project_id": pid})
+    assert ev["actor"] == "agent:meeting"
+    await handle_event(ev)
+    prop = await ctx.data.agent_runs.find_one({"agent": "proposal", "project_id": pid})
+    assert prop and prop["caused_by"] == "meeting" and prop["reason"] == "the call notes were ready", prop
+    hand = await ctx.data.agent_events.find_one({"kind": "handoff", "to": "proposal"})
+    assert hand and hand["agent"] == "meeting"
+    runs = await act(c, "agents.list")
+    shown = next(a for a in runs["agents"] if a["agent"] == "proposal")["runs"]
+    assert shown and shown[0]["caused_by"] == "meeting"

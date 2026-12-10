@@ -564,7 +564,8 @@ async def _run_agent(ws_id, agent, trigger, project_id, instruction, user_ctx, i
     run = {"_id": run_id, "agent": agent, "engine": employee_engine(agent), "trigger": trigger, "project_id": project_id, "instruction": instruction,
            "tool_calls": calls, "summary": summary, "tokens_in": tokens["in"], "tokens_out": tokens["out"],
            "cost_paise": cost, "status": status, "autonomy": autonomy, "approvals": approvals, "suggestions": suggestions,
-           "user_id": ctx.user_id, "model_size": size}
+           "user_id": ctx.user_id, "model_size": size,
+           "caused_by": cause if cause and cause != agent and cause not in QUIET else None, "reason": activity.reason(trigger)}
     await ctx.data.agent_runs.insert(run)
     if d.after:
         await d.after(ctx, run, plan)

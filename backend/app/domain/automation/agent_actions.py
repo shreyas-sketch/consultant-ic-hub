@@ -43,7 +43,8 @@ async def agents_list(ctx, p):
                     "max_cost_paise": int(s.get("max_cost_paise") or MAX_COST_PER_RUN.get(d.model_size, MAX_COST_PER_RUN["small"])), "model_size": d.model_size,
                     "available": await limits.value(ctx.ws_id, f"agent_{name}"),
                     "runs": [{"id": r["_id"], "summary": r["summary"], "status": r["status"], "at": clean(r)["created_at"],
-                              "cost_paise": r["cost_paise"], "approvals": len(r.get("approvals", []))} for r in runs],
+                              "cost_paise": r["cost_paise"], "approvals": len(r.get("approvals", [])),
+                              "caused_by": r.get("caused_by"), "reason": r.get("reason") or ""} for r in runs],
                     "month_cost_paise": sum(r["cost_paise"] for r in month), "month_runs": len(month)})
     return {"agents": out, "budget": await limits.ai_budget(ctx.ws_id)}
 

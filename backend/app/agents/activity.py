@@ -17,7 +17,6 @@ extra work. A handoff is known two ways:
 Agents that live outside this codebase report the same entries through the `brain.record` action
 (see docs/AGENT_ACTIVITY.md). The screen reads them with `brain.activity`.
 """
-import contextvars
 import time
 from contextlib import contextmanager
 
@@ -25,8 +24,7 @@ from app.core.util import now
 
 KINDS = ("started", "handoff", "finished", "needs_approval", "failed")
 
-# The employee whose work is being handled right now (an agent key such as "lead"), if any.
-_cause: contextvars.ContextVar = contextvars.ContextVar("agent_cause", default=None)
+from app.core.context import agent_cause as _cause      # the employee whose work is being handled right now, if any
 
 
 _last_seq = 0
@@ -47,6 +45,23 @@ def agent_of(actor):
 
 def current_cause():
     return _cause.get()
+
+
+_WHY = {"lead_form.submitted": "a new enquiry came in", "message.received": "a client wrote in", "session.scheduled": "a call was booked",
+        "session.starting": "a call is about to start", "session.ended": "a call ended", "meeting.written_up": "the call notes were ready",
+        "journey.step_started": "the client moved to the next step", "outreach.due": "new people were added to your Book list",
+        "opportunity.received": "a speaking or press opportunity came in", "file.viewed": "the client opened a file",
+        "invoice.paid_in_full": "an invoice was paid", "payment.overdue": "a payment became overdue", "contract.signed": "a contract was signed",
+        "client_task.overdue": "a client's task became overdue", "plan.approved": "you approved the plan", "result.recorded": "a result was recorded",
+        "research.findings_ready": "the research findings were ready", "growth.next_level_due": "a client is ready for the next level"}
+_KIND = {"by_hand": "you asked", "chat": "you asked in chat", "schedule": "its regular schedule", "brief": "your brief came in",
+         "brief_kickoff": "your brief came in", "upload": "you added the notes", "book_notes": "new people were added to your Book list"}
+
+
+def reason(trigger) -> str:
+    """Why a piece of work started, in plain words, for "Started by X after <reason>"."""
+    t = trigger or {}
+    return _WHY.get(t.get("event") or "") or _KIND.get(t.get("kind") or "") or ""
 
 
 @contextmanager
