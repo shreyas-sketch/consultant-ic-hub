@@ -339,6 +339,11 @@ async def do_send(ctx, f, p: SendIn):
     c = await contact_for(ctx, pr)
     if p.channel in ("email",) and not c.get("email"):
         raise AppError("no_address", "This client has no email address. Send by WhatsApp or add an email.", 400)
+    if p.channel in ("whatsapp", "both"):
+        from app.domain.engagement.scheduling import whatsapp_reachable
+        if not await whatsapp_reachable(ctx, c, pr["_id"]) and (p.channel == "whatsapp" or not c.get("email")):
+            raise AppError("no_address", "There's no way to reach this client on WhatsApp" + (" or by email" if p.channel == "both" else "")
+                           + ": add their number" + (" or email." if p.channel == "both" else "."), 400)
     ws = await ctx.ws()
     prev = await ctx.data.file_versions.find_one({"file_id": f["_id"]}, sort=[("version", -1)])
     changes = diff_pages(prev["pages"] if prev else None, f["pages"])
@@ -385,7 +390,9 @@ async def do_send(ctx, f, p: SendIn):
             html += "<ul>" + "".join(f"<li>{x}</li>" for x in changes) + "</ul>"
         if p.channel in ("email", "both") and c.get("email"):
             await send_message(ctx, pr["_id"], c, "email", p.subject or f["title"], html, button=("Open", link), kind="file")
-        if p.channel in ("whatsapp", "both") and c.get("phone"):
+        from app.domain.engagement.scheduling import whatsapp_reachable
+        if p.channel in ("whatsapp", "both") and await whatsapp_reachable(ctx, c, pr["_id"]):
+            # Their number, or the WhatsApp chat they wrote in from (a hidden number) on the consultant's own WhatsApp.
             await send_message(ctx, pr["_id"], c, "whatsapp", wa_template="file_link",
                                wa_params=[vals["client.first_name"], vals["practice.name"], link], kind="file")
     await ctx.data.file_events.insert({"file_id": f["_id"], "type": "sent", "version": version, "at": now()})

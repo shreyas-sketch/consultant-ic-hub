@@ -410,3 +410,19 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
   - With no levels and no fee said, it says exactly what's missing (and tells the consultant) instead of guessing.
   - When a notetaker was on the call, the journey's Proposal step doesn't start a second proposal: the write-up owns it.
 
+### Proposals on WhatsApp, and a notetaker that joins without Admit (10 Dec)
+- **WhatsApp proposals:**
+  - Every proposal the Proposal Specialist sends now goes by WhatsApp and email (`channel: both`). That covers the three levels, the options from a call, a quote and a template.
+  - WhatsApp reaches leads with a hidden number through the chat they wrote from, on the consultant's own number (`whatsapp_reachable`).
+  - A send that would reach no one is refused instead of being marked sent.
+- **Notetaker without Admit (built, off until set up):**
+  - With `MEETBOT_GOOGLE_LOGIN_GROUP_ID` set, the bot signs in to Google (Recall's signed-in Meet bots).
+  - With `NOTETAKER_GUEST_EMAIL` set, that Google Group is added as a guest on every Meet we create (bookings and Meet now). Meet then lets the notetaker straight in.
+  - **Founder setup** (Recall docs, 22 Nov 2026):
+    1. A dedicated paid Google Workspace (Starter is enough) on its own domain, never the company Workspace.
+    2. Two bot accounts, each good for 30 calls at once, in one Google Group.
+    3. Legacy SSO (SAML) to Recall's sign-in URL.
+    4. A Login Group with both logins in the Recall dashboard (API Explorer › Google Logins).
+    5. Set the two variables on web and worker.
+  - Google still decides admission. If a host's company only allows its own users in, it can still refuse.
+

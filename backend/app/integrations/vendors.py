@@ -518,9 +518,18 @@ async def calendar_busy(conn, start, end):
         return [(aware(i["start"]["dateTime"]), aware(i["end"]["dateTime"])) for i in items]
 
 
+def calendar_guests(attendees, want_meet):
+    """The call's guests, plus the notetaker's Google Group when it signs in (so Meet admits it without a click)."""
+    out = [a for a in attendees or [] if a]
+    if want_meet and settings.NOTETAKER_GUEST_EMAIL and settings.NOTETAKER_GUEST_EMAIL not in out:
+        out.append(settings.NOTETAKER_GUEST_EMAIL)
+    return out
+
+
 async def calendar_create_event(ws_id, conn, title, start, end, attendees, want_meet=False):
     if conn is None:
         return {"event_id": None, "meet_link": None}
+    attendees = calendar_guests(attendees, want_meet)
     prov = conn["provider"]
     if conn.get("via") == "composio" and mode("gcal" if prov == "gmail" else "outlook_cal") == "composio":
         from app.integrations import composio_channels
@@ -587,6 +596,9 @@ async def meetbot_join(ws_id, meeting_url, bot_name, join_at):
             "recording_config": {"transcript": {"provider": {"recallai_streaming": {}}}, "video_mixed_mp4": {}}}
     if aware(join_at) > now() + timedelta(minutes=10):
         body["join_at"] = aware(join_at).isoformat()
+    if settings.MEETBOT_GOOGLE_LOGIN_GROUP_ID and "meet.google.com" in (meeting_url or ""):
+        # Signed in to Google: with its group on the calendar invite (calendar_guests), Meet lets it straight in.
+        body["google_meet"] = {"google_login_group_id": settings.MEETBOT_GOOGLE_LOGIN_GROUP_ID}
     async with httpx.AsyncClient(timeout=20) as c:
         r = await c.post(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"}, json=body)
     if r.status_code >= 300:

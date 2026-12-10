@@ -732,7 +732,7 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
             if opts:
                 heard = await what_we_heard(ctx, pr)
                 rounds = [[("proposals.from_call", {"project_id": pr["_id"], "intro": heard, "session_id": mn.get("session_id")})],
-                          [lambda res: ("files.send", {"id": res["proposals.from_call"]["id"], "channel": "email",
+                          [lambda res: ("files.send", {"id": res["proposals.from_call"]["id"], "channel": "both",
                                                        "message": "Thank you for the conversation. Here is the proposal we discussed."})
                            if (res.get("proposals.from_call") or {}).get("id") else None]]
 
@@ -750,7 +750,7 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
         if len(practice_levels(ws)) >= 3:
             heard = await what_we_heard(ctx, pr)
             rounds = [[("proposals.three_levels", {"project_id": pr["_id"], "intro": heard})],
-                      [lambda res: ("files.send", {"id": res["proposals.three_levels"]["id"], "channel": "email",
+                      [lambda res: ("files.send", {"id": res["proposals.three_levels"]["id"], "channel": "both",
                                                    "message": "Thank you for the conversation. Here are three ways we could work together, based on what you shared."})
                        if (res.get("proposals.three_levels") or {}).get("id") else None]]
 
@@ -763,7 +763,7 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
         rounds = [[("estimates.draft_from_text", {"project_id": pr["_id"], "text": (instruction or "") + " " + notes})],
                   [lambda res: ("estimates.finalise", {"id": res["estimates.draft_from_text"]["id"]}) if (res.get("estimates.draft_from_text") or {}).get("id") else None],
                   [lambda res: ("estimates.to_quote", {"id": res["estimates.finalise"]["id"], "detail": "phase"}) if (res.get("estimates.finalise") or {}).get("id") else None],
-                  [lambda res: ("files.send", {"id": res["estimates.to_quote"]["id"], "channel": "email",
+                  [lambda res: ("files.send", {"id": res["estimates.to_quote"]["id"], "channel": "both",
                                                "message": "Thank you for the call. Here is my quote, based on what we discussed."})
                    if (res.get("estimates.to_quote") or {}).get("id") else None]]
 
@@ -806,7 +806,7 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
 
     def r4(res):
         f = res.get("files.create_from_template") or {}
-        return ("files.send", {"id": f["id"], "channel": "email",
+        return ("files.send", {"id": f["id"], "channel": "both",
                                "message": "Thank you for the call. Here is my proposal, based on what we discussed."}) if f.get("id") else None
 
     rounds = [[("files.create_from_template", {"project_id": pr["_id"], "template_id": tpl["_id"]})], [r2, r3], [r4]] if tpl else []

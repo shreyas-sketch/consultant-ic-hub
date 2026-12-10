@@ -375,3 +375,37 @@ async def test_a_left_behind_draft_never_blocks_the_proposal_but_one_waiting_for
     from app.domain.journey.journey import is_proposal
     if is_proposal(f):
         assert (await _proposal_waiting(ctx, await ctx.data.projects.get(pid)))["_id"] == f["_id"]
+
+
+async def test_a_proposal_reaches_a_whatsapp_lead_with_a_hidden_number_in_their_chat():
+    """Staging, 10 Dec: the founder wants proposals on WhatsApp. A lead who wrote from WhatsApp with a hidden number
+    (no phone, no email) gets the proposal link in that chat, on the consultant's own number."""
+    from app.domain.revenue.levels import practice_levels
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    assert len(practice_levels(await ctx.ws())) >= 3
+    f = await act(c, "proposals.three_levels", {"project_id": pid, "intro": "You want a repeatable sales process."})
+    await act(c, "files.send", {"id": f["id"], "channel": "both"})
+    m = await get_db().messages.find_one({"project_id": pid, "channel": "whatsapp", "kind": "file"})
+    assert m and m["status"] != "failed"
+
+
+async def test_a_send_that_would_reach_no_one_is_refused_not_marked_sent():
+    c, w, ctx = await _setup()
+    contact = await ctx.data.contacts.insert({"name": "Nobody", "first_name": "No"})
+    pr = await ctx.data.projects.insert({"name": "Nobody", "contact_ids": [contact["_id"]]})
+    from app.domain.revenue.levels import practice_levels
+    assert len(practice_levels(await ctx.ws())) >= 3
+    f = await act(c, "proposals.three_levels", {"project_id": pr["_id"]})
+    r = await act(c, "files.send", {"id": f["id"], "channel": "both"}, status=400)
+    assert "no way to reach" in str(r)
+    assert (await ctx.data.client_files.get(f["id"]))["status"] == "draft"
+
+
+async def test_the_signed_in_notetaker_is_invited_to_the_meet_and_signs_in(monkeypatch):
+    from app.core import settings
+    from app.integrations import vendors
+    assert vendors.calendar_guests(["a@x.in", ""], True) == ["a@x.in"]                    # off until it's set up
+    monkeypatch.setattr(settings, "NOTETAKER_GUEST_EMAIL", "notetakers@bots.example")
+    assert vendors.calendar_guests(["a@x.in"], True) == ["a@x.in", "notetakers@bots.example"]
+    assert vendors.calendar_guests(["a@x.in"], False) == ["a@x.in"]                       # no Meet, no notetaker guest

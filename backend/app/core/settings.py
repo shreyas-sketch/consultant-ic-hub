@@ -195,6 +195,11 @@ except ValueError:
     COMPOSIO_AUTH_CONFIGS = {}
 MEETBOT_API_URL = os.getenv("MEETBOT_API_URL", "")
 MEETBOT_API_KEY = os.getenv("MEETBOT_API_KEY", "")
+# The notetaker joins without being admitted when it is signed in to Google (Recall's "Google Login Group", accounts in a
+# dedicated Google Workspace) and that account's Google Group email is a guest on the call's calendar event.
+# Both empty: the notetaker joins as a guest and the host clicks Admit.
+MEETBOT_GOOGLE_LOGIN_GROUP_ID = os.getenv("MEETBOT_GOOGLE_LOGIN_GROUP_ID", "")
+NOTETAKER_GUEST_EMAIL = os.getenv("NOTETAKER_GUEST_EMAIL", "")
 
 # ---- File storage ----
 # S3-compatible bucket: Railway Storage Buckets, Cloudflare R2, AWS S3, MinIO.
