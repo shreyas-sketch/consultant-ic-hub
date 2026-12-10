@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
-import { Archive, Bot, CalendarDays, Copy, ExternalLink, FileText, Mail, Plus, Receipt, Sparkles, Video } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Archive, Bot, CalendarDays, ChevronRight, Copy, ExternalLink, FileText, Mail, Plus, Receipt, Sparkles, Video } from "lucide-react";
 import { BrandMark } from "@/app/ui/brands";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, date, dt, fromDateInput, hm, inr, istDateInput, plural, titleCase } from "@/shared/lib/format";
@@ -8,7 +8,7 @@ import { BudgetBar, ClientTaskSheet, LogTimeSheet, TimeInvoiceSheet } from "@/ap
 import { useRole, useWs } from "@/app/layout/AppShell";
 import { usePageActions, usePageTitle } from "@/app/layout/places";
 import { BookSheet } from "@/app/features/calendar/Calendar";
-import { who as whoOf } from "@/app/lib/office";
+import { employeeName, who as whoOf } from "@/app/lib/office";
 import ClientStory from "@/app/features/projects/Story";
 import { DeliveryTab, JourneyPanel, LevelPicker, PlanTab, ResearchTab, ResultsTab, UpdatesTab } from "@/app/features/projects/Journey";
 import {
@@ -75,6 +75,7 @@ export default function Project() {
 
       <BookSheet open={booking} onClose={() => setBooking(false)} contactId={c?.id} />
       <JourneyPanel p={p} />
+      <Relay id={id} />
       <ClientStory p={p} onTab={(t) => { setSp({ tab: t }); requestAnimationFrame(() => document.getElementById("project-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
       <div className="lg:grid lg:grid-cols-[1fr_320px] lg:gap-6">
         <div className="min-w-0 scroll-mt-20" id="project-tabs">
@@ -120,6 +121,34 @@ export default function Project() {
       </div>
       <ArchiveSheet open={archiveOpen} onClose={() => setArchiveOpen(false)} p={p} reasons={ws.data?.settings?.lost_reasons || []} onDone={reload} />
     </div>
+  );
+}
+
+/** The relay: which employees have worked for this client, in order, and how each piece ended. */
+function Relay({ id }) {
+  const q = useAct("agents.runs", { project_id: id, limit: 30 });
+  const steps = [];
+  for (const r of [...(q.data || [])].reverse()) {
+    if (["chat", "setup"].includes(r.agent)) continue;
+    const last = steps[steps.length - 1];
+    if (last && last.agent === r.agent) { last.n += 1; last.r = r; } else steps.push({ agent: r.agent, n: 1, r });
+  }
+  if (steps.length < 2) return null;
+  const tone = (st) => (["failed", "stopped", "partial"].includes(st) ? "text-alert" : st === "waiting_approval" || st === "running" ? "text-gold" : "text-teal");
+  return (
+    <section aria-label="Your team's work for this client" className="mb-4 rounded-card border border-hairline bg-panel px-4 py-3 shadow-card">
+      <p className="mb-2 text-[12.5px] font-semibold text-ivory-70">Your team on this client</p>
+      <ol className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {steps.slice(-8).map((s, i) => (
+          <li key={`${s.agent}-${i}`} className="flex shrink-0 items-center gap-1.5">
+            {i > 0 && <ChevronRight size={14} className="text-ivory-35" aria-hidden />}
+            <Link to={`/agents/${s.agent}`} title={s.r.summary} className="rounded-full border border-hairline px-3 py-1 text-[13px] font-semibold hover:border-gold">
+              {employeeName(s.agent)}{s.n > 1 ? ` ×${s.n}` : ""}<span className={cx("ml-1.5 text-[11.5px] font-normal", tone(s.r.status))}>{ago(s.r.created_at)}</span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -668,7 +697,7 @@ function NotesTab({ p, onChange }) {
       {p.sessions.filter((s) => s.notetaker?.bot_id && new Date(s.start).getTime() <= Date.now() && s.status !== "cancelled").reverse().map((s) => <CallRecord key={s.id} s={s} />)}
       {p.notes.map((n) => (
         <Card key={n.id}>
-          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}{n.kind === "call" && <Chip>Call notes</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
+          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} agent={n.actor.slice(6)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}{n.kind === "call" && <Chip>Call notes</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
           <p className={cx("whitespace-pre-wrap text-[14px]", n.kind === "enquiry" && "font-mono")}>{n.text}</p>
         </Card>
       ))}

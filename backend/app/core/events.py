@@ -36,10 +36,14 @@ async def emit(ctx, etype: str, payload: dict = None, project_id: str = None):
     assert etype in EVENT_TYPES, etype
     if ctx.dry_run:
         return None
+    from app.core.context import agent_cause
     from app.core.engines import event_engine
+    actor = ctx.actor
+    if actor == "system" and agent_cause.get():      # raised while an employee's work is handled: the chain stays visible
+        actor = f"agent:{agent_cause.get()}"
     return await ctx.data.events.insert({
         "type": etype, "payload": payload or {}, "project_id": project_id,
-        "processed": LOADING_HISTORY, "actor": ctx.actor, "engine": event_engine(etype),
+        "processed": LOADING_HISTORY, "actor": actor, "engine": event_engine(etype),
     })
 
 

@@ -70,6 +70,8 @@ async def client_tasks_assign(ctx, p: AssignIn):
     pr = await perm.project(ctx, p.project_id, act=True)
     if not p.title.strip():
         raise AppError("invalid", "What do you need from the client?", 400)
+    if not (p.contact_id or pr.get("contact_ids")):
+        raise AppError("no_client", "This has no client to ask (an internal meeting): add it as your own task instead.", 400)
     if p.channel not in ("whatsapp", "email", "both"):
         raise AppError("invalid", "Send by WhatsApp, email or both.", 400)
     due = due_time(p.due_at) if p.due_at else None

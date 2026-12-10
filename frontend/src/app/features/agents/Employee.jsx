@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { ago } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
-import { MODES } from "@/app/lib/office";
+import { MODES, employeeName } from "@/app/lib/office";
 import { Button, Card, Chip, Empty, Field, Loadable, Segmented, Textarea, cx, toast } from "@/app/ui";
 import { INK_COLOUR, PERSON } from "@/app/features/brain/people";
 import { Item } from "@/app/features/approvals/Approvals";
@@ -14,6 +14,17 @@ import ResearchRun from "@/app/features/research/ResearchRun";
 import { useTeamLive, WorkingNow } from "@/app/features/agents/Agents";
 
 const UNFINISHED = { failed: "Didn't finish", stopped: "Stopped", partial: "Didn't finish" };
+
+/** "Started by the Project Coordinator after the call notes were ready": who handed this work on, and why. */
+export function StartedBy({ r }) {
+  if (!r.caused_by && !r.reason) return null;
+  return (
+    <span className="mt-0.5 block text-[12.5px] text-ivory-70">
+      {r.caused_by ? <>Started by <Link to={`/agents/${r.caused_by}`} className="font-semibold text-teal hover:underline">{employeeName(r.caused_by)}</Link>{r.reason ? ` after ${r.reason}` : ""}</>
+        : `Started because ${r.reason}`}
+    </span>
+  );
+}
 
 // What "start work now" means for each employee. Research jobs are watched live; the rest report back in a line.
 const START = {
@@ -108,7 +119,8 @@ export default function Employee() {
                     {a.runs.map((r) => (
                       <li key={r.id} className="flex items-start gap-3 px-4 py-3 text-[14px]">
                         <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", ["failed", "stopped", "partial"].includes(r.status) ? "bg-alert" : "bg-teal")} aria-hidden />
-                        <span className="min-w-0 flex-1">{UNFINISHED[r.status] && <b className="mr-1 font-semibold text-alert">{UNFINISHED[r.status]}:</b>}{r.summary}</span>
+                        <span className="min-w-0 flex-1">{UNFINISHED[r.status] && <b className="mr-1 font-semibold text-alert">{UNFINISHED[r.status]}:</b>}{r.summary}
+                          <StartedBy r={r} /></span>
                         <span className="shrink-0 text-[12.5px] text-ivory-70">{ago(r.at)}</span>
                       </li>
                     ))}

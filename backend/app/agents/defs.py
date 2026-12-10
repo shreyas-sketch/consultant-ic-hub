@@ -442,7 +442,7 @@ async def meeting_plan(ctx, pack, trigger, instruction, project_id, chat):
     ask = re.compile(r"^(?:could|can|would) you (?:please )?(share|send|give|provide)\s+(?:me\s+|us\s+)?(.+?)(?:\?|$)|^(?:the )?client (?:to|will) (.+)$", re.I)
     for t in todos:
         m = ask.match(t.strip())
-        if m:
+        if m and not pr.get("internal"):
             title = (f"{m.group(1).capitalize()} {m.group(2)}" if m.group(1) else m.group(3).capitalize()).rstrip("?. ")
             calls.append(("client_tasks.assign", {"project_id": pr["_id"], "title": title[:120], "channel": "both",
                                                   "due_at": (now() + timedelta(days=3)).isoformat()}))
@@ -1039,8 +1039,12 @@ AGENTS = {
                           "budgets.get", "retainers.statement", "leads.revive"], plan=followup_plan, scripted=_on_its_own,
                          why_text="Morning follow-up check", wakes_on="Every morning, 8:00 IST"),
     "meeting": AgentDef("meeting", "Project Coordinator",
-                        "You are the Project Coordinator. Before a session: write a one-page prep brief as a note. After: turn the transcript into a summary, decisions and "
-                        "to-dos; add each to-do as a task. Anything the client promised to send becomes a client task.",
+                        "You are the Project Coordinator. Before a session: write a one-page prep brief as a note. After a call: save ONE note that starts "
+                        "with the facts the other employees work from, each on its own line and only when it was said: Budget, Timeline, Decision-makers "
+                        "(names and roles), The problem (in the client's words, with any numbers), Objections or worries, Next meeting or follow-up date. "
+                        "Then a short summary, the decisions, and the next steps, each with who does it and by when. Never guess a number, name or date "
+                        "that wasn't said. Add each of the consultant's next steps as a task with its due date. Anything the client promised to send or do "
+                        "becomes a client task. A project named Internal meetings has no client: there, only notes and tasks.",
                         ["projects.get", "threads.get", "notes.add", "tasks.create", "client_tasks.assign"], "internal_auto", plan=meeting_plan,
                         after=meeting_after, why_text="Session", scripted=_meeting_scripted, wakes_on="1 hour before and right after each session"),
     "proposal": AgentDef("proposal", "Proposal Specialist",

@@ -97,7 +97,7 @@ export function Item({ a, onDone, focused, onFocus, onPeek, handle }) {
       <div className="mt-3 rounded-input border border-hairline bg-bg/60 p-3">
         <div className="mb-1 flex items-center gap-2 text-[12px] tracking-[0.14em] text-ivory-35">
           <ChannelIcon channel={a.preview.channel} size={13} />{ACTION_LABEL[a.action] || a.action.replace(".", " · ").replace(/_/g, " ")}
-          {a.level === "money" && <Chip tone="gold">Money</Chip>}{!edit && pending && a.agent && <AgentChip who={who} />}
+          {a.level === "money" && <Chip tone="gold">Money</Chip>}{!edit && pending && a.agent && <AgentChip who={who} agent={a.agent} />}
         </div>
         {edit ? (
           <div className="space-y-2">

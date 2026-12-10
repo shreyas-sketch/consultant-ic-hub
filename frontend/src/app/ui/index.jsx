@@ -1,6 +1,7 @@
 import { ApiError } from "@/shared/api/client";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router";
 import { AlertCircle, Check, ChevronDown, Loader2, Sparkles, X } from "lucide-react";
 import { inr, rupeesToPaise } from "@/shared/lib/format";
 
@@ -105,9 +106,10 @@ export function Chip({ tone = "muted", children, className = "" }) {
 }
 
 /** Anything an agent wrote shows this until a person edits or approves it. */
-export const AgentChip = ({ who = "agent" }) => (
-  <Chip tone="teal"><Sparkles size={11} /> Drafted by {who}</Chip>
-);
+export const AgentChip = ({ who = "agent", agent }) => {
+  const chip = <Chip tone="teal"><Sparkles size={11} /> Drafted by {who}</Chip>;
+  return agent ? <Link to={`/agents/${agent}`} className="hover:opacity-80">{chip}</Link> : chip;
+};
 
 // ---------- inputs ----------
 // Inputs inside a labelled Field are named by that label; only unlabelled inputs fall back to the placeholder.

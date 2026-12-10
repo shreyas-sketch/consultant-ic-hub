@@ -177,6 +177,9 @@ MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")
 MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")
 ZOOM_CLIENT_ID = os.getenv("ZOOM_CLIENT_ID", "")
 ZOOM_CLIENT_SECRET = os.getenv("ZOOM_CLIENT_SECRET", "")
+# The notetaker can join Zoom calls only with production Zoom SDK credentials on Recall and an on-behalf-of token
+# (Zoom, since Feb 2026). Off until both are in place (docs/EVENT_READINESS.md, round 2).
+ZOOM_BOT_READY = os.getenv("ZOOM_BOT_READY", "").lower() in ("1", "true", "yes")
 LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "")
 LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "")
 # Pin LinkedIn's API version (YYYYMM). Empty: a recent month, stepping back if LinkedIn says it isn't active.

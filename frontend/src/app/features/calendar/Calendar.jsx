@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { ChevronLeft, ChevronRight, Copy, Plus, Trash2, Video } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, ExternalLink, Plus, Trash2, Video } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { dayLabel, inr, istNow, time } from "@/shared/lib/format";
 import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, PageHeader, Segmented, Select, Sheet, Tabs, Toggle, cx, toast } from "@/app/ui";
@@ -22,6 +22,7 @@ export default function Calendar() {
   const [week, setWeek] = useState(startOfWeek(istNow()));
   const [show, setShow] = useState(["sessions", "projects", "payments", "tasks"]);
   const [book, setBook] = useState(sp.get("book") === "1");
+  const [instant, setInstant] = useState(false);
   const end = new Date(week); end.setDate(end.getDate() + 7);
   const q = useAct("calendar.list", { date_from: week.toISOString(), date_to: end.toISOString(), show });
   const nav = useNavigate();
@@ -29,7 +30,10 @@ export default function Calendar() {
   return (
     <div>
       <PageHeader kicker="Calendar" title="Sessions, dates" accent="and dues" sub="Times show in IST. Clients see their own time zone on booking pages."
-        right={<Button variant="primary" size="sm" icon={Plus} onClick={() => setBook(true)}>Book a session</Button>} />
+        right={<div className="flex flex-wrap gap-2">
+          <Button variant="ai" size="sm" icon={Video} onClick={() => setInstant(true)}>Meet now</Button>
+          <Button variant="primary" size="sm" icon={Plus} onClick={() => setBook(true)}>Book a session</Button>
+        </div>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "calendar", label: "Calendar" }, { value: "types", label: "Session types" }, { value: "availability", label: "Availability" }]} />
       {tab === "calendar" && (
         <>
@@ -68,6 +72,7 @@ export default function Calendar() {
       {tab === "types" && <SessionTypes />}
       {tab === "availability" && <Overview />}
       <BookSheet open={book} onClose={() => setBook(false)} contactId={sp.get("contact") || undefined} />
+      <InstantSheet open={instant} onClose={() => setInstant(false)} />
     </div>
   );
 }
@@ -153,6 +158,66 @@ function Overview() {
         </div>
       )}
     </Loadable>
+  );
+}
+
+/** Meet now: start a Google Meet this minute, or send the notetaker into a call already going. Either way the notetaker
+ * joins at once, and the call is written up afterwards (notes, tasks, what the client asked for, then the proposal). */
+function InstantSheet({ open, onClose }) {
+  const contacts = useAct("contacts.search", { limit: 200 }, { enabled: open });
+  const nav = useNavigate();
+  const [mode, setMode] = useState("start");
+  const [url, setUrl] = useState("");
+  const [cid, setCid] = useState("");
+  const [minutes, setMinutes] = useState("45");
+  const [tell, setTell] = useState(["email", "whatsapp"]);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+  const close = () => { setDone(null); setUrl(""); setCid(""); onClose(); };
+  async function go() {
+    // Opened now, inside the click, so the browser doesn't block it; pointed at the Meet once it exists.
+    const tab = mode === "start" ? window.open("", "_blank") : null;
+    setBusy(true);
+    try {
+      const r = await act("sessions.instant", { mode, url: mode === "link" ? url : undefined, contact_id: cid || undefined,
+        minutes: Number(minutes), notify: cid ? tell : [] });
+      if (tab) tab.location.href = r.meet_link;
+      setDone(r);
+    } catch (e) { tab?.close(); toast(e.message, "error"); } finally { setBusy(false); }
+  }
+  const bot = { scheduled: "The notetaker is joining now.", limit: "No notetaker this time: this month's notetaker hours are used up.",
+    refused: "The notetaker couldn't join. Add your notes on the client's page after the call." };
+  return (
+    <Sheet open={open} onClose={close} title="Meet now">
+      {done ? (
+        <div className="space-y-3">
+          <p className="text-[15px] font-bold">{done.internal ? "Your meeting has started." : "Your call has started."} {bot[done.notetaker] || ""}</p>
+          {done.sent?.length > 0 && <p className="text-[14px] text-ivory-70">The client got the link by {done.sent.join(" and ")}.</p>}
+          <p className="text-[14px] text-ivory-70">When the call ends, your Project Coordinator writes it up: the notes, your next steps as tasks{done.internal ? "" : ", what the client promised, and then the proposal"}.</p>
+          <a href={done.meet_link} target="_blank" rel="noreferrer" className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gold font-bold text-ink"><ExternalLink size={16} /> Join the call</a>
+          <Button variant="quiet" className="w-full" onClick={() => { close(); nav(`/projects/${done.project_id}`); }}>{done.internal ? "Open internal meetings" : "Open the client's page"}</Button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <Segmented value={mode} onChange={setMode} options={[{ value: "start", label: "Start a Meet now" }, { value: "link", label: "Notetaker to a link" }]} />
+          {mode === "link" && <Field label="Meeting link"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://meet.google.com/…" inputMode="url" /></Field>}
+          <Field label="Who it's with (optional)">
+            <Select value={cid} onChange={(e) => setCid(e.target.value)} options={[{ value: "", label: "No client: an internal meeting" }, ...((contacts.data?.items) || []).map((c) => ({ value: c.id, label: c.name }))]} />
+          </Field>
+          {mode === "start" && <Field label="How long"><Select value={minutes} onChange={(e) => setMinutes(e.target.value)} options={[["30", "30 minutes"], ["45", "45 minutes"], ["60", "1 hour"], ["90", "1½ hours"]].map(([value, label]) => ({ value, label }))} /></Field>}
+          {cid && mode === "start" && (
+            <div className="flex flex-wrap gap-4 text-[14px]">
+              {[["email", "Email them the link"], ["whatsapp", "WhatsApp them the link"]].map(([k, l]) => (
+                <label key={k} className="flex min-h-[44px] items-center gap-2"><input type="checkbox" checked={tell.includes(k)} onChange={() => setTell(tell.includes(k) ? tell.filter((x) => x !== k) : [...tell, k])} />{l}</label>))}
+            </div>
+          )}
+          <p className="text-[13px] text-ivory-70">{cid ? "The call goes on the client's page." : "With no client, notes and tasks go to Internal meetings. Nothing is sent to anyone."} The notetaker joins Google Meet and Microsoft Teams.</p>
+          <Button variant="primary" size="lg" className="w-full" disabled={busy || (mode === "link" && !url.trim())} onClick={go}>
+            <Video size={16} /> {busy ? "Starting…" : mode === "start" ? "Start the Meet" : "Send the notetaker"}
+          </Button>
+        </div>
+      )}
+    </Sheet>
   );
 }
 
