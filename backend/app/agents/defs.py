@@ -686,11 +686,16 @@ async def what_we_heard(ctx, pr):
     return trim(heard or src)
 
 async def _proposal_waiting(ctx, pr):
-    """A proposal drafted for this client in the last day that hasn't gone out yet (so we never draft two)."""
+    """A proposal for this client from the last day that is out with them, or waits for the consultant's OK to send
+    (so we never draft two). A draft nobody is about to send (left behind, or made before the latest call) doesn't count."""
+    from app.domain.journey.journey import is_proposal
     recent = now() - timedelta(days=1)
     for f in await ctx.data.client_files.find({"project_id": pr["_id"], "created_at": {"$gte": recent}}):
-        from app.domain.journey.journey import is_proposal
-        if is_proposal(f) and not f.get("next_level") and f.get("status") in ("draft", "sent", "viewed"):
+        if not is_proposal(f) or f.get("next_level"):
+            continue
+        if f.get("status") in ("sent", "viewed"):
+            return f
+        if f.get("status") == "draft" and await ctx.data.approvals.find_one({"status": "pending", "action": "files.send", "args.id": f["_id"]}):
             return f
     return None
 
@@ -718,7 +723,7 @@ async def proposal_plan(ctx, pack, trigger, instruction, project_id, chat):
             return [[]], "The call's recording is still being processed. The proposal follows on its own as soon as the call is written up."
         waiting = await _proposal_waiting(ctx, pr)
         if waiting:
-            return [], f"A proposal (“{waiting['title']}”) is already prepared for this client."
+            return [[]], f"A proposal (“{waiting['title']}”) is already {'with the client' if waiting.get('status') != 'draft' else 'waiting for your OK'}."
         ws = await ctx.ws()
         automatic = (trigger or {}).get("kind") in ("event", "journey")      # by hand, the practice's own proposal templates are used below
         if len(practice_levels(ws)) < 3:

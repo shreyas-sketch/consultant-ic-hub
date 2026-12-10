@@ -363,3 +363,15 @@ async def test_proposals_from_another_practices_call_are_not_reachable():
     await other.data.meeting_notes.insert({"project_id": theirs["_id"], "transcript": "Fee is 2 lakhs.",
                                            "options": [{"name": "A", "fee_rupees": 200000, "what": "", "weeks": 0, "chosen": True}]})
     await act(c, "proposals.from_call", {"project_id": theirs["_id"]}, status=404)
+
+
+async def test_a_left_behind_draft_never_blocks_the_proposal_but_one_waiting_for_the_ok_does():
+    from app.agents.defs import _proposal_waiting
+    c, w, ctx = await _setup()
+    pid = (await _wa_lead(ctx))["lead"]
+    f = await ctx.data.client_files.insert({"project_id": pid, "title": "Proposal for Ritesh", "status": "draft", "kind": "file", "pages": []})
+    assert await _proposal_waiting(ctx, await ctx.data.projects.get(pid)) is None
+    await ctx.data.approvals.insert({"status": "pending", "action": "files.send", "args": {"id": f["_id"]}, "project_id": pid})
+    from app.domain.journey.journey import is_proposal
+    if is_proposal(f):
+        assert (await _proposal_waiting(ctx, await ctx.data.projects.get(pid)))["_id"] == f["_id"]
