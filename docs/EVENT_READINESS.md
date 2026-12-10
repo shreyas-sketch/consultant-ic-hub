@@ -320,3 +320,31 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
 6. **Manual research buttons run in the web process**: freeze deploys on event day.
 7. **No Hindi copy** (AGENTS.md requires English and Hindi).
 8. **Recall webhook** isn't confirmed registered; the 2-minute poller covers it (write-ups land 2–5 min after transcripts).
+
+---
+
+## 10 Dec 2026: round 2 (branch `fix/event-round2`)
+
+**Done:**
+
+| | What changed |
+|---|---|
+| Research repeats | A repeat run skips every company ever listed or turned down, not only the last 10 lists. Rejects are saved on the list and never paid for again. Used-up searches fall back to the routed searches on later pages. If fewer than 5 are new, it plans searches in new places once (`dry=True`: neighbouring industry, next size band, another country). The "nothing new" line now says what happened: came back empty, or N already listed / turned down plus M not a good fit. |
+| One employee page | Every click on an employee opens `/agents/:key`. The Home popup (`BrainStage.jsx`) was removed. The "Drafted by" chips and the activity lines link to the employee. |
+| Team hand-offs | Every `agent_runs` record saves `caused_by` and `reason`. A system event raised during an employee's work carries that employee (`core/events.emit`, using `core.context.agent_cause`), so the journey → Proposal chain links up. Research runs carry the cause into the worker. Kickoff hands off from the Chief of Staff. The Employee page shows "Started by … after …", the Team page has a "Passed along just now" feed, and each client has a relay strip. |
+| Meet now | Calendar › Meet now (`sessions.instant`) starts a Google Meet this minute, or sends the notetaker to a pasted Meet or Teams link, and the notetaker joins at once. With a client: it goes on their card, the journey moves on, and the link can go to them by email or WhatsApp. Without one: it goes to one archived "Internal meetings" place (no lead, no pipeline, no client messages; `client_tasks.assign` refuses a project with no client). No prep, reminders or "starting" for a call that has already begun. Instant client calls start the proposal after the write-up, like discovery calls. |
+| Call write-ups | The note opens with Budget, Timeline, Decision-makers, The problem, Objections and Next date (only what was said), then the summary, the decisions, and the next steps with owner and date. |
+
+**Tests:** backend 540 passed. The 5 failures are the known Windows-only ones (3 PDF, 2 file encoding) and also fail without these changes. New: `tests/test_instant_meeting.py` (4, including cross-tenant), the hand-off chain test in `test_lead_flow.py`, and the dry-repeat test in `test_treg.py`. The frontend lints clean and builds.
+
+**Zoom: blocked for the event (founder action).**
+- Since Feb/Mar 2026, a bot can join a Zoom meeting outside its own account only with an on-behalf-of token. The token comes from our Zoom app (`user:read:token`, `GET /users/me/token?type=onbehalf`), authorised by a user who is in the meeting.
+- The token represents the app, so it must come from the same Zoom app as Recall's Meeting SDK credentials, and that app must be published (development credentials can't join outside meetings).
+- Composio's managed Zoom app can create meetings, but its tokens wouldn't match our SDK app. Composio doesn't solve the notetaker part.
+- **Needed:** publish our own Zoom app (Meeting SDK + `meeting:write:meeting` + `user:read:token`), then add its SDK credentials in Recall › Zoom. Zoom's review takes weeks.
+- **Until then:** `ZOOM_BOT_READY` stays off, and Meet now refuses Zoom links with a plain line. The booking page names the right service ("Join the call (Zoom)" or "(Google Meet)").
+
+**Still open:**
+- Image bake-off: needs treg's catalog, or a Google AI key.
+- Zoom booking choice: waits on the founder action above.
+- Follow-up email draft after a call: not added, because the proposal is the follow-up for client calls.

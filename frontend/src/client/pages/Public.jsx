@@ -115,7 +115,7 @@ export function Booking() {
     return (
       <div className="min-h-screen"><Header brand={s.data.brand} />
         <main className="mx-auto max-w-2xl px-5 py-10 rise"><div className="c-kicker">Booked</div><h1 className="mt-1 text-[28px] font-extrabold">{fmtDay(done.start, myTz())}, {fmtTime(done.start, myTz())}</h1>
-          {done.meet_link && <a href={done.meet_link} target="_blank" rel="noreferrer" className="c-btn mt-5 flex w-full items-center justify-center">Join the call (Google Meet)</a>}
+          {done.meet_link && <a href={done.meet_link} target="_blank" rel="noreferrer" className="c-btn mt-5 flex w-full items-center justify-center">Join the call{/zoom\.us\//.test(done.meet_link) ? " (Zoom)" : /meet\.google\.com/.test(done.meet_link) ? " (Google Meet)" : ""}</a>}
           {done.meet_link && <p className="mt-2 break-all text-[14px] c-muted">{done.meet_link}</p>}
           <p className="mt-3 c-muted">{confirmLine(done)}</p>
           <a href={g} target="_blank" rel="noreferrer" className="c-btn2 mt-5 inline-flex items-center">Add to Google Calendar</a></main></div>
