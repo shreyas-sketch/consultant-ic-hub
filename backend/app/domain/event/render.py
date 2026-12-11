@@ -88,7 +88,7 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .card {{ border: 0.8pt solid #DCDFEC; border-radius: 6pt; padding: 10pt 12pt; page-break-inside: avoid; }}
 .card h3 {{ font-size: 12.5pt; margin: 0 0 4pt; line-height: 1.25; }}
 .qa {{ display: grid; grid-template-columns: 18pt 1fr; gap: 0 8pt; margin: 0 0 9pt; page-break-inside: avoid; }}
-.qa .dot {{ width: 16pt; height: 16pt; border-radius: 50%; font: 700 8pt Manrope, sans-serif; color: #fff; text-align: center; line-height: 16pt; margin-top: 1pt; }}
+.qa .dot {{ align-self: start; justify-self: start; width: 16pt; height: 16pt; min-height: 0; border-radius: 50%; font: 700 8pt Manrope, sans-serif; color: #fff; text-align: center; line-height: 16pt; margin-top: 1pt; }}
 .qa .q {{ font-family: Newsreader, serif; font-size: 12pt; line-height: 1.3; margin-bottom: 2pt; }}
 .qa .w {{ font-size: 8.8pt; color: #454B66; }}
 .qa .w b {{ color: #151B42; font-weight: 700; }}
@@ -147,9 +147,10 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .slide:before {{ content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7mm; background: {t10}; }}
 .slide .rule {{ position: absolute; left: 30mm; top: 13mm; width: 22mm; height: 1.4mm; background: {a}; }}
 .slide .kick {{ font-size: 11pt; font-weight: 600; color: #6A6F88; margin-bottom: 6mm; }}
-.slide h2 {{ font-family: Newsreader, serif; font-weight: 500; font-size: 34pt; line-height: 1.12; letter-spacing: -0.01em; max-width: 245mm; margin: 0 0 9mm; }}
-.slide .pts {{ font-size: 14.5pt; line-height: 1.5; max-width: 230mm; }}
-.slide .pts li {{ margin-bottom: 4mm; }}
+.slide h2 {{ font-family: Newsreader, serif; font-weight: 500; font-size: 36pt; line-height: 1.12; letter-spacing: -0.01em; max-width: 245mm; margin: 0 0 9mm; }}
+.slide .pts {{ font-size: 17pt; line-height: 1.5; max-width: 235mm; }}
+.slide .pts li {{ margin-bottom: 5mm; padding-left: 16pt; }}
+.slide .pts > li:before {{ top: 10pt; width: 6.5pt; height: 6.5pt; }}
 .slide .foot {{ position: absolute; left: 30mm; right: 24mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 9pt; color: #8A8EA4; }}
 .slide.title {{ padding: 0; }}
 .slide.title:before {{ display: none; }}
@@ -515,7 +516,9 @@ def _deck(d: Doc, title: str, sub: str, slides: list) -> str:
         kick, inner = sl[0], sl[1]
         strip = None
         if len(sl) > 2 and sl[2]:
-            strip = STRIPS[k % len(STRIPS)]
+            # The cover picture returns at most twice, a few slides apart: on every slide it reads as wallpaper.
+            if k % 3 == 0 and k < 6:
+                strip = STRIPS[(k // 3) % len(STRIPS)]
             k += 1
         out.append(slide(d, kick, inner, i + 2, total, strip=strip))
     return "".join(out)
