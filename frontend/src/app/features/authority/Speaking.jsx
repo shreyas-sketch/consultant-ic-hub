@@ -6,7 +6,8 @@ import { useNavigate } from "react-router";
 import { Search } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { date } from "@/shared/lib/format";
-import { Button, Card, Chip, Empty, Input, Loadable, PageHeader, Segmented, Select, Sheet, Textarea, toast } from "@/app/ui";
+import { Button, Card, Empty, Field, Input, Loadable, Segmented, Select, Sheet, Textarea, cx, toast } from "@/app/ui";
+import { Badge, Dot, Lamp, Numerals, PageHead, Section } from "@/app/ui/lamp";
 import { sanitize } from "@/shared/lib/safeHtml";
 import ResearchRun from "@/app/features/research/ResearchRun";
 
@@ -34,43 +35,77 @@ export default function Speaking() {
     try { setRunId((await act("opportunities.find")).run_id); }
     catch (e) { toast(e.message, "error"); setFinding(false); }
   }
+  const items = q.data?.items || [];
+  const n = (st) => items.filter((o) => o.status === st).length;
   return (
-    <div>
-      <PageHeader kicker="Authority · Outcome 4" title="Invited to" accent="speak and write"
-        sub="Your Research Analyst finds podcasts, events and exhibitions where your buyers are. Your Book and PR Manager pitches each one with your book, and every pitch waits for your OK. Add ones you know, and requests from your speaking form land here too." />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Button variant="ai" size="sm" icon={Search} busy={finding} onClick={find}>Find podcasts, events and exhibitions</Button>
-        <Button size="sm" onClick={() => setAdd(true)}>Add to the list</Button>
-        <Button variant="quiet" size="sm" busy={busy} onClick={pitchAll}>Draft pitches</Button>
-      </div>
-      {runId && <div className="mb-3"><ResearchRun id={runId} onDone={() => {
+    <div className="rise">
+      <PageHead title="Invited to speak and write"
+        line="Your Research Analyst finds podcasts, events and exhibitions where your buyers are. Your Book and PR Manager pitches each with your book, and every pitch waits for your OK."
+        action={<>
+          <Button variant="secondary" onClick={() => setAdd(true)}>Add to the list</Button>
+          <Button variant="ai" icon={Search} busy={finding} onClick={find}>Find podcasts, events and exhibitions</Button>
+        </>} />
+      {!filter && items.length > 0 && (
+        <Numerals className="mb-8" items={[
+          { value: n("inbound"), label: "New requests", tone: n("inbound") ? "text-gold" : "text-ivory", onClick: () => setFilter("inbound") },
+          { value: n("pitch_drafted"), label: "Pitches to send", tone: n("pitch_drafted") ? "text-gold" : "text-ivory", onClick: () => setFilter("pitch_drafted") },
+          { value: n("pitched"), label: "Pitched", onClick: () => setFilter("pitched") },
+          { value: n("accepted") + n("done"), label: "Accepted", tone: n("accepted") + n("done") ? "text-teal" : "text-ivory", onClick: () => setFilter("accepted") },
+        ]} />
+      )}
+      {runId && <div className="mb-8"><ResearchRun id={runId} onDone={() => {
         setFinding(false); q.refetch(); refresh("opportunities", "approvals");
         // The pitches are drafted just after the list is ready (by the Book and PR Manager): show them as they land.
         [8, 20, 45].forEach((s) => setTimeout(() => { q.refetch(); refresh("approvals"); }, s * 1000));
       }} /></div>}
-      <Segmented value={filter} onChange={setFilter} options={[{ value: "", label: "All" }, { value: "idea", label: "To pitch" }, { value: "inbound", label: "Requests" },
-        { value: "pitch_drafted", label: "To send" }, { value: "pitched", label: "Pitched" }, { value: "accepted", label: "Accepted" }]} />
-      <div className="mt-3">
-        <Loadable q={q} empty={<Empty title="Nothing here yet" line="Press Find and your Research Analyst searches the web for podcasts, events and exhibitions that fit your niche, each with where it was found. Or add one you know." />}>
-          {(d) => (
-            <div className="space-y-2">
-              {d.items.map((o) => (
-                <button key={o.id} onClick={() => setOpen(o)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                  <span className="min-w-0 flex-1"><span className="text-[12px] tracking-[0.12em] text-ivory-35">{KIND[o.kind]}{o.date ? ` · ${date(o.date)}` : ""}</span>
-                    <b className="block">{o.name}</b><span className="block truncate text-[13px] text-ivory-70">{[o.organiser, o.contact_name, o.audience].filter(Boolean).join(" · ") || o.source}</span>
-                    {o.source === FOUND && <span className="block text-[12px] text-ivory-35">Found by your Research Analyst{o.website ? ` · ${host(o.website)}` : ""}{o.contact_email ? "" : " · no email yet"}</span>}
-                    {o.follow_up_on && ["pitch_drafted", "pitched"].includes(o.status) && <span className="block text-[13px] text-gold">Follow up {date(o.follow_up_on)}</span>}</span>
-                  <Chip tone={(ST[o.status] || ["", "muted"])[1]}>{(ST[o.status] || [o.status])[0]}</Chip>
-                </button>
-              ))}
-            </div>
-          )}
-        </Loadable>
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <Segmented value={filter} onChange={setFilter} options={[{ value: "", label: "All" }, { value: "idea", label: "To pitch" }, { value: "inbound", label: "Requests" },
+          { value: "pitch_drafted", label: "To send" }, { value: "pitched", label: "Pitched" }, { value: "accepted", label: "Accepted" }]} />
+        {n("idea") > 0 && <Button variant="quiet" size="sm" busy={busy} onClick={pitchAll}>Draft pitches for the {n("idea")} to pitch</Button>}
       </div>
+      <Loadable q={q} empty={<Empty title="Nothing here yet" line="Press Find and your Research Analyst searches the web for podcasts, events and exhibitions that fit your niche, each with where it was found. Or add one you know." />}>
+        {(d) => {
+          const focal = filter ? [] : d.items.filter((o) => ["inbound", "pitch_drafted"].includes(o.status));
+          const rest = d.items.filter((o) => !focal.includes(o));
+          const row = (o) => (
+            <li key={o.id}>
+              <button onClick={() => setOpen(o)} className="flex w-full items-start gap-4 px-4 py-4 text-left transition-colors hover:bg-panel-hover/50">
+                <span className="w-24 shrink-0 pt-0.5 text-[13px] text-ivory-70">{KIND[o.kind]}{o.date && <span className="block text-[12.5px] text-ivory-35">{date(o.date)}</span>}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15.5px] font-medium text-ivory">{o.name}</span>
+                  <span className="mt-0.5 block truncate text-[13.5px] text-ivory-70">{[o.organiser, o.contact_name, o.audience].filter(Boolean).join(" · ") || o.source}</span>
+                  {o.source === FOUND && <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-ivory-35"><Badge agent="research" size={16} />Found by your Research Analyst{o.website ? ` · ${host(o.website)}` : ""}{o.contact_email ? "" : " · no email yet"}</span>}
+                  {o.follow_up_on && ["pitch_drafted", "pitched"].includes(o.status) && <span className="mt-0.5 block text-[13px] text-gold">Follow up {date(o.follow_up_on)}</span>}
+                </span>
+                <Status o={o} />
+              </button>
+            </li>
+          );
+          return (
+            <>
+              {focal.length > 0 && (
+                <Lamp className="mb-12">
+                  <div className="flex items-baseline justify-between gap-3 border-b border-hairline px-5 py-4">
+                    <h2 className="display text-[21px]">Waiting on you ({focal.length})</h2>
+                    <span className="flex items-center gap-2 text-[13.5px] text-ivory-70"><Badge agent="book_pr" size={22} />Book and PR Manager</span>
+                  </div>
+                  <ul className="divide-y divide-hairline">{focal.map(row)}</ul>
+                </Lamp>
+              )}
+              {rest.length > 0 && <Section title={focal.length ? "Everything else" : null}><ul className="divide-y divide-hairline border-y border-hairline">{rest.map(row)}</ul></Section>}
+            </>
+          );
+        }}
+      </Loadable>
       <AddSheet key={add ? "add" : "closed"} open={add} onClose={() => { setAdd(false); q.refetch(); }} />
       <OppSheet key={open?.id || "none"} o={open} onClose={() => { setOpen(null); q.refetch(); }} />
     </div>
   );
+}
+
+function Status({ o }) {
+  const [t, tone] = ST[o.status] || [o.status, "muted"];
+  return <span className={cx("flex shrink-0 items-center gap-2 pt-0.5 text-[13.5px]", tone === "gold" ? "text-gold" : tone === "teal" ? "text-teal" : "text-ivory-70")}><Dot tone={tone} />{t}</span>;
 }
 
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
@@ -81,9 +116,9 @@ function AddSheet({ open, onClose, o }) {
   return (
     <Sheet open={open} onClose={onClose} title={o ? "Edit" : "Add to your list"}>
       <div className="space-y-2">
-        <Select value={f.kind} onChange={s("kind")} options={Object.entries(KIND).map(([value, label]) => ({ value, label }))} />
-        <Input placeholder="Name (e.g. TiE Pune Founders Day)" value={f.name} onChange={s("name")} />
-        <Input placeholder="Organiser" value={f.organiser} onChange={s("organiser")} />
+        <Field label="Kind"><Select value={f.kind} onChange={s("kind")} options={Object.entries(KIND).map(([value, label]) => ({ value, label }))} /></Field>
+        <Field label="Name"><Input placeholder="e.g. TiE Pune Founders Day" value={f.name} onChange={s("name")} /></Field>
+        <Field label="Organiser"><Input value={f.organiser} onChange={s("organiser")} /></Field>
         <div className="grid grid-cols-2 gap-2"><Input placeholder="Contact name" value={f.contact_name} onChange={s("contact_name")} /><Input placeholder="Contact email" type="email" value={f.contact_email} onChange={s("contact_email")} /></div>
         <div className="grid grid-cols-2 gap-2"><Input placeholder="Audience" value={f.audience} onChange={s("audience")} /><Input type="date" value={f.date || ""} onChange={s("date")} /></div>
         <Input placeholder="Website (the event's, podcast's or publication's own site)" value={f.website || ""} onChange={s("website")} />
