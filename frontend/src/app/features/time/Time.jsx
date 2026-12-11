@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { ChevronLeft, ChevronRight, Clock, Play, Plus, Square } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play, Plus, Square } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { date, hm, inr } from "@/shared/lib/format";
 import { LogTimeSheet, ProjectSelect, StatusChip, TimeInvoiceSheet } from "@/app/widgets/billing";
-import { Button, Card, Empty, Field, Input, Loadable, PageHeader, Select, Sheet, Stat, Tabs, cx, toast } from "@/app/ui";
+import { Button, Empty, Field, Input, Loadable, Select, Sheet, Tabs, cx, toast } from "@/app/ui";
+import { Lamp, Numerals, PageHead } from "@/app/ui/lamp";
 
 export default function Time() {
   const [sp, setSp] = useSearchParams();
   const tab = sp.get("tab") || "week";
   const [log, setLog] = useState(false);
   return (
-    <div>
-      <PageHeader kicker="Time" title="Hours in," accent="invoices out" sub="Log time by week, by entry or with a timer. Unbilled time turns into an invoice in a few taps."
-        right={<Button variant="primary" icon={Plus} onClick={() => setLog(true)}>Log time</Button>} />
+    <div className="rise">
+      <PageHead title="Hours in, invoices out" line="Log time by week, by entry or with a timer. Unbilled time turns into an invoice in a few taps."
+        action={<Button variant="primary" icon={Plus} onClick={() => setLog(true)}>Log time</Button>} />
       <Timer />
       <Tabs value={tab} onChange={(t) => setSp({ tab: t })} tabs={[{ value: "week", label: "Week" }, { value: "list", label: "Entries" }, { value: "unbilled", label: "Unbilled" }]} />
       {tab === "week" && <Week />}
@@ -35,19 +36,22 @@ function Timer() {
   if (t) {
     const mins = Math.max(0, Math.floor((Date.now() - new Date(t.started_at).getTime()) / 60000));
     return (
-      <Card className="mb-4 flex flex-wrap items-center gap-3 border-gold-deep">
-        <Clock size={18} className="text-gold" />
-        <div className="min-w-0 flex-1"><b>{t.project}</b><div className="text-[13px] text-ivory-70">{t.note || "Timer running"} · {hm(mins)}</div></div>
-        <Button icon={Square} onClick={async () => { try { const r = await act("time.timer_stop"); toast(r.summary); q.refetch(); refresh("time"); } catch (e) { toast(e.message, "error"); } }}>Stop and log</Button>
-      </Card>
+      <Lamp className="mb-10">
+        <div className="flex flex-wrap items-center gap-4 p-5">
+          <span className="pulse-dot h-2.5 w-2.5 rounded-full bg-gold" aria-hidden />
+          <div className="min-w-0 flex-1"><div className="text-[16px] font-medium">{t.project}</div><div className="text-[13.5px] text-ivory-70">{t.note || "Timer running"}</div></div>
+          <span className="numeral text-[34px] leading-none text-gold">{hm(mins)}</span>
+          <Button variant="primary" icon={Square} onClick={async () => { try { const r = await act("time.timer_stop"); toast(r.summary); q.refetch(); refresh("time"); } catch (e) { toast(e.message, "error"); } }}>Stop and log</Button>
+        </div>
+      </Lamp>
     );
   }
   return (
-    <Card className="mb-4 grid gap-2 md:grid-cols-[1fr_1fr_auto] md:items-end">
+    <div className="mb-8 grid gap-3 border-y border-hairline py-5 md:grid-cols-[1fr_1fr_auto] md:items-end">
       <ProjectSelect value={pid} onChange={setPid} label="Timer" />
       <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What are you working on?" /></Field>
-      <Button icon={Play} disabled={!pid} onClick={async () => { try { await act("time.timer_start", { project_id: pid, note }); setNote(""); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Start</Button>
-    </Card>
+      <Button variant="secondary" icon={Play} disabled={!pid} onClick={async () => { try { await act("time.timer_start", { project_id: pid, note }); setNote(""); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Start the timer</Button>
+    </div>
   );
 }
 
@@ -79,21 +83,21 @@ function Week() {
             <span className="tnum ml-auto font-bold text-gold">{hm(w.week_total)}</span>
           </div>
           {w.locked_before && <p className="mb-2 text-[13px] text-ivory-35">Time before {date(w.locked_before)} is locked.</p>}
-          <div className="overflow-x-auto rounded-card border border-hairline">
+          <div className="overflow-x-auto border-y border-hairline">
             <table className="w-full min-w-[720px] text-[14px]">
-              <thead className="bg-panel text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="p-3 text-left">Project / task</th>
+              <thead className="text-[13px] text-ivory-70"><tr><th className="p-3 text-left">Project / task</th>
                 {w.days.map((d) => <th key={d} className="p-2 text-center">{new Date(d + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })}</th>)}
                 <th className="p-3 text-right">Total</th></tr></thead>
               <tbody>
                 {w.rows.map((r) => (
                   <tr key={r.project_id + (r.task_id || "")} className="border-t border-hairline">
-                    <td className="max-w-[220px] p-3"><div className="truncate font-bold">{r.project}</div>{r.task && <div className="truncate text-[12px] text-ivory-35">{r.task}</div>}</td>
+                    <td className="max-w-[220px] p-3"><div className="truncate font-medium">{r.project}</div>{r.task && <div className="truncate text-[12px] text-ivory-35">{r.task}</div>}</td>
                     {w.days.map((d) => <td key={d} className="p-1 text-center"><Cell r={r} d={d} locked={w.locked_before && d < w.locked_before} onSaved={() => q.refetch()} /></td>)}
-                    <td className="tnum p-3 text-right font-bold">{(() => { const s = Object.values(r.cells).reduce((a, b) => a + b, 0); return s ? hm(s) : "—"; })()}</td>
+                    <td className="numeral p-3 text-right">{(() => { const s = Object.values(r.cells).reduce((a, b) => a + b, 0); return s ? hm(s) : "—"; })()}</td>
                   </tr>
                 ))}
-                <tr className="border-t border-hairline bg-panel"><td className="p-3 text-[13px] text-ivory-70">Day total</td>
-                  {w.days.map((d) => <td key={d} className="tnum p-2 text-center text-[13px] font-bold">{w.totals[d] ? hm(w.totals[d]) : ""}</td>)}<td /></tr>
+                <tr className="border-t border-hairline"><td className="p-3 text-[13px] text-ivory-70">Day total</td>
+                  {w.days.map((d) => <td key={d} className="numeral p-2 text-center text-[13px]">{w.totals[d] ? hm(w.totals[d]) : ""}</td>)}<td /></tr>
               </tbody>
             </table>
           </div>
@@ -157,7 +161,7 @@ function Entries() {
         {(rows) => (
           <div className="overflow-x-auto rounded-card border border-hairline">
             <table className="w-full min-w-[680px] text-[14px]">
-              <thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr><th className="w-10 p-3" /><th className="p-3">Date</th><th className="p-3">Project</th><th className="p-3">Note</th><th className="p-3">Who</th><th className="p-3 text-right">Time</th><th className="p-3 text-right">Value</th><th className="p-3">Status</th></tr></thead>
+              <thead className="text-left text-[13px] text-ivory-70"><tr><th className="w-10 p-3" /><th className="p-3">Date</th><th className="p-3">Project</th><th className="p-3">Note</th><th className="p-3">Who</th><th className="p-3 text-right">Time</th><th className="p-3 text-right">Value</th><th className="p-3">Status</th></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.id} className="border-t border-hairline">
                   <td className="p-3"><input type="checkbox" aria-label="Select" checked={sel.includes(r.id)} disabled={r.billing_status === "billed" && !r.billed_by_hand} onChange={() => toggle(r.id)} /></td>
@@ -182,18 +186,18 @@ function Unbilled() {
     <Loadable q={q}>
       {(d) => (
         <div>
-          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-            <Stat label="Unbilled" value={inr(d.total_paise, { short: true })} sub={hm(d.minutes)} />
-            <Stat label="Projects" value={d.items.length} gold={false} />
-            <Stat label="Oldest entry" value={d.oldest ? date(d.oldest) : "—"} gold={false} />
-          </div>
+          <Numerals className="mb-8" items={[
+            { value: inr(d.total_paise, { short: true }), label: `Unbilled · ${hm(d.minutes)}`, tone: d.total_paise ? "text-gold" : "text-ivory" },
+            { value: d.items.length, label: "Projects" },
+            { value: d.oldest ? date(d.oldest) : "—", label: "Oldest entry" },
+          ]} />
           {!d.items.length ? <Empty title="All billed" line="No billable time is waiting for an invoice." /> : d.items.map((i) => (
-            <Card key={i.project_id} className="mb-2 flex flex-wrap items-center gap-3">
-              <div className="min-w-0 flex-1"><button className="font-bold hover:text-gold" onClick={() => nav(`/projects/${i.project_id}?tab=time`)}>{i.project}</button>
+            <div key={i.project_id} className="flex flex-wrap items-center gap-4 border-b border-hairline px-2 py-4 first:border-t">
+              <div className="min-w-0 flex-1"><button className="text-[15.5px] font-medium hover:text-gold" onClick={() => nav(`/projects/${i.project_id}?tab=time`)}>{i.project}</button>
                 <div className="text-[13px] text-ivory-70">{hm(i.minutes)} · {i.count} entr{i.count === 1 ? "y" : "ies"} · oldest {date(i.oldest)}</div></div>
-              <span className="tnum text-[18px] font-extrabold text-gold">{inr(i.amount_paise)}</span>
-              <Button size="sm" variant="primary" onClick={() => setPid(i.project_id)}>Invoice it</Button>
-            </Card>))}
+              <span className="numeral text-[19px]">{inr(i.amount_paise)}</span>
+              <Button size="sm" variant="secondary" onClick={() => setPid(i.project_id)}>Invoice it</Button>
+            </div>))}
           {pid && <TimeInvoiceSheet open onClose={() => setPid(null)} projectId={pid} onDone={(inv) => { q.refetch(); nav(`/projects/${inv.project_id}?tab=payments`); }} />}
         </div>
       )}
