@@ -176,7 +176,7 @@ export function AppShell({ children }) {
         )}
         {readOnly && <div className="border-b border-hairline bg-panel px-4 py-2 text-[14px] text-ivory-70 md:px-8">Your access is paused, so you can view everything but not change it. Links you've sent to clients still work.</div>}
         {me.data?.qa && <QaBar />}
-        <main className="mx-auto w-full max-w-[1320px] [overflow-x:clip] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1320px] [overflow:clip] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8">{children}</main>
       </div>
 
       {!eventMode && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/40 bg-panel-raised text-teal shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
