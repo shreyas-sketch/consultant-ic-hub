@@ -1,7 +1,7 @@
 // Shared pieces of My Event Work: what each state is called and looks like, and the scaled page preview.
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertCircle, Check, Lock, PenLine, Sparkles } from "lucide-react";
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Lock, PenLine, Sparkles } from "lucide-react";
 import { cx } from "@/app/ui";
 
 export const EASE = [0.2, 0.8, 0.2, 1];
@@ -115,6 +115,82 @@ export function DocThumb({ cover, deck, className = "" }) {
         <span className="block h-[3px] w-3/4 rounded bg-[#151B2A]/70" /><span className="block h-[2px] w-full rounded bg-[#151B2A]/25" /><span className="block h-[2px] w-2/3 rounded bg-[#151B2A]/25" />
       </span>
     </span>
+  );
+}
+
+/** A document shown one page at a time, scaled to fit: a cover, an A4 sheet or a 16:9 slide each fill the stage.
+ *  Arrows (on screen and on the keyboard) move through the pages; the strip below names each page. */
+export function PageStage({ src, title, className = "" }) {
+  const box = useRef(null);
+  const frame = useRef(null);
+  const reduce = useReducedMotion();
+  const [w, setW] = useState(900);
+  const [pages, setPages] = useState([]);
+  const [i, setI] = useState(0);
+  const [docH, setDocH] = useState(1200);
+  useEffect(() => {
+    if (!box.current) return undefined;
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, []);
+  function onLoad() {
+    try {
+      const doc = frame.current.contentDocument;
+      doc.body.style.background = "transparent";
+      doc.body.style.padding = "0";
+      const els = [...doc.body.children].filter((el) => el.offsetHeight > 40 && getComputedStyle(el).display !== "none");
+      els.forEach((el) => { el.style.margin = "0 0 40px 0"; el.style.boxShadow = "none"; });
+      setDocH(doc.documentElement.scrollHeight);
+      setPages(els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const h = el.querySelector("h1, h2");
+        const label = el.classList.contains("cover") || el.classList.contains("title") ? "Cover" : (h?.textContent || "").trim().slice(0, 36) || "Page";
+        return { top: r.top + doc.documentElement.scrollTop, left: r.left, w: r.width, h: r.height, label };
+      }));
+      setI(0);
+    } catch { /* another origin */ }
+  }
+  useEffect(() => {
+    const k = (e) => {
+      if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.querySelector('[role="dialog"]')) return;
+      if (e.key === "ArrowRight") setI((x) => Math.min(x + 1, pages.length - 1));
+      if (e.key === "ArrowLeft") setI((x) => Math.max(x - 1, 0));
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [pages.length]);
+  const pg = pages[i] || { top: 0, left: 0, w: 794, h: 1123 };
+  const maxH = typeof window !== "undefined" ? Math.max(420, window.innerHeight * 0.74) : 800;
+  const scale = Math.min((w - 48) / pg.w, maxH / pg.h, 1.25);
+  const btn = "grid h-11 w-11 place-items-center rounded-full border border-hairline bg-panel text-ivory transition hover:border-ivory/25 disabled:opacity-30";
+  return (
+    <div className={cx("rounded-frame border border-hairline bg-bg", className)}>
+      <div ref={box} className="relative grid place-items-center overflow-hidden rounded-t-frame bg-[radial-gradient(ellipse_at_top,rgb(var(--c-panel-raised)),rgb(var(--c-bg))_70%)] px-6 py-8"
+        style={{ minHeight: pg.h * scale + 64 }}>
+        <motion.div animate={{ width: pg.w * scale, height: pg.h * scale }} transition={{ duration: reduce ? 0 : 0.35, ease: EASE }}
+          className="relative overflow-hidden rounded-[6px] bg-white shadow-[0_30px_60px_-20px_rgb(0_0_0/0.6),0_0_0_1px_rgb(255_255_255/0.06)]">
+          <iframe ref={frame} src={src} title={title} onLoad={onLoad} scrolling="no" tabIndex={-1}
+            style={{ width: 1340, height: docH, border: 0, position: "absolute", left: 0, top: 0, transformOrigin: "0 0",
+              transition: reduce ? "none" : "transform 0.45s cubic-bezier(0.2,0.8,0.2,1)",
+              transform: `scale(${scale}) translate(${-pg.left}px, ${-pg.top}px)` }} />
+        </motion.div>
+      </div>
+      {pages.length > 1 && (
+        <div className="flex items-center gap-3 border-t border-hairline px-4 py-3">
+          <button className={btn} disabled={i === 0} onClick={() => setI(i - 1)} aria-label="Previous page"><ChevronLeft size={18} /></button>
+          <div className="scroll-x flex flex-1 gap-1.5">
+            {pages.map((p, k) => (
+              <button key={k} onClick={() => setI(k)} aria-current={k === i ? "page" : undefined}
+                className={cx("h-9 shrink-0 rounded-[10px] px-3 text-[13px] transition-colors", k === i ? "bg-gold/15 font-medium text-gold ring-1 ring-gold/40" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
+                <span className="tnum mr-1.5 text-ivory-35">{k + 1}</span>{p.label}</button>
+            ))}
+          </div>
+          <span className="tnum hidden shrink-0 text-[13px] text-ivory-35 sm:block">{i + 1} of {pages.length}</span>
+          <button className={btn} disabled={i === pages.length - 1} onClick={() => setI(i + 1)} aria-label="Next page"><ChevronRight size={18} /></button>
+        </div>
+      )}
+    </div>
   );
 }
 

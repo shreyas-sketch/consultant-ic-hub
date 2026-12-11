@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Lightbulb, Check, CloudOff, Copy, Download, ExternalLink, History, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowLeft, Lightbulb, Check, CloudOff, Copy, Download, ExternalLink, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { act, useAct, tabWorkspace } from "@/shared/api";
 import { employeeName } from "@/app/lib/office";
 import { Button, ErrorCard, Sheet, SkeletonList, Textarea, cx, toast } from "@/app/ui";
 import { FieldBlock } from "./fields";
-import { DocFrame, EASE, StatusChip, speakSeconds } from "./shared";
+import { EASE, PageStage, StatusChip, speakSeconds } from "./shared";
 import { SectionEditor } from "./editor";
 
 const BY_AGENT = { origin_story: "content_strategist", client_brief: "research", meeting_brief: "meeting", diagnostic: "engagement", proposal: "proposal",
@@ -290,57 +290,75 @@ function Document({ data, refetch, onRewrite, busy }) {
   const [frameKey, setFrameKey] = useState(0);
   const [again, setAgain] = useState(false);
   const [edit, setEdit] = useState(false);
-  const [hist, setHist] = useState(false);
   const [ins, setIns] = useState("");
   const reduce = useReducedMotion();
   const src = `/api/event/doc/${f.key}/preview?v=${v.n}.${v.rev || 0}.${frameKey}`;
   const spoken = f.outputs.filter((o) => o.speak).map((o) => ({ o, text: ((v.outputs[o.key] || {}).script || []).join("\n\n") })).filter((x) => x.text);
   const gaps = [...new Set([...(v.placeholders || [])])];
+  const when = (d) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   return (
-    <div className="mt-6">
+    <div className="mt-8">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf`; }}>Download PDF</Button>
         <Button icon={PenLine} onClick={() => setEdit(true)}>Edit the text</Button>
         <Button icon={RotateCcw} onClick={() => setAgain(true)}>Write it again</Button>
-        {data.versions.length > 1 && <Button variant="quiet" icon={History} onClick={() => setHist(true)}>Versions</Button>}
-        <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-bold text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>
+        <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-medium text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>
       </div>
 
-      {(v.notes || []).map((n) => <p key={n} className="mt-4 rounded-card bg-gold-light/10 px-4 py-3 text-[14.5px] text-gold-light">{n}</p>)}
-      {gaps.length > 0 && (
-        <div className="mt-4 rounded-card border border-gold-light/50 bg-gold-light/10 px-5 py-4">
-          <p className="text-[15px] font-bold">Fill these in</p>
-          <p className="mt-0.5 text-[13.5px] text-ivory-70">The Office never guesses a fact or a number. Use Edit the text to fill each gap.</p>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">{gaps.map((g) => <span key={g} className="rounded-md bg-gold-light/15 px-2 py-1 text-[13.5px] font-semibold text-gold-light">{g}</span>)}</div>
+      <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_300px]">
+        <div className="min-w-0 space-y-5">
+          {(v.notes || []).map((n) => <p key={n} className="rounded-frame border border-gold/30 bg-gold/[0.06] px-5 py-3.5 text-[14.5px] text-gold">{n}</p>)}
+          {spoken.map(({ o, text }) => <Spoken key={o.key} title={o.title} text={text} />)}
+          <motion.div initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE }}>
+            <PageStage key={frameKey} src={src} title={`${f.name} preview`} />
+          </motion.div>
         </div>
-      )}
 
-      {spoken.map(({ o, text }) => <Spoken key={o.key} title={o.title} text={text} />)}
-
-      <motion.div className="mt-5" initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE }}>
-        <DocFrame key={frameKey} src={src} title={`${f.name} preview`} />
-      </motion.div>
-      {(v.sources || []).length > 0 && <p className="mt-3 text-[13px] text-ivory-35">Facts about the company come from {v.sources.length} public source{v.sources.length > 1 ? "s" : ""}, listed at the end of the document.</p>}
+        <aside className="space-y-5 xl:sticky xl:top-24 xl:self-start">
+          {gaps.length > 0 && (
+            <section className="rounded-frame border border-gold/35 bg-gold/[0.05] p-5">
+              <h2 className="display text-[19px] leading-tight text-gold">Fill these in</h2>
+              <p className="mt-1 text-[13.5px] text-ivory-70">The Office never guesses a fact or a number. Use Edit the text to fill each gap.</p>
+              <ul className="mt-3 space-y-1.5">{gaps.map((g) => <li key={g} className="rounded-[10px] bg-gold/10 px-3 py-2 text-[13.5px] leading-snug text-ivory">{g.replace(/^\[|\]$/g, "")}</li>)}</ul>
+            </section>
+          )}
+          <section className="rounded-frame border border-hairline bg-panel p-5">
+            <h2 className="display text-[19px] leading-tight">Versions</h2>
+            <p className="mt-1 text-[13.5px] text-ivory-70">The last three are kept.</p>
+            <ol className="mt-3 space-y-1">
+              {[...data.versions].reverse().map((x) => (
+                <li key={x.n}>
+                  <button disabled={x.n === v.n} onClick={async () => { await act("event.restore", { key: f.key, n: x.n }); await refetch(); setFrameKey((k) => k + 1); toast(`Back to version ${x.n}`); }}
+                    className={cx("w-full rounded-[10px] px-3 py-2.5 text-left transition-colors", x.n === v.n ? "bg-panel-raised ring-1 ring-hairline" : "hover:bg-panel-raised")}>
+                    <span className="flex items-center justify-between gap-2 text-[14px] font-medium">Version {x.n}{x.n === v.n ? <span className="text-[12.5px] font-normal text-gold">Showing</span> : <span className="text-[12.5px] font-normal text-ivory-35">Use this</span>}</span>
+                    <span className="mt-0.5 block truncate text-[12.5px] text-ivory-35">{when(x.made_at)}{x.instruction ? ` · “${x.instruction}”` : ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+          {(v.sources || []).length > 0 && (
+            <section className="rounded-frame border border-hairline bg-panel p-5">
+              <h2 className="display text-[19px] leading-tight">Sources</h2>
+              <p className="mt-1 text-[13.5px] text-ivory-70">Every researched fact comes from a public page, listed at the end of the document.</p>
+              <ul className="mt-3 flex flex-wrap gap-1.5">{[...new Set(v.sources.map((x) => x.host))].map((h) => (
+                <li key={h} className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-panel-raised px-2.5 py-1 text-[12.5px] text-ivory-70">
+                  <img src={`https://www.google.com/s2/favicons?domain=${h}&sz=32`} alt="" className="h-3.5 w-3.5 rounded-sm" referrerPolicy="no-referrer" />{h}</li>))}</ul>
+            </section>
+          )}
+        </aside>
+      </div>
 
       <Sheet open={again} onClose={() => setAgain(false)} title="Write it again">
         <p className="text-[15px] text-ivory-70">It writes a new version from your notes. The last three versions are kept, so you can go back.</p>
-        <label className="mt-4 block"><span className="mb-1 block text-[14px] font-bold">What should change? (optional)</span>
+        <label className="mt-4 block"><span className="mb-1.5 block text-[14px] font-medium">What should change? (optional)</span>
           <Textarea value={ins} onChange={(e) => setIns(e.target.value)} rows={3} placeholder="Make it shorter. Use the second example. A warmer opening." /></label>
-        <Button variant="primary" className="mt-4" busy={busy} icon={Sparkles} onClick={() => { setAgain(false); onRewrite(ins); setIns(""); }}>Write it again</Button>
+        <div className="mt-3 flex flex-wrap gap-1.5">{["Make it shorter", "A warmer opening", "More direct", "New cover picture"].map((x) => (
+          <button key={x} onClick={() => setIns(x)} className="rounded-full border border-hairline px-3 py-1.5 text-[13px] text-ivory-70 hover:border-gold/40 hover:text-ivory">{x}</button>))}</div>
+        <Button variant="primary" className="mt-5" busy={busy} icon={Sparkles} onClick={() => { setAgain(false); onRewrite(ins); setIns(""); }}>Write it again</Button>
       </Sheet>
       <Sheet open={edit} onClose={() => setEdit(false)} title="Edit the text" wide>
         <SectionEditor feature={f} version={v} onSaved={() => { refetch(); setFrameKey((k) => k + 1); }} />
-      </Sheet>
-      <Sheet open={hist} onClose={() => setHist(false)} title="Versions">
-        <ul className="divide-y divide-hairline">
-          {[...data.versions].reverse().map((x) => (
-            <li key={x.n} className="flex items-center gap-3 py-3">
-              <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">Version {x.n}{x.n === v.n && <span className="ml-2 text-[13px] font-semibold text-gold">Showing</span>}</span>
-                <span className="block text-[13px] text-ivory-70">{new Date(x.made_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}{x.instruction ? ` · “${x.instruction}”` : ""}</span></span>
-              {x.n !== v.n && <Button size="sm" onClick={async () => { await act("event.restore", { key: f.key, n: x.n }); setHist(false); await refetch(); setFrameKey((k) => k + 1); toast(`Back to version ${x.n}`); }}>Use this one</Button>}
-            </li>
-          ))}
-        </ul>
       </Sheet>
     </div>
   );
@@ -349,12 +367,12 @@ function Document({ data, refetch, onRewrite, busy }) {
 function Spoken({ title, text }) {
   const secs = speakSeconds(text);
   return (
-    <section className="mt-5 rounded-card border border-hairline bg-panel px-5 py-5 sm:px-7">
+    <section className="rounded-frame border border-hairline bg-panel px-5 py-5 sm:px-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-[16px] font-bold">{title}</h2><p className="text-[13.5px] text-ivory-70">About {secs} seconds, read aloud</p></div>
+        <div><h2 className="display text-[19px] leading-tight">{title}</h2><p className="mt-0.5 text-[13.5px] text-ivory-70">About {secs} seconds, read aloud</p></div>
         <Button size="sm" icon={Copy} onClick={async () => { await navigator.clipboard.writeText(text); toast("Copied"); }}>Copy text</Button>
       </div>
-      <div className="mt-4 max-w-[64ch] space-y-3 font-[Georgia,serif] text-[18px] leading-[1.65]">{text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}</div>
+      <div className="mt-4 max-w-[64ch] space-y-3 text-[18px] leading-[1.7] text-ivory">{text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}</div>
     </section>
   );
 }
