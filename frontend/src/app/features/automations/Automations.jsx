@@ -51,15 +51,15 @@ function List() {
         {note && <p className="mt-2 whitespace-pre-wrap rounded-input border border-alert/40 p-3 text-[13px] text-ivory-70">{note.text}</p>}
       </Card>}
       <Loadable q={q} empty={<Empty title="No automations" />}>
-        {(rows) => <div className="space-y-2">{rows.map((a) => (
-          <Card key={a.id} className="flex flex-wrap items-center gap-3">
-            <Zap size={17} className={a.active ? "text-gold" : "text-ivory-35"} />
-            <button className="min-w-0 flex-1 text-left" onClick={() => nav(`/automations/${a.id}`)}><b className="block truncate">{a.name}</b>
-              <span className="text-[13px] text-ivory-70">{titleCase((a.trigger?.type || "").replace(".", " "))} · {a.runs_active} running · {a.runs_total} runs{a.last_run ? ` · last ${ago(a.last_run)}` : ""}</span></button>
-            {a.engine && ENGINES[a.engine] && <Chip>{ENGINES[a.engine].short}</Chip>}
+        {(rows) => <div className="divide-y divide-hairline border-y border-hairline">{rows.map((a) => (
+          <div key={a.id} className="flex flex-wrap items-center gap-3 px-2 py-4 transition-colors hover:bg-panel-hover/50">
+            <Zap size={17} className={a.active ? "shrink-0 text-gold" : "shrink-0 text-ivory-35"} />
+            <button className="min-w-0 flex-1 text-left" onClick={() => nav(`/automations/${a.id}`)}><span className="block truncate text-[15.5px] font-medium">{a.name}</span>
+              <span className="text-[13.5px] text-ivory-70">{titleCase((a.trigger?.type || "").replace(".", " "))} · {a.runs_active} running · {a.runs_total} runs{a.last_run ? ` · last ${ago(a.last_run)}` : ""}</span></button>
+            {a.engine && ENGINES[a.engine] && <span className="text-[13px] text-ivory-70">{ENGINES[a.engine].short}</span>}
             {a.drafted_by && <Chip tone="teal"><Sparkles size={11} /> Drafted</Chip>}
             <Toggle on={a.active} onChange={async (v) => { if (!canEdit) return toast("Only Owners, Admins and Managers can switch automations on or off.", "error"); try { await act("automations.toggle", { id: a.id, active: v }); q.refetch(); } catch (e) { toast(e.message, "error"); } }} />
-          </Card>))}</div>}
+          </div>))}</div>}
       </Loadable>
     </div>
   );
