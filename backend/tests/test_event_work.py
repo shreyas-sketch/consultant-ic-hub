@@ -79,6 +79,25 @@ async def test_dates_and_week_numbers_code_adds_are_never_flagged_but_an_invente
     assert "[confirm: 34%]" in out["plan"]["targets"][0]["text"]
 
 
+async def test_the_programme_describing_an_earlier_document_is_not_flagged_but_an_invented_figure_still_is():
+    # First 90 Days reads every earlier document, so "my 60-second spoken version" is the programme's own words.
+    from app.domain.event import engine
+    from app.domain.event.features import BY_KEY
+    f = BY_KEY["ninety_days"]
+    inputs = INPUTS["ninety_days"]
+    k = {"name": "Meera Iyer", "practice": "Iyer Operations Advisory", "levels": []}
+    raw = {"plan": {"intro": ["I open each meeting with the 60-second spoken version of my origin story."],
+                    "weeks": [{"week": i + 1, "action": "Call MDs."} for i in range(13)],
+                    "assets": [{"a": "Origin story, 60-second version", "b": "Week 1"}], "targets": [{"label": "Reach", "text": "Reach 47 MDs."}],
+                    "review": ["What did I learn this week?"] * 5}}
+    allowed = engine.allowed_text(inputs, k, {}, []) + "\n" + engine.fixed_text(f, inputs)
+    out, wrapped, hard = engine.finish(f, raw, inputs, k, [], {}, allowed)
+    assert wrapped == ["47"] and not hard
+    assert "[confirm" not in out["plan"]["intro"][0] and "[confirm: 47]" in out["plan"]["targets"][0]["text"]
+    # A document that does not read the Origin Story gets no such allowance.
+    assert "60-second" not in engine.fixed_text(BY_KEY["diagnostic"], INPUTS.get("diagnostic") or {})
+
+
 async def test_pdf_and_book_download_through_the_app():
     import pytest
     try:

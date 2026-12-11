@@ -179,8 +179,8 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .slide .step h3 {{ font-size: 15pt; margin-bottom: 2mm; }}
 .slide .step p {{ font-size: 11.5pt; color: #454B66; }}
 .slide .cols {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9mm; }}
-.slide .cols .k {{ font-size: 10pt; font-weight: 700; color: {deep}; margin-bottom: 2mm; }}
-.slide .cols p {{ font-size: 12.5pt; }}
+.slide .cols .k {{ font-size: 12pt; font-weight: 700; color: {deep}; margin-bottom: 2mm; }}
+.slide .cols p {{ font-size: 15pt; line-height: 1.45; }}
 .slide .ladder li {{ font-family: Newsreader, serif; font-size: 17pt; line-height: 1.3; margin-bottom: 4mm; }}
 
 /* ---------- one-pagers ---------- */

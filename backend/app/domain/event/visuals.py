@@ -221,13 +221,16 @@ def rail(n: int, pal: dict, h_each=1) -> list:
 
 def month_grid(pal: dict, rows: list, w=560, h=70) -> str:
     """Feature 10: a typical month, four weeks across."""
+    # The writer sometimes adds a header row ("Week", "What happens"): it is not a week.
+    rows = [r for r in rows if r and str(r[0]).strip().lower() not in ("week", "when", "timing", "period")]
     rows = rows[:4] or [["Week 1", ""], ["Week 2", ""], ["Week 3", ""], ["Week 4", ""]]
     bw = (w - 18) / 4
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="A typical month">']
     for i in range(4):
         x0 = i * (bw + 6)
         out.append(f'<rect x="{x0:.1f}" y="4" width="{bw:.1f}" height="{h - 8}" rx="6" fill="{pal["t10"] if i % 2 else "#fff"}" stroke="{pal["t20"]}"/>')
-        out.append(f'<text x="{x0 + 10:.1f}" y="22" style="{SANS};font-size:9.5px;font-weight:700" fill="{pal["deep"]}">Week {i + 1}</text>')
+        label = str(rows[i][0]).strip() if i < len(rows) and rows[i] and str(rows[i][0]).strip() else f"Week {i + 1}"
+        out.append(f'<text x="{x0 + 10:.1f}" y="22" style="{SANS};font-size:9.5px;font-weight:700" fill="{pal["deep"]}">{x(label[:int(bw / 5.2)])}</text>')
         text = rows[i][1] if i < len(rows) and len(rows[i]) > 1 else ""
         out.append(f'<text style="{SANS};font-size:9.5px" fill="{INK}">{_tspans(_wrap(text, int(bw / 5.6), 3), x0 + 10, 38, 12)}</text>')
     out.append("</svg>")

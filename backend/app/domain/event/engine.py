@@ -595,6 +595,12 @@ def fixed_text(f: dict, inputs: dict) -> str:
     """Words and numbers that are the feature's own, never a claim: its rules, titles and notes, the day blocks, and the
     week numbers of the plan entered."""
     parts = [f["purpose"], *(f.get("rules") or []), "Days 1 to 30, Days 31 to 60, Days 61 to 90, three to five years"]
+    # The programme's own description of each earlier document this one draws on ("a 60-second spoken version") is
+    # the programme's words, not a claim: a reference to it must not become [confirm: 60].
+    reads = f.get("reads") or []
+    for g in BY_KEY.values():
+        if g["key"] != f["key"] and ("all" in reads or g["key"] in reads):
+            parts += [g["name"], g["purpose"]]
     for o in f["outputs"]:
         parts += [o["title"]] + [f"{s['title']} {s.get('note', '')}" for s in o["sections"]]
     n = 13 if f["key"] == "ninety_days" else len([w for w in inputs.get("weeks") or [] if str(w).strip()])
