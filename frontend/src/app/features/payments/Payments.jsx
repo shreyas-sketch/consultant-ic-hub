@@ -3,12 +3,14 @@ import { useNavigate, useSearchParams } from "react-router";
 import { act, download, useAct } from "@/shared/api";
 import { date, inr, titleCase } from "@/shared/lib/format";
 import { useRole, useWs } from "@/app/layout/AppShell";
-import { Button, Card, Chip, Empty, Field, Input, Loadable, PageHeader, Segmented, Select, Sheet, Tabs, cx, toast } from "@/app/ui";
+import { Button, Card, Chip, Empty, Field, Input, Loadable, Segmented, Select, Sheet, Tabs, cx, toast } from "@/app/ui";
+import { PageHead } from "@/app/ui/lamp";
 import { InvoiceCard } from "@/app/features/projects/Project";
 import { ProjectPeek } from "@/app/features/projects/Peek";
 import { usePageActions } from "@/app/layout/places";
 import { BellRing, Check } from "lucide-react";
 
+const STATUS_DOT = { paid: "bg-gold", overdue: "bg-alert", partially_paid: "bg-[#E0A84F]", sent: "bg-[#8B93A5]", draft: "bg-ivory-35", void: "bg-ivory-35" };
 const G = [["overdue", "Overdue", "text-alert"], ["processing", "Processing", "text-ivory-70"], ["upcoming", "Upcoming", "text-ivory-35"], ["paid", "Paid since 1 April", "text-gold"]];
 
 export default function Payments() {
@@ -37,37 +39,47 @@ export default function Payments() {
   ]);
   return (
     <div>
-      <PageHeader kicker="Payments" title="Money owed," accent="money in" sub="Clients pay you directly by UPI or bank transfer. Nothing passes through us. A payment counts only when you confirm it." />
+      <PageHead title="Money" line="Clients pay you directly by UPI or bank transfer. Nothing passes through us. A payment counts only when you confirm it." />
       <Loadable q={q}>
         {(d) => (
           <>
-            <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-              {G.map(([k, l, c]) => (
-                <button key={k} onClick={() => setSp({ tab: k })} className={cx("rounded-card border bg-panel p-4 text-left", tab === k ? "border-gold-deep" : "border-hairline")}>
-                  <div className="text-[12px] font-medium tracking-[0.16em] text-ivory-70">{l}</div>
-                  <div className={cx("tnum mt-1 text-[24px] font-extrabold", c)}>{inr(d.totals_paise[k], { short: true })}</div>
-                  <div className="text-[13px] text-ivory-35">{d.groups[k].length} item{d.groups[k].length === 1 ? "" : "s"}</div>
+            <div className="mb-10 grid grid-cols-2 border-y border-hairline md:grid-cols-4" role="tablist" aria-label="Payments">
+              {G.map(([k, l, c], n) => (
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setSp({ tab: k })}
+                  className={cx("relative px-5 py-6 text-left transition-colors first:pl-0 hover:bg-panel-hover/30", n > 0 && "md:border-l md:border-hairline")}>
+                  <div className={cx("numeral text-[clamp(28px,3vw,42px)]", c)}>{inr(d.totals_paise[k], { short: true })}</div>
+                  <div className="mt-2 text-[13.5px] text-ivory-70">{l.toLowerCase()} · {d.groups[k].length}</div>
+                  {tab === k && <span className="absolute bottom-0 left-0 right-5 h-[2px] bg-gold first:left-0" aria-hidden />}
                 </button>
               ))}
             </div>
-            {d.stale_claims.length > 0 && <Card className="mb-3">{d.stale_claims.length} "I've paid" claim(s) waiting more than 2 days. Confirm or reject them below.</Card>}
-            {tab === "processing" && <p className="mb-2 text-[14px] text-ivory-70">The client tapped "I've paid". Check your bank or UPI app, then confirm.</p>}
-            {!d.groups[tab].length ? <Empty title="Nothing here" /> : (
-              <div className="space-y-2">
-                {d.groups[tab].map((i) => (
-                  <Card key={i.invoice_id + i.item_id} className="flex flex-wrap items-center gap-3">
-                    <div className="min-w-0 flex-1"><button onClick={(e) => (e.metaKey || e.ctrlKey ? nav(`/projects/${i.project_id}?tab=payments`) : setPeek(i.project_id))} className="font-bold hover:text-gold">{i.project}</button>
-                      <div className="text-[13px] text-ivory-70">{i.number} · {i.label} · {tab === "paid" ? `paid ${date(i.paid_at)}` : i.due_date ? `due ${date(i.due_date)}` : "due on signing"}{i.late_fee_paise ? ` · includes late fee ${inr(i.late_fee_paise)}` : ""}</div></div>
-                    <span className={cx("tnum text-[18px] font-extrabold", tab === "overdue" ? "text-alert" : "text-gold")}>{inr(tab === "paid" ? i.paid_paise : i.amount_paise - i.paid_paise)}</span>
-                    {tab === "overdue" && (() => {
+            {d.stale_claims.length > 0 && <p className="mb-4 rounded-[12px] border border-gold/35 bg-gold/[0.06] px-4 py-3 text-[14.5px] text-gold">{d.stale_claims.length} "I've paid" claim(s) waiting more than 2 days. Confirm or reject them below.</p>}
+            {tab === "processing" && <p className="mb-3 text-[14.5px] text-ivory-70">The client tapped "I've paid". Check your bank or UPI app, then confirm.</p>}
+            {!d.groups[tab].length ? <p className="py-6 text-[15px] text-ivory-70">Nothing {G.find((g) => g[0] === tab)[1].toLowerCase()} right now.</p> : (
+              <div className={cx(tab === "overdue" && "lamp")}>
+                <div className={cx(tab === "overdue" ? "lamp-card px-5" : "")}>
+                  <h2 className="display px-1 pb-1 pt-5 text-[21px]">{G.find((g) => g[0] === tab)[1]} ({d.groups[tab].length})</h2>
+                  <ul className="divide-y divide-hairline">
+                    {d.groups[tab].map((i) => {
                       const st = sent[i.invoice_id + i.item_id];
-                      return st === "sent"
-                        ? <span className="inline-flex h-9 items-center gap-1 px-2 text-[14px] font-bold text-teal"><Check size={15} aria-hidden />Reminded</span>
-                        : <Button size="sm" variant="primary" icon={BellRing} disabled={st === "busy"} onClick={() => remind(i)}>{st === "busy" ? "Sending" : "Send reminder"}</Button>;
-                    })()}
-                    {tab !== "paid" && <Button size="sm" onClick={() => setInv(i.invoice_id)}>Open</Button>}
-                  </Card>
-                ))}
+                      return (
+                        <li key={i.invoice_id + i.item_id} className="flex flex-wrap items-center gap-4 px-1 py-5">
+                          <div className="min-w-0 flex-1">
+                            <button onClick={(e) => (e.metaKey || e.ctrlKey ? nav(`/projects/${i.project_id}?tab=payments`) : setPeek(i.project_id))} className="text-[16.5px] font-medium hover:text-gold">{i.project}</button>
+                            <div className="mt-0.5 text-[13.5px] text-ivory-70">{i.number} · {i.label} · {tab === "paid" ? `paid ${date(i.paid_at)}` : i.due_date ? `due ${date(i.due_date)}` : "due on signing"}{i.late_fee_paise ? ` · includes late fee ${inr(i.late_fee_paise)}` : ""}</div>
+                          </div>
+                          <span className={cx("numeral text-[26px]", tab === "overdue" ? "text-alert" : tab === "paid" ? "text-gold" : "text-ivory")}>{inr(tab === "paid" ? i.paid_paise : i.amount_paise - i.paid_paise)}</span>
+                          <span className="flex items-center gap-2">
+                            {tab === "overdue" && (st === "sent"
+                              ? <span className="inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-medium text-teal"><Check size={15} aria-hidden />Reminded</span>
+                              : <Button icon={BellRing} disabled={st === "busy"} onClick={() => remind(i)}>{st === "busy" ? "Sending" : "Send reminder"}</Button>)}
+                            {tab !== "paid" && <Button variant="quiet" onClick={() => setInv(i.invoice_id)}>Open</Button>}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               </div>
             )}
           </>
@@ -83,7 +95,8 @@ export default function Payments() {
 function More() {
   const [tab, setTab] = useState("invoices");
   return (
-    <div className="mt-8">
+    <div className="mt-14">
+      <h2 className="display mb-3 text-[24px]">All invoices</h2>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "invoices", label: "All invoices" }, { value: "recurring", label: "Monthly invoices" }, { value: "promo", label: "Promo codes" }]} />
       {tab === "invoices" && <Invoices />}
       {tab === "recurring" && <Recurring />}
@@ -127,15 +140,15 @@ function Invoices() {
       <Loadable q={q} empty={<Empty title="No invoices match" />}>
         {(rs) => (
           <div className="overflow-x-auto rounded-card border border-hairline">
-            <table className="w-full min-w-[600px] text-[14px]"><thead className="bg-panel text-left text-[12px] tracking-[0.12em] text-ivory-70"><tr>
+            <table className="w-full min-w-[600px] text-[14px]"><thead className="text-left text-[13px] text-ivory-35"><tr>
               <th className="w-10 p-3"><input type="checkbox" aria-label="Select all" checked={rs.length > 0 && rs.every((r) => sel.includes(r.id))} onChange={(e) => setSel(e.target.checked ? rs.map((r) => r.id) : [])} /></th>
               <th className="p-3">Number</th><th className="p-3">Project</th><th className="p-3">Status</th><th className="p-3 text-right">Total</th><th className="p-3 text-right">Due</th></tr></thead>
               <tbody>{rs.map((r) => (
-                <tr key={r.id} className="border-t border-hairline hover:bg-panel">
+                <tr key={r.id} className="border-t border-hairline transition-colors hover:bg-panel-hover/50">
                   <td className="p-3"><input type="checkbox" aria-label={`Select ${r.number || "draft"}`} checked={sel.includes(r.id)} onChange={() => setSel(sel.includes(r.id) ? sel.filter((x) => x !== r.id) : [...sel, r.id])} /></td>
                   <td className="cursor-pointer p-3" onClick={() => nav(`/projects/${r.project_id}?tab=payments`)}>{r.number || "Draft"}</td><td className="max-w-[200px] cursor-pointer truncate p-3" onClick={() => nav(`/projects/${r.project_id}?tab=payments`)}>{r.project_name}</td>
-                  <td className="p-3"><Chip tone={r.status === "paid" ? "gold" : "muted"}>{titleCase(r.status === "void" ? "cancelled" : r.status)}</Chip></td>
-                  <td className="tnum p-3 text-right text-gold">{inr(r.totals?.total)}</td><td className="tnum p-3 text-right">{inr(r.totals?.due)}</td></tr>))}</tbody></table>
+                  <td className="p-3"><span className="inline-flex items-center gap-2 text-[13.5px] text-ivory-70"><span className={cx("h-2 w-2 rounded-full", STATUS_DOT[r.status] || "bg-ivory-35")} />{titleCase(r.status === "void" ? "cancelled" : r.status === "partially_paid" ? "part paid" : r.status)}</span></td>
+                  <td className="tnum p-3 text-right">{inr(r.totals?.total)}</td><td className="tnum p-3 text-right">{inr(r.totals?.due)}</td></tr>))}</tbody></table>
           </div>
         )}
       </Loadable>
