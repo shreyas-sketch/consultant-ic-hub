@@ -5,6 +5,7 @@ import { act, download, parseCsv, useAct } from "@/shared/api";
 import { date, inr, istDateInput } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
 import { ForecastTab, ProfitTab, UtilTab } from "@/app/features/reports/Insight";
+import { Lamp } from "@/app/ui/lamp";
 import { Button, Card, Disclaimer, ErrorCard, Field, Input, Kicker, Loadable, Meter, MoneyInput, PageHeader, Segmented, Select, Sheet, SkeletonList, Stat, Tabs, cx, toast } from "@/app/ui";
 
 export default function Reports() {
@@ -43,14 +44,23 @@ function Overview({ body }) {
     <Loadable q={q}>
       {(s) => (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-6 md:grid-cols-5">
             <Stat label="Received this month" value={inr(s.received_month_paise, { short: true })} />
             <Stat label="Received this year" value={inr(s.received_fy_paise, { short: true })} sub="Financial year (Apr–Mar)" />
             <Stat label="Outstanding" value={inr(s.outstanding_paise, { short: true })} sub={s.processing_paise ? `${inr(s.processing_paise, { short: true })} waiting for your confirmation` : ""} />
             <Stat label="Overdue" value={inr(s.overdue_paise, { short: true })} alert={s.overdue_paise > 0} />
             <Stat label="Bookings" value={s.bookings} gold={false} sub={`${s.bookings_month} this month`} />
           </div>
-          {s.goal_paise > 0 && <Card className="mt-4"><div className="mb-2 flex justify-between"><Kicker>Yearly goal</Kicker><span className="tnum text-[14px]"><b className="text-gold">{inr(s.received_fy_paise, { short: true })}</b> of {inr(s.goal_paise, { short: true })}</span></div><Meter pct={s.goal_pct} /></Card>}
+          {s.goal_paise > 0 && (
+            <Lamp className="my-10">
+              <div className="flex flex-wrap items-end justify-between gap-4 p-6">
+                <div><div className="text-[14px] text-ivory-70">Towards this year's goal</div>
+                  <div className="numeral mt-2 text-[clamp(36px,4.5vw,54px)] leading-none text-gold">{inr(s.received_fy_paise, { short: true })}</div></div>
+                <div className="text-right text-[14px] text-ivory-70">of {inr(s.goal_paise, { short: true })}<div className="numeral text-[22px] text-ivory">{Math.round(s.goal_pct)}%</div></div>
+              </div>
+              <div className="px-6 pb-6"><Meter pct={s.goal_pct} /></div>
+            </Lamp>
+          )}
           <Exports body={body} />
         </>
       )}
@@ -65,8 +75,8 @@ function Bars({ rows, value, label, money = true, alertNeg }) {
       {rows.map((r, i) => (
         <div key={i} className="grid grid-cols-[110px_1fr_auto] items-center gap-3 text-[14px]">
           <span className="truncate text-ivory-70">{label(r)}</span>
-          <div className="h-3 rounded-full bg-hairline"><div className={cx("h-3 rounded-full", alertNeg && value(r) < 0 ? "bg-alert" : "bg-gradient-to-r from-gold-deep to-gold-light")} style={{ width: `${(Math.abs(value(r)) / max) * 100}%` }} /></div>
-          <span className="tnum font-bold text-gold">{money ? inr(value(r), { short: true }) : value(r)}</span>
+          <div className="h-2 rounded-full bg-hairline"><div className={cx("h-2 rounded-full", alertNeg && value(r) < 0 ? "bg-alert" : "bg-gold")} style={{ width: `${(Math.abs(value(r)) / max) * 100}%` }} /></div>
+          <span className="numeral text-ivory">{money ? inr(value(r), { short: true }) : value(r)}</span>
         </div>
       ))}
       {!rows.length && <p className="text-ivory-70">No data for these filters.</p>}
@@ -81,7 +91,7 @@ function Pipeline({ body }) {
     <Loadable q={q}>
       {(d) => (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-6 md:grid-cols-4">
             <Stat label="Leads" value={d.total} gold={false} />
             <Stat label="Average booked value" value={inr(d.avg_value_paise, { short: true })} />
             <Stat label="Days to book" value={d.avg_days_to_book ?? "—"} gold={false} sub="Average" />

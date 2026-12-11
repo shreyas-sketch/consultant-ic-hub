@@ -21,18 +21,18 @@ export function Kicker({ ai, children, className = "" }) {
 }
 
 /** Page header: where you are (kicker), a plain serif title, one line on what the page is for. */
-export function PageHeader({ kicker, title, accent, sub, ai, right }) {
+// The kicker (engine and outcome number) is no longer shown: the header bar already says where you are.
+export function PageHeader({ title, accent, sub, right }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-9 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div className="min-w-0">
-        {kicker && <Kicker ai={ai}>{kicker}</Kicker>}
-        <h1 className="display mt-1.5 text-[34px] leading-[1.08] text-ivory md:text-[46px]">
+        <h1 className="display text-[38px] leading-[1.06] text-ivory md:text-[48px]">
           {title}{accent && <> {accent}</>}
         </h1>
-        {sub && <p className="mt-2.5 max-w-[68ch] text-[16px] leading-relaxed text-ivory-70">{sub}</p>}
+        {sub && <p className="mt-2.5 max-w-[66ch] text-[17px] leading-relaxed text-ivory-70">{sub}</p>}
       </div>
-      {right && <div className="flex flex-wrap gap-2">{right}</div>}
-    </div>
+      {right && <div className="flex max-w-full flex-wrap items-center gap-2">{right}</div>}
+    </header>
   );
 }
 
@@ -52,14 +52,14 @@ export function Section({ title, children, defaultOpen = true, right }) {
   );
 }
 
-export function Stat({ label, value, sub, gold = true, alert }) {
+export function Stat({ label, value, sub, gold = false, alert }) {
   return (
-    <div className="min-w-0 rounded-card border border-hairline bg-panel p-5">
-      <div className="text-[13px] font-medium text-ivory-70">{label}</div>
-      <div className={cx("tnum display mt-2 truncate text-[30px] leading-none", alert ? "text-alert" : gold ? "text-gold" : "text-ivory")}>
+    <div className="min-w-0 border-t border-hairline pt-4">
+      <div className={cx("numeral truncate text-[clamp(28px,3vw,38px)] leading-none", alert ? "text-alert" : gold ? "text-gold" : "text-ivory")}>
         {value}
       </div>
-      {sub && <div className="mt-0.5 truncate text-[13px] text-ivory-70">{sub}</div>}
+      <div className="mt-2 truncate text-[13.5px] text-ivory-70">{label}</div>
+      {sub && <div className="mt-0.5 truncate text-[13px] text-ivory-35">{sub}</div>}
     </div>
   );
 }
