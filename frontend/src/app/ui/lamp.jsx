@@ -18,7 +18,7 @@ export function Badge({ agent, size = 28, pulse = false, className = "" }) {
   const c = BRAIN_COLOURS[engine];
   const label = MONOGRAM[key] || "YO";
   return (
-    <span className={cx("relative inline-grid shrink-0 place-items-center rounded-[9px] font-display font-semibold leading-none", className)}
+    <span className={cx("mono-badge relative inline-grid shrink-0 place-items-center rounded-[9px] font-display font-semibold leading-none", className)}
       style={{ width: size, height: size, fontSize: Math.round(size * (label.length > 2 ? 0.32 : 0.4)), color: c, background: `${c}2E` }} aria-hidden>
       {label}
       {pulse && <span className="pulse-dot absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-teal ring-2 ring-bg" />}

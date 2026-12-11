@@ -150,3 +150,6 @@ input[type="number"] { -moz-appearance: textfield; }
   .bnode.working .dot { animation: bwork 1.6s ease-in-out infinite; }
   @keyframes bwork { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 25%, transparent); } }
 }
+
+/* Monogram badges use engine colours made for the dark room; on paper they are deepened to keep contrast. */
+[data-theme="light"] .mono-badge { filter: brightness(0.6) saturate(1.4); }
