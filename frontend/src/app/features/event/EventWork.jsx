@@ -53,9 +53,9 @@ function Work({ d }) {
                 <Download size={17} aria-hidden />Download my practice book</a>
             )}
           </div>
-          <div className="flex items-center gap-6 rounded-[16px] border border-hairline bg-bg/60 p-5 md:p-6">
-            <ProgressRing value={d.ready} total={fs.length} />
-            <div className="min-w-[150px]">
+          <div className="flex items-center gap-5 rounded-[16px] border border-hairline bg-bg/60 p-5 md:gap-6 md:p-6">
+            <ProgressRing value={d.ready} total={fs.length} size={typeof window !== "undefined" && window.innerWidth < 480 ? 96 : 120} />
+            <div className="min-w-0 md:min-w-[150px]">
               <p className="display text-[22px] leading-tight">{d.ready} of {fs.length} ready</p>
               <p className="mt-1.5 text-[14px] text-ivory-70">
                 {[writing && `${writing} writing`, more && `${more} need${more === 1 ? "s" : ""} more`].filter(Boolean).join(" · ") || "Nothing waiting on you"}</p>
