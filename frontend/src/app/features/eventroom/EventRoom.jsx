@@ -2,6 +2,7 @@
 // refreshing by itself, with "Who needs help now" on top so a coach can walk over. Hosts also get the controls: unlock days,
 // spend, write a document again, the office switch, tactics, groups, invites and sign-in help.
 // Data: /api/event-room/* (backend/app/api/routes/event.py).
+import { Dot, Numerals } from "@/app/ui/lamp";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import { ago, inr } from "@/shared/lib/format";
 import { Button, ErrorCard, Input, Select, Sheet, SkeletonList, Textarea, Toggle, cx, toast } from "@/app/ui";
 import { DocFrame, EASE, STATUS } from "@/app/features/event/shared";
 
-const CELL = { ready: "bg-gold", writing: "bg-teal", needs_more: "bg-gold-light", failed: "bg-alert", draft: "bg-gold-deep/50", not_started: "bg-hairline" };
+const CELL = { ready: "bg-gold", writing: "bg-teal", needs_more: "bg-transparent ring-2 ring-inset ring-gold", failed: "bg-alert", draft: "bg-ivory-35/40", not_started: "bg-hairline" };
 
 export default function EventRoom() {
   const me = useQuery({ queryKey: ["event-room", "me"], queryFn: () => get("/api/event-room/me"), retry: false });
@@ -60,30 +61,23 @@ function Progress({ me }) {
     ["Writing now", cells.filter((c) => c.status === "writing").length, "text-teal"], ["Need help", d.help.filter((h) => h.why !== "Not started yet").length, "text-alert"]];
   return (
     <div className="mt-6">
-      <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {tiles.map(([l, v, c]) => (
-          <div key={l} className="rounded-frame border border-hairline bg-panel p-5">
-            <p className="text-[13px] text-ivory-70">{l}</p>
-            <p className={cx("display tnum mt-2 text-[34px] leading-none", c)}>{v}</p>
-          </div>
-        ))}
-      </div>
+      <Numerals className="mb-10" items={tiles.map(([label, value, tone]) => ({ label, value, tone: value ? tone || "text-ivory" : "text-ivory" }))} />
       <section aria-labelledby="help" className="mb-8">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 id="help" className="display text-[22px]">Who needs help now</h2>
           <span className="text-[13px] text-ivory-35">Refreshes every 10 seconds</span>
         </div>
-        {d.help.length === 0 ? <p className="rounded-card border border-hairline bg-panel px-4 py-4 text-[15px] text-ivory-70">Nobody is stuck right now.</p> : (
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {d.help.length === 0 ? <p className="flex items-center gap-2 border-y border-hairline py-5 text-[15px] text-ivory-70"><Dot tone="teal" />Nobody is stuck right now.</p> : (
+          <div className="lamp"><ul className="lamp-card grid gap-px overflow-hidden sm:grid-cols-2 lg:grid-cols-3">
             <AnimatePresence initial={false}>
               {d.help.map((h) => (
                 <motion.li key={`${h.ws_id}.${h.feature}`} layout={!reduce} initial={reduce ? false : { opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={reduce ? undefined : { opacity: 0 }}
                   transition={{ duration: 0.22, ease: EASE }}
-                  className={cx("rounded-card border bg-panel px-4 py-3", h.why === "Writing failed" ? "border-alert/40" : h.why === "Not started yet" ? "border-hairline" : "border-gold-light/60")}>
+                  className={cx("px-4 py-3.5", h.why === "Writing failed" ? "bg-alert/[0.06]" : "")}>
                   <div className="flex items-start gap-2.5">
-                    <AlertCircle size={17} className={cx("mt-0.5 shrink-0", h.why === "Writing failed" ? "text-alert" : "text-gold-light")} aria-hidden />
+                    <AlertCircle size={17} className={cx("mt-0.5 shrink-0", h.why === "Writing failed" ? "text-alert" : h.why === "Not started yet" ? "text-ivory-35" : "text-gold")} aria-hidden />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] font-bold">{h.name}{h.group && <span className="font-semibold text-ivory-35"> · {h.group}</span>}</p>
+                      <p className="truncate text-[15px] font-medium">{h.name}{h.group && <span className="font-normal text-ivory-35"> · {h.group}</span>}</p>
                       <p className="text-[14px] text-ivory-70">{h.feature_name}: {h.why}{h.since ? ` · ${ago(h.since)}` : ""}</p>
                     </div>
                   </div>
@@ -93,7 +87,7 @@ function Progress({ me }) {
                 </motion.li>
               ))}
             </AnimatePresence>
-          </ul>
+          </ul></div>
         )}
       </section>
 
