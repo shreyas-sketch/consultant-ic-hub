@@ -28,13 +28,13 @@ export default function EventRoom() {
           <h1 className="display mt-1 text-[36px] leading-tight md:text-[46px]">Event room</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/event-room/show" className="inline-flex h-11 items-center gap-2 rounded-full bg-gold px-5 pt-px text-[15px] font-bold text-ink hover:bg-[#1A2470]"><MonitorPlay size={17} aria-hidden />Presenter screen</Link>
+          <Link to="/event-room/show" className="inline-flex h-11 items-center gap-2 rounded-full bg-gold px-5 pt-px text-[15px] font-bold text-ink hover:brightness-110"><MonitorPlay size={17} aria-hidden />Presenter screen</Link>
         </div>
       </header>
       <div role="tablist" className="mt-5 inline-flex rounded-full border border-hairline bg-panel p-1">
         {[["progress", "Progress"], ...(host ? [["controls", "Controls"]] : [])].map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={cx("h-10 rounded-full px-5 pt-px text-[14.5px] font-bold", tab === k ? "bg-[#151B42] text-white" : "text-ivory-70 hover:text-ivory")}>{l}</button>
+            className={cx("h-10 rounded-full px-5 pt-px text-[14.5px] font-bold", tab === k ? "bg-panel-raised text-ivory ring-1 ring-hairline" : "text-ivory-70 hover:text-ivory")}>{l}</button>
         ))}
       </div>
       {tab === "progress" ? <Progress me={me.data} /> : <Controls me={me.data} />}
@@ -68,7 +68,7 @@ function Progress({ me }) {
                   transition={{ duration: 0.22, ease: EASE }}
                   className={cx("rounded-card border bg-panel px-4 py-3", h.why === "Writing failed" ? "border-alert/40" : h.why === "Not started yet" ? "border-hairline" : "border-gold-light/60")}>
                   <div className="flex items-start gap-2.5">
-                    <AlertCircle size={17} className={cx("mt-0.5 shrink-0", h.why === "Writing failed" ? "text-alert" : "text-[#B07800]")} aria-hidden />
+                    <AlertCircle size={17} className={cx("mt-0.5 shrink-0", h.why === "Writing failed" ? "text-alert" : "text-gold-light")} aria-hidden />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[15px] font-bold">{h.name}{h.group && <span className="font-semibold text-ivory-35"> · {h.group}</span>}</p>
                       <p className="text-[14px] text-ivory-70">{h.feature_name}: {h.why}{h.since ? ` · ${ago(h.since)}` : ""}</p>

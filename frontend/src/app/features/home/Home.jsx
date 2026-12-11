@@ -169,7 +169,7 @@ function NeelHome({ d, setupCard, role }) {
                   {st?.startsWith("error:") && <p className="mt-2 text-[14px] font-bold text-alert">{st.slice(6)}</p>}
                   <div className="mt-auto flex items-center gap-1 pt-5">
                     {!stamped && <>
-                      <button onClick={() => decide(a.id)} disabled={st === "busy"} className="h-10 rounded-full bg-gold px-5 pt-px text-[15px] font-bold text-ink hover:bg-[#1A2470] disabled:opacity-50">{st === "busy" ? "Stamping" : "Approve"}</button>
+                      <button onClick={() => decide(a.id)} disabled={st === "busy"} className="h-10 rounded-full bg-gold px-5 pt-px text-[15px] font-bold text-ink hover:brightness-110 disabled:opacity-50">{st === "busy" ? "Stamping" : "Approve"}</button>
                       <button onClick={() => decide(a.id, "skip")} disabled={st === "busy"} className="h-10 rounded-full px-4 pt-px text-[15px] font-bold text-ivory-70 hover:bg-panel-raised hover:text-ivory">Skip</button>
                     </>}
                     <Link to="/approvals" className="ml-auto text-[14.5px] font-bold text-gold hover:underline">Read it all</Link>

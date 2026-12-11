@@ -74,7 +74,7 @@ export default function Employee() {
           <div className="space-y-6">
             <Link to="/agents" className="inline-flex items-center gap-1 text-[14px] font-semibold text-ivory-70 hover:text-ivory"><ArrowLeft size={15} aria-hidden /> Your team</Link>
             <header className="flex flex-wrap items-start gap-4">
-              <span className={cx("grid h-14 w-14 shrink-0 place-items-center rounded-full", person?.engine === "authority" ? "text-[#151B42]" : "text-white")}
+              <span className={cx("grid h-14 w-14 shrink-0 place-items-center rounded-full", person?.engine === "authority" ? "text-[#0D1117]" : "text-white")}
                 style={{ background: INK_COLOUR[person?.engine || "office"] }}><Icon size={24} aria-hidden /></span>
               <div className="min-w-0 flex-1 basis-[220px]">
                 <h1 className="display text-[30px] font-medium leading-tight">{a.label}</h1>

@@ -51,7 +51,8 @@ def _row(f, d, open_day) -> dict:
     status = d.get("status") or ("draft" if engine._filled(d.get("inputs")) else "not_started")
     return {"key": f["key"], "n": f["n"], "day": f["day"], "by": f["by"], "name": f["name"], "purpose": f["purpose"], "status": status,
             "open": open_day, "updated_at": d.get("updated_at"), "ready_at": d.get("ready_at"), "versions": len(d.get("versions") or []),
-            "placeholders": len(v.get("placeholders") or []), "private": bool(f.get("private"))}
+            "placeholders": len(v.get("placeholders") or []), "private": bool(f.get("private")), "cover": v.get("cover"),
+            "doc": f["doc"], "outputs": [o["title"] for o in f["outputs"]], "deck": any(o["layout"] == "deck" for o in f["outputs"])}
 
 
 @action("event.list", "read", roles=STAFF, agent_ok=False, desc="My Event Work: the 13 features, by day, with each one's state.")
@@ -59,7 +60,7 @@ async def event_list(ctx, p):
     ws = await ctx.ws()
     cfg = await settings()
     days = unlocked_days(cfg)
-    docs = {d["feature"]: d for d in await ctx.data.event_docs.find({}, projection={"versions.outputs": 0})}
+    docs = {d["feature"]: d for d in await ctx.data.event_docs.find({}, projection={"versions.outputs": 0, "versions.sources": 0})}
     rows = []
     for f in FEATURES:
         d = await _reconcile(ctx, docs.get(f["key"]))

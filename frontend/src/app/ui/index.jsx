@@ -10,7 +10,7 @@ export const cx = (...a) => a.filter(Boolean).join(" ");
 // ---------- layout and text ----------
 export function Card({ className = "", ai, children, ...p }) {
   return (
-    <div className={cx("rounded-card border bg-panel p-4 shadow-card", ai ? "border-teal/35" : "border-hairline", className)} {...p}>
+    <div className={cx("rounded-card border bg-panel p-5", ai ? "border-teal/40 glow-teal" : "border-hairline", className)} {...p}>
       {children}
     </div>
   );
@@ -23,13 +23,13 @@ export function Kicker({ ai, children, className = "" }) {
 /** Page header: where you are (kicker), a plain serif title, one line on what the page is for. */
 export function PageHeader({ kicker, title, accent, sub, ai, right }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-5">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {kicker && <Kicker ai={ai}>{kicker}</Kicker>}
-        <h1 className="display mt-1 text-[32px] leading-[1.1] text-ivory md:text-[42px]">
+        <h1 className="display mt-1.5 text-[34px] leading-[1.08] text-ivory md:text-[46px]">
           {title}{accent && <> {accent}</>}
         </h1>
-        {sub && <p className="mt-2 max-w-[70ch] text-[15px] text-ivory-70">{sub}</p>}
+        {sub && <p className="mt-2.5 max-w-[68ch] text-[16px] leading-relaxed text-ivory-70">{sub}</p>}
       </div>
       {right && <div className="flex flex-wrap gap-2">{right}</div>}
     </div>
@@ -54,9 +54,9 @@ export function Section({ title, children, defaultOpen = true, right }) {
 
 export function Stat({ label, value, sub, gold = true, alert }) {
   return (
-    <div className="min-w-0 rounded-card border border-hairline bg-panel p-4 shadow-card">
-      <div className="text-[13px] font-semibold text-ivory-70">{label}</div>
-      <div className={cx("tnum mt-1 truncate text-[26px] font-bold tracking-[-0.02em]", alert ? "text-alert" : gold ? "text-gold" : "text-ivory")}>
+    <div className="min-w-0 rounded-card border border-hairline bg-panel p-5">
+      <div className="text-[13px] font-medium text-ivory-70">{label}</div>
+      <div className={cx("tnum display mt-2 truncate text-[30px] leading-none", alert ? "text-alert" : gold ? "text-gold" : "text-ivory")}>
         {value}
       </div>
       {sub && <div className="mt-0.5 truncate text-[13px] text-ivory-70">{sub}</div>}
@@ -72,18 +72,18 @@ export function Disclaimer({ children }) {
 
 // ---------- actions ----------
 const V = {
-  primary: "bg-gold text-ink font-bold hover:bg-[#1A2470] rounded-full",
-  secondary: "border-[1.5px] border-gold/35 bg-panel text-gold font-bold hover:border-gold hover:bg-panel-raised rounded-full",
-  quiet: "bg-panel-raised text-ivory font-semibold hover:bg-hairline rounded-full",
-  ai: "border-[1.5px] border-teal/40 bg-panel text-teal font-bold hover:bg-teal/[0.06] rounded-full",
-  danger: "border-[1.5px] border-alert/40 text-alert font-bold hover:bg-alert/10 rounded-full",
+  primary: "bg-gold text-ink font-semibold rounded-[12px] hover:brightness-[1.06] hover:shadow-[0_0_24px_rgb(var(--c-gold)/0.25)] active:translate-y-px",
+  secondary: "border border-hairline bg-panel text-ivory font-medium rounded-[12px] hover:bg-panel-raised hover:border-ivory/20 active:translate-y-px",
+  quiet: "text-ivory-70 font-medium rounded-[12px] hover:bg-panel-raised hover:text-ivory",
+  ai: "border border-teal/40 bg-teal/[0.06] text-teal font-semibold rounded-[12px] hover:bg-teal/[0.12]",
+  danger: "border border-alert/40 text-alert font-semibold rounded-[12px] hover:bg-alert/10",
   link: "text-gold font-semibold hover:underline px-0",
 };
 export function Button({ variant = "secondary", size = "md", busy, icon: Icon, className = "", children, ...p }) {
   const h = size === "sm" ? "h-9 px-4 pt-px text-[14px]" : size === "lg" ? "h-12 px-7 pt-px text-[16px]" : "h-11 px-5 pt-px text-[15px]";
   return (
     <button
-      className={cx("inline-flex select-none items-center justify-center gap-2 whitespace-nowrap transition duration-150 disabled:opacity-40",
+      className={cx("inline-flex select-none items-center justify-center gap-2 whitespace-nowrap transition duration-150 ease-enter disabled:opacity-40 disabled:hover:shadow-none",
         variant !== "link" && h, V[variant], variant === "ai" && "ai", className)}
       disabled={busy || p.disabled}
       {...p}
@@ -97,12 +97,12 @@ export function Button({ variant = "secondary", size = "md", busy, icon: Icon, c
 export function Chip({ tone = "muted", children, className = "" }) {
   const t = {
     muted: "bg-panel-raised text-ivory-70 ring-1 ring-inset ring-hairline",
-    gold: "bg-gold/15 text-gold",
-    teal: "bg-teal/15 text-teal",
-    alert: "bg-alert/15 text-alert",
+    gold: "bg-gold/[0.12] text-gold ring-1 ring-inset ring-gold/25",
+    teal: "bg-teal/[0.12] text-teal ring-1 ring-inset ring-teal/25",
+    alert: "bg-alert/[0.12] text-alert ring-1 ring-inset ring-alert/25",
     ivory: "bg-ivory/10 text-ivory",
   }[tone];
-  return <span className={cx("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[12.5px] font-semibold", t, className)}>{children}</span>;
+  return <span className={cx("inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12.5px] font-medium", t, className)}>{children}</span>;
 }
 
 /** Anything an agent wrote shows this until a person edits or approves it. */
@@ -119,7 +119,7 @@ export function Field({ label, hint, error, children, className = "" }) {
   return (
     <Labelled.Provider value={!!label}>
     <label className={cx("block", className)}>
-      {label && <span className="mb-1 block text-[13px] font-bold text-ivory-70">{label}</span>}
+      {label && <span className="mb-1.5 block text-[13.5px] font-medium text-ivory-70">{label}</span>}
       {children}
       {hint && !error && <span className="mt-1 block text-[12px] text-ivory-35">{hint}</span>}
       {error && <span className="mt-1 block text-[13px] text-alert">{error}</span>}
@@ -127,7 +127,7 @@ export function Field({ label, hint, error, children, className = "" }) {
     </Labelled.Provider>
   );
 }
-const inputCls = "w-full rounded-input border border-hairline bg-panel px-3.5 py-2.5 text-ivory shadow-card placeholder:text-ivory-35 focus:border-gold focus:outline-none focus:ring-4 focus:ring-gold/10";
+const inputCls = "w-full rounded-input border border-hairline bg-bg px-3.5 py-2.5 text-ivory placeholder:text-ivory-35 transition duration-150 focus:border-gold/70 focus:outline-none focus:shadow-[0_0_0_3px_rgb(var(--c-gold)/0.14)]";
 const useA11yName = (p) => (useContext(Labelled) ? p["aria-label"] : p["aria-label"] ?? p.placeholder);
 export const Input = ({ className = "", ai, ...p }) => <input aria-label={useA11yName(p)} className={cx(inputCls, ai && "focus:border-teal", className)} {...p} />;
 export const Textarea = ({ className = "", ai, ...p }) => <textarea aria-label={useA11yName(p)} className={cx(inputCls, "min-h-[96px]", ai && "font-mono text-[14px] focus:border-teal", className)} {...p} />;
@@ -159,7 +159,7 @@ export function Segmented({ value, onChange, options, ai }) {
         const on = v === value;
         return (
           <button key={v} onClick={() => onChange(v)} aria-pressed={on} className={cx("h-8 shrink-0 whitespace-nowrap rounded-[7px] px-3 text-[14px] font-semibold transition md:px-3.5",
-            on ? cx("bg-panel ring-[1.5px] ring-gold/60", ai ? "text-teal" : "text-gold") : "text-ivory-70 hover:text-ivory")}>{l}</button>
+            on ? cx("bg-panel text-ivory shadow-[0_1px_2px_rgb(var(--c-shadow)/0.25)] ring-1 ring-hairline", ai && "text-teal") : "text-ivory-70 hover:text-ivory")}>{l}</button>
         );
       })}
     </div>
@@ -168,7 +168,7 @@ export function Segmented({ value, onChange, options, ai }) {
 export function Toggle({ on, onChange, label, ai }) {
   return (
     <button onClick={() => onChange(!on)} className="flex min-h-[44px] items-center gap-3 text-left">
-      <span className={cx("relative h-6 w-11 shrink-0 rounded-full transition", on ? (ai ? "bg-teal" : "bg-gold") : "bg-ivory/20")}>
+      <span className={cx("relative h-6 w-11 shrink-0 rounded-full transition", on ? (ai ? "bg-teal" : "bg-gold") : "bg-ivory/15 ring-1 ring-inset ring-hairline")}>
         <span className={cx("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition", on ? "left-[22px]" : "left-0.5")} />
       </span>
       {label && <span className="text-[15px]">{label}</span>}
@@ -188,9 +188,9 @@ export function Tabs({ tabs, value, onChange }) {
     <div className="scroll-x mb-4 flex gap-1 border-b border-hairline">
       {tabs.map((t) => (
         <button key={t.value} onClick={() => onChange(t.value)}
-          className={cx("relative h-11 shrink-0 whitespace-nowrap px-3 text-[14.5px] font-semibold", value === t.value ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
+          className={cx("relative h-11 shrink-0 whitespace-nowrap px-3 text-[14.5px] font-medium transition-colors", value === t.value ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
           {t.label}{t.count ? <span className="ml-1.5 rounded-md bg-panel-raised px-1.5 py-px text-[12px] text-ivory-70">{t.count}</span> : null}
-          {value === t.value && <span className="absolute inset-x-2 -bottom-px h-[3px] bg-gold-light" />}
+          {value === t.value && <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-gold" />}
         </button>
       ))}
     </div>
@@ -208,14 +208,14 @@ export function Sheet({ open, onClose, title, children, wide, ai, side }) {
   }, [open, onClose]);
   if (!open) return null;
   return createPortal(
-    <div className={cx("fixed inset-0 z-50 flex items-end justify-center", side ? "bg-[#151B42]/15 md:items-stretch md:justify-end" : "bg-[#151B42]/40 backdrop-blur-[2px] md:items-center")}
+    <div className={cx("fixed inset-0 z-50 flex items-end justify-center", side ? "bg-black/30 md:items-stretch md:justify-end" : "bg-black/55 backdrop-blur-[3px] md:items-center")}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
         className={cx("thin-scroll max-h-[92vh] w-full overflow-y-auto rounded-t-[18px] border bg-panel p-5 shadow-float md:p-6",
         side ? "slide-in md:h-full md:max-h-none md:max-w-[460px] md:rounded-none md:border-y-0 md:border-r-0" : cx("rise md:rounded-frame", wide ? "md:max-w-3xl" : "md:max-w-lg"),
         ai ? "border-teal/30" : "border-hairline")}>
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="display text-[26px] leading-tight">{title}</h2>
+          <h2 className="display text-[24px] leading-tight">{title}</h2>
           <button onClick={onClose} className="grid h-11 w-11 place-items-center rounded-full hover:bg-panel-raised" aria-label="Close"><X size={20} /></button>
         </div>
         {children}
@@ -242,8 +242,8 @@ export function Toaster() {
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6">
       {items.map((t) => (
-        <div key={t.id} className="rise pointer-events-auto flex max-w-md items-center gap-2 rounded-full bg-[#151B42] px-5 py-3 text-[14px] text-white shadow-float">
-          {t.kind === "error" ? <AlertCircle size={16} className="shrink-0 text-[#ff8a75]" /> : <Check size={16} className={cx("shrink-0", t.kind === "ai" ? "text-[#7FD6DD]" : "text-[#E7A21A]")} />}
+        <div key={t.id} className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-[14px] border border-hairline bg-panel-raised px-4 py-3 text-[14px] text-ivory shadow-float">
+          {t.kind === "error" ? <AlertCircle size={16} className="shrink-0 text-alert" /> : <Check size={16} className={cx("shrink-0", t.kind === "ai" ? "text-teal" : "text-gold")} />}
           {t.msg}
         </div>
       ))}
@@ -260,14 +260,14 @@ export function SkeletonList({ rows = 4 }) {
 export function ErrorCard({ error, retry }) {
   return (
     <Card className="flex flex-col items-start gap-3">
-      <div className="flex items-center gap-2 font-bold"><AlertCircle size={18} className="text-alert" /> {error?.message || "Something went wrong."}</div>
+      <div className="flex items-center gap-2 font-semibold"><AlertCircle size={18} className="text-alert" /> {error?.message || "Something went wrong."}</div>
       {retry && <Button size="sm" onClick={retry}>Retry</Button>}
     </Card>
   );
 }
 export function Empty({ title, line, action }) {
   return (
-    <Card className="flex flex-col items-start gap-3 border-dashed py-8 shadow-none">
+    <Card className="flex flex-col items-start gap-3 border-dashed py-10">
       <div className="display text-[22px]">{title}</div>
       {line && <p className="text-ivory-70">{line}</p>}
       {action}
@@ -292,7 +292,7 @@ export function RowLink({ title, sub, right, onClick, ai }) {
   return (
     <button onClick={onClick} className={cx("flex w-full items-center gap-3 rounded-input px-3 py-3 text-left hover:bg-panel-raised", ai && "ai")}>
       <div className="min-w-0 flex-1">
-        <div className="truncate font-bold">{title}</div>
+        <div className="truncate font-semibold">{title}</div>
         {sub && <div className="truncate text-[13px] text-ivory-70">{sub}</div>}
       </div>
       {right}

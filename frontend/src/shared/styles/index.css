@@ -1,45 +1,55 @@
-@import "@fontsource/martel-sans/400.css";
-@import "@fontsource/martel-sans/600.css";
-@import "@fontsource/martel-sans/700.css";
-@import "@fontsource/martel-sans/800.css";
-@import "@fontsource/rozha-one/400.css";
+@import "@fontsource-variable/bricolage-grotesque/index.css";
+@import "@fontsource-variable/dm-sans/index.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Neel: indigo ink on white paper, with haldi (turmeric) and madder from block print. One set of names
-   (tailwind.config.js), values "r g b" so Tailwind's /alpha works. The names are kept from the first version:
-   "ivory" is the text colour, "gold" the primary action (now neel indigo), "teal" the employees' work. */
+/* Night studio: the Consultant's Office identity. Midnight surfaces, one warm saffron for what a person does (actions,
+   progress, the current place), calm teal only for the AI at work. Dark is the default; light is the same system on paper.
+   The token names are kept from the first version (tailwind.config.js): "ivory" is the text colour, "gold" the primary
+   action, "gold-light" what needs you, "teal" the employees' work, "panel" a surface, "hairline" a border. */
 :root {
-  --c-bg: 249 250 253;            /* the page: paper with a breath of indigo */
-  --c-panel: 255 255 255;         /* cards, sheets, the header */
-  --c-panel-raised: 238 240 250;  /* indigo wash: hover, quiet buttons, wells */
-  --c-hairline: 221 224 240;      /* borders */
-  --c-ivory: 21 27 66;            /* text: indigo-black */
-  --a-70: 0.72; --a-35: 0.52;     /* secondary and quiet text */
-  --c-gold: 35 48 138;            /* neel: primary actions, links, money */
-  --c-gold-light: 231 162 26;     /* haldi: what needs you, the current tab */
-  --c-gold-deep: 143 152 204;     /* faded indigo */
-  --c-teal: 18 110 120;           /* the employees' work */
-  --c-teal-ink: 255 255 255;
-  --c-rose: 168 68 58;            /* madder */
-  --c-alert: 178 46 36;
-  --c-on-fill: 255 255 255;       /* text on an indigo or teal fill */
-  --c-shadow: 21 27 66;
-  color-scheme: light;
-}
-[data-theme="night"] {
-  --c-bg: 20 21 26; --c-panel: 30 32 39; --c-panel-raised: 38 41 50; --c-hairline: 42 45 54;
-  --c-ivory: 242 238 230; --a-70: 0.7; --a-35: 0.42;
-  --c-gold: 201 168 76; --c-gold-light: 240 217 138; --c-gold-deep: 143 118 53;
-  --c-teal: 46 211 183; --c-teal-ink: 14 43 38; --c-rose: 242 170 189; --c-alert: 224 83 61;
-  --c-on-fill: 20 21 26; --c-shadow: 0 0 0;
+  --c-bg: 13 17 23;               /* the canvas #0D1117 */
+  --c-panel: 22 27 36;            /* cards, sidebar, sheets #161B24 */
+  --c-panel-raised: 28 35 48;     /* hover, wells, popovers #1C2330 */
+  --c-hairline: 38 45 58;         /* borders #262D3A */
+  --c-ivory: 236 239 244;         /* text #ECEFF4 */
+  --a-70: 0.64; --a-35: 0.44;     /* secondary (#8B93A5-ish) and quiet text */
+  --c-gold: 242 163 58;           /* saffron #F2A33A: primary actions, progress, the current place */
+  --c-gold-light: 245 190 90;     /* what needs you */
+  --c-gold-deep: 120 84 34;       /* saffron in shadow */
+  --c-teal: 63 184 175;           /* the AI at work #3FB8AF */
+  --c-teal-ink: 6 28 26;
+  --c-rose: 240 140 130;
+  --c-alert: 240 104 92;
+  --c-on-fill: 13 17 23;          /* text on a saffron or teal fill */
+  --c-shadow: 0 0 0;
+  --c-wash: 242 163 58;           /* tints for "needs you" panels */
   color-scheme: dark;
 }
+[data-theme="light"] {
+  --c-bg: 245 246 248;
+  --c-panel: 255 255 255;
+  --c-panel-raised: 239 241 245;
+  --c-hairline: 223 227 234;
+  --c-ivory: 17 21 30;
+  --a-70: 0.68; --a-35: 0.5;
+  --c-gold: 176 98 8;             /* saffron, deepened to read on paper */
+  --c-gold-light: 214 132 20;
+  --c-gold-deep: 246 222 186;
+  --c-teal: 10 124 116;
+  --c-teal-ink: 255 255 255;
+  --c-rose: 176 60 50;
+  --c-alert: 196 48 36;
+  --c-on-fill: 255 255 255;
+  --c-shadow: 17 21 30;
+  --c-wash: 214 132 20;
+  color-scheme: light;
+}
 
-html, body { background: rgb(var(--c-bg)); color: rgb(var(--c-ivory)); font-family: "Martel Sans", system-ui, sans-serif; }
+html, body { background: rgb(var(--c-bg)); color: rgb(var(--c-ivory)); font-family: "DM Sans Variable", system-ui, sans-serif; font-optical-sizing: auto; }
 body { min-height: 100vh; -webkit-font-smoothing: antialiased; }
 #root { position: relative; z-index: 1; }
 * { min-width: 0; }
@@ -50,9 +60,12 @@ input[type="number"] { -moz-appearance: textfield; }
 :focus-visible { outline: 2px solid rgb(var(--c-gold)); outline-offset: 2px; border-radius: 8px; }
 .ai :focus-visible, .ai:focus-visible { outline-color: rgb(var(--c-teal)); }
 .tnum { font-variant-numeric: tabular-nums; }
-.kicker { font-size: 13px; font-weight: 600; color: rgb(var(--c-ivory) / var(--a-70)); }
+.kicker { font-size: 13px; font-weight: 500; color: rgb(var(--c-ivory) / var(--a-70)); }
 .kicker-ai { color: rgb(var(--c-teal)); }
-.display { font-family: "Rozha One", Georgia, serif; font-weight: 400 !important; font-synthesis: none; letter-spacing: 0; }
+.display { font-family: "Bricolage Grotesque Variable", system-ui, sans-serif; font-weight: 650 !important; letter-spacing: -0.02em; font-variation-settings: "opsz" 72; }
+.glow-gold { box-shadow: 0 0 0 1px rgb(var(--c-gold) / 0.35), 0 0 24px rgb(var(--c-gold) / 0.14); }
+.glow-teal { box-shadow: 0 0 0 1px rgb(var(--c-teal) / 0.4), 0 0 28px rgb(var(--c-teal) / 0.16); }
+.wash-gold { background: rgb(var(--c-wash) / 0.09); border-color: rgb(var(--c-wash) / 0.32); }
 .rise { animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .slide-in { animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }

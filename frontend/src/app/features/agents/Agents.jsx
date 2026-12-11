@@ -112,7 +112,7 @@ function Card({ a, waiting, now }) {
       <Link to={`/agents/${a.agent}`} className={cx("group flex h-full flex-col gap-3 rounded-card border bg-panel p-4 shadow-card transition hover:border-ivory-35 focus-visible:outline-none focus-visible:shadow-gold",
         now ? "border-teal/60" : "border-hairline")}>
         <div className="flex items-start gap-3">
-          <span className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-full", person?.engine === "authority" ? "text-[#151B42]" : "text-white")}
+          <span className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-full", person?.engine === "authority" ? "text-[#0D1117]" : "text-white")}
             style={{ background: INK_COLOUR[person?.engine || "office"] }}><Icon size={18} aria-hidden /></span>
           <div className="min-w-0 flex-1">
             <b className="block text-[16px] font-semibold">{a.label}</b>

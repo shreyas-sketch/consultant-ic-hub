@@ -7,7 +7,7 @@ import {
 export const ENGINE_COLOUR = { office: "#F2EEE6", authority: "#E0C06A", revenue: "#3FE6C8", success: "#F2AABD" };
 export const GOLD = "#F0D98A";
 // The same engines in Neel's block-print inks, for light pages: haldi, neel, madder, and indigo-black.
-export const INK_COLOUR = { office: "#151B42", authority: "#E7A21A", revenue: "#23308A", success: "#A8443A" };
+export const INK_COLOUR = { office: "#5B6478", authority: "#E0A84F", revenue: "#5B8DEF", success: "#D9776A" };
 
 // In the order they sit round the brain: the Chief of Staff next to You, then Authority, Revenue and Client Success clockwise.
 export const PEOPLE = [

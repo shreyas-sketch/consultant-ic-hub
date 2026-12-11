@@ -10,6 +10,8 @@ import { ago } from "@/shared/lib/format";
 import Chat from "@/app/layout/Chat";
 import { GO, inSequence, placeOf, sequence, setPlacesWorkspace, togglePin, typing, usePlaces, visit } from "@/app/layout/places";
 import { Button, Input, Sheet, cx, toast, useDebounced } from "@/app/ui";
+import { motion } from "motion/react";
+import { getTheme, setTheme } from "@/app/lib/theme";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get("/api/auth/me"), retry: false, staleTime: 60_000 });
 export const useWs = () => useAct("workspace.get", {}, { staleTime: 60_000 });
@@ -138,17 +140,17 @@ export function AppShell({ children }) {
   return (
     <div className="min-h-screen md:flex">
       {wide && (
-        <aside className="sticky top-0 h-screen w-[264px] shrink-0 border-r border-hairline bg-panel">
+        <aside className="sticky top-0 h-screen w-[272px] shrink-0 border-r border-hairline bg-panel">
           <Sidebar {...sidebar} />
         </aside>
       )}
 
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-1.5 border-b border-hairline bg-panel/90 px-4 backdrop-blur-md md:px-8">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-1.5 border-b border-hairline bg-bg/80 px-4 backdrop-blur-xl md:px-8">
           {wide ? (
             <nav aria-label="You are here" className="flex min-w-0 items-center gap-2 text-[15px]">
               {area && <><span className="text-ivory-70">{area}</span><span className="text-ivory-35" aria-hidden>/</span></>}
-              <span className="truncate font-bold">{page}</span>
+              <span className="truncate font-semibold">{page}</span>
               {at !== "/" && (
                 <button onClick={() => togglePin(at, page)} aria-pressed={pinned} title={pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}
                   className={cx("grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-panel-raised", pinned ? "text-gold" : "text-ivory-35 hover:text-ivory")}>
@@ -159,15 +161,15 @@ export function AppShell({ children }) {
           ) : <NavLink to="/" className="min-w-0"><Wordmark small name={ws.data?.name} /></NavLink>}
           <div className="flex-1" />
           {!wide && <button onClick={() => setPalette(true)} className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel-raised" aria-label="Search"><Search size={19} /></button>}
-          <button onClick={() => setChat(true)} className="ai hidden h-10 items-center gap-2 rounded-full border-[1.5px] border-teal/40 px-4 pt-px text-[14px] font-bold text-teal hover:bg-teal/[0.06] md:flex"><Sparkles size={15} /> Ask the brain</button>
+          <button onClick={() => setChat(true)} className="ai hidden h-10 items-center gap-2 rounded-[12px] border border-teal/40 bg-teal/[0.06] px-4 text-[14px] font-medium text-teal transition-colors hover:bg-teal/[0.12] md:flex"><Sparkles size={15} /> Ask the brain</button>
           <button onClick={() => setNotes(true)} className="relative grid h-10 w-10 place-items-center rounded-full text-ivory-70 hover:bg-panel-raised hover:text-ivory" aria-label="Notifications">
             <Bell size={19} />{unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-light ring-2 ring-panel" />}
           </button>
-          {!eventMode && <button onClick={() => setCreate(true)} className="flex h-10 items-center gap-1.5 rounded-full bg-gold px-4 pt-px text-[14px] font-bold text-ink hover:bg-[#1A2470]" aria-label="Create">
+          {!eventMode && <button onClick={() => setCreate(true)} className="flex h-10 items-center gap-1.5 rounded-[12px] bg-gold px-4 text-[14px] font-semibold text-ink transition hover:shadow-[0_0_24px_rgb(var(--c-gold)/0.25)] hover:brightness-105" aria-label="Create">
             <Plus size={17} /><span className="hidden sm:inline">New</span></button>}
         </header>
         {eventOn && !eventMode && !loc.pathname.startsWith("/event-room") && ws.data?.office_locked && (
-          <div className="border-b border-hairline bg-gold-light/10 px-4 py-2 text-[14px] text-[#6B4A00] md:px-8">
+          <div className="border-b border-hairline bg-gold-light/10 px-4 py-2 text-[14px] text-gold-light md:px-8">
             Practice mode for the event: nothing is sent from your office. <NavLink to="/event" className="font-bold underline">Back to my event work</NavLink>
           </div>
         )}
@@ -176,7 +178,7 @@ export function AppShell({ children }) {
         <main className="mx-auto w-full max-w-[1320px] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8">{children}</main>
       </div>
 
-      {!eventMode && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-[#151B42] text-[#7FD6DD] shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
+      {!eventMode && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/40 bg-panel-raised text-teal shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
         {(eventOn ? [["/event", "Event work", NotebookTabs], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
@@ -190,7 +192,7 @@ export function AppShell({ children }) {
       </nav>
 
       {menu && (
-        <div className="fixed inset-0 z-50 bg-[#151B42]/40 md:hidden" onMouseDown={(e) => e.target === e.currentTarget && setMenu(false)}>
+        <div className="fixed inset-0 z-50 bg-black/55 md:hidden" onMouseDown={(e) => e.target === e.currentTarget && setMenu(false)}>
           <div className="rise h-full w-[86%] max-w-[320px] bg-panel shadow-float"><Sidebar {...sidebar} /></div>
         </div>
       )}
@@ -238,23 +240,29 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
   return (
     <div className="flex h-full flex-col">
       <div className="px-4 pb-3 pt-5">
-        <NavLink to="/" className="block px-1"><span className="display block text-[23px] leading-[1.1] text-gold">{ws.data?.name || BRAND.name}</span></NavLink>
+        <NavLink to="/" className="flex items-center gap-3 px-1">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] border border-gold/35 bg-gold/10 text-gold" aria-hidden><BrandMark /></span>
+          <span className="min-w-0"><span className="display block truncate text-[17px] leading-tight">{ws.data?.name || BRAND.name}</span>
+            <span className="block text-[12px] text-ivory-35">Consultant's Office</span></span>
+        </NavLink>
         {wss.length > 1 ? (
           <select aria-label="Practice" className="mt-3 w-full rounded-input border border-hairline bg-panel px-2 py-1.5 text-[14px] font-semibold" value={me.data.current || ""}
             onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); setTabWorkspace(e.target.value); qc.clear(); location.href = `${BASE}/`; }}>
             {wss.map((w) => <option key={w.id} value={w.id}>{w.label ? `${w.label} · ${w.name}` : w.name}</option>)}
           </select>
         ) : null}
-        <button onClick={openPalette} className="mt-4 flex h-10 w-full items-center gap-2 rounded-full border border-hairline bg-bg px-3.5 text-[14px] text-ivory-70 hover:border-gold/40">
+        <button onClick={openPalette} className="mt-5 flex h-10 w-full items-center gap-2 rounded-[12px] border border-hairline bg-bg px-3.5 text-[14px] text-ivory-70 transition-colors hover:border-ivory/20 hover:text-ivory">
           <Search size={15} aria-hidden /><span className="flex-1 text-left">Search or jump to</span>
           <kbd className="rounded border border-hairline bg-panel px-1.5 font-sans text-[11px] text-ivory-70">⌘K</kbd>
         </button>
       </div>
       {eventOn && (
         <div className="px-4 pb-3">
-          <div className="grid grid-cols-2 rounded-full border border-hairline bg-bg p-1" role="group" aria-label="Event work or my office">
-            <NavLink to="/event" onClick={() => remember(false)} className={cx("grid h-9 place-items-center rounded-full pt-px text-[13.5px] font-bold", eventMode ? "bg-[#151B42] text-white" : "text-ivory-70 hover:text-ivory")}>Event work</NavLink>
-            <NavLink to="/" onClick={() => remember(true)} className={cx("grid h-9 place-items-center rounded-full pt-px text-[13.5px] font-bold", !eventMode && !loc.pathname.startsWith("/event-room") ? "bg-[#151B42] text-white" : "text-ivory-70 hover:text-ivory")}>My office</NavLink>
+          <div className="relative grid grid-cols-2 rounded-[12px] border border-hairline bg-bg p-1" role="group" aria-label="Event work or my office">
+            <NavLink to="/event" onClick={() => remember(false)} className={cx("relative z-10 grid h-9 place-items-center rounded-[9px] text-[13.5px] font-medium transition-colors", eventMode ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
+              {eventMode && <motion.span layoutId="mode-pill" className="absolute inset-0 -z-10 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }} />}Event work</NavLink>
+            <NavLink to="/" onClick={() => remember(true)} className={cx("relative z-10 grid h-9 place-items-center rounded-[9px] text-[13.5px] font-medium transition-colors", !eventMode && !loc.pathname.startsWith("/event-room") ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
+              {!eventMode && !loc.pathname.startsWith("/event-room") && <motion.span layoutId="mode-pill" className="absolute inset-0 -z-10 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }} />}My office</NavLink>
           </div>
         </div>
       )}
@@ -274,17 +282,40 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
         {u?.is_admin && <SideLink to="/admin" on={false} Icon={Shield} label="Admin" />}
         <div className="relative mt-1">
           <button onClick={() => setAcct(!acct)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-panel-raised" aria-expanded={acct}>
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gold text-[13px] font-bold text-ink">{(u?.name || "?").slice(0, 1)}</span>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gold text-[13px] font-semibold text-ink">{(u?.name || "?").split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
             <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{u?.name || u?.phone}</span><span className="block truncate text-[12px] text-ivory-70">{ws.data?.name}</span></span>
             <ChevronDown size={15} className={cx("text-ivory-35 transition", acct && "rotate-180")} aria-hidden />
           </button>
           {acct && (
             <div className="rise absolute bottom-[52px] left-0 right-0 rounded-card border border-hairline bg-panel p-1 shadow-float">
-              <button onClick={logout} className="flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-[14px] hover:bg-panel-raised"><LogOut size={16} />Log out</button>
+              <ThemeChoice />
+              <button onClick={logout} className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] hover:bg-panel-raised"><LogOut size={16} />Log out</button>
             </div>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The mark: a crescent over a desk lamp's arc, drawn in the current colour. */
+function BrandMark() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /><path d="M8 20h8" />
+    </svg>
+  );
+}
+
+/** Dark or light: the same Night studio, kept in this browser. */
+function ThemeChoice() {
+  const [t, setT] = useState(getTheme());
+  return (
+    <div className="mb-1 grid grid-cols-2 gap-1 rounded-[10px] bg-bg p-1" role="group" aria-label="Appearance">
+      {[["dark", "Dark"], ["light", "Light"]].map(([k, l]) => (
+        <button key={k} onClick={() => { setTheme(k); setT(k); }} aria-pressed={t === k}
+          className={cx("h-8 rounded-[8px] text-[13px] font-medium", t === k ? "bg-panel-raised text-ivory ring-1 ring-hairline" : "text-ivory-70 hover:text-ivory")}>{l}</button>
+      ))}
     </div>
   );
 }
@@ -299,10 +330,10 @@ function EventNav({ loc }) {
       <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="My event work" />
       {[1, 2, 3, 4].map((d) => (
         <div key={d}>
-          <p className="px-3 pb-1 pt-5 text-[13px] font-bold text-ivory-35">Day {d}</p>
+          <p className="px-3 pb-1.5 pt-5 text-[12.5px] font-medium text-ivory-35">Day {d}</p>
           {fs.filter((f) => f.day === d).map((f) => (
             <NavLink key={f.key} to={`/event/${f.key}`} aria-current={loc.pathname === `/event/${f.key}` ? "page" : undefined}
-              className={cx("flex h-9 items-center gap-2.5 rounded-full px-3 pt-0.5 text-[14px]", loc.pathname === `/event/${f.key}` ? "bg-panel-raised font-bold text-gold" : "font-semibold text-ivory-70 hover:bg-panel-raised hover:text-ivory", !f.open && "opacity-50")}>
+              className={cx("flex h-9 items-center gap-2.5 rounded-[10px] px-3 text-[14px] transition-colors", loc.pathname === `/event/${f.key}` ? "bg-gold/[0.1] font-medium text-gold" : "font-normal text-ivory-70 hover:bg-panel-raised hover:text-ivory", !f.open && "opacity-50")}>
               <span className={cx("h-2 w-2 shrink-0 rounded-full", dot[f.status] || "bg-hairline")} aria-hidden />
               <span className="truncate">{f.name}</span>
             </NavLink>
@@ -383,11 +414,11 @@ function Shortcuts({ pageActions }) {
 function SideLink({ to, on, Icon, label, count }) {
   return (
     <NavLink to={to} end={to === "/"} aria-current={on ? "page" : undefined}
-      className={cx("relative flex h-10 items-center gap-3 rounded-full px-3 pt-0.5 text-[15px] font-bold", on ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
-      {on && <span className="absolute -left-2.5 top-2 h-6 w-[3px] rounded-r bg-gold-light" aria-hidden />}
-      <span className="grid h-5 w-5 place-items-center"><Icon size={18} aria-hidden /></span>
+      className={cx("relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-[14.5px] font-medium transition-colors", on ? "bg-gold/[0.1] text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
+      {on && <motion.span layoutId="nav-bar" className="absolute -left-2.5 top-2 h-6 w-[3px] rounded-r bg-gold" aria-hidden transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }} />}
+      <span className="grid h-5 w-5 place-items-center"><Icon size={18} strokeWidth={1.8} aria-hidden /></span>
       <span className="flex-1 truncate">{label}</span>
-      {count ? <span className="tnum rounded-full bg-gold-light px-1.5 text-[12px] font-bold leading-5 text-ivory">{count}</span> : null}
+      {count ? <span className="tnum min-w-[22px] rounded-full bg-gold px-1.5 text-center text-[12px] font-semibold leading-5 text-ink">{count}</span> : null}
     </NavLink>
   );
 }
@@ -453,7 +484,7 @@ function CommandPalette({ open, onClose, outsider, onCreate, onAsk, onKeys, page
   }
   let n = -1;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[#151B42]/40 px-3 pt-[12vh] backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-3 pt-[12vh] backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Search or jump to" className="rise w-full max-w-[620px] overflow-hidden rounded-frame border border-hairline bg-panel shadow-float">
         <div className="flex items-center gap-3 border-b border-hairline px-4">
           <Search size={18} className="text-ivory-35" aria-hidden />

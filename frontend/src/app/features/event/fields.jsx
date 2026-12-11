@@ -10,19 +10,19 @@ const MAXLIST = { weeks: 16, stages: 6, findings: 3 };
 export function FieldBlock({ f, value, set, all, tactics, n }) {
   const id = `f-${f.key}`;
   return (
-    <div className="border-t border-hairline py-6 first:border-t-0 first:pt-2">
-      <div className="mb-2.5 flex items-baseline gap-3">
-        <span className="tnum w-6 shrink-0 text-[13px] font-bold text-ivory-35">{n}</span>
+    <section className="rounded-frame border border-hairline bg-panel p-5 transition-colors focus-within:border-gold/40 sm:p-6">
+      <div className="mb-4 flex items-start gap-3.5">
+        <span className="tnum mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border border-hairline text-[12.5px] font-medium text-ivory-70">{n}</span>
         <div className="min-w-0">
-          <label htmlFor={id} className="block text-[17px] font-bold leading-snug">{f.label}{!f.need && <span className="ml-2 text-[13px] font-semibold text-ivory-35">Optional</span>}</label>
-          {f.hint && <p className="mt-0.5 text-[14px] text-ivory-70">{f.hint}</p>}
+          <label htmlFor={id} className="block text-[17px] font-medium leading-snug">{f.label}{!f.need && <span className="ml-2 text-[13px] font-normal text-ivory-35">Optional</span>}</label>
+          {f.hint && <p className="mt-1 text-[14.5px] text-ivory-70">{f.hint}</p>}
         </div>
       </div>
-      <div className="pl-9">
+      <div className="sm:pl-[42px]">
         <Control id={id} f={f} value={value} set={set} all={all} tactics={tactics} />
-        {f.example && <p className="mt-2 text-[13.5px] text-ivory-35"><span className="font-semibold">For example:</span> <span className="italic">{f.example}</span></p>}
+        {f.example && <p className="mt-3 text-[13.5px] italic leading-relaxed text-ivory-35">For example: {f.example}</p>}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -90,7 +90,7 @@ function StagePick({ id, n, value, set, stages }) {
   const upd = (i, k, v) => { const b = a.map((x) => ({ ...x })); b[i][k] = v; set(b); };
   return (
     <div>
-      {stages.length < 3 && <p className="mb-3 rounded-input bg-gold-light/15 px-3 py-2 text-[14px] text-[#7A5200]">Name your stages above first, then pick one for each question.</p>}
+      {stages.length < 3 && <p className="mb-3 rounded-input bg-gold-light/15 px-3 py-2 text-[14px] text-gold-light">Name your stages above first, then pick one for each question.</p>}
       <ol className="space-y-3">
         {a.slice(0, n).map((x, i) => (
           <li key={i} className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -121,8 +121,8 @@ function Choices({ id, n, value, set, options }) {
           const on = a.includes(o);
           return (
             <button type="button" key={o} onClick={() => toggle(o)} aria-pressed={on}
-              className={cx("min-h-[44px] rounded-full border px-4 py-2 text-left text-[14.5px] font-semibold transition-colors",
-                on ? "border-gold bg-gold text-ink" : "border-hairline bg-panel hover:border-gold/40", !on && a.length >= n && "opacity-50")}>{o}</button>
+              className={cx("min-h-[44px] rounded-[12px] border px-4 py-2 text-left text-[14.5px] font-medium transition-colors",
+                on ? "border-gold bg-gold text-ink" : "border-hairline bg-bg hover:border-gold/40", !on && a.length >= n && "opacity-50")}>{o}</button>
           );
         })}
       </div>
@@ -143,7 +143,7 @@ function Findings({ id, value, set }) {
   return (
     <div className="space-y-4">
       {a.map((x, i) => (
-        <fieldset key={i} className="rounded-card border border-hairline p-4">
+        <fieldset key={i} className="rounded-card border border-hairline bg-bg p-4">
           <legend className="px-1 text-[14px] font-bold">Finding {i + 1}</legend>
           <div className="space-y-3">
             {parts.map(([k, lab]) => (
@@ -175,7 +175,7 @@ function Photo({ id, value, set }) {
     <div className="flex items-center gap-4">
       {value ? <img src={`/api/uploads/${value}`} alt="Your photo" className="h-24 w-24 rounded-card object-cover" />
         : <span className="grid h-24 w-24 place-items-center rounded-card border border-dashed border-hairline text-ivory-35"><Camera size={26} aria-hidden /></span>}
-      <label className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border-[1.5px] border-gold/35 bg-panel px-5 pt-px text-[15px] font-bold text-gold hover:border-gold">
+      <label className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-[12px] border border-hairline bg-panel-raised px-5 text-[15px] font-medium text-ivory transition-colors hover:border-ivory/20">
         <Camera size={16} aria-hidden />{value ? "Change photo" : "Add a photo"}
         <input id={id} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only"
           onChange={async (e) => { const f = e.target.files?.[0]; if (f) setSrc(await fileToDataUrl(f)); e.target.value = ""; }} />

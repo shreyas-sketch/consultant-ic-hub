@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertCircle, ArrowLeft, Check, CloudOff, Copy, Download, ExternalLink, History, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowLeft, Lightbulb, Check, CloudOff, Copy, Download, ExternalLink, History, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { act, useAct, tabWorkspace } from "@/shared/api";
 import { employeeName } from "@/app/lib/office";
 import { Button, ErrorCard, Sheet, SkeletonList, Textarea, cx, toast } from "@/app/ui";
@@ -81,23 +81,26 @@ function Feature({ data, refetch }) {
   return (
     <div className="mx-auto max-w-[1180px]">
       <Link to="/event" className="inline-flex h-10 items-center gap-1.5 text-[14px] font-bold text-ivory-70 hover:text-ivory"><ArrowLeft size={16} aria-hidden />My event work</Link>
-      <header className="mt-2 flex flex-wrap items-end justify-between gap-4 border-b border-hairline pb-5">
+      <header className="mt-3 flex flex-wrap items-end justify-between gap-5">
         <div className="min-w-0">
-          <p className="text-[14px] font-semibold text-ivory-70">Day {f.day}, by {f.by} · {f.n} of 13{f.private ? " · Private: for your eyes only" : ""}</p>
-          <h1 className="display mt-1 text-[34px] leading-[1.06] md:text-[44px]">{f.name}</h1>
-          <p className="mt-2 max-w-[62ch] text-[15.5px] text-ivory-70">{f.purpose}</p>
+          <p className="text-[13.5px] text-ivory-70">Day {f.day}, by {f.by} · {f.n} of 13{f.private ? " · Private: for your eyes only" : ""}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <h1 className="display text-[36px] leading-[1.04] md:text-[50px]">{f.name}</h1>
+            <StatusChip status={data.open ? data.status : "locked"} />
+          </div>
+          <p className="mt-2.5 max-w-[62ch] text-[16px] leading-relaxed text-ivory-70">{f.purpose}</p>
         </div>
-        <StatusChip status={data.open ? data.status : "locked"} />
+        {hasDoc && !writing && (
+          <div role="tablist" aria-label="Notes or document" className="relative inline-flex rounded-[12px] border border-hairline bg-panel p-1">
+            {[["notes", "Your notes"], ["doc", "Your document"]].map(([k, l]) => (
+              <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                className={cx("relative h-10 rounded-[9px] px-5 text-[14.5px] font-medium transition-colors", tab === k ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
+                {tab === k && <motion.span layoutId="feature-tab" className="absolute inset-0 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: EASE }} />}
+                <span className="relative">{l}</span></button>
+            ))}
+          </div>
+        )}
       </header>
-
-      {hasDoc && !writing && (
-        <div role="tablist" aria-label="Notes or document" className="mt-5 inline-flex rounded-full border border-hairline bg-panel p-1">
-          {[["doc", "Your document"], ["notes", "Your notes"]].map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={cx("h-10 rounded-full px-5 pt-px text-[14.5px] font-bold transition-colors", tab === k ? "bg-[#151B42] text-white" : "text-ivory-70 hover:text-ivory")}>{l}</button>
-          ))}
-        </div>
-      )}
 
       <AnimatePresence mode="wait" initial={false}>
         {writing ? (
@@ -110,22 +113,22 @@ function Feature({ data, refetch }) {
           </motion.div>
         ) : (
           <motion.div key="notes" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: 0.2 }}
-            className="mt-6 grid gap-8 lg:grid-cols-[1fr_320px]">
+            className="mt-8 grid gap-6 lg:grid-cols-[1fr_340px]">
             <div className="min-w-0">
               {data.status === "needs_more" && data.questions.length > 0 && <NeedsMore questions={data.questions} />}
               {data.status === "failed" && <Failed error={data.error} onRetry={() => create()} busy={busy} />}
-              {!data.open && <p className="mb-4 rounded-card bg-panel-raised px-4 py-3 text-[15px] text-ivory-70">This opens on Day {f.day}. You can write your notes now; the button works once it opens.</p>}
-              <div className="rounded-card border border-hairline bg-panel px-4 pb-2 pt-4 sm:px-6">
+              {!data.open && <p className="mb-4 rounded-card border border-hairline bg-panel px-5 py-4 text-[15px] text-ivory-70">This opens on Day {f.day}. You can write your notes now; the button works once it opens.</p>}
+              <div className="space-y-4">
                 {f.fields.map((fld, i) => (
                   <FieldBlock key={fld.key} n={i + 1} f={fld} value={inputs[fld.key]} all={inputs} tactics={data.tactics}
                     set={(v) => setInputs((s) => ({ ...s, [fld.key]: v }))} />
                 ))}
               </div>
-              <div className="sticky bottom-[76px] z-20 mt-5 flex flex-wrap items-center gap-3 rounded-card border border-hairline bg-panel/95 px-4 py-3 shadow-float backdrop-blur md:bottom-4">
+              <div className="sticky bottom-[76px] z-20 mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-frame border border-hairline bg-panel/90 px-4 py-3 shadow-float backdrop-blur-xl md:bottom-5">
                 <Button variant="primary" size="lg" busy={busy} disabled={!data.open} onClick={() => create()} icon={Sparkles}>
                   {hasDoc ? `Create my ${f.doc} again` : `Create my ${f.doc}`}</Button>
                 <SaveState state={save} />
-                <span className="text-[13px] text-ivory-35">{n} {n === 1 ? "box" : "boxes"} · about two minutes{f.research ? " (a little longer: it reads public sources)" : ""}</span>
+                <span className="ml-auto text-[13px] text-ivory-35">{n} {n === 1 ? "box" : "boxes"} · about two minutes{f.research ? " (a little longer: it reads public sources)" : ""}</span>
               </div>
             </div>
             <Knows items={data.knows} onEdit={(to) => nav(to)} />
@@ -145,25 +148,28 @@ function restore(key, data) {
 }
 
 function SaveState({ state }) {
-  const m = { saved: [Check, "Saved", "text-ivory-70"], saving: [null, "Saving…", "text-ivory-35"], offline: [CloudOff, "Offline: kept on this device", "text-[#7A5200]"] }[state];
+  const m = { saved: [Check, "Saved", "text-ivory-70"], saving: [null, "Saving…", "text-ivory-35"], offline: [CloudOff, "Offline: kept on this device", "text-gold-light"] }[state];
   const [Icon, label, cls] = m;
-  return <span className={cx("inline-flex items-center gap-1.5 text-[13.5px] font-semibold", cls)} role="status" aria-live="polite">{Icon && <Icon size={14} aria-hidden />}{label}</span>;
+  return <span className={cx("inline-flex items-center gap-1.5 text-[13.5px] font-medium", cls)} role="status" aria-live="polite">{Icon && <Icon size={14} aria-hidden />}{label}</span>;
 }
 
 function Knows({ items, onEdit }) {
   if (!items?.length) return null;
   return (
-    <aside className="lg:sticky lg:top-24 lg:self-start" aria-label="The Office already knows">
-      <h2 className="text-[15px] font-bold">The Office already knows</h2>
+    <aside className="rounded-frame border border-hairline bg-panel p-5 lg:sticky lg:top-24 lg:self-start" aria-label="The Office already knows">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="display text-[21px] leading-tight">The Office already knows</h2>
+        <Sparkles size={18} className="mt-1 shrink-0 text-gold" aria-hidden />
+      </div>
       <p className="mt-1 text-[13.5px] text-ivory-70">Used for you, so you don't type it again.</p>
-      <ul className="mt-3 divide-y divide-hairline rounded-card border border-hairline bg-panel">
+      <ul className="mt-4 divide-y divide-hairline">
         {items.map((k) => (
-          <li key={k.label} className="flex items-start gap-3 px-4 py-3">
+          <li key={k.label} className="flex items-start gap-3 py-3.5 first:pt-0 last:pb-0">
             <span className="min-w-0 flex-1">
-              <span className="block text-[12.5px] font-bold text-ivory-70">{k.label}</span>
-              <span className={cx("mt-0.5 block text-[14.5px] leading-snug", k.missing && "font-semibold text-[#7A5200]")}>{k.value}</span>
+              <span className="block text-[12.5px] text-ivory-35">{k.label}</span>
+              <span className={cx("mt-0.5 block text-[14.5px] leading-snug", k.missing ? "text-gold" : k.value === "Ready" && "text-teal")}>{k.value === "Ready" ? "● Ready" : k.value}</span>
             </span>
-            {k.edit && <button onClick={() => onEdit(k.edit)} className="shrink-0 pt-0.5 text-[13px] font-bold text-gold hover:underline">Edit</button>}
+            {k.edit && <button onClick={() => onEdit(k.edit)} className="shrink-0 pt-0.5 text-[13px] font-medium text-gold hover:underline">Edit</button>}
           </li>
         ))}
       </ul>
@@ -173,8 +179,8 @@ function Knows({ items, onEdit }) {
 
 function NeedsMore({ questions }) {
   return (
-    <div className="mb-5 rounded-card border border-gold-light/50 bg-gold-light/10 px-5 py-4" role="status">
-      <p className="flex items-center gap-2 text-[16px] font-bold"><AlertCircle size={18} className="text-[#B07800]" aria-hidden />A little more, please</p>
+    <div className="mb-5 rounded-frame border border-gold/35 bg-gold/[0.06] px-5 py-4" role="status">
+      <p className="flex items-center gap-2 text-[16px] font-semibold text-gold"><Lightbulb size={18} aria-hidden />A little more, please</p>
       <p className="mt-1 text-[14.5px] text-ivory-70">To write it well, the Office needs these. Add them to your notes below, then press the button again.</p>
       <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-[15.5px]">{questions.map((q) => <li key={q}>{q}</li>)}</ol>
     </div>
@@ -183,9 +189,9 @@ function NeedsMore({ questions }) {
 
 function Failed({ error, onRetry, busy }) {
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-4 rounded-card border border-alert/30 bg-alert/5 px-5 py-4" role="alert">
+    <div className="mb-5 flex flex-wrap items-center gap-4 rounded-frame border border-alert/35 bg-alert/[0.06] px-5 py-4" role="alert">
       <div className="min-w-0 flex-1">
-        <p className="text-[16px] font-bold text-alert">It didn't finish</p>
+        <p className="text-[16px] font-semibold text-alert">It didn't finish</p>
         <p className="mt-0.5 text-[14.5px] text-ivory-70">{error || "Something went wrong."} Everything you typed is kept.</p>
       </div>
       <Button variant="danger" busy={busy} icon={RotateCcw} onClick={onRetry}>Try again</Button>
@@ -194,8 +200,6 @@ function Failed({ error, onRetry, busy }) {
 }
 
 // ---------------- the writing moment ----------------
-
-const FALLBACK = ["Reading your notes", "Writing", "Checking every number and section"];
 
 function Writing({ runId, f }) {
   const reduce = useReducedMotion();
@@ -227,42 +231,54 @@ function Writing({ runId, f }) {
   // What is being done, in plain words: never a tool's or a provider's name (a lookup's raw label can carry one).
   const said = (s) => (s.kind !== "call" ? s.label : String(s.tool || "").startsWith("Image") ? `Drawing ${s.query || "the cover picture"}`
     : s.tool === "web_search" ? (s.query || "Looking it up on the public web") : "Looking it up");
-  const lines = steps.filter((s) => s.kind !== "found" || s.lane === "result").map((s) => ({ seq: s.seq, label: said(s), done: s.status !== "running", items: s.items, chips: s.chips }));
-  const shown = lines.length ? lines : [{ seq: 0, label: FALLBACK[0], done: false }];
+  const lines = steps.filter((s) => s.kind !== "found" || s.lane === "result").map((s) => ({ seq: s.seq, label: said(s), done: s.status !== "running", items: s.items }));
+  // The steps still to come, so the whole journey is visible from the first second.
+  const plan = ["Reading your notes", ...(f.research ? ["Looking it up on the public web"] : []), `Writing your ${f.doc}`, "Checking every number and section"];
+  const seen = lines.map((l) => l.label.toLowerCase());
+  const todo = plan.filter((p) => !seen.some((x) => x.startsWith(p.toLowerCase().slice(0, 12)))).map((label, k) => ({ seq: `todo-${k}`, label, todo: true }));
+  const shown = [...(lines.length ? lines : [{ seq: 0, label: plan[0], done: false }]), ...todo.filter((t) => t.label !== plan[0] || lines.length)];
   const secs = Math.round((now - t0.current) / 1000);
   const agent = BY_AGENT[f.key];
+  const doneN = lines.filter((l) => l.done).length;
+  const pct = Math.min(0.92, (doneN + 0.5) / Math.max(plan.length + 1, shown.length));
   return (
-    <section className="mx-auto mt-8 max-w-[720px] overflow-hidden rounded-frame border border-hairline bg-panel shadow-float" aria-live="polite" aria-busy="true">
-      <div className="relative h-1 overflow-hidden bg-panel-raised">
-        {!reduce && <motion.div className="absolute inset-y-0 w-1/3 rounded-full bg-teal" animate={{ x: ["-100%", "300%"] }} transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }} />}
-      </div>
-      <div className="px-6 pb-7 pt-6 sm:px-8">
-        <p className="flex items-center gap-2 text-[14px] font-semibold text-teal"><Sparkles size={15} aria-hidden />{employeeName(agent)} is on it</p>
-        <h2 className="display mt-2 text-[30px] leading-tight">Writing your {f.doc}</h2>
-        <ol className="mt-6 space-y-3">
-          <AnimatePresence initial={false}>
-            {shown.map((s) => (
-              <motion.li key={s.seq} initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: EASE }}
-                className="flex items-start gap-3">
-                <span className={cx("mt-1 grid h-5 w-5 shrink-0 place-items-center rounded-full", s.done ? "bg-teal text-white" : "border-2 border-teal/40")}>
-                  {s.done ? <Check size={12} aria-hidden /> : <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-teal" />}
-                </span>
-                <span className="min-w-0">
-                  <span className={cx("block text-[16px]", s.done ? "text-ivory-70" : "font-bold")}>{s.label}{!s.done && "…"}</span>
-                  {s.items?.length > 0 && s.label !== `Your ${f.doc} is ready` && (
-                    <span className="mt-1.5 flex flex-wrap gap-1.5">{s.items.slice(0, 4).map((it, i) => (
-                      <span key={i} className="inline-flex max-w-full items-center gap-1.5 truncate rounded-md bg-panel-raised px-2 py-1 text-[12.5px] text-ivory-70">
-                        {it.image && <img src={it.image} alt="" className="h-3.5 w-3.5 rounded-sm" referrerPolicy="no-referrer" />}<span className="truncate">{it.sub || it.title}</span></span>
-                    ))}</span>
-                  )}
-                </span>
-              </motion.li>
-            ))}
-          </AnimatePresence>
-        </ol>
-        <p className="mt-7 text-[13.5px] text-ivory-35">{secs < 100 ? `${secs} seconds` : `${Math.floor(secs / 60)} min ${secs % 60} s`} · you can leave this page; it keeps going.</p>
-      </div>
-    </section>
+    <div className="relative mt-8">
+      <div className="pointer-events-none absolute inset-x-0 -top-6 bottom-0 rounded-frame bg-[radial-gradient(ellipse_at_center,rgb(var(--c-teal)/0.08),transparent_65%)]" aria-hidden />
+      <motion.section initial={reduce ? false : { opacity: 0, scale: 0.98, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }}
+        className="relative mx-auto max-w-[640px] overflow-hidden rounded-frame border border-teal/40 bg-panel glow-teal" aria-live="polite" aria-busy="true">
+        <div className="relative h-[3px] bg-panel-raised">
+          <motion.div className="absolute inset-y-0 left-0 rounded-full bg-teal" initial={{ width: "4%" }} animate={{ width: `${pct * 100}%` }} transition={{ duration: 0.8, ease: EASE }} />
+          {!reduce && <motion.div className="absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/40 to-transparent" animate={{ x: ["-6rem", "40rem"] }} transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }} />}
+        </div>
+        <div className="px-6 pb-7 pt-7 sm:px-9">
+          <p className="flex items-center gap-2 text-[13.5px] font-medium text-teal"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-teal" aria-hidden />{employeeName(agent)} is on it</p>
+          <h2 className="display mt-2.5 text-[34px] leading-[1.08]">Writing your {f.doc}</h2>
+          <ol className="mt-7 space-y-4">
+            <AnimatePresence initial={false}>
+              {shown.map((s) => (
+                <motion.li key={s.seq} layout={!reduce} initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}
+                  className="flex items-start gap-3.5">
+                  <span className={cx("mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full border",
+                    s.todo ? "border-hairline" : s.done ? "border-teal/50 bg-teal/15 text-teal" : "border-teal bg-teal/20")}>
+                    {s.todo ? <span className="h-1 w-1 rounded-full bg-ivory-35" /> : s.done ? <Check size={13} aria-hidden /> : <span className="pulse-dot h-2 w-2 rounded-full bg-teal" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={cx("block text-[16px] leading-snug", s.todo ? "text-ivory-35" : s.done ? "text-ivory" : "font-medium text-ivory")}>{s.label}{!s.done && !s.todo && "…"}</span>
+                    {s.items?.length > 0 && !/ is ready$/.test(s.label) && (
+                      <span className="mt-2 flex flex-wrap gap-1.5">{s.items.slice(0, 4).map((it, i) => (
+                        <span key={i} className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-hairline bg-panel-raised px-2.5 py-1 text-[12.5px] text-ivory-70">
+                          {it.image && <img src={it.image} alt="" className="h-3.5 w-3.5 rounded-sm" referrerPolicy="no-referrer" />}<span className="truncate">{it.sub || it.title}</span></span>
+                      ))}</span>
+                    )}
+                  </span>
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </ol>
+          <p className="mt-8 border-t border-hairline pt-5 text-[13.5px] text-ivory-70">{secs < 100 ? `${secs} seconds` : `${Math.floor(secs / 60)} min ${secs % 60} s`} · you can leave this page; it keeps going.</p>
+        </div>
+      </motion.section>
+    </div>
   );
 }
 
@@ -290,12 +306,12 @@ function Document({ data, refetch, onRewrite, busy }) {
         <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-bold text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>
       </div>
 
-      {(v.notes || []).map((n) => <p key={n} className="mt-4 rounded-card bg-gold-light/10 px-4 py-3 text-[14.5px] text-[#6B4A00]">{n}</p>)}
+      {(v.notes || []).map((n) => <p key={n} className="mt-4 rounded-card bg-gold-light/10 px-4 py-3 text-[14.5px] text-gold-light">{n}</p>)}
       {gaps.length > 0 && (
         <div className="mt-4 rounded-card border border-gold-light/50 bg-gold-light/10 px-5 py-4">
           <p className="text-[15px] font-bold">Fill these in</p>
           <p className="mt-0.5 text-[13.5px] text-ivory-70">The Office never guesses a fact or a number. Use Edit the text to fill each gap.</p>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">{gaps.map((g) => <span key={g} className="rounded-md bg-[#FFF1C9] px-2 py-1 text-[13.5px] font-semibold text-[#6B4A00]">{g}</span>)}</div>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">{gaps.map((g) => <span key={g} className="rounded-md bg-gold-light/15 px-2 py-1 text-[13.5px] font-semibold text-gold-light">{g}</span>)}</div>
         </div>
       )}
 
