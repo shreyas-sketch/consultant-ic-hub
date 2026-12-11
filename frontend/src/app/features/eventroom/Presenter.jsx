@@ -24,37 +24,37 @@ export default function Presenter() {
     setI(n);
     setPick({ ...list[n], name: names[list[n].ws_id] || "" });
   }, [i, list, names]);
-  if (me.error) return <div className="grid min-h-screen place-items-center bg-[#0E1118] text-white">{me.error.message}</div>;
+  if (me.error) return <div className="grid min-h-screen place-items-center bg-bg text-ivory">{me.error.message}</div>;
   return (
-    <div className="min-h-screen bg-[#0E1118] text-[#EDEAE3]">
+    <div className="min-h-screen bg-bg text-ivory">
       {pick ? <Stage pick={pick} featureName={feats[pick.key]} onClose={() => setPick(null)} onNext={list.length ? () => go(1) : null} onPrev={list.length ? () => go(-1) : null}
         place={i >= 0 && list.length ? `${i + 1} of ${list.length}` : ""} /> : (
         <div className="mx-auto max-w-[1100px] px-6 py-10">
           <div className="flex items-center justify-between">
-            <h1 className="display text-[40px]">Presenter</h1>
-            <Link to="/event-room" className="text-[15px] font-bold text-white/70 hover:text-white">Back to the Event room</Link>
+            <h1 className="display text-[44px]">Presenter</h1>
+            <Link to="/event-room" className="text-[15px] font-medium text-ivory-70 hover:text-ivory">Back to the Event room</Link>
           </div>
           {list.length > 0 && (
-            <button onClick={() => go(1)} className="mt-6 flex w-full items-center justify-between rounded-[12px] bg-white px-6 py-5 text-left text-[#151B42]">
-              <span><span className="block text-[14px] font-semibold text-[#454B66]">The shortlist</span><span className="block text-[22px] font-bold">Start with {list.length} chosen documents</span></span>
+            <button onClick={() => go(1)} className="mt-6 flex w-full items-center justify-between rounded-frame border border-gold/40 bg-gold/[0.07] px-6 py-5 text-left text-ivory glow-gold">
+              <span><span className="block text-[14px] font-medium text-gold">The shortlist</span><span className="block text-[22px] font-bold">Start with {list.length} chosen documents</span></span>
               <ChevronRight size={26} aria-hidden />
             </button>
           )}
-          <label className="mt-8 flex items-center gap-3 rounded-full border border-white/15 bg-white/5 px-5">
-            <Search size={18} className="text-white/50" aria-hidden />
+          <label className="mt-8 flex items-center gap-3 rounded-frame border border-hairline bg-panel px-5 focus-within:border-gold/50">
+            <Search size={18} className="text-ivory-35" aria-hidden />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a participant by name" aria-label="Search a participant"
-              className="h-14 flex-1 bg-transparent text-[18px] text-white placeholder:text-white/40 focus:outline-none" />
+              className="h-14 flex-1 bg-transparent text-[18px] text-ivory placeholder:text-ivory-35 focus:outline-none" />
           </label>
           <ul className="mt-6 grid gap-3 sm:grid-cols-2">
             {(found.data || []).map((p) => (
-              <li key={p.ws_id} className="rounded-[12px] border border-white/10 bg-white/[0.04] p-4">
-                <p className="text-[18px] font-bold">{p.name}</p>
-                <p className="text-[14px] text-white/55">{p.practice}</p>
+              <li key={p.ws_id} className="rounded-frame border border-hairline bg-panel p-5">
+                <p className="display text-[22px] leading-tight">{p.name}</p>
+                <p className="mt-0.5 text-[14px] text-ivory-70">{p.practice}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {p.ready.length === 0 && <span className="text-[14px] text-white/45">Nothing ready yet</span>}
+                  {p.ready.length === 0 && <span className="text-[14px] text-ivory-35">Nothing ready yet</span>}
                   {p.ready.map((k) => (
                     <button key={k} onClick={() => { setI(-1); setPick({ ws_id: p.ws_id, key: k, name: p.name }); }}
-                      className="min-h-[40px] rounded-full bg-white/10 px-3.5 text-[14px] font-semibold hover:bg-white/20">{feats[k] || k}</button>
+                      className="min-h-[40px] rounded-[10px] border border-hairline bg-panel-raised px-3.5 text-[14px] font-medium transition-colors hover:border-gold/50 hover:text-gold">{feats[k] || k}</button>
                   ))}
                 </div>
               </li>
@@ -79,7 +79,7 @@ function Stage({ pick, featureName, onClose, onNext, onPrev, place }) {
   function onLoad() {
     const doc = frame.current?.contentDocument;
     if (!doc) return;
-    doc.body.style.background = "#0E1118";
+    doc.body.style.background = "transparent";
     doc.body.style.padding = "0";
     const ps = [...doc.body.children].filter((el) => el.offsetHeight > 40);
     ps.forEach((el) => { el.style.margin = "0 auto"; el.style.boxShadow = "none"; });
@@ -115,7 +115,7 @@ function Stage({ pick, featureName, onClose, onNext, onPrev, place }) {
   const el = pages[page];
   const w = el ? el.offsetWidth : 1280, h = el ? el.offsetHeight : 720;
   return (
-    <div className="fixed inset-0 bg-[#0E1118]">
+    <div className="fixed inset-0 bg-[#07090D] text-[#ECEFF4]">
       <div ref={box} className="absolute inset-x-6 bottom-14 top-6 grid place-items-center overflow-hidden">
         <AnimatePresence mode="wait">
           <motion.div key={`${pick.ws_id}.${pick.key}`} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} exit={reduce ? undefined : { opacity: 0 }}

@@ -22,19 +22,21 @@ export default function EventRoom() {
   const host = me.data.role === "host";
   return (
     <div className="mx-auto max-w-[1320px]">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-hairline pb-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[14px] font-semibold text-ivory-70">Gandhinagar, 16 to 19 December · {host ? "Host" : `Coach${me.data.group ? `, group ${me.data.group}` : ""}`}</p>
           <h1 className="display mt-1 text-[36px] leading-tight md:text-[46px]">Event room</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/event-room/show" className="inline-flex h-11 items-center gap-2 rounded-full bg-gold px-5 pt-px text-[15px] font-bold text-ink hover:brightness-110"><MonitorPlay size={17} aria-hidden />Presenter screen</Link>
+          <Link to="/event-room/show" className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:shadow-[0_0_24px_rgb(var(--c-gold)/0.3)]"><MonitorPlay size={17} aria-hidden />Presenter screen</Link>
         </div>
       </header>
-      <div role="tablist" className="mt-5 inline-flex rounded-full border border-hairline bg-panel p-1">
+      <div role="tablist" className="mt-6 inline-flex rounded-[12px] border border-hairline bg-panel p-1">
         {[["progress", "Progress"], ...(host ? [["controls", "Controls"]] : [])].map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={cx("h-10 rounded-full px-5 pt-px text-[14.5px] font-bold", tab === k ? "bg-panel-raised text-ivory ring-1 ring-hairline" : "text-ivory-70 hover:text-ivory")}>{l}</button>
+            className={cx("relative h-10 rounded-[9px] px-5 text-[14.5px] font-medium transition-colors", tab === k ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
+            {tab === k && <motion.span layoutId="room-tab" className="absolute inset-0 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: EASE }} />}
+            <span className="relative">{l}</span></button>
         ))}
       </div>
       {tab === "progress" ? <Progress me={me.data} /> : <Controls me={me.data} />}
@@ -53,11 +55,22 @@ function Progress({ me }) {
   const d = grid.data;
   const host = me.role === "host";
   const feats = me.features;
+  const cells = d.participants.flatMap((p) => Object.values(p.cells));
+  const tiles = [["Participants", d.participants.length, ""], ["Documents ready", cells.filter((c) => c.status === "ready").length, "text-gold"],
+    ["Writing now", cells.filter((c) => c.status === "writing").length, "text-teal"], ["Need help", d.help.filter((h) => h.why !== "Not started yet").length, "text-alert"]];
   return (
     <div className="mt-6">
+      <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
+        {tiles.map(([l, v, c]) => (
+          <div key={l} className="rounded-frame border border-hairline bg-panel p-5">
+            <p className="text-[13px] text-ivory-70">{l}</p>
+            <p className={cx("display tnum mt-2 text-[34px] leading-none", c)}>{v}</p>
+          </div>
+        ))}
+      </div>
       <section aria-labelledby="help" className="mb-8">
         <div className="mb-3 flex items-baseline justify-between gap-3">
-          <h2 id="help" className="text-[18px] font-bold">Who needs help now</h2>
+          <h2 id="help" className="display text-[22px]">Who needs help now</h2>
           <span className="text-[13px] text-ivory-35">Refreshes every 10 seconds</span>
         </div>
         {d.help.length === 0 ? <p className="rounded-card border border-hairline bg-panel px-4 py-4 text-[15px] text-ivory-70">Nobody is stuck right now.</p> : (
@@ -85,7 +98,7 @@ function Progress({ me }) {
       </section>
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h2 className="text-[18px] font-bold">Everyone</h2>
+        <h2 className="display text-[22px]">Everyone</h2>
         <span className="text-[14px] text-ivory-70">{d.participants.length} participants</span>
         <div className="flex-1" />
         {d.groups.length > 0 && (
@@ -199,7 +212,7 @@ function Controls({ me }) {
 function Panel({ title, line, children, className = "" }) {
   return (
     <section className={cx("rounded-card border border-hairline bg-panel p-5", className)}>
-      <h2 className="text-[17px] font-bold">{title}</h2>
+      <h2 className="display text-[20px] leading-tight">{title}</h2>
       {line && <p className="mt-1 text-[14px] text-ivory-70">{line}</p>}
       <div className="mt-4">{children}</div>
     </section>
