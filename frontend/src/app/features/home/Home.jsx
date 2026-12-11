@@ -8,6 +8,7 @@ import { ago, greeting, inr, plural, time, todayLabel } from "@/shared/lib/forma
 import { useMe, useRole } from "@/app/layout/AppShell";
 import { HEALTH } from "@/app/lib/office";
 import { Button, Card, Chip, ErrorCard, Sheet, SkeletonList, cx, toast } from "@/app/ui";
+import { Badge, Desk, Lamp, Ledger, MarginBlock, Numerals, PageHead, Row, Section } from "@/app/ui/lamp";
 import { BRAIN_COLOURS, BrainCanvas, useBrainData, useBrainSkin, useDecide } from "@/app/features/brain/kit";
 import { sentence, useAgentActivity } from "@/app/features/brain/activity";
 import { PEOPLE, PERSON } from "@/app/features/brain/people";
@@ -34,7 +35,6 @@ const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { weekday: "short
 // the page; under it, the decisions wait as slips to stamp, then what needs a look, today and the money.
 const COLOURS = BRAIN_COLOURS;
 const LEGEND = [["authority", "Authority"], ["revenue", "Revenue"], ["success", "Client Success"], ["office", "Runs your day"]];
-const SLIPS = 6;
 
 function Knows({ areas, uses }) {
   const by = Object.fromEntries((areas || []).map((a) => [a.key, a]));
@@ -54,56 +54,13 @@ function Knows({ areas, uses }) {
       It knows{" "}
       {bits.map(([k, to, t], i) => (
         <span key={t}>
-          <Link to={to || "/"} className={cx("rounded px-0.5 font-bold underline decoration-2 underline-offset-4 transition-colors duration-300",
-            uses.includes(k) ? "bg-gold text-ink decoration-gold-light" : "text-gold decoration-gold-deep hover:decoration-gold")}>{t}</Link>
+          <Link to={to || "/"} className={cx("rounded px-0.5 font-medium underline decoration-1 underline-offset-4 transition-colors duration-300",
+            uses.includes(k) ? "bg-teal/15 text-teal decoration-teal" : "text-ivory decoration-hairline hover:text-gold hover:decoration-gold")}>{t}</Link>
           {i < bits.length - 2 ? ", " : i === bits.length - 2 ? " and " : ""}
         </span>
       ))}
       , and briefs every employee from it.
     </p>
-  );
-}
-
-/** Who is working now, and the latest of what the employees did and handed on, in plain sentences. */
-function Activity({ activity, name, onPick }) {
-  const { events, working } = activity;
-  const nav = useNavigate();
-  if (!events.length && !working.length) return null;
-  return (
-    <section aria-labelledby="act-h" className="mx-auto mt-10 max-w-[900px]">
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
-        <h2 id="act-h" className="display text-[23px] md:text-[24px]">What your employees are doing</h2>
-        <div className="flex flex-wrap gap-2" aria-live="polite">
-          {working.length ? working.map((k) => (
-            <button key={k} onClick={() => onPick(k)} className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-panel px-3 py-1 text-[13.5px] font-bold hover:border-gold">
-              <span className="h-2 w-2 animate-pulse rounded-full" style={{ background: COLOURS[PERSON[k] ? PEOPLE[PERSON[k].i].engine : "office"] }} />{name(k)} is working
-            </button>
-          )) : <span className="text-[14.5px] text-ivory-70">Nobody is working this minute.</span>}
-        </div>
-      </div>
-      <ol className="mt-4 divide-y divide-hairline border-y border-hairline">
-        {events.slice(0, 7).map((e) => {
-          const p = PERSON[e.agent];
-          return (
-            <li key={e.id} className="flex items-start gap-3 py-3">
-              <span className="mt-[9px] h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p ? COLOURS[PEOPLE[p.i].engine] : COLOURS.office, opacity: e.kind === "started" ? 0.5 : 1 }} aria-hidden />
-              <div className="min-w-0 flex-1">
-                <button onClick={() => onPick(e.agent)} className={cx("text-left text-[16px] leading-snug hover:underline", e.kind === "handoff" ? "font-extrabold" : "font-bold", e.kind === "failed" && "text-alert")}>
-                  {sentence(e, name)}
-                </button>
-                {(e.project_name || e.summary) && (
-                  <p className="mt-0.5 line-clamp-2 text-[14.5px] text-ivory-70">
-                    {e.project_name && <b className="font-bold text-ivory">{e.project_name}</b>}{e.project_name && e.summary ? ": " : ""}{e.summary}
-                  </p>
-                )}
-              </div>
-              <span className="mt-0.5 shrink-0 text-[13.5px] text-ivory-70">{ago(e.at)}</span>
-              {e.kind === "needs_approval" && <button onClick={() => nav("/approvals")} className="shrink-0 rounded-full border border-gold px-3 py-0.5 text-[13.5px] font-bold text-gold hover:bg-panel-raised">Review</button>}
-            </li>
-          );
-        })}
-      </ol>
-    </section>
   );
 }
 
@@ -121,74 +78,139 @@ function NeelHome({ d, setupCard, role }) {
   const first = (me.data?.user?.name || "").split(" ")[0];
   const tray = data.appr.data || [];
   const others = (d?.attention || []).filter((a) => a.kind !== "approvals");
+  const money = useAct("payments.list_due", {}, { enabled: !!role && role !== "member", staleTime: 60_000 });
+  const t = money.data?.totals_paise;
+  const next = tray[0];
   return (
-    <div className="sk-neel space-y-14 text-[16px] leading-relaxed">
-      <section>
-        <div className="text-center">
-          <h1 className="display text-[40px] leading-[1.05] md:text-[58px]">Your office's brain</h1>
-          <p className="mx-auto mt-3 max-w-[62ch] text-[17px] text-ivory-70">
-            {todayLabel()}. {greeting()}{first ? `, ${first}` : ""}. It's running your practice right now{tray.length ? `, and ${tray.length} decisions wait for your stamp.` : "."}
-          </p>
-        </div>
-        {setupCard && <div className="mx-auto mt-6 max-w-[900px]">{setupCard}</div>}
-        <BrainCanvas key={skin.tint} data={data} skin={skin} className="mx-auto mt-4 h-[420px] max-w-[1180px] md:h-[600px] xl:h-[650px]" onPick={open}
+    <div className="sk-neel text-[16px] leading-relaxed">
+      <PageHead title={`${greeting()}${first ? `, ${first}` : ""}`}
+        line={`${todayLabel()} · your office is running.${tray.length ? ` ${tray.length} decision${tray.length === 1 ? "" : "s"} wait for you.` : " Nothing waits for you."}`}
+        action={tray.length > 0 && <Button variant="primary" size="lg" onClick={() => nav("/approvals")}>Review the next decision</Button>} />
+      {setupCard && <div className="mb-8">{setupCard}</div>}
+
+      <section aria-label="Your office's brain" className="relative -mx-4 mb-4 md:-mx-8">
+        <BrainCanvas key={skin.tint} data={data} skin={skin} className="mx-auto h-[380px] max-w-[1180px] md:h-[520px] xl:h-[560px]" onPick={open}
           activity={activity} onCurrent={setCurrent} onLand={(w) => { setLatest(w); setCurrent(null); }}
           onLive={(e) => { if (e.kind !== "started") { setCurrent(null); setLatest({ who: name(e.agent), summary: e.kind === "handoff" ? `handed on to the ${name(e.to)}. ${e.summary}` : e.summary }); } }}
-          onYou={() => document.getElementById("stamp")?.scrollIntoView({ behavior: "smooth" })} youLabel={(n) => (n ? `${n} to stamp` : "All stamped")} />
-        <p className="mb-3 min-h-[1.7em] truncate text-center text-[16px] text-ivory-70" aria-live="polite">
-          {current !== null ? <>Briefing the <b className="text-gold">{data.byKey[PEOPLE[current].key]?.label}</b></>
-            : latest ? <><b className="text-gold">{latest.who}</b>: {latest.summary}</> : null}
+          onYou={() => document.getElementById("next")?.scrollIntoView({ behavior: "smooth", block: "center" })} youLabel={(n) => (n ? `${n} for you` : "All clear")} />
+        <p className="min-h-[1.7em] truncate px-4 text-center text-[15px] text-ivory-70" aria-live="polite">
+          {current !== null ? <>Briefing the <b className="font-medium text-teal">{data.byKey[PEOPLE[current].key]?.label}</b></>
+            : latest ? <><b className="font-medium text-ivory">{latest.who}</b>: {latest.summary}</> : null}
         </p>
-        <ul className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-[13.5px] font-bold text-ivory-70">
-          {LEGEND.map(([k, l]) => <li key={k} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOURS[k] }} />{l}</li>)}
+        <ul className="mt-2 flex flex-wrap justify-center gap-x-5 gap-y-1 text-[13px] text-ivory-70">
+          {LEGEND.map(([k, l]) => <li key={k} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COLOURS[k] }} />{l}</li>)}
         </ul>
-        <div className="mt-6"><Knows areas={data.brain.data?.areas} uses={current !== null ? PEOPLE[current].uses : []} /></div>
-        <Activity activity={activity} name={name} onPick={open} />
       </section>
+      <div className="mb-12"><Knows areas={data.brain.data?.areas} uses={current !== null ? PEOPLE[current].uses : []} /></div>
 
-      <section id="stamp" aria-labelledby="stamp-h" className="scroll-mt-40">
-        <h2 id="stamp-h" className="display text-center text-[34px] md:text-[38px]">Waiting for your stamp</h2>
-        {!tray.length && <p className="mt-3 text-center text-[17px] text-ivory-70">Nothing to stamp. New drafts arrive here as your employees finish them.</p>}
-        <ul className="mt-7 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {tray.slice(0, SLIPS).map((a) => {
-            const st = state[a.id];
-            const p = PERSON[a.agent];
-            const stamped = st === "done" || st === "skipped";
-            return (
-              <li key={a.id} className="slip flex flex-col px-5 pb-4 pt-6">
-                {stamped && <span className="stamp stamp-press" style={st === "skipped" ? { borderColor: "rgb(var(--c-ivory) / 0.4)", color: "rgb(var(--c-ivory) / 0.5)" } : undefined}>{st === "done" ? "Approved" : "Skipped"}</span>}
-                <div className={cx("flex flex-1 flex-col", stamped && "opacity-45")}>
-                  <p className="flex items-center gap-2 text-[13.5px] font-bold text-ivory-70">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: p ? COLOURS[p.engine] : COLOURS.office }} />
-                    {p ? <button onClick={() => open(a.agent)} className="hover:underline">{a.employee}</button> : a.employee || "Your office"}
-                    <span className="ml-auto font-normal">{ago(a.created_at)}</span>
-                  </p>
-                  <p className="mt-2.5 text-[18px] font-extrabold leading-snug">{a.preview?.subject || a.why}</p>
-                  {a.project_name && <p className="mt-1 text-[14.5px] text-ivory-70">{a.project_name}</p>}
-                  {st?.startsWith("error:") && <p className="mt-2 text-[14px] font-bold text-alert">{st.slice(6)}</p>}
-                  <div className="mt-auto flex items-center gap-1 pt-5">
-                    {!stamped && <>
-                      <button onClick={() => decide(a.id)} disabled={st === "busy"} className="h-10 rounded-full bg-gold px-5 pt-px text-[15px] font-bold text-ink hover:brightness-110 disabled:opacity-50">{st === "busy" ? "Stamping" : "Approve"}</button>
-                      <button onClick={() => decide(a.id, "skip")} disabled={st === "busy"} className="h-10 rounded-full px-4 pt-px text-[15px] font-bold text-ivory-70 hover:bg-panel-raised hover:text-ivory">Skip</button>
-                    </>}
-                    <Link to="/approvals" className="ml-auto text-[14.5px] font-bold text-gold hover:underline">Read it all</Link>
-                  </div>
-                </div>
+      <Desk margin={<>
+        <MarginBlock title="Your office right now" right={<Link to="/agents" className="text-[13px] text-gold hover:underline">Your team</Link>}>
+          <div className="grid grid-cols-4 gap-x-2 gap-y-4">
+            {PEOPLE.map((p) => (
+              <button key={p.key} onClick={() => open(p.key)} className="flex flex-col items-center gap-1.5 text-center" title={name(p.key)}>
+                <Badge agent={p.key} size={34} pulse={activity.working.includes(p.key)} />
+                <span className="w-full truncate text-[11.5px] text-ivory-70">{SHORT[p.key]}</span>
+              </button>
+            ))}
+          </div>
+          <ol className="mt-5 divide-y divide-hairline border-t border-hairline">
+            {activity.events.slice(0, 4).map((e) => (
+              <li key={e.id} className="flex gap-2.5 py-3">
+                <span className={cx("mt-2 h-1.5 w-1.5 shrink-0 rounded-full", e.kind === "started" ? "bg-teal pulse-dot" : "bg-teal/60")} aria-hidden />
+                <p className="min-w-0 text-[14px] leading-snug text-ivory-70"><b className="font-medium text-ivory">{sentence(e, name)}</b>
+                  {e.summary ? ` · ${e.summary}` : ""} <span className="text-ivory-35">· {ago(e.at)}</span></p>
               </li>
-            );
-          })}
-        </ul>
-        {tray.length > SLIPS && <p className="mt-7 text-center"><Link to="/approvals" className="text-[16px] font-bold text-gold underline decoration-gold-light decoration-2 underline-offset-4">See all {tray.length}</Link></p>}
-      </section>
+            ))}
+            {!activity.events.length && <li className="py-3 text-[14px] text-ivory-70">Quiet right now. New work shows up here as it happens.</li>}
+          </ol>
+        </MarginBlock>
+        {d && <MarginBlock title="Today's calendar" right={<Link to="/calendar" className="text-[13px] text-gold hover:underline">Calendar</Link>}>
+          {!d.today.sessions.length && <p className="text-[14px] text-ivory-70">No meetings today.</p>}
+          <ul className="divide-y divide-hairline">
+            {d.today.sessions.map((s) => (
+              <li key={s.id} className="flex items-center gap-3 py-3">
+                <span className="tnum w-[68px] shrink-0 text-[14px] font-medium">{time(s.start)}</span>
+                <button onClick={() => nav(`/projects/${s.project_id}`)} className="min-w-0 flex-1 truncate text-left text-[14px] text-ivory-70 hover:text-ivory">{s.title}</button>
+                {s.meet_link && <a href={s.meet_link} target="_blank" rel="noreferrer" className="shrink-0 text-[13.5px] font-medium text-gold hover:underline">Join</a>}
+              </li>
+            ))}
+          </ul>
+          {d.today.priorities.length > 0 && (
+            <div className="mt-4 rounded-[14px] border border-hairline bg-panel p-4">
+              <p className="mb-2 flex items-center gap-2 text-[13px] text-ivory-70"><Badge agent="daily_brief" size={22} />Your Chief of Staff suggests</p>
+              <ol className="space-y-2 text-[14px]">{d.today.priorities.map((it, i) => (
+                <li key={i}><button onClick={() => nav(it.link)} className="text-left hover:text-gold"><span className="tnum mr-2 text-ivory-35">{i + 1}</span>{it.text}</button></li>))}</ol>
+            </div>
+          )}
+        </MarginBlock>}
+      </>}>
+        <Section title={next ? "Your next decision" : "Nothing waits for you"}>
+          {next ? <NextDecision a={next} n={tray.length} st={state[next.id]} decide={decide} open={open} nav={nav} />
+            : <p className="text-[16px] text-ivory-70">New drafts arrive here as your employees finish them.</p>}
+        </Section>
+        {tray.length > 1 && (
+          <Section title="Waiting after this" right={<Link to="/approvals" className="text-[14px] text-gold hover:underline">See all {tray.length}</Link>}>
+            <Ledger>
+              {tray.slice(1, 7).map((a) => {
+                const st = state[a.id];
+                return (
+                  <Row key={a.id} lead={<Badge agent={a.agent} />} title={a.preview?.subject || a.why}
+                    sub={[a.project_name, a.employee || "Your office", ago(a.created_at)].filter(Boolean).join(" · ")}
+                    right={st === "done" ? <span className="text-gold">Approved</span> : st === "skipped" ? <span>Skipped</span>
+                      : <button onClick={() => decide(a.id)} disabled={st === "busy"} className="font-medium text-gold hover:underline disabled:opacity-50">{st === "busy" ? "Approving" : "Approve"}</button>} />
+                );
+              })}
+            </Ledger>
+          </Section>
+        )}
+        {t && (
+          <Section title="Money">
+            <Numerals items={[
+              { value: inr(t.overdue, { short: true }), label: "overdue", tone: t.overdue ? "text-alert" : "text-ivory", onClick: () => nav("/payments?tab=overdue") },
+              { value: inr(t.processing, { short: true }), label: "processing", onClick: () => nav("/payments?tab=processing") },
+              { value: inr(t.upcoming, { short: true }), label: "upcoming", onClick: () => nav("/payments?tab=upcoming") },
+              { value: inr(t.paid, { short: true }), label: "paid since 1 April", tone: "text-gold", onClick: () => nav("/payments?tab=paid") },
+            ]} />
+          </Section>
+        )}
+        {others.length > 0 && <Section title="Also needs a look"><Attention items={others} nav={nav} limit={6} plain /></Section>}
+        {d?.goal && <Progress goal={d.goal} levels={d.levels} quarter={d.quarter} nav={nav} />}
+        {role && role !== "member" && <SuggestedLeads nav={nav} />}
+      </Desk>
+    </div>
+  );
+}
 
-      {d && (
-        <section className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-          {others.length ? <Attention items={others} nav={nav} limit={6} /> : <div />}
-          <Today today={d.today} nav={nav} />
-        </section>
-      )}
-      {d?.goal && <Progress goal={d.goal} levels={d.levels} quarter={d.quarter} nav={nav} />}
-      {role && role !== "member" && <SuggestedLeads nav={nav} />}
+const SHORT = { lead: "Leads", followup: "Follow-up", proposal: "Proposals", client_growth: "Growth", collections: "Accounts", content_strategist: "Content",
+  book_pr: "Book & PR", case_study: "Case studies", engagement: "Engagement", research: "Research", meeting: "Projects", reporting: "Reporting", daily_brief: "Chief" };
+
+/** The next decision, in lamplight: who drafted it, what it is, and the three choices. */
+function NextDecision({ a, n, st, decide, open, nav }) {
+  const raw = a.preview?.body ? String(a.preview.body).replace(/<[^>]+>/g, " ") : a.preview?.summary || "";
+  const body = new DOMParser().parseFromString(raw, "text/html").documentElement.textContent.replace(/\s+/g, " ").trim();
+  const done = st === "done" || st === "skipped";
+  return (
+    <div id="next" className="scroll-mt-32">
+      <Lamp>
+        <div className={cx("p-6 md:p-7", done && "opacity-60")}>
+          <p className="flex flex-wrap items-center gap-2.5 text-[14px] text-ivory-70">
+            <Badge agent={a.agent} />
+            <span><button onClick={() => open(a.agent)} className="font-medium text-ivory hover:underline">{a.employee || "Your office"}</button> drafted this · {ago(a.created_at)}</span>
+          </p>
+          <h3 className="display mt-4 text-[28px] leading-tight">{a.preview?.subject || a.why}</h3>
+          {body && <p className="mt-2.5 line-clamp-3 max-w-[70ch] text-[16.5px] leading-relaxed text-ivory-70">{body}</p>}
+          {a.project_name && <button onClick={() => nav(`/projects/${a.project_id}`)} className="mt-4 inline-flex rounded-[8px] border border-hairline px-3 py-1.5 text-[13.5px] text-ivory-70 hover:text-ivory">{a.project_name}</button>}
+          {st?.startsWith("error:") && <p className="mt-3 text-[14px] text-alert">{st.slice(6)}</p>}
+          <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-hairline pt-5">
+            {done ? <span className="text-[15px] font-medium text-gold">{st === "done" ? "Approved" : "Skipped"}</span> : <>
+              <Button variant="primary" busy={st === "busy"} onClick={() => decide(a.id)}>Approve and send</Button>
+              <Button onClick={() => nav("/approvals")}>Edit</Button>
+              <Button variant="quiet" onClick={() => decide(a.id, "skip")}>Skip</Button>
+            </>}
+            <span className="ml-auto text-[13px] text-ivory-35">1 of {n}</span>
+          </div>
+        </div>
+      </Lamp>
     </div>
   );
 }

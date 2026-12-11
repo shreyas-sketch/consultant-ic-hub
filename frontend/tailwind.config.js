@@ -10,7 +10,7 @@ export default {
     extend: {
       colors: {
         bg: v("bg"),
-        panel: { DEFAULT: v("panel"), raised: v("panel-raised") },
+        panel: { DEFAULT: v("panel"), raised: v("panel-raised"), hover: v("hover") },
         hairline: v("hairline"),
         ivory: { DEFAULT: v("ivory"), 70: "rgb(var(--c-ivory) / var(--a-70))", 35: "rgb(var(--c-ivory) / var(--a-35))" },
         gold: { DEFAULT: v("gold"), light: v("gold-light"), deep: v("gold-deep") },

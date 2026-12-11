@@ -11,12 +11,13 @@
    The token names are kept from the first version (tailwind.config.js): "ivory" is the text colour, "gold" the primary
    action, "gold-light" what needs you, "teal" the employees' work, "panel" a surface, "hairline" a border. */
 :root {
-  --c-bg: 13 17 23;               /* the canvas #0D1117 */
-  --c-panel: 22 27 36;            /* cards, sidebar, sheets #161B24 */
-  --c-panel-raised: 28 35 48;     /* hover, wells, popovers #1C2330 */
-  --c-hairline: 38 45 58;         /* borders #262D3A */
+  --c-bg: 11 14 19;               /* the canvas #0B0E13 */
+  --c-panel: 18 22 29;            /* sidebar, surfaces #12161D */
+  --c-panel-raised: 24 29 38;     /* cards you act on, wells #181D26 */
+  --c-hover: 30 36 48;            /* hover #1E2430 */
+  --c-hairline: 36 43 55;         /* borders #242B37 */
   --c-ivory: 236 239 244;         /* text #ECEFF4 */
-  --a-70: 0.64; --a-35: 0.44;     /* secondary (#8B93A5-ish) and quiet text */
+  --a-70: 0.66; --a-35: 0.44;     /* muted (#9AA3B5) and quiet (#687186) text */
   --c-gold: 242 163 58;           /* saffron #F2A33A: primary actions, progress, the current place */
   --c-gold-light: 245 190 90;     /* what needs you */
   --c-gold-deep: 120 84 34;       /* saffron in shadow */
@@ -30,13 +31,14 @@
   color-scheme: dark;
 }
 [data-theme="light"] {
-  --c-bg: 245 246 248;
+  --c-bg: 246 245 242;
   --c-panel: 255 255 255;
-  --c-panel-raised: 239 241 245;
-  --c-hairline: 223 227 234;
-  --c-ivory: 17 21 30;
+  --c-panel-raised: 251 250 248;
+  --c-hover: 240 238 233;
+  --c-hairline: 230 227 220;
+  --c-ivory: 21 24 30;
   --a-70: 0.68; --a-35: 0.5;
-  --c-gold: 176 98 8;             /* saffron, deepened to read on paper */
+  --c-gold: 181 104 12;           /* saffron, deepened to read on paper #B5680C */
   --c-gold-light: 214 132 20;
   --c-gold-deep: 246 222 186;
   --c-teal: 10 124 116;
@@ -65,6 +67,14 @@ input[type="number"] { -moz-appearance: textfield; }
 .display { font-family: "Bricolage Grotesque Variable", system-ui, sans-serif; font-weight: 650 !important; letter-spacing: -0.02em; font-variation-settings: "opsz" 72; }
 .glow-gold { box-shadow: 0 0 0 1px rgb(var(--c-gold) / 0.35), 0 0 24px rgb(var(--c-gold) / 0.14); }
 .glow-teal { box-shadow: 0 0 0 1px rgb(var(--c-teal) / 0.4), 0 0 28px rgb(var(--c-teal) / 0.16); }
+/* Lamplight: the one thing on a screen that needs you sits in a warm pool of saffron light. */
+.lamp { position: relative; isolation: isolate; }
+.lamp::before { content: ""; position: absolute; inset: -140px -180px; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 48% 46% at 50% 52%, rgb(var(--c-gold) / 0.2), rgb(var(--c-gold) / 0.06) 45%, transparent 72%); }
+[data-theme="light"] .lamp::before { background: radial-gradient(ellipse 50% 50% at 50% 50%, rgb(242 163 58 / 0.16), transparent 70%); }
+.lamp-card { border: 1px solid rgb(var(--c-gold) / 0.38); background: rgb(var(--c-panel-raised)); border-radius: 18px;
+  box-shadow: 0 30px 70px -30px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.04); }
+.numeral { font-family: "Bricolage Grotesque Variable", sans-serif; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
 .wash-gold { background: rgb(var(--c-wash) / 0.09); border-color: rgb(var(--c-wash) / 0.32); }
 .rise { animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
