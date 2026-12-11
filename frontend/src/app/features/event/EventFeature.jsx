@@ -156,7 +156,7 @@ function SaveState({ state }) {
 function Knows({ items, onEdit }) {
   if (!items?.length) return null;
   return (
-    <aside className="rounded-frame border border-hairline bg-panel p-5 lg:sticky lg:top-24 lg:self-start" aria-label="The Office already knows">
+    <aside className="lg:sticky lg:top-24 lg:self-start lg:border-l lg:border-hairline lg:pl-8" aria-label="The Office already knows">
       <div className="flex items-start justify-between gap-3">
         <h2 className="display text-[21px] leading-tight">The Office already knows</h2>
         <Sparkles size={18} className="mt-1 shrink-0 text-gold" aria-hidden />
@@ -305,24 +305,24 @@ function Document({ data, refetch, onRewrite, busy }) {
         <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-medium text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>
       </div>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_300px]">
+      <div className="mt-6 grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-5">
           {(v.notes || []).map((n) => <p key={n} className="rounded-frame border border-gold/30 bg-gold/[0.06] px-5 py-3.5 text-[14.5px] text-gold">{n}</p>)}
           {spoken.map(({ o, text }) => <Spoken key={o.key} title={o.title} text={text} />)}
           <motion.div initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE }}>
-            <PageStage key={frameKey} src={src} title={`${f.name} preview`} />
+            <div className="lamp"><div className="relative"><PageStage key={frameKey} src={src} title={`${f.name} preview`} /></div></div>
           </motion.div>
         </div>
 
-        <aside className="space-y-5 xl:sticky xl:top-24 xl:self-start">
+        <aside className="space-y-8 xl:sticky xl:top-24 xl:self-start xl:border-l xl:border-hairline xl:pl-8">
           {gaps.length > 0 && (
-            <section className="rounded-frame border border-gold/35 bg-gold/[0.05] p-5">
-              <h2 className="display text-[19px] leading-tight text-gold">Fill these in</h2>
+            <section>
+              <h2 className="display flex items-center gap-2 text-[19px] leading-tight"><span className="numeral grid h-6 min-w-6 place-items-center rounded-full bg-gold px-1.5 text-[13px] text-ink">{gaps.length}</span>Fill these in</h2>
               <p className="mt-1 text-[13.5px] text-ivory-70">The Office never guesses a fact or a number. Use Edit the text to fill each gap.</p>
-              <ul className="mt-3 space-y-1.5">{gaps.map((g) => <li key={g} className="rounded-[10px] bg-gold/10 px-3 py-2 text-[13.5px] leading-snug text-ivory">{g.replace(/^\[|\]$/g, "")}</li>)}</ul>
+              <ul className="mt-3 divide-y divide-hairline border-y border-hairline">{gaps.map((g) => <li key={g} className="border-l-2 border-gold/70 py-2.5 pl-3 text-[14px] leading-snug text-ivory">{g.replace(/^\[|\]$/g, "")}</li>)}</ul>
             </section>
           )}
-          <section className="rounded-frame border border-hairline bg-panel p-5">
+          <section>
             <h2 className="display text-[19px] leading-tight">Versions</h2>
             <p className="mt-1 text-[13.5px] text-ivory-70">The last three are kept.</p>
             <ol className="mt-3 space-y-1">
@@ -338,7 +338,7 @@ function Document({ data, refetch, onRewrite, busy }) {
             </ol>
           </section>
           {(v.sources || []).length > 0 && (
-            <section className="rounded-frame border border-hairline bg-panel p-5">
+            <section>
               <h2 className="display text-[19px] leading-tight">Sources</h2>
               <p className="mt-1 text-[13.5px] text-ivory-70">Every researched fact comes from a public page, listed at the end of the document.</p>
               <ul className="mt-3 flex flex-wrap gap-1.5">{[...new Set(v.sources.map((x) => x.host))].map((h) => (
