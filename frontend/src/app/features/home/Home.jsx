@@ -1,15 +1,14 @@
 // Home, written to be read in one look by people who don't live in software: the practice's brain first,
 // then the decisions to stamp, what needs a look, today and the money. Large type, nothing sideways.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { AlertTriangle, CalendarDays, ChevronRight, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, greeting, inr, plural, time, todayLabel } from "@/shared/lib/format";
 import { useMe, useRole } from "@/app/layout/AppShell";
 import { HEALTH } from "@/app/lib/office";
-import { getTheme } from "@/app/lib/theme";
 import { Button, Card, Chip, ErrorCard, Sheet, SkeletonList, cx, toast } from "@/app/ui";
-import { BrainCanvas, useBrainData, useDecide } from "@/app/features/brain/kit";
+import { BRAIN_COLOURS, BrainCanvas, useBrainData, useBrainSkin, useDecide } from "@/app/features/brain/kit";
 import { sentence, useAgentActivity } from "@/app/features/brain/activity";
 import { PEOPLE, PERSON } from "@/app/features/brain/people";
 
@@ -33,19 +32,7 @@ const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { weekday: "short
 
 // Home for everyone in the practice but outside collaborators: Neel. The brain printed large in indigo is
 // the page; under it, the decisions wait as slips to stamp, then what needs a look, today and the money.
-const COLOURS = { office: "#8B93A5", authority: "#E0A84F", revenue: "#6C9CFF", success: "#E8806F" };
-// The brain in Night studio: teal wiring (the AI at work), saffron for you. On paper (light mode), the same in deeper inks.
-const SKINS = {
-  dark: { tint: "#3FB8AF", halo: "63,184,175", wire: "63,184,175", spark: "242,163,58", line: "63,184,175", you: "242,163,58", gold: "#F2A33A",
-    colours: COLOURS, blend: "lighter", alpha: 0.9, cy: 0.56, size: 0.4, max: 500, phone: 0.56, ring: true },
-  light: { tint: "#0A7C74", halo: "10,124,116", wire: "10,124,116", spark: "176,98,8", line: "10,124,116", you: "214,132,20", gold: "#B06208",
-    colours: COLOURS, blend: "source-over", alpha: 0.95, cy: 0.56, size: 0.4, max: 500, phone: 0.56, ring: true },
-};
-function useSkin() {
-  const [t, setT] = useState(getTheme());
-  useEffect(() => { const on = () => setT(getTheme()); window.addEventListener("themechange", on); return () => window.removeEventListener("themechange", on); }, []);
-  return SKINS[t];
-}
+const COLOURS = BRAIN_COLOURS;
 const LEGEND = [["authority", "Authority"], ["revenue", "Revenue"], ["success", "Client Success"], ["office", "Runs your day"]];
 const SLIPS = 6;
 
@@ -123,7 +110,7 @@ function Activity({ activity, name, onPick }) {
 function NeelHome({ d, setupCard, role }) {
   const nav = useNavigate();
   const me = useMe();
-  const skin = useSkin();
+  const skin = useBrainSkin();
   const data = useBrainData();
   const { state, decide } = useDecide();
   const open = (k) => k && nav(`/agents/${k}`);

@@ -9,6 +9,34 @@ import { useRole } from "@/app/layout/AppShell";
 import { cx } from "@/app/ui";
 import { mountBrain } from "./engine";
 import { ENGINE_COLOUR, PEOPLE, PERSON } from "./people";
+import { employeeName } from "@/app/lib/office";
+import { getTheme } from "@/app/lib/theme";
+
+// The brain in Night studio: teal wiring (the AI at work), saffron for you. On paper (light mode), the same in deeper inks.
+export const BRAIN_COLOURS = { office: "#8B93A5", authority: "#E0A84F", revenue: "#6C9CFF", success: "#E8806F" };
+const SKINS = {
+  dark: { tint: "#3FB8AF", halo: "63,184,175", wire: "63,184,175", spark: "242,163,58", line: "63,184,175", you: "242,163,58", gold: "#F2A33A",
+    colours: BRAIN_COLOURS, blend: "lighter", alpha: 0.9, cy: 0.56, size: 0.4, max: 500, phone: 0.56, ring: true },
+  light: { tint: "#0A7C74", halo: "10,124,116", wire: "10,124,116", spark: "176,98,8", line: "10,124,116", you: "214,132,20", gold: "#B06208",
+    colours: BRAIN_COLOURS, blend: "source-over", alpha: 0.95, cy: 0.56, size: 0.4, max: 500, phone: 0.56, ring: true },
+};
+export function useBrainSkin(over = {}) {
+  const [t, setT] = useState(getTheme());
+  useEffect(() => { const on = () => setT(getTheme()); window.addEventListener("themechange", on); return () => window.removeEventListener("themechange", on); }, []);
+  return useMemo(() => ({ ...SKINS[t], ...over }), [t]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+// A brain with no practice behind it (the sign-in page): the 13 at work, playing a loop of typical work.
+const DEMO_WORK = [["lead", 1], ["research", 0], ["proposal", 1], ["content_strategist", 1], ["collections", 1], ["meeting", 0], ["book_pr", 1],
+  ["followup", 1], ["engagement", 0], ["reporting", 1], ["client_growth", 1], ["case_study", 0], ["daily_brief", 0]];
+export function useDemoBrainData() {
+  return useMemo(() => ({
+    byKey: Object.fromEntries(PEOPLE.map((p) => [p.key, { agent: p.key, label: employeeName(p.key), enabled: true, available: true, autonomy: "draft" }])),
+    waiting: { lead: 2, proposal: 1, collections: 2, book_pr: 3, followup: 1 },
+    work: DEMO_WORK.map(([agent, approvals], i) => ({ id: `demo${i}`, agent, approvals, summary: "" })),
+    pending: 9, ready: true,
+  }), []);
+}
 
 export function useBrainData() {
   const role = useRole();
@@ -121,7 +149,7 @@ export function BrainCanvas({ data, labels = true, className = "", onPick, onLan
       <button ref={youRef} onClick={onYou} className="byou" aria-label={pending ? `You: ${plural(pending, "thing")} waiting for your OK` : "You: nothing waiting"}>
         <span className="dot"><User size={16} aria-hidden /></span>
         <span>You</span>
-        <span className="whitespace-nowrap rounded-full bg-[#0E1118] px-2 py-0.5 text-[12px] text-[#F0D98A]">{youLabel ? youLabel(pending) : pending ? `${pending} need you` : "All clear"}</span>
+        <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[12px]">{youLabel ? youLabel(pending) : pending ? `${pending} need you` : "All clear"}</span>
       </button>
       {PEOPLE.map((p, i) => {
         const a = byKey[p.key];
