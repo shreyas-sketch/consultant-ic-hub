@@ -7,26 +7,40 @@ import { dt, titleCase } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
 import BriefScreen from "@/app/features/brief/Brief";
 import { ChecklistsSection, ConnectedApps, RatesSection, WinChances } from "@/app/features/settings/SettingsRates";
-import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, PageHeader, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
+import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
+import { PageHead } from "@/app/ui/lamp";
 
+const GROUPS = [["Your practice", ["brief", "profile", "office", "levels", "branding"]], ["Money", ["invoice", "rates"]],
+  ["How work runs", ["pipeline", "checklists", "lists", "forms", "messages"]], ["People and accounts", ["team", "connections", "connector", "audit"]]];
 const SECTIONS = [["brief", "Practice brief"], ["profile", "Practice"], ["office", "Office rules"], ["levels", "Levels"], ["branding", "Client pages"], ["invoice", "Invoices and payment"], ["rates", "Services and rates"], ["pipeline", "Pipeline"],
   ["checklists", "Checklists"], ["lists", "Lists and fields"],
   ["team", "Team"], ["forms", "Lead forms"], ["connections", "Connected accounts"], ["messages", "Messages"], ["connector", "AI connector"], ["audit", "Audit log"]];
+
+const LABEL = Object.fromEntries(SECTIONS);
 
 export default function Settings() {
   const { section = "profile" } = useParams();
   const nav = useNavigate();
   const ws = useWs();
   return (
-    <div>
-      <PageHeader kicker="Settings" title="Your practice," accent="your way" />
-      <div className="md:grid md:grid-cols-[220px_1fr] md:gap-6">
-        <nav className="scroll-x mb-4 flex gap-1 md:flex-col">
-          {SECTIONS.map(([k, l]) => <button key={k} onClick={() => nav(`/settings/${k}`)} className={cx("h-11 shrink-0 whitespace-nowrap rounded-input px-3 text-left text-[14px] font-bold", section === k ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel")}>{l}</button>)}
+    <div className="rise">
+      <PageHead title="Your practice, your way" line="How your office works: your details, what it may do without asking, your prices, your team and your connected accounts." />
+      <div className="md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
+        <nav aria-label="Settings sections" className="scroll-x mb-6 flex gap-1 md:sticky md:top-24 md:mb-0 md:block md:self-start">
+          {GROUPS.map(([g, keys]) => (
+            <div key={g} className="contents md:mb-5 md:block">
+              <div className="hidden px-3 pb-1.5 text-[12.5px] text-ivory-35 md:block">{g}</div>
+              {keys.map((k) => { const l = LABEL[k]; const on = section === k; return (
+                <button key={k} onClick={() => nav(`/settings/${k}`)} aria-current={on ? "page" : undefined}
+                  className={cx("relative flex h-10 w-full shrink-0 items-center whitespace-nowrap rounded-[10px] px-3 text-left text-[14px] transition-colors", on ? "bg-panel-raised text-ivory" : "text-ivory-70 hover:bg-panel-hover/50 hover:text-ivory")}>
+                  {on && <span className="absolute left-0 top-2 bottom-2 hidden w-[3px] rounded-full bg-gold md:block" aria-hidden />}{l}</button>); })}
+            </div>
+          ))}
         </nav>
         <Loadable q={ws}>
           {(w) => (
             <div className="min-w-0 space-y-4">
+              <h2 className="display mb-2 text-[26px]">{LABEL[section] || "Settings"}</h2>
               {section === "brief" && <BriefScreen />}
               {section === "profile" && <Profile w={w} />}
               {section === "office" && <OfficeRules w={w} />}
