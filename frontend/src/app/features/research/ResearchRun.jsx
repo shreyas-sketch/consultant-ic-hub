@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Building2, Check, ExternalLink, Image as ImageIcon, Mail, Newspaper, Play, Search, Sparkles, Square, Users, Youtube, X } from "lucide-react";
 import { act } from "@/shared/api";
 import { employeeName } from "@/app/lib/office";
-import { PERSON, INK_COLOUR } from "@/app/features/brain/people";
 import { Chip, cx } from "@/app/ui";
+import { Badge } from "@/app/ui/lamp";
 
 const TOOL_ICON = { "Company search": Building2, "People search": Users, "Work email finder": Mail, "Company news": Newspaper,
   "YouTube search": Youtube, "LinkedIn post search": Search, "Image generation (GPT Image)": ImageIcon };
@@ -44,8 +44,8 @@ function Stat({ label, value, fmt = (x) => Math.round(x).toLocaleString("en-IN")
   const v = useCount(value);
   return (
     <div className="min-w-[92px]">
-      <div className={cx("tnum display text-[28px] leading-none", live && "text-teal")}>{fmt(v)}</div>
-      <div className="mt-1 text-[11px] uppercase tracking-[0.12em] text-ivory-35">{label}</div>
+      <div className={cx("numeral text-[30px] leading-none", live && "text-teal")}>{fmt(v)}</div>
+      <div className="mt-1.5 text-[12.5px] text-ivory-70">{label}</div>
     </div>
   );
 }
@@ -93,7 +93,7 @@ function Lane({ name, items, live }) {
   return (
     <div className="flex min-h-[220px] min-w-0 flex-col rounded-card border border-hairline bg-panel-raised/40 p-2.5">
       <div className="mb-2 flex items-center justify-between px-0.5">
-        <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-ivory-70">{name}</span>
+        <span className="text-[13px] font-medium text-ivory-70">{name}</span>
         <span className={cx("tnum rounded-full px-2 text-[13px] font-bold", live ? "bg-teal/15 text-teal" : "bg-panel text-ivory-70")}>{Math.round(n)}</span>
       </div>
       <div className="flex max-h-[420px] flex-col gap-1.5 overflow-y-auto pr-0.5">
@@ -189,8 +189,6 @@ export default function ResearchRun({ id, onDone }) {
   }, [steps, visible]);
 
   if (!run) return <div className="rounded-frame border border-hairline bg-panel p-6 text-teal">Starting…</div>;
-  const p = PERSON[run.agent];
-  const Icon = p?.icon || Search;
   const end = run.finished_at && !working ? new Date(run.finished_at).getTime() : clock;
   // A replay shows the run's own pace (the time its steps took), not the clock since it first ran.
   const elapsed = playing || (run.status !== "running" && working)
@@ -201,9 +199,9 @@ export default function ResearchRun({ id, onDone }) {
     // It never got going (no brief yet, the research allowance used up...): say why plainly, no empty counters.
     return (
       <div className="flex flex-wrap items-start gap-3 rounded-frame border border-hairline bg-panel p-4 shadow-card md:p-5" role="status">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white" style={{ background: INK_COLOUR[p?.engine] || "#23308A" }}><Icon size={19} /></span>
+        <Badge agent={run.agent} size={40} />
         <div className="min-w-0 flex-1 basis-[220px]">
-          <div className="kicker">{employeeName(run.agent)}</div>
+          <div className="text-[13px] text-ivory-70">{employeeName(run.agent)}</div>
           <b className="block text-[17px]">{run.title}</b>
           <p className="mt-1 text-[15px]">{run.summary || "This didn't start."} <Chip tone="alert">Didn't start</Chip></p>
         </div>
@@ -211,18 +209,18 @@ export default function ResearchRun({ id, onDone }) {
     );
   }
   return (
-    <div className="space-y-4 rounded-frame border border-teal/40 bg-panel p-4 shadow-teal md:p-5">
+    <div className={cx("space-y-5 rounded-frame border bg-panel-raised p-4 md:p-6", working ? "border-teal/40 shadow-teal" : "border-hairline")}>
       <div className="flex flex-wrap items-center gap-3">
-        <span className={cx("grid h-11 w-11 place-items-center rounded-full text-white", working && "motion-safe:animate-pulse")} style={{ background: INK_COLOUR[p?.engine] || "#23308A" }}><Icon size={19} /></span>
-        <div className="min-w-0 flex-1"><div className="kicker kicker-ai">{employeeName(run.agent)}{working ? " · working" : ""}</div><b className="block text-[17px]">{run.title}</b></div>
+        <Badge agent={run.agent} size={40} pulse={working} />
+        <div className="min-w-0 flex-1"><div className={cx("text-[13px]", working ? "text-teal" : "text-ivory-70")}>{employeeName(run.agent)}{working ? " · working" : ""}</div><b className="display block text-[19px] font-semibold">{run.title}</b></div>
         {!working && steps.length > 0 && <button onClick={replay} className="inline-flex items-center gap-1.5 rounded-full border border-teal/60 px-3 py-1.5 text-[13px] font-semibold text-teal hover:bg-teal/10"><Play size={13} />Replay the run</button>}
         {playing && <button onClick={() => { setPlaying(false); setVisible(steps.length); }} className="inline-flex items-center gap-1.5 rounded-full border border-hairline px-3 py-1.5 text-[13px] font-semibold"><Square size={12} />Stop</button>}
       </div>
 
       <div className="flex flex-wrap gap-x-7 gap-y-3 border-y border-hairline py-3">
-        {[...view.lanes.entries()].map(([k, items]) => <Stat key={k} label={(LANES[k] || k).toLowerCase()} value={items.length} live={working} />)}
-        {!view.lanes.size && <Stat label="found so far" value={0} live={working} />}
-        <Stat label="seconds" value={elapsed} fmt={(x) => x.toFixed(0)} live={working} />
+        {[...view.lanes.entries()].map(([k, items]) => <Stat key={k} label={LANES[k] || k} value={items.length} live={working} />)}
+        {!view.lanes.size && <Stat label="Found so far" value={0} live={working} />}
+        <Stat label="Seconds" value={elapsed} fmt={(x) => x.toFixed(0)} live={working} />
       </div>
 
       {view.stages.length > 0 && (
