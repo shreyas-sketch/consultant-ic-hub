@@ -3,10 +3,10 @@ import { useNavigate, useSearchParams } from "react-router";
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, Plus, Trash2, Video } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { dayLabel, inr, istNow, time } from "@/shared/lib/format";
-import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, PageHeader, Segmented, Select, Sheet, Tabs, Toggle, cx, toast } from "@/app/ui";
+import { Button, Card, Field, Input, Kicker, Loadable, MoneyInput, Segmented, Select, Sheet, Tabs, Toggle, cx, toast } from "@/app/ui";
+import { Desk, MarginBlock, PageHead } from "@/app/ui/lamp";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const KIND = { session: "text-gold", payment_due: "text-ivory-70", task: "text-ivory-70", project_date: "text-ivory-35" };
 
 function startOfWeek(d) {
   const x = new Date(d);
@@ -15,6 +15,16 @@ function startOfWeek(d) {
   x.setHours(0, 0, 0, 0);
   return x;
 }
+
+const LEGEND = [["sessions", "Sessions", "bg-gold"], ["projects", "Project dates", "bg-[#E8806F]"], ["payments", "Payments", "bg-[#6C9CFF]"], ["tasks", "Tasks", "bg-ivory-35"]];
+const EDGE = { session: "border-l-gold", project_date: "border-l-[#E8806F]", payment_due: "border-l-[#6C9CFF]", task: "border-l-ivory-35" };
+const DOT = { session: "bg-gold", project_date: "bg-[#E8806F]", payment_due: "bg-[#6C9CFF]", task: "bg-ivory-35" };
+const istKey = (iso) => (iso.length === 10 ? iso : new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+const range = (a, b) => {
+  const o = { day: "numeric", timeZone: "Asia/Kolkata" };
+  const m = { month: "long", year: "numeric", timeZone: "Asia/Kolkata" };
+  return `${a.toLocaleDateString("en-IN", o)} – ${b.toLocaleDateString("en-IN", o)} ${b.toLocaleDateString("en-IN", m)}`;
+};
 
 export default function Calendar() {
   const [sp] = useSearchParams();
@@ -25,49 +35,103 @@ export default function Calendar() {
   const [instant, setInstant] = useState(false);
   const end = new Date(week); end.setDate(end.getDate() + 7);
   const q = useAct("calendar.list", { date_from: week.toISOString(), date_to: end.toISOString(), show });
+  const types = useAct("session_types.list");
   const nav = useNavigate();
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(week); d.setDate(d.getDate() + i); return d; });
+  const todayKey = istNow().toLocaleDateString("en-CA");
+  const move = (n) => { const d = new Date(week); d.setDate(d.getDate() + n); setWeek(d); };
+  const now = Date.now();
+  const items = q.data || [];
+  const upcoming = items.filter((i) => (i.start.length === 10 ? new Date(`${i.start}T23:59:00+05:30`) : new Date(i.start)).getTime() >= now).slice(0, 6);
+  const nextSession = upcoming.find((i) => i.kind === "session");
+  const link = (types.data || []).find((t) => t.active !== false && t.link)?.link;
   return (
-    <div>
-      <PageHeader kicker="Calendar" title="Sessions, dates" accent="and dues" sub="Times show in IST. Clients see their own time zone on booking pages."
-        right={<div className="flex flex-wrap gap-2">
-          <Button variant="ai" size="sm" icon={Video} onClick={() => setInstant(true)}>Meet now</Button>
-          <Button variant="primary" size="sm" icon={Plus} onClick={() => setBook(true)}>Book a session</Button>
-        </div>} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: "calendar", label: "Calendar" }, { value: "types", label: "Session types" }, { value: "availability", label: "Availability" }]} />
+    <div className="rise">
+      <PageHead title="Calendar" line="Sessions, dates and dues, in IST. Clients see their own time zone when they book."
+        action={<>
+          <Button variant="secondary" icon={Video} onClick={() => setInstant(true)}>Meet now</Button>
+          <Button variant="primary" icon={Plus} onClick={() => setBook(true)}>Book a session</Button>
+        </>} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "calendar", label: "Week" }, { value: "types", label: "Session types" }, { value: "availability", label: "Availability" }]} />
       {tab === "calendar" && (
-        <>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button className="grid h-10 w-10 place-items-center rounded-full border border-hairline" onClick={() => { const d = new Date(week); d.setDate(d.getDate() - 7); setWeek(d); }} aria-label="Previous week"><ChevronLeft size={18} /></button>
-            <button className="grid h-10 w-10 place-items-center rounded-full border border-hairline" onClick={() => { const d = new Date(week); d.setDate(d.getDate() + 7); setWeek(d); }} aria-label="Next week"><ChevronRight size={18} /></button>
-            <b>{dayLabel(week)} – {dayLabel(days[6])}</b>
-            <div className="scroll-x ml-auto flex gap-1">{[["sessions", "Sessions"], ["projects", "Project dates"], ["payments", "Payments"], ["tasks", "Tasks"]].map(([k, l]) => (
-              <button key={k} onClick={() => setShow(show.includes(k) ? show.filter((x) => x !== k) : [...show, k])} className={cx("h-9 rounded-full border px-3 text-[13px] font-bold", show.includes(k) ? "border-gold text-gold" : "border-hairline text-ivory-35")}>{l}</button>))}</div>
+        <Desk className="mt-6" margin={<>
+          <MarginBlock title="Coming up">
+            {!upcoming.length ? <p className="text-[14px] text-ivory-70">Nothing more this week.</p> : (
+              <ul className="divide-y divide-hairline border-t border-hairline">
+                {upcoming.map((i) => (
+                  <li key={i.kind + i.id + i.start}>
+                    <button onClick={() => i.project_id && nav(`/projects/${i.project_id}`)} className="block w-full py-3 text-left hover:opacity-90">
+                      <span className={cx("flex items-center gap-2 text-[12.5px]", i === nextSession ? "text-gold" : "text-ivory-70")}>
+                        {dayLabel(new Date(i.start.length === 10 ? `${i.start}T10:00:00+05:30` : i.start))}{i.start.length > 10 ? ` · ${time(i.start)}` : ""}
+                        <span className={cx("ml-auto h-1.5 w-1.5 rounded-full", DOT[i.kind])} aria-hidden />
+                      </span>
+                      <span className="mt-0.5 block text-[14.5px] text-ivory">{i.title}</span>
+                      {i.kind === "session" && i.project && <span className="block text-[12.5px] text-ivory-35">{i.project}{i.meet_link ? " · Google Meet" : ""}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </MarginBlock>
+          {link && (
+            <MarginBlock title="Your booking page">
+              <div className="truncate rounded-input border border-hairline bg-panel px-3 py-2.5 text-[13.5px] text-ivory-70">{link.replace(/^https?:\/\//, "")}</div>
+              <Button className="mt-2 w-full" size="sm" variant="secondary" icon={Copy} onClick={() => { navigator.clipboard?.writeText(link); toast("Booking link copied"); }}>Copy link</Button>
+            </MarginBlock>
+          )}
+        </>}>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <button className="grid h-9 w-9 place-items-center rounded-[10px] border border-hairline hover:bg-panel-raised" onClick={() => move(-7)} aria-label="Previous week"><ChevronLeft size={17} /></button>
+            <button className="grid h-9 w-9 place-items-center rounded-[10px] border border-hairline hover:bg-panel-raised" onClick={() => move(7)} aria-label="Next week"><ChevronRight size={17} /></button>
+            <h2 className="display ml-2 text-[21px]">{range(days[0], days[6])}</h2>
+            {startOfWeek(istNow()).getTime() !== week.getTime() && <Button size="sm" variant="secondary" onClick={() => setWeek(startOfWeek(istNow()))}>Today</Button>}
+          </div>
+          <div className="mb-5 flex flex-wrap gap-x-5 gap-y-2" role="group" aria-label="Show on the calendar">
+            {LEGEND.map(([k, l, c]) => (
+              <button key={k} aria-pressed={show.includes(k)} onClick={() => setShow(show.includes(k) ? show.filter((x) => x !== k) : [...show, k])}
+                className={cx("flex items-center gap-2 text-[13.5px] transition-opacity", show.includes(k) ? "text-ivory" : "text-ivory-35 opacity-60")}>
+                <span className={cx("h-2 w-2 rounded-full", c)} aria-hidden />{l}
+              </button>))}
           </div>
           <Loadable q={q}>
-            {(items) => (
-              <div className="grid gap-3 md:grid-cols-7">
-                {days.map((d) => {
+            {(list) => (
+              <div className="border-y border-hairline md:grid md:grid-cols-7">
+                {days.map((d, di) => {
                   const key = d.toLocaleDateString("en-CA");
-                  const its = items.filter((i) => new Date(i.start).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) === key || i.start === key);
-                  const today = key === istNow().toLocaleDateString("en-CA");
+                  const its = list.filter((i) => istKey(i.start) === key);
+                  const today = key === todayKey;
                   return (
-                    <div key={key} className={cx("min-h-[90px] rounded-card border p-2", today ? "border-gold-deep bg-panel" : "border-hairline bg-panel/50")}>
-                      <div className={cx("mb-1 text-[13px] font-bold", today ? "text-gold" : "text-ivory-70")}>{dayLabel(d)}</div>
-                      {its.map((i) => (
-                        <button key={i.kind + i.id + i.start} onClick={() => i.project_id && nav(`/projects/${i.project_id}`)} className="mb-1 block w-full rounded-lg bg-panel-raised px-2 py-1.5 text-left text-[13px]">
-                          {i.kind === "session" && <span className="tnum font-bold text-gold">{time(i.start)} </span>}
-                          <span className={KIND[i.kind]}>{i.title}</span>{i.amount_paise ? <span className="tnum text-gold"> {inr(i.amount_paise, { short: true })}</span> : null}
-                          {i.status === "held" && <Chip className="ml-1">Held</Chip>}
-                        </button>
-                      ))}
-                    </div>
+                    <section key={key} aria-label={dayLabel(d)} className={cx("min-w-0 border-hairline md:min-h-[420px]", di > 0 && "border-t md:border-l md:border-t-0", today && "bg-gold/[0.035]")}>
+                      <header className={cx("flex items-baseline justify-between border-b border-hairline px-3 py-2.5", today && "border-b-gold/40 bg-gold/[0.12]")}>
+                        <span className={cx("text-[13px]", today ? "text-gold" : "text-ivory-70")}>{DAYS[di]}</span>
+                        <span className={cx("numeral text-[20px]", today ? "text-gold" : "text-ivory")}>{d.getDate()}</span>
+                      </header>
+                      <div className="space-y-2 p-2">
+                        {its.map((i) => {
+                          const focal = i === nextSession && today;
+                          return (
+                            <div key={i.kind + i.id + i.start} className={cx(focal && "lamp")}>
+                              <button onClick={() => i.project_id && nav(`/projects/${i.project_id}`)}
+                                className={cx("block w-full rounded-[10px] border border-hairline border-l-2 bg-panel-raised px-2.5 py-2 text-left text-[13px] leading-snug hover:bg-panel-hover", EDGE[i.kind], focal && "lamp-card border-l-gold")}>
+                                {i.kind === "session" && <span className="numeral block text-[12.5px] text-gold">{time(i.start)}</span>}
+                                <span className="block hyphens-auto break-words text-ivory" lang="en">{i.title}</span>
+                                {i.amount_paise ? <span className="numeral mt-0.5 block text-ivory-70">{inr(i.amount_paise)}</span> : null}
+                                {i.kind === "session" && i.project && focal && <span className="mt-1 block text-[12px] text-ivory-70">{i.project}</span>}
+                                {i.status === "held" && <span className="mt-1 inline-block rounded-full border border-hairline px-2 text-[11.5px] text-ivory-70">Held</span>}
+                              </button>
+                              {focal && i.meet_link && <a href={i.meet_link} target="_blank" rel="noreferrer" className="mt-2 flex h-8 items-center justify-center gap-1.5 rounded-[10px] bg-gold text-[13px] font-semibold text-ink"><Video size={14} />Join</a>}
+                            </div>
+                          );
+                        })}
+                        {!its.length && <span className="block px-1 py-1 text-[12.5px] text-ivory-35 md:hidden">Nothing</span>}
+                      </div>
+                    </section>
                   );
                 })}
               </div>
             )}
           </Loadable>
-        </>
+        </Desk>
       )}
       {tab === "types" && <SessionTypes />}
       {tab === "availability" && <Overview />}
