@@ -2,7 +2,7 @@
 
 Only mounted when QA_MODE=true. Never available in production.
 """
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 
 from app.core.util import AppError, advance_clock, clean, now
 from app.db import get_db
@@ -82,3 +82,40 @@ async def qa_simulate_activity(body: dict | None = None):
 
     asyncio.get_running_loop().create_task(play())
     return {"ok": True, "steps": len(CHAIN), "seconds": sum(c[0] for c in CHAIN)}
+
+
+@router.post("/event_demo")
+async def qa_event_demo(body: dict, request: Request, response: Response):
+    """Make the signed-in practice an event practice with the sample participant's profile, and its documents: written now
+    (test AI), or loaded from a folder event_visual_check.py wrote (body.from_dir, with its cover pictures). The person also
+    gets the Event room as a host."""
+    import json
+    import os
+    from app.auth import current
+    from app.core.context import system_ctx
+    from app.domain.event.sample import INPUTS, seed
+    from app.integrations import vendors
+    user, sess = await current(request, response)
+    ws_id = sess.get("ws_id")
+    db = get_db()
+    await seed(ws_id)
+    await db.workspaces.update_one({"_id": ws_id}, {"$set": {"event": {"on": True, "group": "A", "office_unlocked": False}, "onboarded": True}})
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"event_role": "host"}})
+    ctx = system_ctx(ws_id)
+    await ctx.data.event_docs.hard_delete({})
+    src = body.get("from_dir")
+    if src and os.path.exists(os.path.join(src, "versions.json")):
+        data = json.load(open(os.path.join(src, "versions.json"), encoding="utf-8"))
+        for k, d in data.items():
+            if body.get("only") and k not in body["only"]:
+                continue
+            pic = os.path.join(src, f"cover-{k}.png")
+            if d["version"].get("cover") and os.path.exists(pic):
+                key = await vendors.storage_put(ws_id, f"cover-{k}.png", open(pic, "rb").read(), "image/png")
+                await ctx.data.uploads.insert({"_id": d["version"]["cover"], "key": key, "name": f"{k} cover", "kind": "event_cover"})
+            await ctx.data.event_docs.insert({"feature": k, "inputs": d["inputs"], "versions": [d["version"]], "current": d["version"]["n"],
+                                              "status": "ready", "ready_at": now()})
+        return {"ok": True, "loaded": len(data)}
+    for k in body.get("only") or []:
+        await ctx.data.event_docs.insert({"feature": k, "inputs": INPUTS[k], "versions": [], "current": None, "status": "draft"})
+    return {"ok": True, "loaded": 0}

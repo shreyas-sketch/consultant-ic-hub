@@ -25,6 +25,7 @@ MODULES = [
     "app.domain.workspace.brief",
     "app.domain.authority.prospecting",
     "app.domain.authority.research_runs",
+    "app.domain.event.actions",
     "app.domain.authority.content_studio",
     "app.domain.automation.automations",
     "app.domain.automation.agent_actions",

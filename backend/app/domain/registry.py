@@ -69,6 +69,11 @@ async def call(ctx, name, args=None):
         raise forbidden()
     if ctx.read_only and a.level != "read":
         raise AppError("read_only", "Your access is paused, so you can view but not change anything.", 403)
+    if a.level in ("external", "money"):
+        # An event practice in practice mode: nothing leaves its office until the event team switches it on (domain/event/mode.py).
+        from app.domain.event.mode import LOCKED_LINE, office_locked
+        if await office_locked(await ctx.ws()):
+            raise AppError("practice_mode", LOCKED_LINE, 409)
     from app.domain import perm
     await perm.refuse_hidden_filters(ctx, args)
     p = None

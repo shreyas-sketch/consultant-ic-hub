@@ -158,6 +158,42 @@ async def scenario_event(practices=50, per=5, minutes=20):
             f"{stuck} still queued, {runs_failed} Lead Manager runs didn't finish")
 
 
+async def scenario_event_docs(participants=60, key="proposal"):
+    """The Gandhinagar event: 60 participants press "Create my proposal" in the same second (spec Part 6, test 5).
+    Pass: every one is ready, none failed; the slowest time is recorded (target: about two minutes at real AI speed)."""
+    from app.domain.event.actions import BY_AGENT
+    from app.domain.event.sample import INPUTS, seed
+    from app.domain.authority import research_runs
+    from app.workers.research import Runner
+    from app.core import settings
+    ctxs = []
+    for i in range(participants):
+        c = await owner(5000 + i)
+        await seed(c.ws_id)
+        await get_db().workspaces.update_one({"_id": c.ws_id}, {"$set": {"event": {"on": True, "group": "A", "office_unlocked": False}}})
+        for k in ("client_brief", key):
+            await c.data.event_docs.insert({"feature": k, "inputs": INPUTS[k], "versions": [], "current": None, "status": "draft"})
+        ctxs.append(c)
+    runner = Runner(concurrency=max(settings.RESEARCH_CONCURRENCY, participants)).start()
+    t0 = time.time()
+    await asyncio.gather(*[research_runs.start(c, BY_AGENT[key], "Writing your proposal", "event_doc", key=key) for c in ctxs])
+    done_at = {}
+    while time.time() - t0 < 900:
+        rows = await get_db().event_docs.find({"feature": key, "status": {"$in": ["ready", "failed", "needs_more"]}}).to_list(None)
+        for r in rows:
+            done_at.setdefault(r["workspace_id"], time.time() - t0)
+        if len(done_at) == participants:
+            break
+        await asyncio.sleep(0.5)
+    await runner.stop(grace=1)
+    rows = await get_db().event_docs.find({"feature": key}).to_list(None)
+    ready = sum(1 for r in rows if r["status"] == "ready")
+    times = sorted(done_at.values())
+    p50 = times[len(times) // 2] if times else None
+    return (f"Event docs: {participants} x {key} pressed at once: {ready} ready, {sum(1 for r in rows if r['status'] == 'failed')} failed, "
+            f"{sum(1 for r in rows if r['status'] == 'needs_more')} asked for more, median {p50 and round(p50)} s, slowest {times and round(times[-1])} s")
+
+
 async def main():
     await ensure_indexes()
     out = []

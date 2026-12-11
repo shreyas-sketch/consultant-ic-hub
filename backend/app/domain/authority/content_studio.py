@@ -115,14 +115,14 @@ async def plan(ctx, brief, posts, videos, problems=None):
     return data or fake
 
 
-async def _image(ctx, prompt, trace, n):
-    """One picture into our storage: Nano Banana first (answers in one call), GPT Image if it fails. None if neither comes."""
+async def image_bytes(ctx, prompt, trace, ask, aspect="1:1", feature="content_image"):
+    """One picture as PNG bytes: Nano Banana first (answers in one call), GPT Image if it fails. None if neither comes."""
     data = None
     try:
         r = await treg.call(ctx.ws_id, IMAGE_TOOL, {"contents": [{"parts": [{"text": prompt}]}],
-                                                    "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"imageSize": "1K", "aspectRatio": "1:1"}}},
+                                                    "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"imageSize": "1K", "aspectRatio": aspect}}},
                             query={"model": IMAGE_MODEL, "fields": "candidates(content(parts(inlineData))),usageMetadata"},
-                            feature="content_image", fake={}, max_cost_usd=0.08, trace=trace, ask=f"the picture for post {n}",
+                            feature=feature, fake={}, max_cost_usd=0.08, trace=trace, ask=ask,
                             user_id=getattr(ctx, "user_id", None))
         for part in (((r["output"] or {}).get("candidates") or [{}])[0].get("content") or {}).get("parts") or []:
             if (part.get("inlineData") or {}).get("data"):
@@ -134,7 +134,14 @@ async def _image(ctx, prompt, trace, n):
         if e.code == "limit":
             raise
     if data is None:
-        data = await _gpt_image(ctx, prompt, trace, n)
+        size = {"1:1": "1024x1024", "16:9": "1536x1024", "3:2": "1536x1024", "4:3": "1536x1024", "2:3": "1024x1536"}.get(aspect, "1024x1024")
+        data = await _gpt_image(ctx, prompt, trace, ask, size=size, feature=feature)
+    return data or None
+
+
+async def _image(ctx, prompt, trace, n):
+    """One picture into our storage (see image_bytes). None if no picture came."""
+    data = await image_bytes(ctx, prompt, trace, f"the picture for post {n}")
     if not data:
         return None
     key = await vendors.storage_put(ctx.ws_id, f"post-{n}.png", data, "image/png")
@@ -143,19 +150,19 @@ async def _image(ctx, prompt, trace, n):
     return up["_id"]
 
 
-async def _gpt_image(ctx, prompt, trace, n):
+async def _gpt_image(ctx, prompt, trace, ask, size="1024x1024", feature="content_image"):
     """The fallback: GPT Image at medium quality. Submit, wait (checking is free), download."""
     r = await treg.call(ctx.ws_id, "reapi.image-gen.gpt-image-2-5", {"model": "gpt-image-2.5-flare-official", "prompt": prompt,
-                                                                     "size": "1024x1024", "quality": "medium", "n": 1},
-                        feature="content_image", fake={"id": "", "status": "completed"}, max_cost_usd=0.05, trace=trace,
-                        ask=f"the picture for post {n}", user_id=getattr(ctx, "user_id", None))
+                                                                     "size": size, "quality": "medium", "n": 1},
+                        feature=feature, fake={"id": "", "status": "completed"}, max_cost_usd=0.05, trace=trace,
+                        ask=ask, user_id=getattr(ctx, "user_id", None))
     tid = (r["output"] or {}).get("id")
     if r.get("fake") or not tid:
         return None
     url = None
     for _ in range(30):            # usually ready in about 15 seconds
         await asyncio.sleep(3)
-        t = await treg.call(ctx.ws_id, "reapi.tasks.get", {"id": tid}, method="GET", feature="content_image", user_id=getattr(ctx, "user_id", None))
+        t = await treg.call(ctx.ws_id, "reapi.tasks.get", {"id": tid}, method="GET", feature=feature, user_id=getattr(ctx, "user_id", None))
         st = (t["output"] or {}).get("status")
         if st == "completed":
             url = (((t["output"] or {}).get("output") or {}).get("image_urls") or [None])[0]

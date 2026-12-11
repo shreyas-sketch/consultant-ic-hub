@@ -27,6 +27,7 @@ MAX_ATTEMPTS = 2        # a run cut off by a restart is started again once, then
 # The work a run can do: kind -> (module, work(ctx, trace) -> out, summary(out) -> str). Names, not functions, so a
 # run can be saved by the web and done by the worker.
 KINDS = {"prospects": ("app.domain.authority.prospecting", "build", "_summary"),
+         "event_doc": ("app.domain.event.engine", "generate", "_summary"),
          "content_week": ("app.domain.authority.content_studio", "weekly_pack", "_summary"),
          "book_notes": ("app.domain.authority.book", "notes_run", "_notes_summary"),
          "opportunities": ("app.domain.authority.speaking", "find_run", "_find_summary")}
@@ -80,26 +81,37 @@ class Trace:
 _HANDED = {"daily_brief": "your brief came in", "research": "new people were added to your Book list"}
 
 
-async def start(ctx, agent: str, title: str, kind: str, wait=False, join: str = "running") -> str:
+async def start(ctx, agent: str, title: str, kind: str, wait=False, join: str = "running", key: str = None, extra: dict = None) -> str:
     """Queue `kind`'s work (KINDS) and return the run id at once, so the screen can watch it while a worker does it.
     wait=True claims it and does it here, to the end (tests, and callers that need the result).
     join: a run of this kind already "running" for the practice is returned instead of starting another; with
-    join="queued", only one no worker has started yet (work that arrived after a run began needs a run of its own)."""
+    join="queued", only one no worker has started yet (work that arrived after a run began needs a run of its own).
+    key: for work that comes in several kinds of one (an event feature), only a run with the same key is joined; it and
+    `extra` are saved on the run for the work to read."""
     from app.agents.activity import current_cause, record
     if kind not in KINDS:
         raise ValueError(f"unknown research kind {kind}")
     cause = current_cause() if current_cause() != agent else None
+    if kind != "event_doc":
+        # An event practice in practice mode spends nothing on lookups and starts nothing that reaches out (domain/event/mode.py).
+        from app.domain.event.mode import LOCKED_LINE, office_locked
+        if await office_locked(await ctx.ws()):
+            if ctx.by_hand():
+                raise AppError("practice_mode", LOCKED_LINE, 409)
+            return ""
     if not wait:
         # Already running for this practice (pressed twice, or pressed while the kick-off's run goes): watch that one.
         # Two at once found the same companies twice and paid twice (staging, 8 Dec).
-        busy = await ctx.data.research_runs.find_one({"kind": kind, "status": "running", **({"claimed_by": None} if join == "queued" else {})},
+        busy = await ctx.data.research_runs.find_one({"kind": kind, "status": "running", **({"key": key} if key else {}),
+                                                      **({"claimed_by": None} if join == "queued" else {})},
                                                      sort=[("started_at", -1)])
         if busy:
             return busy["_id"]
     run = await ctx.data.research_runs.insert({"agent": agent, "title": title[:200], "status": "running", "started_at": now(),
                                                "by": getattr(ctx, "user_id", None), "kind": kind, "attempts": 0,
                                                "claimed_until": None, "claimed_by": None,
-                                               "caused_by": cause, "reason": _HANDED.get(cause, "") if cause else ""})
+                                               "caused_by": cause, "reason": _HANDED.get(cause, "") if cause else "",
+                                               **({"key": key} if key else {}), **(extra or {})})
     if cause:
         await record(ctx, "handoff", cause, to=agent, summary=title)
     await record(ctx, "started", agent, summary=title)

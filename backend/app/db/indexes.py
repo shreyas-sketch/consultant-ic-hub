@@ -189,6 +189,9 @@ def specs():
         Ix("research_runs", [WS, ("started_at", -1)]),
         Ix("research_runs", ["status", "started_at"]),
         Ix("inbound_pending", ["at"]),
+        # Gandhinagar event: one record per participant per feature; the coaches' grid reads them across practices
+        Ix("event_docs", [WS, "feature"], unique=True, name="event_docs_feature"),
+        Ix("event_docs", ["feature", "status"]),
         Ix("exports", ["status", DEL]),
         Ix("connections", ["provider", "lead_finder"]),
         Ix("usage", ["month"]),

@@ -9,11 +9,13 @@ is HTML-escaped before it goes into a document.
 """
 import asyncio
 import html
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 from app.core.util import fmt_dt
 
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pdf")
+_procs = None       # event documents: rendered in their own processes (WeasyPrint isn't thread-safe), PDF_WORKERS at once
 
 PRINT_CSS = """
 @page { size: A4; margin: 22mm 18mm; @bottom-right { content: counter(page) " / " counter(pages); font-size: 9pt; color: #5A5D66; } }
@@ -44,6 +46,30 @@ def render_pdf_sync(body_html: str) -> bytes:
     from weasyprint import HTML
     doc = f"<html><head><meta charset='utf-8'><style>{PRINT_CSS}</style></head><body>{body_html}</body></html>"
     return HTML(string=doc, url_fetcher=_fetcher()).write_pdf()
+
+
+def render_document_sync(full_html: str, probe_html: str = None, levels=()) -> bytes:
+    """A whole HTML document with its own styles (the event documents), same fetcher rules. With a probe (one page that
+    must fit on one sheet), the first of `levels` (extra CSS, tighter each time) that makes the probe one page is used."""
+    from weasyprint import HTML
+    extra = ""
+    if probe_html:
+        extra = levels[-1] if levels else ""
+        for lv in ("", *levels):
+            if len(HTML(string=probe_html.replace("</style>", lv + "</style>", 1), url_fetcher=_fetcher()).render().pages) <= 1:
+                extra = lv
+                break
+    return HTML(string=full_html.replace("</style>", extra + "</style>", 1), url_fetcher=_fetcher()).write_pdf()
+
+
+async def render_document(full_html: str, probe_html: str = None, levels=()) -> bytes:
+    global _procs
+    if _procs is None:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        # spawn, not fork: forking a threaded server process can deadlock the child
+        _procs = ProcessPoolExecutor(max_workers=max(1, int(os.getenv("PDF_WORKERS", "3"))), mp_context=multiprocessing.get_context("spawn"))
+    return await asyncio.get_running_loop().run_in_executor(_procs, render_document_sync, full_html, probe_html, tuple(levels))
 
 
 async def render_pdf(body_html: str) -> bytes:
