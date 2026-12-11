@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
-import { Columns3, ImagePlus, List, Plus, Save } from "lucide-react";
+import { Columns3, ImagePlus, List, Plus, Save, Search } from "lucide-react";
 import { act, parseCsv, useAct, useRefresh } from "@/shared/api";
 import { ago, inr } from "@/shared/lib/format";
 import { CreateMenu, NewLead, useRole, useWs } from "@/app/layout/AppShell";
@@ -9,7 +9,8 @@ import { BudgetBar } from "@/app/widgets/billing";
 import { STEP_LABEL } from "@/app/lib/office";
 import { ProjectPeek } from "@/app/features/projects/Peek";
 import { usePageActions } from "@/app/layout/places";
-import { Button, Card, Chip, Empty, Input, Loadable, PageHeader, Segmented, Select, Sheet, cx, toast, useDebounced } from "@/app/ui";
+import { Button, Card, Empty, Loadable, Sheet, cx, toast, useDebounced } from "@/app/ui";
+import { Dot, Numerals, PageHead } from "@/app/ui/lamp";
 
 const COLS = [["name", "Project"], ["client", "Client"], ["stage", "Stage"], ["value", "Value"], ["budget", "Budget"], ["type", "Type"], ["source", "Source"], ["activity", "Last activity"]];
 
@@ -67,36 +68,40 @@ export default function Projects() {
   const canLead = role && role !== "collaborator";
   return (
     <div>
-      <PageHeader kicker="Pipeline" title="All your work," accent="in one place" sub={pick ? "Pick a project first, then create the file or invoice from its page." : "Drag a card to move it. Stages move by themselves when files are sent, contracts signed and payments confirmed."}
-        right={<>
-          {["owner", "admin", "manager"].includes(role) && <Button variant="quiet" size="sm" onClick={() => setImportOpen(true)}>Import CSV</Button>}
-          {canLead && <Button variant="ai" size="sm" icon={ImagePlus} onClick={() => setCreateOpen(true)}>From screenshot</Button>}
-          {canLead && <Button variant="primary" size="sm" icon={Plus} onClick={() => setNewOpen(true)}>New lead</Button>}</>} />
+      <PageHead title="Clients" line={pick ? "Pick a project first, then create the file or invoice from its page." : "All your work in one place. Stages move by themselves when files are sent, contracts signed and payments confirmed."}
+        action={<>
+          {["owner", "admin", "manager"].includes(role) && <Button onClick={() => setImportOpen(true)}>Import</Button>}
+          {canLead && <Button icon={ImagePlus} onClick={() => setCreateOpen(true)}>From a screenshot</Button>}
+          {canLead && <Button variant="primary" icon={Plus} onClick={() => setNewOpen(true)}>New lead</Button>}</>} />
 
-      {journey && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Journey step: {STEP_LABEL[journey] || journey} ×</Chip></button></div>}
-      {stage && <div className="mb-3"><button onClick={() => nav("/projects")}><Chip tone="gold">Stage: {stage.name} ×</Chip></button></div>}
-      {!journey && !stage && !pick && (
-        // The columns are stages of the paperwork and payments; the dashboard's journey counts the work. Say how they relate.
-        <p className="mb-3 text-[13px] text-ivory-70">Each column counts open projects at that stage. Enquiry is every open enquiry, from any month. In delivery is work under way, clients on a retainer included. Completed is finished work.</p>
-      )}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Segmented value={mode} onChange={setM} options={[{ value: "board", label: <span className="flex items-center gap-1"><Columns3 size={14} /> Board</span> }, { value: "table", label: <span className="flex items-center gap-1"><List size={14} /> Table</span> }]} />
-        <div className="scroll-x flex gap-1">
-          {(views.data || []).map((v) => <button key={v.id} onClick={() => applyView(v)} className="h-9 whitespace-nowrap rounded-full border border-hairline px-3 text-[13px] font-bold text-ivory-70 hover:text-ivory">{v.name}</button>)}
+      {(journey || stage) && (
+        <div className="mb-4 flex gap-2">
+          {journey && <button onClick={() => nav("/projects")} className="rounded-full border border-gold/40 bg-gold/10 px-3 py-1 text-[13.5px] text-gold">Journey step: {STEP_LABEL[journey] || journey} ×</button>}
+          {stage && <button onClick={() => nav("/projects")} className="rounded-full border border-gold/40 bg-gold/10 px-3 py-1 text-[13.5px] text-gold">Stage: {stage.name} ×</button>}
         </div>
+      )}
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <div className="flex rounded-[12px] border border-hairline bg-panel p-1">
+          {[["board", "Board", Columns3], ["table", "Table", List]].map(([k, l, I]) => (
+            <button key={k} onClick={() => setM(k)} aria-pressed={mode === k}
+              className={cx("inline-flex h-9 items-center gap-1.5 rounded-[9px] px-3.5 text-[14px] font-medium", mode === k ? "bg-panel-raised text-ivory ring-1 ring-hairline" : "text-ivory-70 hover:text-ivory")}><I size={14} />{l}</button>
+          ))}
+        </div>
+        <label className="flex h-11 min-w-[220px] flex-1 items-center gap-2 rounded-[12px] border border-hairline bg-bg px-3.5 focus-within:border-gold/60 md:max-w-[300px]">
+          <Search size={15} className="text-ivory-35" aria-hidden />
+          <input className="min-w-0 flex-1 bg-transparent text-[15px] placeholder:text-ivory-35 focus:outline-none" placeholder="Search clients" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Search clients" />
+        </label>
+        <Pick value={f.type} onChange={(v) => setF({ ...f, type: v })} options={[{ value: "", label: "Any type" }, ...(st.project_types || []).map((x) => ({ value: x, label: x }))]} />
+        <Pick value={f.source} onChange={(v) => setF({ ...f, source: v })} options={[{ value: "", label: "Any source" }, ...(st.lead_sources || []).map((x) => ({ value: x, label: x }))]} />
+        <Pick value={f.archived ? "1" : ""} onChange={(v) => setF({ ...f, archived: !!v })} options={[{ value: "", label: "Open" }, { value: "1", label: "Archived" }]} />
+        <Pick value={f.waiting_on_client ? "1" : ""} onChange={(v) => setF({ ...f, waiting_on_client: !!v })} options={[{ value: "", label: "Anyone" }, { value: "1", label: "Waiting on client" }]} />
+        <input className="h-11 w-[120px] rounded-[12px] border border-hairline bg-bg px-3.5 text-[14px] placeholder:text-ivory-35 focus:border-gold/60 focus:outline-none" placeholder="Tag" value={f.tag} onChange={(e) => setF({ ...f, tag: e.target.value })} aria-label="Tag" />
+        {(views.data || []).map((v) => <button key={v.id} onClick={() => applyView(v)} className="h-9 whitespace-nowrap rounded-full border border-hairline px-3 text-[13px] text-ivory-70 hover:text-ivory">{v.name}</button>)}
         <Button size="sm" variant="quiet" icon={Save} onClick={saveView}>Save view</Button>
-      </div>
-      <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-6">
-        <Input className="col-span-2 md:col-span-1" placeholder="Search" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
-        <Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} options={[{ value: "", label: "Any type" }, ...(st.project_types || [])]} />
-        <Select value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} options={[{ value: "", label: "Any source" }, ...(st.lead_sources || [])]} />
-        <Input placeholder="Tag" value={f.tag} onChange={(e) => setF({ ...f, tag: e.target.value })} />
-        <Select value={f.archived ? "1" : ""} onChange={(e) => setF({ ...f, archived: !!e.target.value })} options={[{ value: "", label: "Open" }, { value: "1", label: "Archived" }]} />
-        <Select value={f.waiting_on_client ? "1" : ""} onChange={(e) => setF({ ...f, waiting_on_client: !!e.target.value })} options={[{ value: "", label: "Anyone" }, { value: "1", label: "Waiting on client" }]} />
       </div>
 
       <Loadable q={q} rows={5} empty={<Empty title="No projects here yet" line="Add a lead, import a CSV, or share a lead form." action={<Button variant="primary" onClick={() => setNewOpen(true)}>Add a lead</Button>} />}>
-        {(d) => mode === "board" && !f.archived ? <Board d={d} stages={stages} onMove={refresh} filtered={!!(journey || stage)} /> : (
+        {(d) => mode === "board" && !f.archived ? <><Totals d={d} stages={stages} /><Board d={d} stages={stages} onMove={refresh} filtered={!!(journey || stage)} /></> : (
           <Table d={d} stages={stages} cols={cols} setCols={setCols} sort={sort} setSort={setSort} sel={sel} setSel={setSel} onOpen={(id) => nav(`/projects/${id}`)} />
         )}
       </Loadable>
@@ -119,10 +124,21 @@ export default function Projects() {
   );
 }
 
+/** The pipeline in four figures: where the money is, stage by stage. */
+function Totals({ d, stages }) {
+  const sum = (sid) => d.items.filter((p) => p.stage_id === sid).reduce((a, p) => a + (p.value_paise || 0), 0);
+  const pick = ["enquiry", "call", "proposal", "delivery"].map((w) => stages.find((s) => s.name.toLowerCase().includes(w))).filter(Boolean);
+  if (pick.length < 2) return null;
+  return <Numerals className="mb-8" items={pick.map((s) => ({ value: inr(sum(s.id), { short: true }) || "₹0", label: `${d.stage_counts[s.id] ?? 0} · ${s.name.toLowerCase()}` }))} />;
+}
+
 function Board({ d, stages, onMove, filtered }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }));
   const [local, setLocal] = useState({});
   const items = d.items.map((p) => ({ ...p, stage_id: local[p.id] || p.stage_id }));
+  // The lamp: the proposal that has waited longest for the client.
+  const prop = stages.find((s) => /proposal/i.test(s.name));
+  const lit = prop && items.filter((p) => p.stage_id === prop.id).sort((x, y) => (x.last_activity_at || "").localeCompare(y.last_activity_at || ""))[0]?.id;
   async function end(e) {
     const pid = e.active?.id;
     const sid = e.over?.id;
@@ -135,30 +151,29 @@ function Board({ d, stages, onMove, filtered }) {
   }
   return (
     <DndContext sensors={sensors} onDragEnd={end}>
-      <div className="scroll-x -mx-4 flex gap-3 px-4 pb-4 md:mx-0 md:px-0">
-        {/* A filtered view (a journey step or a stage) shows only the columns that hold its cards, never a row of empty columns. */}
+      <div className="scroll-x -mx-4 flex gap-5 px-4 pb-6 md:mx-0 md:px-0">
         {(filtered ? stages.filter((s) => items.some((p) => p.stage_id === s.id)) : stages).map((s) => (
-          <Column key={s.id} s={s} count={filtered ? items.filter((p) => p.stage_id === s.id).length : d.stage_counts[s.id] ?? 0} items={items.filter((p) => p.stage_id === s.id)} />))}
+          <Column key={s.id} s={s} lit={lit} count={filtered ? items.filter((p) => p.stage_id === s.id).length : d.stage_counts[s.id] ?? 0} items={items.filter((p) => p.stage_id === s.id)} />))}
       </div>
     </DndContext>
   );
 }
 
-function Column({ s, items, count }) {
+function Column({ s, items, count, lit }) {
   const { setNodeRef, isOver } = useDroppable({ id: s.id });
   const total = items.reduce((a, p) => a + (p.value_paise || 0), 0);
   return (
-    <div ref={setNodeRef} className={cx("w-[272px] shrink-0 rounded-card border p-2 transition", isOver ? "border-gold bg-panel" : "border-hairline bg-panel/50")}>
-      <div className="flex items-center justify-between px-2 py-2">
-        <div className="font-bold">{s.name} <span className="text-ivory-35">{count}</span></div>
-        {total > 0 && <span className="tnum text-[13px] text-gold">{inr(total, { short: true })}</span>}
+    <div ref={setNodeRef} className={cx("w-[264px] shrink-0 rounded-[14px] transition-colors", isOver && "bg-gold/[0.05] ring-1 ring-gold/40")}>
+      <div className="mb-3 flex items-baseline justify-between border-b border-hairline px-1 pb-2.5">
+        <span className="text-[15px] font-medium">{s.name} <span className="tnum text-ivory-35">{count}</span></span>
+        {total > 0 && <span className="tnum text-[13.5px] text-ivory-70">{inr(total, { short: true })}</span>}
       </div>
-      <div className="min-h-[60px] space-y-2">{items.map((p) => <ProjectCard key={p.id} p={p} />)}</div>
+      <div className="min-h-[80px] space-y-2.5">{items.map((p) => <ProjectCard key={p.id} p={p} lit={p.id === lit} />)}</div>
     </div>
   );
 }
 
-function ProjectCard({ p }) {
+function ProjectCard({ p, lit }) {
   const nav = useNavigate();
   const [, setSp] = useSearchParams();
   // A click peeks at the client without leaving the board; ⌘ or Ctrl and click opens the full page.
@@ -171,20 +186,36 @@ function ProjectCard({ p }) {
   const lv = levels.find((l) => (p.level && l.n === p.level) || (!p.level && l.name === p.type));
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: p.id });
   const style = transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 20 } : undefined;
-  return (
+  const card = (
     <div ref={setNodeRef} style={style} {...listeners} {...attributes} onClick={(e) => !isDragging && open(e)}
-      className={cx("cursor-pointer touch-manipulation rounded-input border border-hairline bg-panel p-3 hover:border-gold-deep", isDragging && "shadow-float")}>
-      <div className="truncate font-bold">{p.name}</div>
+      className={cx("cursor-pointer touch-manipulation rounded-[12px] border p-3.5 transition-colors", lit ? "border-gold/40 bg-panel-raised" : "border-hairline bg-panel-raised hover:border-ivory/20",
+        isDragging && "shadow-float")}>
+      <div className="truncate text-[15px] font-medium">{p.name}</div>
       <div className="mt-0.5 truncate text-[13px] text-ivory-70">{p.contacts?.[0]?.name || "No client yet"}</div>
-      <div className="mt-2 flex items-center gap-2">
-        {p.value_paise > 0 && <span className="tnum text-[13px] font-bold text-gold">{inr(p.value_paise, { short: true })}{lv?.monthly ? " a year" : ""}</span>}
-        {p.booked && <Chip tone="gold">Booked</Chip>}
-        {p.source && <span className="truncate text-[12px] text-ivory-35">{p.source}</span>}
-        <span className="ml-auto text-[12px] text-ivory-35">{ago(p.last_activity_at)}</span>
+      <div className="mt-3 flex items-center gap-2">
+        {p.value_paise > 0 && <span className="numeral text-[16px] text-ivory">{inr(p.value_paise, { short: true })}<span className="font-sans text-[12px] font-normal text-ivory-35">{lv?.monthly ? " a year" : ""}</span></span>}
+        {p.source && <span className="truncate rounded-[6px] border border-hairline px-1.5 py-0.5 text-[11.5px] text-ivory-70">{p.source}</span>}
+        <span className="ml-auto shrink-0 text-[12px] text-ivory-35">{ago(p.last_activity_at)}</span>
       </div>
-      {p.waiting_on_client && <div className="mt-2"><Chip>Waiting on client</Chip></div>}
+      {(p.waiting_on_client || p.booked) && (
+        <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-ivory-70">
+          {p.booked && <span className="inline-flex items-center gap-1.5"><Dot />Booked</span>}
+          {p.waiting_on_client && <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#E0A84F]" />Waiting on client</span>}
+        </div>
+      )}
       <BudgetBar b={p.budget} compact />
     </div>
+  );
+  return lit ? <div className="lamp">{card}</div> : card;
+}
+
+/** A filter as a quiet chip-like select. */
+function Pick({ value, onChange, options }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={options[0]?.label}
+      className={cx("h-11 rounded-[12px] border bg-bg px-3.5 pr-8 text-[14px] focus:outline-none", value ? "border-gold/50 text-gold" : "border-hairline text-ivory-70")}>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
   );
 }
 
@@ -208,9 +239,9 @@ function Table({ d, stages, cols, setCols, sort, setSort, sel, setSel, onOpen })
         {allOnPage && d.total > d.items.length && <button className="font-bold text-gold" onClick={() => setSel(d.items.map((p) => p.id))}>Select all {d.total}</button>}
         <button className="ml-auto font-bold text-gold" onClick={() => setColsOpen(true)}>Columns</button>
       </div>
-      <div className="overflow-x-auto rounded-card border border-hairline">
+      <div className="overflow-x-auto rounded-[14px] border border-hairline">
         <table className="w-full min-w-[640px] text-left text-[14px]">
-          <thead className="bg-panel text-[12px] tracking-[0.12em] text-ivory-70">
+          <thead className="bg-panel text-[13px] text-ivory-70">
             <tr>
               <th className="w-10 p-3"><input type="checkbox" checked={!!allOnPage} onChange={(e) => setSel(e.target.checked ? d.items.map((p) => p.id) : [])} /></th>
               {shown.map((c) => (
