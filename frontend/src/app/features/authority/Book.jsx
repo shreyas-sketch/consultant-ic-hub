@@ -3,41 +3,45 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { Upload } from "lucide-react";
 import { act, fileToDataUrl, parseCsv, post, useAct, useRefresh } from "@/shared/api";
-import { date } from "@/shared/lib/format";
-import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, cx, toast } from "@/app/ui";
+import { date, titleCase } from "@/shared/lib/format";
+import { Button, Card, Empty, Field, Input, Loadable, Sheet, Tabs, Textarea, cx, toast } from "@/app/ui";
+import { Badge, Desk, Dot, Ledger, MarginBlock, Numerals, PageHead, Row } from "@/app/ui/lamp";
 import { sanitize } from "@/shared/lib/safeHtml";
 import Prospects from "@/app/features/authority/Prospects";
 import ResearchRun from "@/app/features/research/ResearchRun";
 
+const Said = ({ tone = "muted", children }) => <span className={cx("flex items-center gap-2 whitespace-nowrap", tone === "gold" ? "text-gold" : tone === "teal" ? "text-teal" : "text-ivory-70")}><Dot tone={tone} />{children}</span>;
 const STATUS_TONE = { draft: "teal", sent: "gold", opened: "gold", replied: "gold", skipped: "muted", failed: "muted" };
 
 export default function Book() {
   const q = useAct("book.get");
   const [tab, setTab] = useState("batch");
   return (
-    <div>
-      <PageHeader kicker="Authority · Outcome 1" title="Your book reaches" accent="new decision-makers every month"
-        sub="Your Research Analyst finds the decision-makers in your niche and adds them to your list. Your Book and PR Manager drafts a short personal note with your book for each of them by itself. Nothing goes until you approve the batch." />
+    <div className="rise">
+      <PageHead title="Your book, in new hands every month"
+        line="Your Research Analyst finds the decision-makers in your niche. Your Book and PR Manager drafts a short personal note with your book for each. Nothing goes until you approve the batch." />
       <Loadable q={q}>
         {(d) => (
-          <div className="space-y-5">
-            <BookCard d={d} onSaved={() => q.refetch()} />
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {[["On your list", d.targets], ["Sent this month", d.this_month.sent + d.this_month.opened + d.this_month.replied], ["Opened", d.this_month.opened + d.this_month.replied],
-                ["Replied", d.this_month.replied]].map(([l, v]) => (
-                <div key={l} className="rounded-card border border-hairline bg-panel p-3"><div className="text-[12px] tracking-[0.14em] text-ivory-70">{l}</div>
-                  <div className="tnum text-[24px] font-extrabold text-gold">{v}</div></div>
-              ))}
-            </div>
-            {!d.inbox.connected && d.inbox.sends_from && <Card><span className="text-ivory-70">No inbox is connected, so book notes go from </span><b>{d.inbox.sends_from}</b><span className="text-ivory-70">. Replies come back here.</span></Card>}
-            {!d.inbox.connected && !d.inbox.sends_from && <Card className="border-gold-deep"><b>Connect your inbox to send.</b> <span className="text-ivory-70">Book notes go only from your own Gmail or Outlook, because WhatsApp doesn't allow cold messages.</span>
-              <div className="mt-2"><Button size="sm" onClick={() => (location.href = "/settings/connections")}>Connect Gmail or Outlook</Button></div></Card>}
-            <p className="text-[13px] text-ivory-35">Up to {d.cap} notes a month. Nobody gets a second note within {d.gap_days} days. Anyone who opts out is never written to again ({d.opted_out} so far).</p>
+          <Desk margin={<BookCard d={d} onSaved={() => q.refetch()} />}>
+            <Numerals className="mb-6" items={[
+              { value: d.targets, label: "On your list", onClick: () => setTab("targets") },
+              { value: d.this_month.sent + d.this_month.opened + d.this_month.replied, label: "Sent this month" },
+              { value: d.this_month.opened + d.this_month.replied, label: "Opened" },
+              { value: d.this_month.replied, label: "Replied", tone: d.this_month.replied ? "text-teal" : "text-ivory" },
+            ]} />
+            {!d.inbox.connected && d.inbox.sends_from && <p className="mb-3 text-[14px] text-ivory-70">No inbox is connected, so book notes go from <span className="text-ivory">{d.inbox.sends_from}</span>. Replies come back here.</p>}
+            {!d.inbox.connected && !d.inbox.sends_from && (
+              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-[14px] border border-gold/40 bg-gold/[0.06] px-4 py-3">
+                <p className="min-w-0 flex-1 text-[14.5px]"><span className="font-medium">Connect your inbox to send.</span> <span className="text-ivory-70">Book notes go only from your own Gmail or Outlook, because WhatsApp doesn't allow cold messages.</span></p>
+                <Button size="sm" variant="secondary" onClick={() => (location.href = "/settings/connections")}>Connect Gmail or Outlook</Button>
+              </div>
+            )}
+            <p className="mb-8 text-[13.5px] text-ivory-35">Up to {d.cap} notes a month. Nobody gets a second note within {d.gap_days} days. Anyone who opts out is never written to again ({d.opted_out} so far).</p>
             <Tabs value={tab} onChange={setTab} tabs={[{ value: "batch", label: "This month's notes" }, { value: "targets", label: "Your list", count: d.targets }, { value: "find", label: "Find targets" }]} />
             {tab === "batch" && <Batch month={d.month} ready={!!(d.book?.title && d.each_note_links_to)} onChange={() => q.refetch()} />}
             {tab === "targets" && <Targets onChange={() => q.refetch()} />}
             {tab === "find" && <Prospects onAdded={() => q.refetch()} />}
-          </div>
+          </Desk>
         )}
       </Loadable>
     </div>
@@ -53,32 +57,31 @@ function BookCard({ d, onSaved }) {
     try { await act("book.save", { ...b, ...extra }); toast("Book saved"); onSaved(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
   }
   return (
-    <Card>
-      <Kicker>Your book</Kicker>
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
+    <MarginBlock title="Your book">
+      <div className="grid gap-3">
         <Field label="Title"><Input value={b.title} onChange={(e) => setB({ ...b, title: e.target.value })} placeholder="The Founder's Exit" /></Field>
         <Field label="Link to the book" hint="A page or a PDF link. Or upload the file below."><Input value={b.link} onChange={(e) => setB({ ...b, link: e.target.value })} placeholder="https://" /></Field>
       </div>
       <Field className="mt-3" label="One line about it" hint="Used in each note."><Textarea rows={2} value={b.blurb} onChange={(e) => setB({ ...b, blurb: e.target.value })} placeholder="How founders of family businesses step out of daily sales" /></Field>
-      <div className="mt-5 border-t border-hairline pt-4">
-        <h3 className="text-[17px] font-bold">Your note</h3>
+      <details className="group mt-5 border-t border-hairline pt-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-medium">Your note<span className="text-[13px] text-gold group-open:hidden">Edit</span></summary>
         <p className="mt-1 text-[14px] text-ivory-70">The words each person receives with your book. Write <b>{"{first_name}"}</b>, <b>{"{book_title}"}</b> and <b>{"{my_name}"}</b> and each note fills them in. A link to your book and a way to say "don't write again" are added at the end. Leave it empty to use the standard note.</p>
         <Field className="mt-3" label="Subject"><Input value={b.note_subject} onChange={(e) => setB({ ...b, note_subject: e.target.value })} placeholder="A book for you, {first_name}" /></Field>
         <Field className="mt-3" label="Message"><Textarea rows={12} value={b.note_body} onChange={(e) => setB({ ...b, note_body: e.target.value })} placeholder={"Hi {first_name},\n\nI wrote {book_title}…\n\nWarmly,\n{my_name}"} /></Field>
         <p className="mt-2 text-[13px] text-ivory-70">Notes already prepared keep their words. New notes use this one.</p>
-      </div>
+      </details>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" busy={busy} onClick={() => save()}>Save</Button>
-        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-gold-deep px-4 text-[14px] font-bold">
+        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[12px] border border-hairline bg-panel px-3 text-[13.5px] font-medium hover:bg-panel-raised">
           <Upload size={14} />{d.book.upload_id ? "Replace the file" : "Upload the book (PDF)"}
           <input type="file" accept="application/pdf" className="hidden" onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return;
             try { const r = await post("/api/upload", { data: await fileToDataUrl(f), name: f.name, kind: "book", client_visible: true }); await save({ upload_id: r.id }); }
             catch (x) { toast(x.message, "error"); }
           }} /></label>
-        {d.book.upload_id && <Chip tone="gold">File uploaded</Chip>}
+        {d.book.upload_id && <span className="flex items-center gap-1.5 text-[13px] text-teal"><Dot tone="teal" />File uploaded</span>}
       </div>
-    </Card>
+    </MarginBlock>
   );
 }
 
@@ -114,14 +117,10 @@ function Batch({ month, ready, onChange }) {
         ? "Your Book and PR Manager drafts a note for everyone your Research Analyst adds to your list, as soon as they're added, and again on the 1st of each month."
         : "Add your book's title and a link or file above. Then your Book and PR Manager drafts a note with it for everyone on your list, by itself."} />}>
         {(rows) => (
-          <Card className="p-0">
-            {rows.map((n) => (
-              <button key={n.id} onClick={() => setOpen(n)} className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3 text-left first:border-0 hover:bg-panel-raised">
-                <span className="min-w-0 flex-1"><b className="block truncate">{n.name}</b><span className="block truncate text-[13px] text-ivory-70">{n.company || n.email}</span></span>
-                <Chip tone={STATUS_TONE[n.status] || "muted"}>{n.status === "draft" ? "Waiting for your OK" : n.status === "failed" ? "Didn't send" : n.status}</Chip>
-              </button>
-            ))}
-          </Card>
+          <Ledger>
+            {rows.map((n) => <Row key={n.id} onClick={() => setOpen(n)} lead={<Badge agent="book_pr" size={28} />} title={n.name} sub={n.company || n.email}
+              right={<Said tone={STATUS_TONE[n.status]}>{n.status === "draft" ? "Waiting for your OK" : n.status === "failed" ? "Didn't send" : titleCase(n.status)}</Said>} />)}
+          </Ledger>
         )}
       </Loadable>
       <NoteSheet key={open?.id || "none"} n={open} onClose={() => { setOpen(null); q.refetch(); }} />
@@ -204,15 +203,11 @@ function Targets({ onChange }) {
       )}
       <Loadable q={q} empty={<Empty title="Your list is empty" line="Add the decision-makers you'd like to read your book, or import a CSV." />}>
         {(d) => (
-          <Card className="p-0">
-            {d.items.map((t) => (
-              <div key={t.id} className="flex items-center gap-3 border-t border-hairline px-4 py-3 first:border-0">
-                <span className="min-w-0 flex-1"><b className="block truncate">{t.name}</b><span className="block truncate text-[13px] text-ivory-70">{[t.role, t.company, t.email].filter(Boolean).join(" · ")}</span></span>
-                {t.opt_out ? <Chip>Opted out</Chip> : t.last ? <Chip tone={STATUS_TONE[t.last.status] || "muted"}>{t.last.status} · {t.last.month}</Chip> : <Chip>Not written to yet</Chip>}
-                <button className={cx("text-[13px] font-bold text-ivory-35 hover:text-ivory")} onClick={async () => { await act("targets.update", { id: t.id, is_target: false }); q.refetch(); onChange(); }}>Remove</button>
-              </div>
-            ))}
-          </Card>
+          <Ledger>
+            {d.items.map((t) => <Row key={t.id} title={t.name} sub={[t.role, t.company, t.email].filter(Boolean).join(" · ")}
+              right={<>{t.opt_out ? <Said tone="muted">Opted out</Said> : t.last ? <Said tone={STATUS_TONE[t.last.status]}>{titleCase(t.last.status)} · {t.last.month}</Said> : <Said tone="muted">Not written to yet</Said>}
+                <button className="text-[13px] text-ivory-35 hover:text-ivory" onClick={async () => { await act("targets.update", { id: t.id, is_target: false }); q.refetch(); onChange(); }}>Remove</button></>} />)}
+          </Ledger>
         )}
       </Loadable>
     </div>
