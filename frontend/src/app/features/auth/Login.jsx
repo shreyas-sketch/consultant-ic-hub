@@ -117,7 +117,7 @@ export function AuthFrame({ children, corner }) {
   );
 }
 
-function Brand() {
+export function Brand() {
   return (
     <div className="flex items-center gap-3">
       <span className="grid h-10 w-10 place-items-center rounded-[11px] border border-hairline bg-panel text-gold" aria-hidden>
