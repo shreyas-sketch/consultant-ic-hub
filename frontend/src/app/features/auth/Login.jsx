@@ -41,11 +41,29 @@ export default function Login() {
   }
   const invited = err?.code === "not_invited";
   return (
-    <div className="flex min-h-screen items-center justify-center px-5">
+    <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+      <aside className="relative hidden overflow-hidden border-r border-hairline bg-panel p-12 lg:flex lg:flex-col">
+        <div className="pointer-events-none absolute -left-40 top-1/3 h-[520px] w-[520px] rounded-full bg-gold/[0.08] blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -right-32 bottom-0 h-[380px] w-[380px] rounded-full bg-teal/[0.07] blur-3xl" aria-hidden />
+        <div className="relative flex items-center gap-3">
+          <span className="grid h-11 w-11 place-items-center rounded-[12px] border border-gold/35 bg-gold/10 text-gold" aria-hidden>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /><path d="M8 20h8" /></svg>
+          </span>
+          <span className="display text-[20px]">Consultant's Office</span>
+        </div>
+        <div className="relative mt-auto max-w-[30ch]">
+          <p className="display text-[52px] leading-[1.02]">Thirteen employees. One practice. Yours.</p>
+          <p className="mt-5 max-w-[46ch] text-[17px] leading-relaxed text-ivory-70">They answer enquiries, write proposals, chase invoices and prepare every call, and nothing leaves without your OK.</p>
+          <div className="mt-10 flex items-center gap-3 text-[14px] text-ivory-70">
+            <span className="pulse-dot h-2 w-2 rounded-full bg-teal" aria-hidden />Your team is working right now
+          </div>
+        </div>
+      </aside>
+      <main className="flex items-center justify-center px-5 py-12">
       <div className="w-full max-w-sm rise">
-        <Wordmark />
-        <h1 className="mt-8 text-[32px] font-extrabold leading-tight tracking-[-0.02em]">Your practice, <span className="text-gold">in one login.</span></h1>
-        <p className="mt-2 font-light text-ivory-70">Enquiries, calls, proposals, contracts, invoices and follow-ups — with AI drafting the routine work for your OK.</p>
+        <div className="lg:hidden"><Wordmark /></div>
+        <h1 className="display mt-8 text-[36px] leading-[1.08] lg:mt-0">Welcome back</h1>
+        <p className="mt-2 text-[16px] text-ivory-70">Sign in with your mobile number. We send a code on WhatsApp.</p>
         {invited ? (
           signup ? (
             <div className="mt-10 space-y-3">
@@ -82,6 +100,7 @@ export default function Login() {
           </div>
         )}
       </div>
+      </main>
     </div>
   );
 }
