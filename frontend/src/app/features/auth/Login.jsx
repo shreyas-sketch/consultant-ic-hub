@@ -17,8 +17,6 @@ export default function Login() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const codeRef = useRef(null);
-  const brain = useDemoBrainData();
-  const skin = useBrainSkin({ cy: 0.5, size: 0.42 });
   useEffect(() => { get("/api/health").then((h) => { setQa(h.qa ? {} : null); setSignup(!!h.signup); }).catch(() => {}); }, []);
   // Already signed in (e.g. opened /login from a bookmark): go straight in instead of asking for a code again.
   useEffect(() => { get("/api/auth/me").then(() => nav(nextUrl(), { replace: true })).catch(() => {}); }, []);
@@ -43,21 +41,8 @@ export default function Login() {
   }
   const invited = err?.code === "not_invited";
   return (
-    <div className="relative grid min-h-screen overflow-hidden bg-bg lg:grid-cols-[58fr_42fr]">
-      <div className="pointer-events-none absolute -left-40 bottom-[-180px] h-[640px] w-[640px] rounded-full bg-[radial-gradient(circle,rgb(var(--c-gold)/0.13),transparent_65%)]" aria-hidden />
-      <section className="sk-neel relative hidden min-h-screen flex-col px-12 pb-8 pt-10 lg:flex">
-        <Brand />
-        <h1 className="display mt-10 max-w-[16ch] text-[clamp(40px,4.4vw,64px)] leading-[1.02]">Thirteen employees. One practice. Yours.</h1>
-        <p className="mt-4 max-w-[48ch] text-[17px] leading-relaxed text-ivory-70">They answer enquiries, write proposals, chase invoices and prepare every call. Nothing leaves without your OK.</p>
-        <BrainCanvas data={brain} skin={skin} labels className="-mx-6 mt-2 h-[clamp(420px,62vh,640px)]" every={2600} youLabel={() => "Your OK"} />
-        <p className="relative flex items-center gap-2 text-[14px] text-ivory-70"><span className="pulse-dot h-2 w-2 rounded-full bg-teal" aria-hidden />Your team works while you're away. You decide what goes out.</p>
-      </section>
-
-      <main className="relative flex items-center justify-center px-5 py-12">
-        <div className="pointer-events-none absolute left-1/2 top-1/2 h-[560px] w-[560px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgb(var(--c-gold)/0.12),transparent_62%)]" aria-hidden />
-        <div className="relative w-full max-w-[420px] rise">
-          <div className="mb-10 lg:hidden"><Brand /></div>
-          <div className="rounded-[18px] border border-gold/35 bg-panel p-7 shadow-[0_40px_80px_-30px_rgb(0_0_0/0.6)] sm:p-8">
+    <AuthFrame corner={<Link to="/admin/login" className="absolute bottom-6 right-8 text-[13px] text-ivory-35 hover:text-ivory-70">Product team? Sign in with email</Link>}>
+          <div className={CARD}>
             <h2 className="display text-[30px] leading-tight">{step === "code" ? "Check WhatsApp" : "Welcome back"}</h2>
             <p className="mt-2 text-[15.5px] leading-relaxed text-ivory-70">
               {step === "code" ? `Enter the 6-digit code we sent to ${phone}.` : "Sign in with your mobile number. We send a code on WhatsApp."}</p>
@@ -100,8 +85,33 @@ export default function Login() {
                 <button key={p} onClick={() => persona(p)} className="rounded-full border border-hairline px-3 py-1 text-[13px] text-ivory-70 hover:border-ivory/25 hover:text-ivory">{p}</button>))}</div>
             </div>
           )}
+    </AuthFrame>
+  );
+}
+
+export const CARD = "rounded-[18px] border border-gold/35 bg-panel p-7 shadow-[0_40px_80px_-30px_rgb(0_0_0/0.6)] sm:p-8";
+
+/** The sign-in and sign-up frame: the living brain on the left, the form on a lit stage on the right. */
+export function AuthFrame({ children, corner }) {
+  const brain = useDemoBrainData();
+  const skin = useBrainSkin({ cy: 0.5, size: 0.42 });
+  return (
+    <div className="relative grid min-h-screen overflow-hidden bg-bg lg:grid-cols-[58fr_42fr]">
+      <div className="pointer-events-none absolute -left-40 bottom-[-180px] h-[640px] w-[640px] rounded-full bg-[radial-gradient(circle,rgb(var(--c-gold)/0.13),transparent_65%)]" aria-hidden />
+      <section className="sk-neel relative hidden min-h-screen flex-col px-12 pb-8 pt-10 lg:flex">
+        <Brand />
+        <h1 className="display mt-10 max-w-[16ch] text-[clamp(40px,4.4vw,64px)] leading-[1.02]">Thirteen employees. One practice. Yours.</h1>
+        <p className="mt-4 max-w-[48ch] text-[17px] leading-relaxed text-ivory-70">They answer enquiries, write proposals, chase invoices and prepare every call. Nothing leaves without your OK.</p>
+        <BrainCanvas data={brain} skin={skin} labels className="-mx-6 mt-2 h-[clamp(420px,62vh,640px)]" every={2600} youLabel={() => "Your OK"} />
+        <p className="relative flex items-center gap-2 text-[14px] text-ivory-70"><span className="pulse-dot h-2 w-2 rounded-full bg-teal" aria-hidden />Your team works while you're away. You decide what goes out.</p>
+      </section>
+      <main className="relative flex items-center justify-center px-5 py-12">
+        <div className="pointer-events-none absolute left-1/2 top-1/2 h-[560px] w-[560px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgb(var(--c-gold)/0.12),transparent_62%)]" aria-hidden />
+        <div className="relative w-full max-w-[420px] rise">
+          <div className="mb-10 lg:hidden"><Brand /></div>
+          {children}
         </div>
-        <Link to="/admin/login" className="absolute bottom-6 right-8 text-[13px] text-ivory-35 hover:text-ivory-70">Product team? Sign in with email</Link>
+        {corner}
       </main>
     </div>
   );
