@@ -5,7 +5,8 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { Copy, ExternalLink } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { date } from "@/shared/lib/format";
-import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Sheet, Tabs, Textarea, toast } from "@/app/ui";
+import { Button, Empty, Field, Input, Loadable, Sheet, Tabs, Textarea, cx, toast } from "@/app/ui";
+import { Badge, Dot, Lamp, Numerals, PageHead, Section } from "@/app/ui/lamp";
 import ResearchRun from "@/app/features/research/ResearchRun";
 
 const LABEL = { draft: ["Waiting for your OK", "teal"], ready_to_post: ["Ready to post", "gold"], posted: ["Posted", "gold"], skipped: ["Skipped", "muted"],
@@ -37,6 +38,15 @@ const NOTE = {
   posted: "Everything that went out, newest first.",
 };
 
+const TONE = { teal: "teal", gold: "gold", muted: "muted" };
+const Status = ({ c }) => { const [t, tone] = label(c); return <span className={cx("flex items-center gap-2 whitespace-nowrap", tone === "teal" ? "text-teal" : tone === "gold" ? "text-gold" : "text-ivory-70")}><Dot tone={TONE[tone]} />{t}</span>; };
+const PostLink = ({ c }) => c.status === "posted" && c.post_url ? (
+  // The proof it went out: the post itself, on LinkedIn.
+  <span role="link" tabIndex={0} className="mt-1 inline-flex items-center gap-1 text-[13px] text-gold hover:underline"
+    onClick={(e) => { e.stopPropagation(); window.open(c.post_url, "_blank", "noopener"); }}
+    onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); window.open(c.post_url, "_blank", "noopener"); } }}>
+    See it on LinkedIn<ExternalLink size={13} aria-hidden /></span>) : null;
+
 export default function Content() {
   const [weeks, setWeeks] = useState(12);
   const [limit, setLimit] = useState(50);
@@ -49,72 +59,107 @@ export default function Content() {
   const [busy, setBusy] = useState(false);
   const [runId, setRunId] = useState(null);
   const nav = useNavigate();
+  const d0 = q.data;
   async function draftNow() {
     setBusy(true);
     try { setRunId((await act("content.studio_start")).run_id); } catch (e) { toast(e.message, "error"); setBusy(false); }
   }
   return (
-    <div>
-      <PageHeader kicker="Authority · Outcome 2" title="Your thinking," accent="every week"
-        sub="Each week your Content Strategist looks at what's working in your niche, then writes three posts in your voice, each with a picture. You approve them; then they're posted, or ready for you to copy and post." />
+    <div className="rise">
+      <PageHead title="Your thinking, every week"
+        line="Each week your Content Strategist reads what's working in your niche, then writes three posts in your voice, each with a picture. You approve them; then they're posted, or ready for you to copy."
+        action={<>
+          {d0 && !d0.linkedin.connected && <Button variant="secondary" onClick={() => nav("/settings/connections")}>Connect LinkedIn</Button>}
+          <Button variant="ai" busy={busy} onClick={draftNow}>Research and write this week's posts</Button>
+        </>} />
       <Loadable q={q}>
-        {(d) => (
-          <div className="space-y-4">
-            <Card className="flex flex-wrap items-center gap-3">
-              <div className="min-w-0 flex-1 basis-full md:basis-0">
-                <Kicker>LinkedIn</Kicker>
-                <p className="mt-1 text-[14px] text-ivory-70">{d.linkedin.direct ? "Connected: approved pieces are posted for you." :
-                  d.linkedin.connected ? "Connected, but direct posting is off right now: approved pieces are ready for you to copy and post." :
-                    d.posted_30d > 0 ? "You post from your own LinkedIn; what you post is recorded here with its date and link." :
-                    "Not connected: approved pieces are ready for you to copy and post, with a reminder on the day."}</p>
-              </div>
-              <span className="tnum text-[14px]"><b className="text-gold">{d.posted_30d}</b> posted in 30 days</span>
-              {!d.linkedin.connected && <Button size="sm" variant={d.posted_30d > 0 ? "quiet" : undefined} onClick={() => nav("/settings/connections")}>Connect LinkedIn</Button>}
-              <Button size="sm" variant="ai" busy={busy} onClick={draftNow}>Research and write this week's posts</Button>
-            </Card>
-            {runId && <ResearchRun id={runId} onDone={() => { setBusy(false); q.refetch(); }} />}
+        {(d) => {
+          const thisWeek = tab === "all" ? d.items.filter((c) => c.week === d.this_week) : [];
+          const rest = tab === "all" ? d.items.filter((c) => c.week !== d.this_week) : d.items;
+          return (
             <div>
+              <Numerals className="mb-8" items={[
+                { value: d.counts?.needs_ok || 0, label: "Waiting for your OK", tone: d.counts?.needs_ok ? "text-gold" : "text-ivory", onClick: () => setTab("needs_ok") },
+                { value: d.counts?.ready || 0, label: "Ready to post", onClick: () => setTab("ready") },
+                { value: d.posted_30d, label: "Posted in 30 days", tone: d.posted_30d ? "text-teal" : "text-ivory", onClick: () => setTab("posted") },
+              ]} />
+              <p className="-mt-4 mb-8 max-w-[70ch] text-[14px] text-ivory-70">LinkedIn: {d.linkedin.direct ? "connected. Approved pieces are posted for you." :
+                d.linkedin.connected ? "connected, but direct posting is off right now. Approved pieces are ready for you to copy and post." :
+                  d.posted_30d > 0 ? "you post from your own LinkedIn; what you post is recorded here with its date and link." :
+                    "not connected. Approved pieces are ready for you to copy and post, with a reminder on the day."}</p>
+              {runId && <div className="mb-8"><ResearchRun id={runId} onDone={() => { setBusy(false); q.refetch(); }} /></div>}
               <Tabs value={tab} onChange={setTab}
                 tabs={TABS.filter(([v]) => v !== "skipped" || d.counts?.skipped || tab === "skipped")
                   .map(([value, l]) => ({ value, label: l, count: value === "all" ? null : d.counts?.[value] }))} />
               {NOTE[tab] && d.items.length > 0 && (
-                <div className="-mt-1 mb-3 flex flex-wrap items-center gap-2">
+                <div className="mb-4 flex flex-wrap items-center gap-2">
                   <p className="flex-1 text-[14px] text-ivory-70">{NOTE[tab]}</p>
-                  {tab === "needs_ok" && <Button size="sm" variant="primary" onClick={() => nav("/approvals")}>Open Approvals</Button>}
+                  {tab === "needs_ok" && <Button size="sm" variant="secondary" onClick={() => nav("/approvals")}>Open Needs your OK</Button>}
+                </div>
+              )}
+              {!d.items.length ? (tab === "all" ? <Empty title="No pieces yet" line="Your Content Strategist drafts this week's posts every Monday morning, or now with the button above." />
+                : <Empty title={EMPTY[tab][0]} line={EMPTY[tab][1]} />) : (
+                <div className={cx("mt-6 transition-opacity", q.isPlaceholderData && "opacity-60")}>
+                  {thisWeek.length > 0 && (
+                    <Lamp className="mb-12">
+                      <div className="flex items-baseline justify-between gap-3 border-b border-hairline px-5 py-4">
+                        <h2 className="display text-[21px]">This week</h2>
+                        <span className="flex items-center gap-2 text-[13.5px] text-ivory-70"><Badge agent="content_strategist" size={22} />Content Strategist</span>
+                      </div>
+                      <div className={cx("grid divide-y divide-hairline md:divide-x md:divide-y-0", thisWeek.length === 2 ? "md:grid-cols-2" : thisWeek.length > 2 && "md:grid-cols-3")}>
+                        {thisWeek.map((c) => {
+                          const solo = thisWeek.length === 1;
+                          return (
+                          <button key={c.id} onClick={() => setOpen(c)} className={cx("flex gap-5 p-5 text-left transition-colors hover:bg-panel-hover/60", solo ? "flex-col sm:flex-row" : "flex-col")}>
+                            {c.image_upload_id && <img src={`/api/uploads/${c.image_upload_id}`} alt="" loading="lazy" className={cx("aspect-square rounded-[12px] border border-hairline object-cover", solo ? "w-full sm:w-52" : "w-full")} />}
+                            <span className="flex min-w-0 flex-1 flex-col">
+                            <span className={cx("display leading-snug", solo ? "text-[22px]" : "line-clamp-3 text-[18px]")}>{c.title}</span>
+                            <span className={cx("mt-2 text-[14.5px] leading-relaxed text-ivory-70", solo ? "line-clamp-5 max-w-[68ch]" : "line-clamp-3")}>{c.body}</span>
+                            <span className="mt-auto flex items-center justify-between gap-2 pt-4 text-[13px]">
+                              <span className="text-ivory-35">{date(c.planned_for)}</span><Status c={c} />
+                            </span>
+                            </span>
+                          </button>
+                          );
+                        })}
+                      </div>
+                    </Lamp>
+                  )}
+                  {rest.length > 0 && (
+                    <Section title={tab === "all" ? "Earlier and later weeks" : null}>
+                      <ul className="divide-y divide-hairline border-y border-hairline">
+                        {rest.map((c) => (
+                          <li key={c.id}>
+                            <button onClick={() => setOpen(c)} className="flex w-full items-start gap-4 px-2 py-4 text-left transition-colors hover:bg-panel-hover/50">
+                              <span className="w-24 shrink-0 pt-0.5">
+                                <span className="block text-[13px] text-ivory-70">{c.week === d.this_week ? "This week" : c.week_label || `Week ${Number(c.week.slice(6))}`}</span>
+                                <span className="block text-[12.5px] text-ivory-35">{c.status === "posted" && c.posted_at ? date(c.posted_at) : date(c.planned_for)}</span>
+                              </span>
+                              {c.image_upload_id && <img src={`/api/uploads/${c.image_upload_id}`} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-[10px] border border-hairline object-cover" />}
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[15.5px] font-medium text-ivory">{c.title}</span>
+                                <span className="mt-0.5 line-clamp-1 text-[13.5px] text-ivory-70">{c.body}</span>
+                                <span className="md:hidden"><Status c={c} /></span>
+                                <PostLink c={c} />
+                              </span>
+                              <span className="hidden shrink-0 pt-0.5 text-[13.5px] md:block"><Status c={c} /></span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </Section>
+                  )}
+                  {tab === "all" && d.earlier > 0 && (
+                    <div className="text-center"><Button size="sm" variant="secondary" onClick={() => setWeeks((w) => w + 12)}>Show earlier weeks ({d.earlier} more)</Button></div>
+                  )}
+                  {tab !== "all" && d.more > 0 && (
+                    <div className="text-center"><Button size="sm" variant="secondary" onClick={() => setLimit((n) => n + 50)}>Show more ({d.more} more)</Button></div>
+                  )}
                 </div>
               )}
             </div>
-            {!d.items.length ? (tab === "all" ? <Empty title="No pieces yet" line="Your Content Strategist drafts a piece every Monday morning." />
-              : <Empty title={EMPTY[tab][0]} line={EMPTY[tab][1]} />) : (
-              <div className={q.isPlaceholderData ? "space-y-2 opacity-60" : "space-y-2"}>
-                {d.items.map((c) => (
-                  <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                    <span className="w-24 shrink-0"><span className="block text-[12px] tracking-[0.12em] text-ivory-35">{c.week === d.this_week ? "This week" : c.week_label || `Week ${Number(c.week.slice(6))}`}</span>
-                      <span className="block text-[13px] text-ivory-70">{c.status === "posted" && c.posted_at ? `Posted ${date(c.posted_at)}` : date(c.planned_for)}</span></span>
-                    {c.image_upload_id && <img src={`/api/uploads/${c.image_upload_id}`} alt="" loading="lazy" className="h-20 w-20 shrink-0 rounded-input border border-hairline object-cover" />}
-                    <span className="min-w-0 flex-1">
-                      <span className="mb-1 block md:hidden"><Chip tone={label(c)[1]}>{label(c)[0]}</Chip></span>
-                      <b className="block">{c.title}</b><span className="line-clamp-2 text-[14px] text-ivory-70">{c.body}</span>
-                      {c.status === "posted" && c.post_url && (
-                        // The proof it went out: the post itself, on LinkedIn.
-                        <span role="link" tabIndex={0} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-gold hover:underline"
-                          onClick={(e) => { e.stopPropagation(); window.open(c.post_url, "_blank", "noopener"); }}
-                          onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); window.open(c.post_url, "_blank", "noopener"); } }}>
-                          See it on LinkedIn<ExternalLink size={13} aria-hidden /></span>
-                      )}</span>
-                    <span className="hidden shrink-0 md:block"><Chip tone={label(c)[1]}>{label(c)[0]}</Chip></span>
-                  </button>
-                ))}
-                {tab === "all" && d.earlier > 0 && (
-                  <div className="pt-2 text-center"><Button size="sm" onClick={() => setWeeks((w) => w + 12)}>Show earlier weeks ({d.earlier} more)</Button></div>
-                )}
-                {tab !== "all" && d.more > 0 && (
-                  <div className="pt-2 text-center"><Button size="sm" onClick={() => setLimit((n) => n + 50)}>Show more ({d.more} more)</Button></div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+          );
+        }}
       </Loadable>
       <PieceSheet key={open?.id || "none"} c={open} direct={!!q.data?.linkedin?.direct} onClose={() => { setOpen(null); q.refetch(); }} />
     </div>
