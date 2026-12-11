@@ -92,6 +92,7 @@ export function AppShell({ children }) {
   const unread = (notif.data || []).filter((n) => !n.read).length;
   const qc = useQueryClient();
   useEffect(() => { setMenu(false); }, [loc.pathname, loc.search]);
+  useEffect(() => { const o = () => setChat(true); window.addEventListener("open-chat", o); return () => window.removeEventListener("open-chat", o); }, []);
   useEffect(() => { setPlacesWorkspace(me.data?.current); }, [me.data?.current]);
   useEffect(() => { visit(placeOf(loc), whereAmI(loc)[1]); }, [loc.pathname, loc.search, me.data?.current]); // eslint-disable-line
   // ⌘K or / to search, ? for the shortcuts, G then a letter to go to a page.

@@ -1,14 +1,15 @@
 // Your team: the AI employees, grouped by engine. Each opens their own page (Employee.jsx) with their live work,
 // what waits for your OK, what they've done and how they work for you.
 import { Link } from "react-router";
-import { ChevronRight, Sparkles } from "lucide-react";
+import { ChevronRight, MessageSquare } from "lucide-react";
 import { useAct } from "@/shared/api";
 import { ago } from "@/shared/lib/format";
-import { ENGINES, employeeName } from "@/app/lib/office";
-import { Chip, Loadable, PageHeader, cx } from "@/app/ui";
-import { INK_COLOUR, PERSON } from "@/app/features/brain/people";
+import { employeeName } from "@/app/lib/office";
+import { Button, Loadable, cx } from "@/app/ui";
+import { Badge, Desk, Dot, Lamp, MarginBlock, PageHead } from "@/app/ui/lamp";
+import { INK_COLOUR } from "@/app/features/brain/people";
 
-const MODE_LABEL = { suggest: "Suggests", draft: "Drafts for your OK", auto: "Works on its own" };
+export const MODE_LABEL = { suggest: "Suggests", draft: "Drafts for your OK", auto: "Works on its own" };
 
 /** Who is working right now and on what, from the brain's live activity (checked every few seconds while the page is open). */
 export function useTeamLive() {
@@ -22,28 +23,25 @@ export function useTeamLive() {
 
 /** The latest hand-offs between employees: how the team passes work along. */
 function Handoffs({ items }) {
-  if (!items.length) return null;
   return (
-    <section aria-labelledby="ho-h" className="mb-6">
-      <h2 id="ho-h" className="mb-2 text-[17px] font-semibold">Passed along just now</h2>
-      <ol className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-panel shadow-card" aria-live="polite">
+    <MarginBlock title="Passed along just now">
+      {!items.length && <p className="text-[14px] text-ivory-70">When one employee hands work to another, it shows here.</p>}
+      <ol className="divide-y divide-hairline" aria-live="polite">
         {items.map((e) => (
-          <li key={e.id} className="flex items-start gap-3 px-4 py-2.5 text-[14px]">
-            <span className="mt-1.5 flex shrink-0 items-center gap-1" aria-hidden>
-              <span className="h-2 w-2 rounded-full" style={{ background: INK_COLOUR[PERSON[e.agent]?.engine] || "currentColor" }} />
-              <ChevronRight size={12} className="text-ivory-35" />
-              <span className="h-2 w-2 rounded-full" style={{ background: INK_COLOUR[PERSON[e.to]?.engine] || "currentColor" }} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <Link to={`/agents/${e.agent}`} className="font-semibold hover:underline">{employeeName(e.agent)}</Link> passed work to{" "}
-              <Link to={`/agents/${e.to}`} className="font-semibold hover:underline">{employeeName(e.to)}</Link>
-              {(e.project_name || e.summary) && <span className="block line-clamp-1 text-[12.5px] text-ivory-70">{e.project_name ? `${e.project_name}: ` : ""}{e.summary}</span>}
-            </span>
-            <span className="shrink-0 text-[12.5px] text-ivory-70">{ago(e.at)}</span>
+          <li key={e.id} className="py-3.5 first:pt-0">
+            <p className="flex items-center gap-2 text-[14px]">
+              <Badge agent={e.agent} size={24} /><span className="text-ivory-35" aria-hidden>→</span><Badge agent={e.to} size={24} />
+              <span className="ml-auto text-[12.5px] text-ivory-35">{ago(e.at)}</span>
+            </p>
+            <p className="mt-2 text-[14px] leading-snug">
+              <Link to={`/agents/${e.agent}`} className="font-medium hover:underline">{employeeName(e.agent)}</Link> passed work to{" "}
+              <Link to={`/agents/${e.to}`} className="font-medium hover:underline">{employeeName(e.to)}</Link>
+              {(e.project_name || e.summary) && <span className="text-ivory-70">: {e.project_name ? `${e.project_name}. ` : ""}{e.summary}</span>}
+            </p>
           </li>
         ))}
       </ol>
-    </section>
+    </MarginBlock>
   );
 }
 
@@ -58,6 +56,8 @@ export function WorkingNow({ e, label, className }) {
   );
 }
 
+const GROUPS = [["authority", "Authority", "be seen"], ["revenue", "Revenue", "be chosen"], ["success", "Client Success", "be trusted"], ["office", "Office", "runs your day"]];
+
 export default function Employees() {
   const q = useAct("agents.list");
   const appr = useAct("approvals.list", { status: "pending" });
@@ -67,71 +67,69 @@ export default function Employees() {
   const total = Object.values(waiting).reduce((x, y) => x + y, 0);
   return (
     <div>
-      <PageHeader kicker="Office" title="Your team"
-        sub="Thirteen employees, each with one job, all briefed from your Practice Brief. Open anyone to see what they're working on and what waits for your OK. Money always waits for you." />
-      <div className="mb-6 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-card border border-hairline bg-panel px-4 py-3 shadow-card">
+      <PageHead title="Your team" line="Thirteen employees, each with one job, all briefed from your Practice Brief. Money always waits for you."
+        action={<Button icon={MessageSquare} onClick={() => window.dispatchEvent(new Event("open-chat"))}>Ask the team</Button>} />
+      <div className="mb-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[14px] border border-hairline bg-panel px-5 py-3.5 text-[15px]">
         {live.working.size ? <WorkingNow label={`${live.working.size} employee${live.working.size === 1 ? " is" : "s are"} working right now`} />
-          : <span className="inline-flex items-center gap-2 text-[13.5px] text-ivory-70"><span className="h-2 w-2 rounded-full bg-ivory-35" aria-hidden />Everyone is ready. Nothing is running right now.</span>}
-        <span className="text-[13.5px] text-ivory-70">
-          {total ? <Link to="/approvals" className="font-semibold text-gold hover:underline">{total} thing{total === 1 ? "" : "s"} waiting for your OK</Link> : "Nothing waits for your OK."}
-        </span>
+          : <span className="inline-flex items-center gap-2.5 text-ivory-70"><Dot tone="teal" />Everyone is ready. Nothing is running right now</span>}
+        <span className="text-ivory-35" aria-hidden>·</span>
+        {total ? <Link to="/approvals" className="font-medium text-gold hover:underline">{total} thing{total === 1 ? "" : "s"} waiting for your OK</Link> : <span className="text-ivory-70">Nothing waits for your OK.</span>}
       </div>
-      <Handoffs items={live.handoffs} />
       <Loadable q={q}>
-        {(d) => (
-          <div className="space-y-8">
-            {["office", "authority", "revenue", "success"].map((eng) => {
-              const list = d.agents.filter((a) => a.engine === eng && !a.utility);
-              if (!list.length) return null;
-              const E = ENGINES[eng];
-              return (
-                <section key={eng}>
-                  <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h2 className="display text-[23px] font-medium">{eng === "office" ? "Runs your day" : E.name.replace("Your ", "")}</h2>
-                    {E.promise && <p className="text-[14px] text-ivory-70">{E.purpose}. <b className="font-semibold text-ivory">{E.promise}</b> {E.promiseText}.</p>}
-                  </div>
-                  <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {list.map((a) => <Card key={a.agent} a={a} waiting={waiting[a.agent] || 0} now={live.working.has(a.agent) ? (live.now[a.agent] || {}) : null} />)}
-                  </ul>
-                </section>
-              );
-            })}
-          </div>
-        )}
+        {(d) => {
+          const counts = Object.fromEntries(GROUPS.map(([eng]) => [eng, d.agents.filter((a) => a.engine === eng).reduce((n, a) => n + (waiting[a.agent] || 0), 0)]));
+          const busiest = Object.entries(counts).sort((x, y) => y[1] - x[1])[0];
+          return (
+            <Desk margin={<Handoffs items={live.handoffs} />}>
+              {GROUPS.map(([eng, label, tag]) => {
+                const list = d.agents.filter((a) => a.engine === eng && !a.utility);
+                if (!list.length) return null;
+                const lit = busiest && busiest[0] === eng && busiest[1] > 0;
+                const rows = (
+                  <>
+                    <div className="mb-1 flex items-baseline justify-between gap-3 px-1">
+                      <h2 className="flex items-center gap-2.5 font-display text-[21px] font-semibold">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ background: INK_COLOUR[eng] }} aria-hidden />{label} — {tag}</h2>
+                      {counts[eng] > 0 && <span className="text-[13.5px] text-gold">{counts[eng]} waiting</span>}
+                    </div>
+                    <ul className="divide-y divide-hairline">
+                      {list.map((a) => <Member key={a.agent} a={a} waiting={waiting[a.agent] || 0} now={live.working.has(a.agent) ? (live.now[a.agent] || {}) : null} />)}
+                    </ul>
+                  </>
+                );
+                return (
+                  <section key={eng} className="mb-10">
+                    {lit ? <Lamp><div className="p-4 pt-5">{rows}</div></Lamp> : <div className="border-t border-hairline pt-5">{rows}</div>}
+                  </section>
+                );
+              })}
+            </Desk>
+          );
+        }}
       </Loadable>
     </div>
   );
 }
 
-function Card({ a, waiting, now }) {
-  const person = PERSON[a.agent];
-  const Icon = person?.icon || Sparkles;
+function Member({ a, waiting, now }) {
   const last = a.runs[0];
   return (
     <li>
-      <Link to={`/agents/${a.agent}`} className={cx("group flex h-full flex-col gap-3 rounded-card border bg-panel p-4 shadow-card transition hover:border-ivory-35 focus-visible:outline-none focus-visible:shadow-gold",
-        now ? "border-teal/60" : "border-hairline")}>
-        <div className="flex items-start gap-3">
-          <span className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-full", person?.engine === "authority" ? "text-[#0D1117]" : "text-white")}
-            style={{ background: INK_COLOUR[person?.engine || "office"] }}><Icon size={18} aria-hidden /></span>
-          <div className="min-w-0 flex-1">
-            <b className="block text-[16px] font-semibold">{a.label}</b>
-            {now ? <WorkingNow e={{}} /> : <span className="text-[13px] text-ivory-70">{!a.enabled ? "Off" : MODE_LABEL[a.autonomy] || "Ready"}</span>}
-            {(waiting > 0 || !a.available) && (
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {waiting > 0 && <Chip tone="gold">{waiting} for your OK</Chip>}
-                {!a.available && <Chip tone="alert">Unavailable</Chip>}
-              </div>
-            )}
-          </div>
-        </div>
-        <p className="line-clamp-2 text-[14px] text-ivory-70">{a.role}.</p>
-        <div className="mt-auto flex items-end gap-2 border-t border-hairline pt-3 text-[13.5px]">
-          {now?.summary ? <span className="min-w-0 flex-1"><span className="line-clamp-2">{now.summary}</span><span className="text-[12.5px] text-teal">started {ago(now.at)}</span></span>
-            : last ? <span className="min-w-0 flex-1"><span className="line-clamp-2">{last.summary}</span><span className="text-[12.5px] text-ivory-35">{ago(last.at)}</span></span>
-            : <span className="min-w-0 flex-1 text-ivory-35">Starts: {a.wakes_on.toLowerCase()}</span>}
-          <ChevronRight size={16} className="shrink-0 text-ivory-35 transition group-hover:translate-x-0.5 group-hover:text-ivory" aria-hidden />
-        </div>
+      <Link to={`/agents/${a.agent}`} className="group flex items-center gap-4 rounded-[12px] px-1 py-4 transition-colors hover:bg-panel-hover/50">
+        <Badge agent={a.agent} size={40} pulse={!!now} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[18px] font-semibold leading-snug">{a.label}</span>
+          <span className="block text-[14.5px] text-ivory-70">{a.role.charAt(0).toLowerCase() + a.role.slice(1)}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-ivory-35">
+            {now ? <span className="text-teal">Working now{now.summary ? `: ${now.summary}` : ""}</span>
+              : last ? `${last.summary} · ${ago(last.at)}` : `Starts: ${a.wakes_on.toLowerCase()}`}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-3">
+          {!a.enabled ? <span className="text-[13.5px] text-ivory-35">Off</span> : !a.available ? <span className="text-[13.5px] text-alert">Unavailable</span>
+            : <span className="inline-flex items-center gap-1.5 text-[13.5px] text-ivory-70"><Dot tone={now ? "teal" : "gold"} pulse={!!now} />{now ? "Working" : "Ready"}</span>}
+          {waiting > 0 && <span className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[13px] text-gold">{waiting} waiting</span>}
+          <ChevronRight size={16} className="text-ivory-35 transition group-hover:translate-x-0.5 group-hover:text-ivory" aria-hidden />
+        </span>
       </Link>
     </li>
   );
