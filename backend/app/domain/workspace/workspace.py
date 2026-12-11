@@ -117,6 +117,8 @@ async def ws_get(ctx, p):
         out["levels"] = [{"n": lv.get("n"), "name": lv.get("name")} for lv in out.get("levels") or []]
         return out
     out["ai_budget"] = await limits.ai_budget(ctx.ws_id)
+    from app.domain.event.mode import office_locked
+    out["office_locked"] = await office_locked(ws)
     from app.integrations.treg import research_budget
     out["research_budget"] = await research_budget(ctx.ws_id)
     return out

@@ -82,6 +82,11 @@ async def call(ws_id: str, endpoint: str, body: dict = None, *, feature: str, fa
     With a `trace` (research_runs.Trace) the lookup is shown live: `ask` is what was asked in plain words, and
     `preview(output)` turns the answer into cards for the screen. `route`: treg's X-Treg-Route-* options, e.g.
     {"Strict-Filters": "1"} (skip providers that take a filter only as a hint)."""
+    if not feature.startswith("event"):
+        # An event practice in practice mode spends nothing on lookups outside its event documents (domain/event/mode.py).
+        from app.domain.event.mode import LOCKED_LINE, office_live
+        if not await office_live(ws_id):
+            raise AppError("practice_mode", LOCKED_LINE, 409)
     if trace is None:
         return await _call(ws_id, endpoint, body, feature=feature, fake=fake, query=query, method=method, max_cost_usd=max_cost_usd,
                            idem=idem, user_id=user_id, route=route)

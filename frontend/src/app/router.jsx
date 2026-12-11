@@ -42,6 +42,10 @@ const f = {
   Estimates: lazy(() => import("@/app/features/estimates/Estimates")),
   OAuthConsent: lazy(() => import("@/app/features/oauth/OAuthConsent")),
   Admin: lazy(() => import("@/app/features/admin/Admin")),
+  EventWork: lazy(() => import("@/app/features/event/EventWork")),
+  EventFeature: lazy(() => import("@/app/features/event/EventFeature")),
+  EventRoom: lazy(() => import("@/app/features/eventroom/EventRoom")),
+  Presenter: lazy(() => import("@/app/features/eventroom/Presenter")),
 };
 
 // [path, screen, bare?]  bare = full-screen, without the app shell.
@@ -82,6 +86,10 @@ export const ROUTES = [
   ["/estimates", f.Estimates],
   ["/estimates/:id", f.Estimates],
   ["/oauth/consent", f.OAuthConsent, true],
+  ["/event", f.EventWork],
+  ["/event/:key", f.EventFeature],
+  ["/event-room", f.EventRoom],
+  ["/event-room/show", f.Presenter, true],
   ["/settings", f.Settings],
   ["/settings/:section", f.Settings],
 ];

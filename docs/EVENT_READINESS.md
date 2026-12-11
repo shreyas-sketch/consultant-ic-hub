@@ -426,3 +426,16 @@ The fix for each is in the approved plan (`docs/EVENT_SYSTEM_PLAN.md`): kickoff 
     5. Set the two variables on web and worker.
   - Google still decides admission. If a host's company only allows its own users in, it can still refuse.
 
+
+---
+
+## 11 Dec 2026: My Event Work (branch `feat/event-work`, not merged)
+- **Built:** all 13 features on one engine; dream client; Needs more; [placeholders] and "Fill these in"; edit, write again (3 versions), PDF; My Practice Book; Event work / My office switch with the office locked; Event room (grid, "who needs help now", presenter, controls, invites, sign-in help, spend).
+- **Tests:** `tests/test_event_work.py` (15): thin input, no invention (and dates or week numbers code adds are never flagged), unknown company, fees exact, weeks match, all 13 render and bind, versions, PDF and book downloads through the app, nothing leaves a locked office, cross-tenant, coach vs host, day lock, discount check precision. Full backend suite on Linux (WSL, Python 3.11): 581/581 pass. Frontend lint clean, build OK.
+- **Real company (Client Brief, Bharat Forge, live):** 9 facts, each tied to the public page it came from, including news from 7 Dec 2026.
+- **Browser checks (local QA, Playwright):** notes → Create → writing → document, Needs more, phone at 360 px, Event room, presenter at 1920×1080 (one page fills the screen, arrows page through): no console errors.
+- **Real Claude (staging key, in-memory DB):** 13/13 ready, 6 to 42 s each; the outlook paper's facts came back with real sources; an unknown company gets the "no public information" line.
+- **Load:** 60 proposals at once, AI slowed to 30 to 90 s a call: 60/60 ready, slowest 92 s.
+- **Deviations:** English copy only (no Hindi string system yet). Dictation is built (Chrome and Edge, Indian English); PowerPoint download is in the parking lot (the PDF is the deliverable).
+- **Open for Akshat:** feature 14 (bestseller)?; F11's slot; accounts after 19 Dec; the F9 tactics list (hosts can type it in Controls); the fallback if the Office is down.
+- **To do before the event:** set `RESEARCH_CONCURRENCY=64` and `LLM_MAX_CONCURRENCY=64` on the worker; a real-Claude full run on staging after the merge; production promotion only on the user's word.

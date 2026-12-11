@@ -233,3 +233,25 @@ Book-list emails use treg's verified-email tools (app/integrations/apollo.py) wh
 - Live, 9 Dec: tts-asia.com unknown to Apollo (Findymail found the named person's email); Sapura Energy 43 and INPEX
   25 senior people with verified emails; revealed people came with verified emails at the company's own domain,
   LinkedIn, place and employer.
+
+## My Event Work: the Gandhinagar event (16 to 19 Dec), branch `feat/event-work`
+Spec: the founder's `Consultants_Office_Event_Features_Detailed_Spec.md`. Plan: 13 workbook features, one machine.
+
+| Piece | Where |
+|---|---|
+| The 13 features as data (fields, reads, sections, rules, checks) | `backend/app/domain/event/features.py` |
+| The machine: gate → gather → research (F2, F12) → write (one call per document, in parallel) → check → code adds fees, names, sources → save (3 versions) | `domain/event/engine.py`, run as research-run kind `event_doc` (worker, leases, live steps) |
+| Checker: numbers nobody gave become `[confirm: …]`, counts and word-for-word lines enforced, no "lower fee" replies | `domain/event/check.py` |
+| Documents (screen preview = PDF source), pictures drawn in code, the book | `domain/event/render.py`, `visuals.py`, `render_fit.py` (one-page fitting); fonts in `app/assets/fonts` |
+| Actions (`event.*`, internal, `agent_ok=False`) | `domain/event/actions.py` |
+| PDFs, preview, book, Event room API | `api/routes/event.py` (`/api/event/*`, `/api/event-room/*`) |
+| Office lock for event practices ("practice mode") | `domain/event/mode.py`; gates in `registry.call` (external/money), `treg.call`, `research_runs.start`, `j_inbox_finder` |
+| Screens | `frontend/src/app/features/event/*` (`/event`, `/event/:key`), `features/eventroom/*` (`/event-room`, `/event-room/show`), switch in `AppShell.jsx` |
+
+- **Accounts.** Hosts invite from Event room › Controls (participants, coaches, hosts; name, phone, group). A participant's practice gets `event: {on, group, office_unlocked: false}` at first sign-in (`auth/accounts.apply_event_invite`); coaches and hosts get `users.event_role`. Platform admins are hosts.
+- **Settings** live in `admin_settings._id="event"`: `unlocked_days` (null = all), `tactics` (F9), `office_unlocked_all`, `shortlist` (presenter).
+- **Cover pictures** use the content studio's image call (`content_studio.image_bytes`, Nano Banana then GPT Image), drawn while the text is written; a document never waits more than 90 s for one or fails without it.
+- **PDFs** render in their own processes (`PDF_WORKERS`, default 3) and are cached per version and edit.
+- **Worker settings for 60 at once:** `RESEARCH_CONCURRENCY=64`, `LLM_MAX_CONCURRENCY=64`. Load test: `FAKE_LLM_LATENCY=30-90 python ../scripts/load_scenarios.py event_docs` → 60/60 ready, median 64 s, slowest 92 s (11 Dec, in-memory DB).
+- **Visual check:** `python scripts/event_visual_check.py OUT [--live] [--reuse]` (with `railway run … --live` for real Claude and pictures), then `python3 scripts/event_render_pdfs.py OUT --png` under WSL/Linux. Real-Claude run on 11 Dec: all 13 ready, 6 to 42 s each.
+- **QA mode demo:** `POST /api/qa/event_demo {"from_dir": OUT}` makes the signed-in practice an event practice with the sample documents.

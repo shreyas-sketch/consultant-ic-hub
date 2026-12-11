@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap, Mic } from "lucide-react";
+import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap, Mic, NotebookTabs, MonitorPlay } from "lucide-react";
 import { ENGINES, employeeName } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
@@ -118,13 +118,18 @@ export function AppShell({ children }) {
   const pending = appr.data?.length || 0;
   // A collaborator is an outside person on one or two projects: no engines, no employees, no practice-wide screens.
   const outsider = (wss.find((w) => w.id === me.data?.current) || {}).role === "collaborator";
+  const eventOn = !!ws.data?.event?.on;
+  const eventMode = eventOn && loc.pathname.startsWith("/event") && !loc.pathname.startsWith("/event-room");
+  useEffect(() => {
+    if (eventOn && loc.pathname === "/" && sessionStorage.getItem("office") !== "1") nav("/event", { replace: true });
+  }, [eventOn, loc.pathname]); // eslint-disable-line
 
   async function logout() {
     await post("/api/auth/logout");
     qc.clear();
     nav("/login");
   }
-  const sidebar = { me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette: () => setPalette(true), places };
+  const sidebar = { me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette: () => setPalette(true), places, eventOn, eventMode };
   const [area, fallbackPage] = whereAmI(loc);
   const at = placeOf(loc);
   const page = places.title?.to === at ? places.title.label : fallbackPage;
@@ -158,19 +163,24 @@ export function AppShell({ children }) {
           <button onClick={() => setNotes(true)} className="relative grid h-10 w-10 place-items-center rounded-full text-ivory-70 hover:bg-panel-raised hover:text-ivory" aria-label="Notifications">
             <Bell size={19} />{unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-light ring-2 ring-panel" />}
           </button>
-          <button onClick={() => setCreate(true)} className="flex h-10 items-center gap-1.5 rounded-full bg-gold px-4 pt-px text-[14px] font-bold text-ink hover:bg-[#1A2470]" aria-label="Create">
-            <Plus size={17} /><span className="hidden sm:inline">New</span></button>
+          {!eventMode && <button onClick={() => setCreate(true)} className="flex h-10 items-center gap-1.5 rounded-full bg-gold px-4 pt-px text-[14px] font-bold text-ink hover:bg-[#1A2470]" aria-label="Create">
+            <Plus size={17} /><span className="hidden sm:inline">New</span></button>}
         </header>
+        {eventOn && !eventMode && !loc.pathname.startsWith("/event-room") && ws.data?.office_locked && (
+          <div className="border-b border-hairline bg-gold-light/10 px-4 py-2 text-[14px] text-[#6B4A00] md:px-8">
+            Practice mode for the event: nothing is sent from your office. <NavLink to="/event" className="font-bold underline">Back to my event work</NavLink>
+          </div>
+        )}
         {readOnly && <div className="border-b border-hairline bg-panel px-4 py-2 text-[14px] text-ivory-70 md:px-8">Your access is paused, so you can view everything but not change it. Links you've sent to clients still work.</div>}
         {me.data?.qa && <QaBar />}
         <main className="mx-auto w-full max-w-[1320px] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8">{children}</main>
       </div>
 
-      <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-[#151B42] text-[#7FD6DD] shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>
+      {!eventMode && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-[#151B42] text-[#7FD6DD] shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-        {PHONE.map(([to, label, Icon]) => (
-          <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive ? "text-gold" : "text-ivory-35")}>
+        {(eventOn ? [["/event", "Event work", NotebookTabs], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
+          <NavLink key={to} to={to} end={to === "/"} onClick={() => { try { sessionStorage.setItem("office", to === "/" ? "1" : "0"); } catch { /* ignore */ } }} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive ? "text-gold" : "text-ivory-35")}>
             <Icon size={21} />{label}{to === "/approvals" && pending > 0 && <span className="absolute right-[26%] top-2 rounded-full bg-gold-light px-1.5 text-[10px] font-bold text-ivory">{pending}</span>}
           </NavLink>
         ))}
@@ -213,14 +223,18 @@ function whereAmI(loc) {
   if (p.startsWith("/engines/")) { const E = ENGINES[p.split("/")[2]]; return ["Engines", E ? E.short : "Engine"]; }
   for (const [to, label] of MAIN) if (to !== "/" && p.startsWith(to)) return [null, label];
   for (const [to, label] of OFFICE) if (p.startsWith(to)) return ["Office", label];
+  if (p.startsWith("/event-room")) return [null, "Event room"];
+  if (p.startsWith("/event/")) return ["My event work", p.split("/")[2].replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())];
+  if (p === "/event") return [null, "My event work"];
   if (p.startsWith("/settings")) return [null, "Settings"];
   if (p.startsWith("/admin")) return [null, "Admin"];
   return [null, "Home"];
 }
 
-function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette, places }) {
+function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette, places, eventOn, eventMode }) {
   const [acct, setAcct] = useState(false);
   const main = outsider ? MAIN.filter(([to]) => !["/payments", "/agents", "/research", "/content", "/speaking"].includes(to)) : MAIN;
+  const remember = (office) => { try { sessionStorage.setItem("office", office ? "1" : "0"); } catch { /* ignore */ } };
   return (
     <div className="flex h-full flex-col">
       <div className="px-4 pb-3 pt-5">
@@ -236,6 +250,15 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
           <kbd className="rounded border border-hairline bg-panel px-1.5 font-sans text-[11px] text-ivory-70">⌘K</kbd>
         </button>
       </div>
+      {eventOn && (
+        <div className="px-4 pb-3">
+          <div className="grid grid-cols-2 rounded-full border border-hairline bg-bg p-1" role="group" aria-label="Event work or my office">
+            <NavLink to="/event" onClick={() => remember(false)} className={cx("grid h-9 place-items-center rounded-full pt-px text-[13.5px] font-bold", eventMode ? "bg-[#151B42] text-white" : "text-ivory-70 hover:text-ivory")}>Event work</NavLink>
+            <NavLink to="/" onClick={() => remember(true)} className={cx("grid h-9 place-items-center rounded-full pt-px text-[13.5px] font-bold", !eventMode && !loc.pathname.startsWith("/event-room") ? "bg-[#151B42] text-white" : "text-ivory-70 hover:text-ivory")}>My office</NavLink>
+          </div>
+        </div>
+      )}
+      {eventMode ? <EventNav loc={loc} /> : (
       <nav className="thin-scroll flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3" aria-label="Main">
         {main.map(([to, label, Icon]) => (
           <SideLink key={to} to={to} on={under(loc, to)} Icon={Icon} label={label}
@@ -243,9 +266,11 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
         ))}
         <Places places={places} loc={loc} />
       </nav>
+      )}
       <div className="border-t border-hairline px-2.5 py-2.5">
         {!outsider && <SideLink to="/settings/brief" on={loc.pathname === "/settings/brief"} Icon={NotebookPen} label="Your brief" />}
         <SideLink to="/settings" on={loc.pathname.startsWith("/settings") && loc.pathname !== "/settings/brief"} Icon={Cog} label="Settings" />
+        {u?.event_role && <SideLink to="/event-room" on={loc.pathname.startsWith("/event-room")} Icon={MonitorPlay} label="Event room" />}
         {u?.is_admin && <SideLink to="/admin" on={false} Icon={Shield} label="Admin" />}
         <div className="relative mt-1">
           <button onClick={() => setAcct(!acct)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-panel-raised" aria-expanded={acct}>
@@ -261,6 +286,30 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
         </div>
       </div>
     </div>
+  );
+}
+
+/** In event work: the thirteen, by day, so any of them is one click away. */
+function EventNav({ loc }) {
+  const q = useAct("event.list", {}, { staleTime: 15_000 });
+  const fs = q.data?.features || [];
+  const dot = { ready: "bg-gold", writing: "bg-teal", needs_more: "bg-gold-light", failed: "bg-alert" };
+  return (
+    <nav className="thin-scroll flex-1 overflow-y-auto px-2.5 pb-3" aria-label="Event work">
+      <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="My event work" />
+      {[1, 2, 3, 4].map((d) => (
+        <div key={d}>
+          <p className="px-3 pb-1 pt-5 text-[13px] font-bold text-ivory-35">Day {d}</p>
+          {fs.filter((f) => f.day === d).map((f) => (
+            <NavLink key={f.key} to={`/event/${f.key}`} aria-current={loc.pathname === `/event/${f.key}` ? "page" : undefined}
+              className={cx("flex h-9 items-center gap-2.5 rounded-full px-3 pt-0.5 text-[14px]", loc.pathname === `/event/${f.key}` ? "bg-panel-raised font-bold text-gold" : "font-semibold text-ivory-70 hover:bg-panel-raised hover:text-ivory", !f.open && "opacity-50")}>
+              <span className={cx("h-2 w-2 shrink-0 rounded-full", dot[f.status] || "bg-hairline")} aria-hidden />
+              <span className="truncate">{f.name}</span>
+            </NavLink>
+          ))}
+        </div>
+      ))}
+    </nav>
   );
 }
 

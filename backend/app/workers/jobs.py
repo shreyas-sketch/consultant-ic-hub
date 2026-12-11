@@ -543,6 +543,9 @@ async def j_inbox_finder():
         if conn["provider"] != "whatsapp_own" and conn.get("last_scan") and aware(conn["last_scan"]) > now() - timedelta(seconds=170):
             return          # WhatsApp is checked every minute; email and Instagram stay at every 3 (their APIs count each look)
         async with sem:
+            from app.domain.event.mode import office_live
+            if not await office_live(conn["workspace_id"]):
+                return      # an event practice in practice mode: its inboxes aren't turned into leads and replies
             ctx = system_ctx(conn["workspace_id"])
             # WhatsApp starts a quarter of an hour before it was linked: a message sent while linking is still answered.
             # Email starts when the inbox was linked: yesterday's real mail never turns into leads and drafts on day one.
