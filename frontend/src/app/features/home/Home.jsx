@@ -1,12 +1,13 @@
 // Home, written to be read in one look by people who don't live in software: the practice's brain first,
 // then the decisions to stamp, what needs a look, today and the money. Large type, nothing sideways.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { AlertTriangle, CalendarDays, ChevronRight, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, greeting, inr, plural, time, todayLabel } from "@/shared/lib/format";
 import { useMe, useRole } from "@/app/layout/AppShell";
 import { HEALTH } from "@/app/lib/office";
+import { getTheme } from "@/app/lib/theme";
 import { Button, Card, Chip, ErrorCard, Sheet, SkeletonList, cx, toast } from "@/app/ui";
 import { BrainCanvas, useBrainData, useDecide } from "@/app/features/brain/kit";
 import { sentence, useAgentActivity } from "@/app/features/brain/activity";
@@ -32,9 +33,19 @@ const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { weekday: "short
 
 // Home for everyone in the practice but outside collaborators: Neel. The brain printed large in indigo is
 // the page; under it, the decisions wait as slips to stamp, then what needs a look, today and the money.
-const COLOURS = { office: "#151B42", authority: "#E7A21A", revenue: "#23308A", success: "#A8443A" };
-const SKIN = { tint: "#23308A", halo: "35,48,138", wire: "35,48,138", spark: "21,27,66", line: "35,48,138", you: "231,162,26", gold: "#E7A21A",
-  colours: COLOURS, blend: "source-over", alpha: 0.95, cy: 0.56, size: 0.4, max: 500, phone: 0.56, ring: true };
+const COLOURS = { office: "#8B93A5", authority: "#E0A84F", revenue: "#6C9CFF", success: "#E8806F" };
+// The brain in Night studio: teal wiring (the AI at work), saffron for you. On paper (light mode), the same in deeper inks.
+const SKINS = {
+  dark: { tint: "#3FB8AF", halo: "63,184,175", wire: "63,184,175", spark: "242,163,58", line: "63,184,175", you: "242,163,58", gold: "#F2A33A",
+    colours: COLOURS, blend: "lighter", alpha: 0.9, cy: 0.56, size: 0.4, max: 500, phone: 0.56, ring: true },
+  light: { tint: "#0A7C74", halo: "10,124,116", wire: "10,124,116", spark: "176,98,8", line: "10,124,116", you: "214,132,20", gold: "#B06208",
+    colours: COLOURS, blend: "source-over", alpha: 0.95, cy: 0.56, size: 0.4, max: 500, phone: 0.56, ring: true },
+};
+function useSkin() {
+  const [t, setT] = useState(getTheme());
+  useEffect(() => { const on = () => setT(getTheme()); window.addEventListener("themechange", on); return () => window.removeEventListener("themechange", on); }, []);
+  return SKINS[t];
+}
 const LEGEND = [["authority", "Authority"], ["revenue", "Revenue"], ["success", "Client Success"], ["office", "Runs your day"]];
 const SLIPS = 6;
 
@@ -88,7 +99,7 @@ function Activity({ activity, name, onPick }) {
           const p = PERSON[e.agent];
           return (
             <li key={e.id} className="flex items-start gap-3 py-3">
-              <span className="mt-[9px] h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p ? COLOURS[PEOPLE[p.i].engine] : "#151B42", opacity: e.kind === "started" ? 0.5 : 1 }} aria-hidden />
+              <span className="mt-[9px] h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p ? COLOURS[PEOPLE[p.i].engine] : COLOURS.office, opacity: e.kind === "started" ? 0.5 : 1 }} aria-hidden />
               <div className="min-w-0 flex-1">
                 <button onClick={() => onPick(e.agent)} className={cx("text-left text-[16px] leading-snug hover:underline", e.kind === "handoff" ? "font-extrabold" : "font-bold", e.kind === "failed" && "text-alert")}>
                   {sentence(e, name)}
@@ -112,6 +123,7 @@ function Activity({ activity, name, onPick }) {
 function NeelHome({ d, setupCard, role }) {
   const nav = useNavigate();
   const me = useMe();
+  const skin = useSkin();
   const data = useBrainData();
   const { state, decide } = useDecide();
   const open = (k) => k && nav(`/agents/${k}`);
@@ -132,7 +144,7 @@ function NeelHome({ d, setupCard, role }) {
           </p>
         </div>
         {setupCard && <div className="mx-auto mt-6 max-w-[900px]">{setupCard}</div>}
-        <BrainCanvas data={data} skin={SKIN} className="mx-auto mt-4 h-[420px] max-w-[1180px] md:h-[600px] xl:h-[650px]" onPick={open}
+        <BrainCanvas key={skin.tint} data={data} skin={skin} className="mx-auto mt-4 h-[420px] max-w-[1180px] md:h-[600px] xl:h-[650px]" onPick={open}
           activity={activity} onCurrent={setCurrent} onLand={(w) => { setLatest(w); setCurrent(null); }}
           onLive={(e) => { if (e.kind !== "started") { setCurrent(null); setLatest({ who: name(e.agent), summary: e.kind === "handoff" ? `handed on to the ${name(e.to)}. ${e.summary}` : e.summary }); } }}
           onYou={() => document.getElementById("stamp")?.scrollIntoView({ behavior: "smooth" })} youLabel={(n) => (n ? `${n} to stamp` : "All stamped")} />
@@ -157,10 +169,10 @@ function NeelHome({ d, setupCard, role }) {
             const stamped = st === "done" || st === "skipped";
             return (
               <li key={a.id} className="slip flex flex-col px-5 pb-4 pt-6">
-                {stamped && <span className="stamp stamp-press" style={st === "skipped" ? { borderColor: "#8F98CC", color: "#8F98CC" } : undefined}>{st === "done" ? "Approved" : "Skipped"}</span>}
+                {stamped && <span className="stamp stamp-press" style={st === "skipped" ? { borderColor: "rgb(var(--c-ivory) / 0.4)", color: "rgb(var(--c-ivory) / 0.5)" } : undefined}>{st === "done" ? "Approved" : "Skipped"}</span>}
                 <div className={cx("flex flex-1 flex-col", stamped && "opacity-45")}>
                   <p className="flex items-center gap-2 text-[13.5px] font-bold text-ivory-70">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: p ? COLOURS[p.engine] : "#151B42" }} />
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: p ? COLOURS[p.engine] : COLOURS.office }} />
                     {p ? <button onClick={() => open(a.agent)} className="hover:underline">{a.employee}</button> : a.employee || "Your office"}
                     <span className="ml-auto font-normal">{ago(a.created_at)}</span>
                   </p>
