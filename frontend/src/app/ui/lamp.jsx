@@ -34,7 +34,7 @@ export function PageHead({ title, line, action, back, className = "" }) {
         <h1 className="display text-[38px] leading-[1.06] md:text-[48px]">{title}</h1>
         {line && <p className="mt-2.5 max-w-[66ch] text-[17px] leading-relaxed text-ivory-70">{line}</p>}
       </div>
-      {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+      {action && <div className="flex max-w-full flex-wrap items-center gap-2">{action}</div>}
     </header>
   );
 }

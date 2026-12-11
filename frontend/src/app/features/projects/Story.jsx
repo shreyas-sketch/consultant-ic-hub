@@ -5,7 +5,7 @@ import { useNavigate } from "react-router";
 import { Check, ChevronRight } from "lucide-react";
 import { useAct } from "@/shared/api";
 import { inr, plural } from "@/shared/lib/format";
-import { Card, Chip, Meter, cx } from "@/app/ui";
+import { Chip, Meter, cx } from "@/app/ui";
 
 const D = (iso, o = {}) => (iso ? new Date(iso.length === 10 ? `${iso}T10:00:00+05:30` : iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata", ...o }) : "");
 const quiet = { retry: false, staleTime: 30_000 };
@@ -47,10 +47,10 @@ function Story({ p, ms, onTab }) {
   const fromCaseStudy = (monthly?.months || []).reduce((n, m) => n + (m.by_source?.["Case study"] || 0), 0);
 
   return (
-    <Card className="mb-6 p-5 text-[17px] leading-relaxed md:p-6">
+    <section className="mb-10 text-[16px] leading-relaxed">
       <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="text-[24px] font-extrabold tracking-[-0.01em] md:text-[26px]">The story so far</h2>
-        {start && <p className="text-[17px] text-ivory/85">Started {D(plan.start, { year: "numeric" })}{week && weeks ? `. Week ${Math.min(week, weeks)} of ${weeks}` : ""}{p.level ? `. Level ${p.level}` : ""}</p>}
+        <h2 className="display text-[21px] leading-tight">The story so far</h2>
+        {start && <p className="text-[14.5px] text-ivory-70">Started {D(plan.start, { year: "numeric" })}{week && weeks ? `. Week ${Math.min(week, weeks)} of ${weeks}` : ""}{p.level ? `. Level ${p.level}` : ""}</p>}
       </div>
 
       <Part n={1} engine="Client Success" title={`Results in ${first}'s own numbers`}>
@@ -130,7 +130,7 @@ function Story({ p, ms, onTab }) {
           ) : <p className="text-ivory/85">When the work is finished, the case study is written here in {first}'s own numbers.</p>}
         </Part>
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -138,9 +138,9 @@ function Part({ n, engine, title, children }) {
   return (
     <section className="min-w-0">
       <div className="mb-3 flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gold text-[17px] font-extrabold text-ink" aria-hidden>{n}</span>
+        <span className="numeral grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-gold/15 text-[16px] text-gold" aria-hidden>{n}</span>
         <div className="min-w-0">
-          <h3 className="break-words text-[20px] font-extrabold leading-snug">{title}</h3>
+          <h3 className="display break-words text-[18px] leading-snug">{title}</h3>
           <p className="text-[15px] text-ivory-70">{engine}</p>
         </div>
       </div>
@@ -152,12 +152,12 @@ function Part({ n, engine, title, children }) {
 const Num = ({ label, strong, children }) => (
   <div className="min-w-0">
     <div className="text-[14px] text-ivory-70 md:hidden">{label}</div>
-    <div className={cx("tnum break-words leading-tight", strong ? "text-[26px] font-extrabold text-gold" : "text-[21px] font-bold")}>{children}</div>
+    <div className={cx("tnum break-words leading-tight", strong ? "text-[26px] font-semibold text-gold font-display" : "text-[20px] font-medium font-display")}>{children}</div>
   </div>
 );
 
 const Done = ({ ok, children }) => (
-  <li className="flex min-w-0 items-start gap-3 rounded-input bg-panel-raised p-4">
+  <li className="flex min-w-0 items-start gap-3 border-t border-hairline py-3.5">
     <span className={cx("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full", ok ? "bg-teal/20 text-teal" : "bg-hairline text-ivory-70")} aria-hidden>
       {ok ? <Check size={16} /> : <span className="h-2 w-2 rounded-full bg-current" />}
     </span>

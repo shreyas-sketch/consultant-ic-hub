@@ -1,6 +1,6 @@
 // The client journey on a project, and the Client Success work: plan and measures, delivery drafts,
 // weekly updates, further problems, and results.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Check, ChevronDown, Sparkles } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
@@ -13,58 +13,66 @@ import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, Meter, Selec
 export function JourneyPanel({ p }) {
   const q = useAct("journey.get", { project_id: p.id });
   const refresh = useRefresh();
-  const nav = useNavigate();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const rail = useRef(null);
+  // On a phone the rail scrolls sideways: bring the current step into view.
+  useEffect(() => {
+    const el = rail.current?.querySelector("[data-here]");
+    if (el) rail.current.scrollLeft = el.offsetLeft - rail.current.clientWidth / 2 + el.clientWidth / 2;
+  }, [q.data]);
   if (!q.data) return null;
   const j = q.data;
-  const curIdx = j.steps.findIndex((s) => s.key === j.current);
+  const done = j.status === "finished";
+  const curIdx = done ? j.steps.length : j.steps.findIndex((s) => s.key === j.current);
   async function complete() {
     setBusy(true);
     try { await act("journey.complete_step", { project_id: p.id, step: j.current }); toast("Step complete. The Office is on the next one.", "ai"); refresh("journey", "projects", "approvals"); }
     catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
   }
   return (
-    <Card className="mb-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Kicker className="flex-1">Client journey</Kicker>
-        {j.status === "finished" ? <Chip tone="gold">Journey complete</Chip> : j.current_info && <Chip tone="gold">{ENGINES[j.current_info.engine]?.short} · {j.current_info.label}</Chip>}
-      </div>
-      <ol className="scroll-x mt-3 flex items-center gap-1" aria-label="Journey steps">
-        {j.steps.map((s, i) => (
-          <li key={s.key} className="flex shrink-0 items-center gap-1">
-            <span title={s.prepares} className={cx("flex h-8 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-bold",
-              s.key === j.current && j.status !== "finished" ? "bg-gold text-ink" : s.state === "done" ? "bg-gold/15 text-gold" : s.state === "skipped" ? "bg-panel-raised text-ivory-35" : "border border-hairline text-ivory-35")}>
-              {s.state === "done" && <Check size={12} />}{s.label}</span>
-            {i < j.steps.length - 1 && <span className={cx("h-px w-3", i < curIdx ? "bg-gold-deep" : "bg-hairline")} />}
-          </li>
-        ))}
+    <section aria-label="Client journey" className="mb-8 border-y border-hairline py-6">
+      <ol ref={rail} className="scroll-x relative flex pb-1">
+        {j.steps.map((s, i) => {
+          const here = i === curIdx;
+          return (
+            <li key={s.key} data-here={here || undefined} title={s.prepares} className="relative flex min-w-[84px] flex-1 flex-col items-center gap-2.5 text-center">
+              {i > 0 && <span aria-hidden className={cx("absolute right-1/2 top-[9px] h-px w-full", i <= curIdx ? "bg-gold/50" : "bg-hairline")} />}
+              <span className="relative z-10 grid h-[18px] place-items-center">
+                {here ? <span className="h-[18px] w-[18px] rounded-full bg-gold shadow-[0_0_0_5px_rgb(var(--c-gold)/0.16),0_0_26px_rgb(var(--c-gold)/0.6)]" />
+                  : s.state === "done" ? <span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-gold/80 text-ink"><Check size={9} strokeWidth={3} /></span>
+                  : s.state === "skipped" ? <span className="h-2.5 w-2.5 rounded-full bg-ivory-35/50" />
+                  : <span className="h-3.5 w-3.5 rounded-full border border-ivory-35 bg-bg" />}
+              </span>
+              <span className={cx("whitespace-nowrap px-1 text-[13px]", here ? "font-semibold text-gold" : s.state === "done" ? "text-ivory" : "text-ivory-70")}>{s.label}</span>
+              {here && <span className="sr-only">(current step)</span>}
+            </li>
+          );
+        })}
       </ol>
-      {j.current_info && j.status !== "finished" && (
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-          <div className="rounded-input bg-panel-raised p-3">
-            <div className="text-[12px] font-medium tracking-[0.12em] text-teal">What the Office did</div>
-            {!j.done.length && <p className="mt-1 text-[14px] text-ivory-70">{j.current_info.prepares}.</p>}
-            {j.done.slice(0, open ? 10 : 3).map((d, i) => <p key={i} className="mt-1 text-[14px]">{d.who && <><b className="text-teal">{d.who}:</b> </>}{d.text} <span className="text-[12px] text-ivory-35">{ago(d.at)}</span></p>)}
-            {j.done.length > 3 && <button onClick={() => setOpen(!open)} className="mt-1 inline-flex items-center gap-1 text-[13px] font-bold text-teal">{open ? "Less" : `All ${j.done.length}`}<ChevronDown size={13} className={open ? "rotate-180" : ""} /></button>}
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="min-w-0 basis-full text-[14.5px] text-ivory-70 md:basis-0 md:flex-1">
+          {done ? "Journey complete." : j.current_info ? <><span className="text-ivory">{ENGINES[j.current_info.engine]?.short} · {j.current_info.label}.</span> {j.current_info.prepares}.</> : "The journey starts when the first step does."}
+        </p>
+        {j.can_complete && <Button size="sm" variant="secondary" busy={busy} onClick={complete}>Mark step complete</Button>}
+        {!done && j.current_info && <button onClick={() => setOpen(!open)} aria-expanded={open} className="inline-flex items-center gap-1 text-[13.5px] font-medium text-ivory-70 hover:text-ivory">
+          {open ? "Less" : "What the Office did, and what's next"}<ChevronDown size={14} className={cx("transition-transform", open && "rotate-180")} /></button>}
+      </div>
+      {open && j.current_info && !done && (
+        <div className="mt-5 grid gap-8 border-t border-hairline pt-5 md:grid-cols-2">
+          <div>
+            <h3 className="text-[13.5px] font-medium text-teal">What the Office did</h3>
+            {!j.done.length && <p className="mt-2 text-[14.5px] text-ivory-70">{j.current_info.prepares}.</p>}
+            <ul className="mt-1">{j.done.slice(0, 10).map((d, i) => <li key={i} className="mt-2 text-[14.5px]">{d.who && <span className="text-teal">{d.who}: </span>}{d.text} <span className="text-[12.5px] text-ivory-35">{ago(d.at)}</span></li>)}</ul>
           </div>
-          <div className="rounded-input bg-panel-raised p-3">
-            <div className="text-[12px] font-medium tracking-[0.12em] text-gold">Waiting on you</div>
-            {!j.waiting.length && <p className="mt-1 text-[14px] text-ivory-70">Nothing right now.</p>}
-            {j.waiting.slice(0, 5).map((w) => (
-              <button key={`${w.kind}:${w.id}`} onClick={() => w.link ? nav(w.link) : null} className="mt-1 block w-full text-left text-[14px]">
-                <span className={w.overdue ? "text-alert" : ""}>{w.text}</span>{w.who && <span className="text-[12px] text-ivory-35"> · {w.who}</span>}</button>
-            ))}
-          </div>
-          <div className="rounded-input bg-panel-raised p-3">
-            <div className="text-[12px] font-medium tracking-[0.12em] text-ivory-70">What happens next</div>
-            {j.next ? <p className="mt-1 text-[14px]"><b>{j.next.label}</b> starts when {j.next.starts_when.charAt(0).toLowerCase() + j.next.starts_when.slice(1)}. The Office then prepares: {j.next.prepares.toLowerCase()}.</p>
-              : <p className="mt-1 text-[14px] text-ivory-70">This is the last step.</p>}
-            {j.can_complete && <Button className="mt-2" size="sm" variant="primary" busy={busy} onClick={complete}>Mark step complete</Button>}
+          <div>
+            <h3 className="text-[13.5px] font-medium text-ivory-70">What happens next</h3>
+            {j.next ? <p className="mt-2 text-[14.5px]"><span className="font-medium">{j.next.label}</span> starts when {j.next.starts_when.charAt(0).toLowerCase() + j.next.starts_when.slice(1)}. The Office then prepares: {j.next.prepares.toLowerCase()}.</p>
+              : <p className="mt-2 text-[14.5px] text-ivory-70">This is the last step.</p>}
           </div>
         </div>
       )}
-    </Card>
+    </section>
   );
 }
 

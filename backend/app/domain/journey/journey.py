@@ -225,7 +225,7 @@ async def panel(ctx, pr):
         from app.core.engines import employee_name
         waiting.append({"kind": "approval", "id": a["_id"], "text": (a.get("preview") or {}).get("subject") or a["action"],
                         "who": a.get("employee") or (employee_name(a["agent"]) if a.get("agent") else "An automation"),
-                        "since": clean(a)["created_at"], "link": "/approvals"})
+                        "agent": a.get("agent"), "since": clean(a)["created_at"], "link": "/approvals"})
     for f in await ctx.data.client_files.find({"project_id": pr["_id"]}):
         if any(v for v in (f.get("awaiting_countersign") or {}).values()):
             waiting.append({"kind": "countersign", "id": f["_id"], "text": f"Countersign “{f['title']}”", "link": f"/files/{f['_id']}"})
