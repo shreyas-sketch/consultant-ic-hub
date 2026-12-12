@@ -26,11 +26,10 @@ async def test_a_new_number_signs_up_and_lands_on_a_ready_practice():
     me = (await c.get("/api/auth/me")).json()
     assert me["user"]["name"] == "Asha Rao"
     [ws] = me["workspaces"]
-    assert ws["role"] == "owner" and ws["onboarded"] is True       # no forced setup: straight to the dashboard
+    assert ws["role"] == "owner" and ws["onboarded"] is False      # starts at the setup: brief upload, then kick-off
     assert "Asha Rao" in ws["name"]
-    await act(c, "dashboard.get")
     q = await act(c, "onboarding.questions")
-    assert q["answers"] == {}                                        # the dashboard offers the setup interview
+    assert q["answers"] == {}
     inv = await get_db().invites.find_one({"phone": PHONE})
     assert inv["via"] == "signup" and inv["status"] == "joined"     # shows in Admin › Invites
 
@@ -163,3 +162,16 @@ async def test_a_name_typed_at_sign_up_is_text_in_client_emails():
         h = m["payload"]["html"]
         assert "<img src=x" not in h and "<img src=y" not in h and "<script>" not in h and "<a href=//evil>" not in h, h[:400]
     assert any("&lt;b&gt;Evil&lt;/b&gt;" in m["payload"]["html"] for m in emails)
+
+
+async def test_a_number_added_to_admin_phones_later_becomes_admin_and_host(monkeypatch):
+    c = client()
+    await signup(c)
+    assert (await c.get("/api/auth/me")).json()["user"]["is_admin"] is False
+    monkeypatch.setattr(settings, "ADMIN_PHONES", [*settings.ADMIN_PHONES, PHONE])
+    c2 = client()
+    await c2.post("/api/auth/otp/request", json={"phone": PHONE})
+    r = await c2.post("/api/auth/otp/verify", json={"phone": PHONE, "code": "000000"})
+    assert r.status_code == 200, r.text
+    u = (await c2.get("/api/auth/me")).json()["user"]
+    assert u["is_admin"] is True and u["event_role"] == "host"
