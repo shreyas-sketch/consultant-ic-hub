@@ -185,6 +185,9 @@ async def submit(ctx, form, body: dict, ip: str):
                                     "answers": {labels.get(k, k): v for k, v in answers.items()}, "form_id": form["_id"], "via": "form"})
     sub = await ctx.data.form_submissions.insert({"form_id": form["_id"], "answers": answers, "contact_id": c["_id"], "project_id": pr["_id"],
                                                   "utm": utm, "ip": ip, "fp": fp})
+    if source == "Book" and utm.get("utm_content"):          # from the "Write to …" link in a book note
+        from app.domain.authority.book import record_enquiry
+        await record_enquiry(ctx, str(utm["utm_content"])[:64], pr["_id"])
     if form.get("kind") == "speaking_request":
         # Outcome 4: a speaking request joins the speaking and writing list too.
         from app.core.events import emit

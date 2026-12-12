@@ -1,30 +1,47 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from "lucide-react";
+import { BrandLogo, BrandMark } from "@/app/ui/brands";
 import { act, fileToDataUrl, get, post, useAct, useRefresh } from "@/shared/api";
 import { dt, titleCase } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
+import BriefScreen from "@/app/features/brief/Brief";
 import { ChecklistsSection, ConnectedApps, RatesSection, WinChances } from "@/app/features/settings/SettingsRates";
-import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, PageHeader, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
+import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
+import { PageHead } from "@/app/ui/lamp";
 
-const SECTIONS = [["profile", "Practice"], ["office", "Office rules"], ["levels", "Levels"], ["branding", "Client pages"], ["invoice", "Invoices and payment"], ["rates", "Services and rates"], ["pipeline", "Pipeline"],
+const GROUPS = [["Your practice", ["brief", "profile", "office", "levels", "branding"]], ["Money", ["invoice", "rates"]],
+  ["How work runs", ["pipeline", "checklists", "lists", "forms", "messages"]], ["People and accounts", ["team", "connections", "connector", "audit"]]];
+const SECTIONS = [["brief", "Practice brief"], ["profile", "Practice"], ["office", "Office rules"], ["levels", "Levels"], ["branding", "Client pages"], ["invoice", "Invoices and payment"], ["rates", "Services and rates"], ["pipeline", "Pipeline"],
   ["checklists", "Checklists"], ["lists", "Lists and fields"],
   ["team", "Team"], ["forms", "Lead forms"], ["connections", "Connected accounts"], ["messages", "Messages"], ["connector", "AI connector"], ["audit", "Audit log"]];
+
+const LABEL = Object.fromEntries(SECTIONS);
 
 export default function Settings() {
   const { section = "profile" } = useParams();
   const nav = useNavigate();
   const ws = useWs();
   return (
-    <div>
-      <PageHeader kicker="Settings" title="Your practice," accent="your way" />
-      <div className="md:grid md:grid-cols-[220px_1fr] md:gap-6">
-        <nav className="scroll-x mb-4 flex gap-1 md:flex-col">
-          {SECTIONS.map(([k, l]) => <button key={k} onClick={() => nav(`/settings/${k}`)} className={cx("h-11 shrink-0 whitespace-nowrap rounded-input px-3 text-left text-[14px] font-bold", section === k ? "bg-panel-raised text-gold" : "text-ivory-70 hover:bg-panel")}>{l}</button>)}
+    <div className="rise">
+      <PageHead title="Your practice, your way" line="How your office works: your details, what it may do without asking, your prices, your team and your connected accounts." />
+      <div className="md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
+        <nav aria-label="Settings sections" className="scroll-x mb-6 flex gap-1 md:sticky md:top-24 md:mb-0 md:block md:self-start">
+          {GROUPS.map(([g, keys]) => (
+            <div key={g} className="contents md:mb-5 md:block">
+              <div className="hidden px-3 pb-1.5 text-[12.5px] text-ivory-35 md:block">{g}</div>
+              {keys.map((k) => { const l = LABEL[k]; const on = section === k; return (
+                <button key={k} onClick={() => nav(`/settings/${k}`)} aria-current={on ? "page" : undefined}
+                  className={cx("relative flex h-10 w-full shrink-0 items-center whitespace-nowrap rounded-[10px] px-3 text-left text-[14px] transition-colors", on ? "bg-panel-raised text-ivory" : "text-ivory-70 hover:bg-panel-hover/50 hover:text-ivory")}>
+                  {on && <span className="absolute left-0 top-2 bottom-2 hidden w-[3px] rounded-full bg-gold md:block" aria-hidden />}{l}</button>); })}
+            </div>
+          ))}
         </nav>
         <Loadable q={ws}>
           {(w) => (
             <div className="min-w-0 space-y-4">
+              <h2 className="display mb-2 text-[26px]">{LABEL[section] || "Settings"}</h2>
+              {section === "brief" && <BriefScreen />}
               {section === "profile" && <Profile w={w} />}
               {section === "office" && <OfficeRules w={w} />}
               {section === "levels" && <LevelsSection />}
@@ -92,7 +109,7 @@ function Branding({ w }) {
       <div>
         <Kicker className="mb-2">Live preview</Kicker>
         <div className="p-6 shadow-float" style={{ background: t.paper, color: t.text, borderRadius: t.corners === "sharp" ? 0 : 18 }}>
-          {t.logo_key ? <img alt="" src={`/api/public/logo/${w.slug}`} className="h-10" /> : <div className="text-[12px] font-bold uppercase tracking-[0.2em]" style={{ color: "#8F7635" }}>{w.profile.practice_name}</div>}
+          {t.logo_key ? <img alt="" src={`/api/public/logo/${w.slug}`} className="h-10" /> : <div className="text-[12px] font-bold tracking-[0.2em]" style={{ color: "#8F7635" }}>{w.profile.practice_name}</div>}
           <div className="mt-2 text-[13px] opacity-70">Step 2 of 4</div>
           <h2 className="mt-3 text-[24px] font-extrabold">Choose your package</h2>
           <div className="mt-3 border p-4" style={{ borderColor: "#E6E1D6", borderRadius: t.corners === "sharp" ? 0 : 14, background: "#fff" }}><b>Advisory retainer — 3 months</b><div className="font-extrabold" style={{ color: "#8F7635" }}>₹1,50,000</div></div>
@@ -286,25 +303,70 @@ function FormSheet({ f, w, onClose }) {
   );
 }
 
+// What each account does for the practice. `with`: the other Google/Microsoft services one sign-in brings.
+const ACCOUNTS = [
+  { p: "whatsapp_own", name: "WhatsApp", sub: "Your own number",
+    d: "Scan a QR code once. Enquiries to your number reach your team, and the replies you approve go from your number.", finder: true },
+  { p: "gmail", name: "Google", sub: "Gmail, Calendar and Meet", with: ["googlecalendar", "googlemeet"],
+    d: "Mail goes from your own address, replies land on the right client, and busy times in your calendar block call slots.", finder: true },
+  { p: "outlook", name: "Microsoft", sub: "Outlook mail and calendar", d: "The same as Google, for Outlook.", finder: true },
+  { p: "instagram", name: "Instagram", sub: "Messages and posts",
+    d: "Messages to your Instagram reach your team and get answered after your OK. Approved posts go out for you.", finder: true },
+  { p: "linkedin", name: "LinkedIn", sub: "Your weekly post", d: "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder." },
+];
+const CONNECT_WHY = {
+  elsewhere: "This WhatsApp number is already linked to another practice in the app. Disconnect it there first, then connect it here.",
+  cleared: "This WhatsApp number was still linked from an earlier connection. We've cleared that. On your phone, open WhatsApp › Linked devices and remove any old entry, then press Connect again.",
+  expired: "That link had expired. Press Connect again for a new QR code.",
+  other: "The account didn't connect. Press Connect to try again. For WhatsApp, keep your phone online, and remove old entries under WhatsApp › Linked devices first.",
+};
+
 function Connections() {
   const q = useAct("connections.list");
   async function connect(p) { try { const r = await get(`/api/connect/${p}/start`); location.href = r.url; } catch (e) { toast(e.message, "error"); } }
   const has = (p) => (q.data || []).find((c) => c.provider === p && c.mine);
+  const linked = ACCOUNTS.filter((a) => has(a.p)).length;
+  // Back from a sign-in that didn't finish: say why, in plain words, instead of showing nothing.
+  const sp = new URLSearchParams(location.search);
+  const failed = sp.get("connect") === "failed" ? (CONNECT_WHY[sp.get("why")] || CONNECT_WHY.other) : null;
   return (
-    <Card className="space-y-3">
-      <Kicker>Connected accounts</Kicker>
-      {[["gmail", "Google (Gmail + Calendar + Meet)", "Mail sends from your own address, replies land on projects, calendar busy times block slots."],
-        ["outlook", "Microsoft (Outlook mail + calendar)", "The same, for Outlook."], ["zoom", "Zoom", "Zoom links for session types set to Zoom."],
-        ["linkedin", "LinkedIn", "Your approved weekly piece is posted for you. Without it, you copy and post, with a reminder."]].map(([p, l, d]) => {
-        const c = has(p);
-        return (
-          <div key={p} className="flex flex-wrap items-center gap-3 border-t border-hairline pt-3 first:border-0 first:pt-0">
-            <div className="min-w-0 flex-1"><b>{l}</b><div className="text-[13px] text-ivory-70">{c ? `Connected: ${c.account}` : d}</div></div>
-            {c && ["gmail", "outlook"].includes(p) && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Lead finder" />}
-            {c ? <Button size="sm" variant="quiet" onClick={async () => { await act("connections.disconnect", { id: c.id }); q.refetch(); }}>Disconnect</Button> : <Button size="sm" onClick={() => connect(p)}>Connect</Button>}
-          </div>);
-      })}
-    </Card>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <Kicker>Connected accounts</Kicker>
+        <span className="text-[13px] text-ivory-70">{linked} of {ACCOUNTS.length} connected · nothing reaches a client without your OK</span>
+      </div>
+      {failed && <p role="alert" className="rounded-input border border-alert/40 bg-alert/10 p-3 text-[14px]">{failed}</p>}
+      <ul className="grid gap-3 md:grid-cols-2">
+        {ACCOUNTS.map((a) => {
+          const c = has(a.p);
+          const down = c && !c.ok;
+          return (
+            <li key={a.p} className={cx("flex flex-col gap-3 rounded-card border bg-panel p-4 shadow-card", down ? "border-alert/50" : c ? "border-teal/40" : "border-hairline")}>
+              <div className="flex items-start gap-3">
+                <BrandLogo brand={a.p} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <b className="text-[16px] font-semibold">{a.name}</b>
+                    {down ? <Chip tone="alert">Disconnected</Chip> : c ? <Chip tone="teal"><Check size={12} aria-hidden />Connected</Chip> : <Chip>Not connected</Chip>}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-ivory-70">
+                    {(a.with || []).map((b) => <BrandMark key={b} brand={b} />)}<span className="min-w-0 truncate">{c && !down && c.account ? c.account : a.sub}</span>
+                  </div>
+                </div>
+              </div>
+              <p className="text-[13.5px] text-ivory-70">{down ? <span className="text-alert">New messages aren't reaching your team. Link it again to fix this.</span> : a.d}</p>
+              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+                {c && a.finder && !down && <Toggle ai on={c.lead_finder} onChange={async (v) => { await act("connections.update", { id: c.id, lead_finder: v }); q.refetch(); }} label="Answer new enquiries" />}
+                <span className="ml-auto flex gap-2">
+                  {down && <Button size="sm" onClick={() => connect(a.p)}>Link again</Button>}
+                  {c ? <Button size="sm" variant="quiet" onClick={async () => { await act("connections.disconnect", { id: c.id }); q.refetch(); }}>Disconnect</Button>
+                    : <Button size="sm" onClick={() => connect(a.p)}>Connect {a.name}</Button>}
+                </span>
+              </div>
+            </li>);
+        })}
+      </ul>
+    </div>
   );
 }
 

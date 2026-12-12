@@ -99,7 +99,7 @@ try {
     body: JSON.stringify({ client_name: "Claude", redirect_uris: ["http://localhost:3999/cb"] }) })).json());
   await visit(ctx, `/oauth/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent("http://localhost:3999/cb")}&code_challenge=abc&code_challenge_method=S256&scope=full&state=s`, "oauth-consent", { widths: [390] });
   await visit(ctx, "/projects", "projects-table", { action: async (pg) => { await pg.getByText("Table").first().click(); await pg.waitForTimeout(400); } });
-  await visit(ctx, "/", "chat", { widths: [1280], action: async (pg) => { await pg.getByText("Ask or tell").first().click(); await pg.getByText("Which leads came in this week?").click(); await pg.waitForTimeout(1500); } });
+  await visit(ctx, "/", "chat", { widths: [1280], action: async (pg) => { await pg.getByText("Ask the brain").first().click(); await pg.getByText("Which leads came in this week?").click(); await pg.waitForTimeout(1500); } });
 
   // Client pages
   const slug = "mehta-growth";

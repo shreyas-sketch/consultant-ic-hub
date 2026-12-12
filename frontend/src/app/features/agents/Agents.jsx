@@ -1,128 +1,136 @@
-// Your employees: the AI roster, grouped by engine. Each has one job, an on/off switch, four modes
-// (draft for approval by default), standing instructions, a cost cap per run, and its run history.
-import { useState } from "react";
-import { Sparkles } from "lucide-react";
-import { act, useAct } from "@/shared/api";
-import { ago, inr } from "@/shared/lib/format";
-import { useWs } from "@/app/layout/AppShell";
-import { ENGINES, MODES, employeeName } from "@/app/lib/office";
-import { Button, Card, Chip, Field, Input, Kicker, Loadable, Meter, PageHeader, Segmented, Sheet, Textarea, toast } from "@/app/ui";
+// Your team: the AI employees, grouped by engine. Each opens their own page (Employee.jsx) with their live work,
+// what waits for your OK, what they've done and how they work for you.
+import { Link } from "react-router";
+import { ChevronRight, MessageSquare } from "lucide-react";
+import { useAct } from "@/shared/api";
+import { ago } from "@/shared/lib/format";
+import { employeeName } from "@/app/lib/office";
+import { Button, Loadable, cx } from "@/app/ui";
+import { Badge, Desk, Dot, Lamp, MarginBlock, PageHead } from "@/app/ui/lamp";
+import { INK_COLOUR } from "@/app/features/brain/people";
 
-const FIXED = { daily_brief: "Reads only: nothing to approve", meeting: "Notes and tasks automatic; sends need your OK", chat: "Follows each action's level",
-  setup: "Builds your account during setup" };
-const RUNNABLE = ["followup", "collections", "daily_brief", "content_strategist", "book_pr"];
+export const MODE_LABEL = { suggest: "Suggests", draft: "Drafts for your OK", auto: "Works on its own" };
+
+/** Who is working right now and on what, from the brain's live activity (checked every few seconds while the page is open). */
+export function useTeamLive() {
+  const q = useAct("brain.activity", { limit: 40 }, { refetchInterval: 5000, refetchIntervalInBackground: false });
+  const working = new Set(q.data?.working || []);
+  const now = {};
+  for (const e of q.data?.events || []) if (e.kind === "started" && working.has(e.agent) && !now[e.agent]) now[e.agent] = e;
+  const handoffs = (q.data?.events || []).filter((e) => e.kind === "handoff").slice(0, 5);
+  return { working, now, handoffs };
+}
+
+/** The latest hand-offs between employees: how the team passes work along. */
+function Handoffs({ items }) {
+  return (
+    <MarginBlock title="Passed along just now">
+      {!items.length && <p className="text-[14px] text-ivory-70">When one employee hands work to another, it shows here.</p>}
+      <ol className="divide-y divide-hairline" aria-live="polite">
+        {items.map((e) => (
+          <li key={e.id} className="py-3.5 first:pt-0">
+            <p className="flex items-center gap-2 text-[14px]">
+              <Badge agent={e.agent} size={24} /><span className="text-ivory-35" aria-hidden>→</span><Badge agent={e.to} size={24} />
+              <span className="ml-auto text-[12.5px] text-ivory-35">{ago(e.at)}</span>
+            </p>
+            <p className="mt-2 text-[14px] leading-snug">
+              <Link to={`/agents/${e.agent}`} className="font-medium hover:underline">{employeeName(e.agent)}</Link> passed work to{" "}
+              <Link to={`/agents/${e.to}`} className="font-medium hover:underline">{employeeName(e.to)}</Link>
+              {(e.project_name || e.summary) && <span className="text-ivory-70">: {e.project_name ? `${e.project_name}. ` : ""}{e.summary}</span>}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </MarginBlock>
+  );
+}
+
+export function WorkingNow({ e, label, className }) {
+  return (
+    <span className={cx("inline-flex items-start gap-2 text-[13px] font-semibold text-teal", className)} role="status">
+      <span className="relative mt-[5px] grid h-2.5 w-2.5 shrink-0 place-items-center" aria-hidden>
+        <span className="pulse-dot absolute h-2.5 w-2.5 rounded-full bg-teal/40" /><span className="h-1.5 w-1.5 rounded-full bg-teal" />
+      </span>
+      <span className="line-clamp-2">{label || `Working now${e?.summary ? `: ${e.summary}` : ""}`}</span>
+    </span>
+  );
+}
+
+const GROUPS = [["authority", "Authority", "be seen"], ["revenue", "Revenue", "be chosen"], ["success", "Client Success", "be trusted"], ["office", "Office", "runs your day"]];
 
 export default function Employees() {
   const q = useAct("agents.list");
-  const ws = useWs();
-  const admin = ["owner", "admin"].includes(ws.data?.role);
-  const [run, setRun] = useState(null);
+  const appr = useAct("approvals.list", { status: "pending" });
+  const live = useTeamLive();
+  const waiting = {};
+  for (const a of appr.data || []) if (a.agent) waiting[a.agent] = (waiting[a.agent] || 0) + 1;
+  const total = Object.values(waiting).reduce((x, y) => x + y, 0);
   return (
     <div>
-      <PageHeader ai kicker="Employees" title="Your AI employees," accent="working behind approvals"
-        sub="Each employee has one job in one engine. In Draft for approval they prepare everything and wait for your OK. Money always waits for you." />
+      <PageHead title="Your team" line="Thirteen employees, each with one job, all briefed from your Practice Brief. Money always waits for you."
+        action={<Button icon={MessageSquare} onClick={() => window.dispatchEvent(new Event("open-chat"))}>Ask the team</Button>} />
+      <div className="mb-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[14px] border border-hairline bg-panel px-5 py-3.5 text-[15px]">
+        {live.working.size ? <WorkingNow label={`${live.working.size} employee${live.working.size === 1 ? " is" : "s are"} working right now`} />
+          : <span className="inline-flex items-center gap-2.5 text-ivory-70"><Dot tone="teal" />Everyone is ready. Nothing is running right now</span>}
+        <span className="text-ivory-35" aria-hidden>·</span>
+        {total ? <Link to="/approvals" className="font-medium text-gold hover:underline">{total} thing{total === 1 ? "" : "s"} waiting for your OK</Link> : <span className="text-ivory-70">Nothing waits for your OK.</span>}
+      </div>
       <Loadable q={q}>
-        {(d) => (
-          <div className="space-y-6">
-            <Card ai>
-              <div className="flex flex-wrap items-center justify-between gap-2"><Kicker ai>AI budget this month</Kicker>
-                <span className="tnum text-[14px]"><b className="text-teal">{inr(d.budget.spent_paise)}</b> <span className="text-ivory-70">of {inr(d.budget.cap_paise)}</span></span></div>
-              <div className="mt-2"><Meter pct={d.budget.pct} ai /></div>
-              <p className="mt-2 text-[13px] text-ivory-70">One budget for the whole office. At 80% you get a notice; at 100% your employees pause until next month.</p>
-            </Card>
-            {["authority", "revenue", "success", "office"].map((eng) => {
-              const list = d.agents.filter((a) => a.engine === eng && !a.utility);
-              if (!list.length) return null;
-              const E = ENGINES[eng];
-              return (
-                <section key={eng}>
-                  <div className="mb-2 flex items-center gap-2"><E.icon size={16} className="text-gold" /><Kicker>{E.name}</Kicker>
-                    {eng !== "office" && <span className="text-[12px] uppercase tracking-[0.14em] text-ivory-35">{E.tagline}</span>}</div>
-                  {E.promise && <p className="mb-3 text-[14px] text-ivory-70">{E.purpose}. <b className="text-gold">{E.promise}</b> {E.promiseText}.</p>}
-                  <div className="grid gap-4 md:grid-cols-2">{list.map((a) => <EmployeeCard key={a.agent} a={a} admin={admin} onChange={() => q.refetch()} onRun={setRun} />)}</div>
-                </section>
-              );
-            })}
-            <section>
-              <Kicker className="mb-2">Utilities</Kicker>
-              <div className="grid gap-4 md:grid-cols-3">
-                {d.agents.filter((a) => a.utility).map((a) => (
-                  <Card key={a.agent}><b>{a.label}</b><p className="mt-1 text-[13px] text-ivory-70">{a.role}</p>
-                    <p className="mt-1 text-[12px] text-ivory-35">{a.month_runs} uses this month · {inr(a.month_cost_paise)}</p></Card>
-                ))}
-              </div>
-            </section>
-          </div>
-        )}
+        {(d) => {
+          const counts = Object.fromEntries(GROUPS.map(([eng]) => [eng, d.agents.filter((a) => a.engine === eng).reduce((n, a) => n + (waiting[a.agent] || 0), 0)]));
+          const busiest = Object.entries(counts).sort((x, y) => y[1] - x[1])[0];
+          return (
+            <Desk margin={<Handoffs items={live.handoffs} />}>
+              {GROUPS.map(([eng, label, tag]) => {
+                const list = d.agents.filter((a) => a.engine === eng && !a.utility);
+                if (!list.length) return null;
+                const lit = busiest && busiest[0] === eng && busiest[1] > 0;
+                const rows = (
+                  <>
+                    <div className="mb-1 flex items-baseline justify-between gap-3 px-1">
+                      <h2 className="flex items-center gap-2.5 font-display text-[21px] font-semibold">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ background: INK_COLOUR[eng] }} aria-hidden />{label} — {tag}</h2>
+                      {counts[eng] > 0 && <span className="text-[13.5px] text-gold">{counts[eng]} waiting</span>}
+                    </div>
+                    <ul className="divide-y divide-hairline">
+                      {list.map((a) => <Member key={a.agent} a={a} waiting={waiting[a.agent] || 0} now={live.working.has(a.agent) ? (live.now[a.agent] || {}) : null} />)}
+                    </ul>
+                  </>
+                );
+                return (
+                  <section key={eng} className="mb-10">
+                    {lit ? <Lamp><div className="p-4 pt-5">{rows}</div></Lamp> : <div className="border-t border-hairline pt-5">{rows}</div>}
+                  </section>
+                );
+              })}
+            </Desk>
+          );
+        }}
       </Loadable>
-      <RunSheet id={run} onClose={() => setRun(null)} />
     </div>
   );
 }
 
-function EmployeeCard({ a, admin, onChange, onRun }) {
-  const [instr, setInstr] = useState(a.instructions);
-  const [cap, setCap] = useState(String(a.max_cost_paise / 100));
-  const [busy, setBusy] = useState(false);
-  const fixed = FIXED[a.agent];
-  async function set(body) {
-    try { await act("agents.update", { agent: a.agent, ...body }); onChange(); toast("Saved", "ai"); } catch (e) { toast(e.message, "error"); }
-  }
+function Member({ a, waiting, now }) {
+  const last = a.runs[0];
   return (
-    <Card ai>
-      <div className="flex items-center gap-2"><Sparkles size={16} className="text-teal" /><b className="text-[17px]">{a.label}</b>
-        {!a.available && <Chip tone="alert">Unavailable</Chip>}
-        <span className="ml-auto tnum text-[13px] text-ivory-70">{a.month_runs} run{a.month_runs === 1 ? "" : "s"} · {inr(a.month_cost_paise)}</span></div>
-      <p className="mt-1 text-[14px]">{a.role}</p>
-      <p className="mt-0.5 text-[13px] text-ivory-70">Works: {a.wakes_on}</p>
-      <div className="mt-3">
-        {fixed ? <Chip tone="teal">{fixed}</Chip> : <Segmented ai value={a.enabled ? a.autonomy : "off"} options={MODES}
-          onChange={(v) => admin ? set(v === "off" ? { enabled: false } : { enabled: true, autonomy: v }) : toast("Only an Owner or Admin can change this.", "error")} />}
-      </div>
-      {a.autonomy === "auto" && !fixed && a.enabled && <p className="mt-2 text-[13px] text-ivory-70">Auto sends by itself. Invoices, payment requests and refunds still wait for your OK.</p>}
-      {a.autonomy === "suggest" && a.enabled && <p className="mt-2 text-[13px] text-ivory-70">Suggest: reads and proposes, changes nothing.</p>}
-      {admin && a.agent !== "setup" && (
-        <div className="mt-3 space-y-2">
-          <Textarea ai rows={2} placeholder="Standing instructions (optional), e.g. always mention my book" value={instr} onChange={(e) => setInstr(e.target.value)} />
-          {instr !== a.instructions && <Button size="sm" variant="ai" onClick={() => set({ instructions: instr })}>Save instructions</Button>}
-          <Field label="Cost cap per run (₹)" hint="A run that would cost more stops and tells you.">
-            <div className="flex gap-2"><Input ai inputMode="decimal" className="max-w-[120px]" value={cap} onChange={(e) => setCap(e.target.value)} />
-              {Number(cap) * 100 !== a.max_cost_paise && <Button size="sm" variant="ai" onClick={() => set({ max_cost_paise: Math.round(Number(cap) * 100) })}>Save</Button>}</div>
-          </Field>
-        </div>
-      )}
-      {RUNNABLE.includes(a.agent) && a.enabled && <Button className="mt-3" size="sm" variant="ai" busy={busy}
-        onClick={async () => { setBusy(true); try { const r = await act("agents.run", { agent: a.agent }); toast(r.summary, "ai"); onChange(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); } }}>Run now</Button>}
-      {a.runs.length > 0 && (
-        <div className="mt-3 border-t border-hairline pt-2">
-          {a.runs.map((r) => (
-            <button key={r.id} onClick={() => onRun(r.id)} className="flex w-full items-center gap-2 py-1.5 text-left text-[13px]">
-              <Sparkles size={12} className="shrink-0 text-teal" /><span className="min-w-0 flex-1 truncate">{r.summary}</span><span className="shrink-0 text-ivory-35">{ago(r.at)}</span></button>
-          ))}
-        </div>
-      )}
-    </Card>
-  );
-}
-
-const VERDICT = { run: "done", approve: "waiting for your OK", suggest: "suggested only", refuse: "not allowed" };
-
-function RunSheet({ id, onClose }) {
-  const q = useAct("agents.run_get", { id }, { enabled: !!id });
-  return (
-    <Sheet open={!!id} onClose={onClose} title={q.data ? employeeName(q.data.agent) : "Run"} ai wide>
-      {q.data && (
-        <div className="space-y-3 text-[14px]">
-          <p>{q.data.summary}</p>
-          <p className="text-[13px] text-ivory-35">{q.data.status} · {inr(q.data.cost_paise)} · {q.data.tokens_in + q.data.tokens_out} tokens · {ago(q.data.created_at)}</p>
-          {q.data.tool_calls.map((c, i) => (
-            <div key={i} className="rounded-input border border-teal/30 p-2">
-              <div className="font-bold text-teal">{c.tool.replace(/\./g, " · ").replace(/_/g, " ")} → {VERDICT[c.verdict] || c.verdict}</div>
-              <div className="mt-1 whitespace-pre-wrap break-words font-mono text-[12px] text-ivory-70">{JSON.stringify(c.input, null, 1).slice(0, 600)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-    </Sheet>
+    <li>
+      <Link to={`/agents/${a.agent}`} className="group flex items-center gap-4 rounded-[12px] px-1 py-4 transition-colors hover:bg-panel-hover/50">
+        <Badge agent={a.agent} size={40} pulse={!!now} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[18px] font-semibold leading-snug">{a.label}</span>
+          <span className="block text-[14.5px] text-ivory-70">{a.role.charAt(0).toLowerCase() + a.role.slice(1)}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-ivory-35">
+            {now ? <span className="text-teal">Working now{now.summary ? `: ${now.summary}` : ""}</span>
+              : last ? `${last.summary} · ${ago(last.at)}` : `Starts: ${a.wakes_on.toLowerCase()}`}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-3">
+          {!a.enabled ? <span className="text-[13.5px] text-ivory-35">Off</span> : !a.available ? <span className="text-[13.5px] text-alert">Unavailable</span>
+            : <span className="inline-flex items-center gap-1.5 text-[13.5px] text-ivory-70"><Dot tone={now ? "teal" : "gold"} pulse={!!now} />{now ? "Working" : "Ready"}</span>}
+          {waiting > 0 && <span className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[13px] text-gold">{waiting} waiting</span>}
+          <ChevronRight size={16} className="text-ivory-35 transition group-hover:translate-x-0.5 group-hover:text-ivory" aria-hidden />
+        </span>
+      </Link>
+    </li>
   );
 }

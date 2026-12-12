@@ -103,6 +103,7 @@ _ACTION_PREFIX = [
     ("lead_forms.", "authority"), ("outreach.", "authority"), ("book.", "authority"), ("targets.", "authority"),
     ("content.", "authority"), ("case_studies.", "authority"), ("proof.", "authority"), ("opportunities.", "authority"),
     ("enquiries.", "authority"), ("testimonials.", "authority"),
+    ("prospects.build", "authority"), ("prospects.latest", "authority"), ("prospects.add_target", "authority"),
     ("leads.", "revenue"), ("prospects.", "revenue"), ("projects.", "revenue"), ("contacts.", "revenue"), ("tags.", "revenue"),
     ("files.", "revenue"), ("templates.", "revenue"), ("contracts.", "revenue"), ("invoices.", "revenue"),
     ("payments.", "revenue"), ("promo.", "revenue"), ("recurring.", "revenue"), ("estimates.", "revenue"),
@@ -131,7 +132,7 @@ EVENT_ENGINE = {
     "tag.added": "revenue", "questionnaire.submitted": "success", "file.sent": "revenue", "file.viewed": "revenue",
     "file.completed": "revenue", "contract.signed": "revenue", "contract.fully_signed": "revenue", "invoice.sent": "revenue",
     "payment.claimed": "revenue", "payment.first_paid": "revenue", "invoice.paid_in_full": "revenue", "payment.overdue": "revenue",
-    "session.scheduled": "success", "session.starting": "success", "session.ended": "success", "session.cancelled": "success",
+    "session.scheduled": "success", "session.starting": "success", "session.ended": "success", "session.cancelled": "success", "meeting.written_up": "success",
     "message.received": "success", "message.sent_by_hand": "success", "task.completed": "success", "approval.decided": "office",
     "rate.changed": "office", "time.logged": "office", "time.billed": "office", "budget.threshold_reached": "success",
     "budget.exceeded": "success", "retainer.period_started": "revenue", "retainer.usage_threshold": "revenue",
@@ -143,7 +144,8 @@ EVENT_ENGINE = {
     "measure.updated": "success", "result.recorded": "success", "research.findings_ready": "success",
     "update.sent": "success", "case_study.published": "authority", "outreach.replied": "authority",
     "growth.next_level_due": "revenue", "client.level_changed": "revenue", "promise.due_soon": "success",
-    "enquiry.first_replied": "revenue", "opportunity.received": "authority",
+    "enquiry.first_replied": "revenue", "opportunity.received": "authority", "opportunities.found": "authority", "outreach.due": "authority",
+    "brief.ready": "office",
 }
 
 STARTER_ENGINE = {"new_enquiry": "revenue", "after_discovery": "revenue", "proposal_not_viewed": "revenue",

@@ -20,6 +20,14 @@ TENANT_COLLECTIONS = [
     # Consultant's Office
     "alerts", "outreach", "content_pieces", "case_studies", "testimonials", "opportunities", "plans", "measures", "updates",
     "findings", "delivery_docs", "results", "level_events",
+    # HVC event: the Practice Brief (drafts, versions, proposed changes)
+    "briefs", "tool_usage", "prospect_lists", "research_runs", "research_steps", "inbound_seen",
+    # messages that came in by webhook, waiting for the worker to sort them (hub.intake), so a busy AI never loses one
+    "inbound_pending",
+    # the brain's live activity: employees starting, handing on and finishing work (app/agents/activity.py)
+    "agent_events",
+    # Gandhinagar event: each participant's 13 workbook documents (inputs, status, last three versions; app/domain/event)
+    "event_docs",
 ]
 
 # Collections with no workspace_id (global by design).
@@ -28,4 +36,5 @@ GLOBAL_COLLECTIONS = [
     "admin_changes", "admin_settings", "job_locks", "job_runs", "vendor_log", "client_sessions",
     "domains", "oauth_clients", "oauth_requests", "oauth_codes", "oauth_tokens", "oauth_states",
     "schema_migrations", "login_failures",
+    "send_pacing",      # the next send time per own WhatsApp number, shared by every process (integrations/unipile.py)
 ]

@@ -1,3 +1,4 @@
+import "@fontsource-variable/manrope"; // the client document keeps its own typeface
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
@@ -8,6 +9,7 @@ import { act, fileToDataUrl, post, useAct } from "@/shared/api";
 import { date, dt, inr, titleCase } from "@/shared/lib/format";
 import { useWs } from "@/app/layout/AppShell";
 import RichText from "@/app/ui/RichText";
+import { Dot } from "@/app/ui/lamp";
 import { Button, Card, Chip, Field, Input, Kicker, MoneyInput, Segmented, Select, Sheet, SkeletonList, Toggle, cx, toast, useAutosave } from "@/app/ui";
 import { sanitize } from "@/shared/lib/safeHtml";
 
@@ -81,8 +83,8 @@ function Editor({ initial, isTpl, reload }) {
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-hairline bg-bg/90 px-3 backdrop-blur md:px-5">
         <button onClick={() => nav(isTpl ? "/files" : `/projects/${initial.project_id}?tab=files`)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-panel" aria-label="Back"><ArrowLeft size={19} /></button>
-        <input className="min-w-0 flex-1 bg-transparent text-[17px] font-extrabold focus:outline-none" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <span className="hidden text-[12px] text-ivory-35 md:inline">{{ saved: "Saved", saving: "Saving…", unsaved: "Unsaved", error: "Couldn't save" }[state]}</span>
+        <input aria-label="File title" className="display min-w-0 flex-1 rounded-[8px] bg-transparent px-1 text-[19px] hover:bg-panel/60 focus:bg-panel focus:outline-none" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <span className={cx("hidden items-center gap-1.5 text-[12.5px] md:inline-flex", state === "error" ? "text-alert" : "text-ivory-35")}><Dot tone={state === "saved" ? "teal" : state === "error" ? "alert" : "muted"} />{{ saved: "Saved", saving: "Saving…", unsaved: "Unsaved", error: "Couldn't save" }[state]}</span>
         <button onClick={undo} disabled={!hist.past.length} className="grid h-10 w-10 place-items-center rounded-full disabled:opacity-30" aria-label="Undo"><Undo2 size={17} /></button>
         <button onClick={redo} disabled={!hist.future.length} className="grid h-10 w-10 place-items-center rounded-full disabled:opacity-30" aria-label="Redo"><Redo2 size={17} /></button>
         {!isTpl && <Button size="sm" variant="quiet" icon={Eye} onClick={() => setPanel("preview")} className="hidden md:inline-flex">Preview as client</Button>}
@@ -91,9 +93,9 @@ function Editor({ initial, isTpl, reload }) {
         {!isTpl && <Button size="sm" variant="primary" icon={Send} onClick={async () => { await save({ title, pages }); setPanel("send"); }}>{server.version ? "Resend" : "Send"}</Button>}
       </header>
 
-      <div className="mx-auto grid max-w-[1400px] gap-4 p-3 md:grid-cols-[220px_1fr] md:p-5 xl:grid-cols-[220px_1fr_360px]">
+      <div className="mx-auto grid max-w-[1440px] gap-6 p-3 md:grid-cols-[220px_1fr] md:p-6 xl:grid-cols-[220px_1fr_360px]">
         <aside className="md:sticky md:top-20 md:self-start">
-          <Kicker className="mb-2">Pages</Kicker>
+          <h2 className="display mb-3 text-[17px]">Pages</h2>
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e) => {
             if (!e.over || e.active.id === e.over.id) return;
             const a = pages.findIndex((p) => p.id === e.active.id), b = pages.findIndex((p) => p.id === e.over.id);
@@ -104,7 +106,7 @@ function Editor({ initial, isTpl, reload }) {
             </SortableContext>
           </DndContext>
           <Button size="sm" variant="quiet" icon={Plus} className="mt-2 w-full" onClick={() => { change([...pages, { id: nid(), title: `Page ${pages.length + 1}`, button: "Continue", blocks: [] }]); setPi(pages.length); }}>Add page</Button>
-          {server.issues?.length > 0 && <Card className="mt-3 border-alert/40 text-[13px]"><b className="text-alert">Before sending</b><ul className="mt-1 list-disc pl-4 text-ivory-70">{server.issues.map((x, i) => <li key={i}>{x}</li>)}</ul></Card>}
+          {server.issues?.length > 0 && <div className="mt-5 border-l-2 border-alert/70 pl-3 text-[13px]"><span className="font-medium text-alert">Before sending</span><ul className="mt-1 list-disc pl-4 text-ivory-70">{server.issues.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
         </aside>
 
         <main className="min-w-0">
@@ -113,7 +115,7 @@ function Editor({ initial, isTpl, reload }) {
             <Input className="max-w-xs" value={page.button} onChange={(e) => setPage({ ...page, button: e.target.value })} placeholder="Button text" />
             {pages.length > 1 && <button className="text-[13px] font-bold text-alert" onClick={() => { if (confirm("Delete this page?")) { change(pages.filter((_, i) => i !== pi)); setPi(0); } }}>Delete page</button>}
           </div>
-          <div className="rounded-frame bg-paper p-4 text-ink shadow-float md:p-8" style={{ fontFamily: "Manrope Variable, Manrope, sans-serif" }}>
+          <div className="lamp"><div className="relative rounded-frame bg-paper p-4 text-[#14151A] shadow-float md:p-10" style={{ fontFamily: "Manrope Variable, Manrope, sans-serif" }}>
             <AddBetween onClick={() => { setAddAt(0); setPanel("add"); }} />
             {page.blocks.map((b, i) => (
               <div key={b.id}>
@@ -130,11 +132,11 @@ function Editor({ initial, isTpl, reload }) {
               </div>
             ))}
             <div className="mt-6 flex justify-center"><span className="rounded-full px-8 py-3 font-extrabold" style={{ background: ws.data?.theme?.primary || "#C9A84C", color: ws.data?.theme?.button_text || "#14151A" }}>{page.button || "Continue"}</span></div>
-          </div>
+          </div></div>
         </main>
 
         <aside className="hidden xl:block xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-y-auto">
-          {block ? <Settings b={block} set={setBlock} fields={allFields} file={server} isTpl={isTpl} reload={reload} /> : <Card className="text-[14px] text-ivory-70">Select a block to edit it. Use + to add blocks. Drag pages to reorder them.</Card>}
+          {block ? <Settings b={block} set={setBlock} fields={allFields} file={server} isTpl={isTpl} reload={reload} /> : <div className="border-y border-hairline py-5 text-[14px] leading-relaxed text-ivory-70"><h2 className="display mb-1 text-[17px] text-ivory">Edit a block</h2>Select a block on the page to edit it. Use + between blocks to add one. Drag pages on the left to reorder them.</div>}
         </aside>
       </div>
       <Sheet open={!!block && window.innerWidth < 1280} onClose={() => setSel(null)} title={block ? BLOCKS.find((x) => x[0] === block.type)?.[1] : ""} wide>
@@ -142,7 +144,7 @@ function Editor({ initial, isTpl, reload }) {
       </Sheet>
       <Sheet open={panel === "add"} onClose={() => setPanel(null)} title="Add a block">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{BLOCKS.map(([t, l, I]) => (
-          <button key={t} onClick={() => addBlock(t)} className="flex h-20 flex-col items-start justify-center gap-1 rounded-input border border-hairline px-3 text-left font-bold hover:border-gold"><I size={18} className="text-gold" />{l}</button>))}</div>
+          <button key={t} onClick={() => addBlock(t)} className="flex h-20 flex-col items-start justify-center gap-1.5 rounded-[12px] border border-hairline bg-panel px-3 text-left text-[14px] font-medium transition-colors hover:border-gold/60 hover:bg-panel-raised"><I size={18} className="text-gold" />{l}</button>))}</div>
       </Sheet>
       {panel === "preview" && <PreviewSheet file={server} slug={ws.data?.slug} onClose={() => setPanel(null)} />}
       {panel === "send" && <SendSheet file={server} onClose={() => setPanel(null)} onSent={() => { reload(); setPanel(null); }} />}
@@ -154,9 +156,10 @@ function Editor({ initial, isTpl, reload }) {
 function PageItem({ p, i, on, onClick }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: p.id });
   return (
-    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cx("flex shrink-0 items-center gap-1 rounded-input border px-2", on ? "border-gold bg-panel" : "border-hairline")}>
+    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cx("relative flex shrink-0 items-center gap-1 rounded-[10px] px-2 transition-colors", on ? "bg-panel-raised" : "hover:bg-panel-hover/50")}>
+      {on && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-gold" aria-hidden />}
       <span {...listeners} {...attributes} className="cursor-grab text-ivory-35"><GripVertical size={14} /></span>
-      <button onClick={onClick} className="h-11 min-w-0 flex-1 truncate px-1 text-left text-[14px] font-bold">{i + 1}. {p.title}</button>
+      <button onClick={onClick} className="h-11 min-w-0 flex-1 truncate px-1 text-left text-[14px]"><span className="numeral mr-2 text-ivory-35">{i + 1}</span>{p.title}</button>
     </div>
   );
 }
@@ -176,7 +179,7 @@ function BlockPreview({ b, ws, invoice, pages }) {
     case "video": return <div className="grid h-40 place-items-center rounded-lg bg-[#EFEBE2] text-[#8a8579]">{b.url || "Video link"}</div>;
     case "divider": return <hr className="border-[#E6E1D6]" />;
     case "spacer": return <div className="h-8" />;
-    case "company": return <div><div className="text-[12px] font-bold uppercase tracking-[0.2em]" style={{ color: "#8F7635" }}>{pr.practice_name || ws?.name}</div><div className="text-[13px] text-[#5A5D66]">{[pr.email, pr.phone, pr.website].filter(Boolean).join(" · ")}</div></div>;
+    case "company": return <div><div className="text-[12px] font-bold tracking-[0.2em]" style={{ color: "#8F7635" }}>{pr.practice_name || ws?.name}</div><div className="text-[13px] text-[#5A5D66]">{[pr.email, pr.phone, pr.website].filter(Boolean).join(" · ")}</div></div>;
     case "questions": return <div className="space-y-2">{(b.questions || []).map((q) => <div key={q.id}><div className="text-[14px] font-bold">{q.label}{q.required ? " *" : ""}</div><div className="mt-1 h-10 rounded-lg border border-[#E6E1D6] bg-white" /></div>)}{!b.questions?.length && <span className="text-[#8a8579]">Add questions</span>}</div>;
     case "services": return <div className="grid gap-2 md:grid-cols-2">{(b.items || []).map((i) => <div key={i.id} className="rounded-xl border border-[#E6E1D6] bg-white p-3"><div className="font-bold">{i.name}</div><div className="text-[13px] text-[#5A5D66]">{i.desc}</div><div className="mt-1 font-extrabold" style={{ color: "#8F7635" }}>{inr(i.price_paise)}{i.kind === "addon" ? " · add-on" : ""}</div></div>)}{!b.items?.length && <span className="text-[#8a8579]">Add packages</span>}</div>;
     case "contract": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">{html(b.html)}<div className="mt-3 flex gap-6 text-[13px] text-[#5A5D66]"><span>Client signature ____</span><span>Your signature ____</span></div></div>;
@@ -188,7 +191,7 @@ function BlockPreview({ b, ws, invoice, pages }) {
     }
     case "scheduler": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4"><b>Pick a time</b><div className="mt-2 flex gap-2">{["10:00", "10:30", "11:00"].map((t) => <span key={t} className="rounded-full border px-3 py-1 text-[13px]" style={{ borderColor: gold }}>{t}</span>)}</div></div>;
     case "timeline": return <div className="space-y-2">{(b.items || []).map((i, k) => <div key={k} className="flex gap-3"><b className="w-24 shrink-0" style={{ color: "#8F7635" }}>{i.date}</b><span>{i.title}</span></div>)}{!b.items?.length && <span className="text-[#8a8579]">Add milestones</span>}</div>;
-    case "retainer": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4"><div className="text-[11px] font-bold uppercase tracking-[0.2em]" style={{ color: "#8F7635" }}>Monthly plan</div>
+    case "retainer": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4"><div className="text-[11px] font-bold tracking-[0.2em]" style={{ color: "#8F7635" }}>Monthly plan</div>
       <div className="text-[18px] font-extrabold">{b.name}</div><div className="font-extrabold" style={{ color: "#8F7635" }}>{b.kind === "payg" ? `Up to ${inr(b.cap_paise || 0)}` : inr(b.fee_paise || 0)} a {b.period === "quarterly" ? "quarter" : "month"}</div>
       {b.kind === "hours" && <div className="text-[13px] text-[#5A5D66]">Includes {b.included_hours} hours. When the client completes this file, the retainer is set up.</div>}</div>;
     case "quote": return <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">{(b.items || []).map((i, k) => <div key={k} className="flex justify-between border-t border-[#efebe2] py-1 first:border-0"><span>{i.label}</span><span>{inr(i.price_paise)}</span></div>)}

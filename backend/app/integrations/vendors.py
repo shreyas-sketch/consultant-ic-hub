@@ -142,6 +142,9 @@ async def email_send(ws_id, to, subject, html, reply_to=None, from_name=None, co
     routes replies back to the project thread."""
     if connection:
         prov = connection["provider"]
+        if connection.get("via") == "composio" and mode(prov) == "composio":
+            from app.integrations import composio_channels
+            return await composio_channels.send_email(connection, to, subject, html)
         if mode(prov) == "fake":
             d = await _log("email", ws_id, via=prov, to=to, subject=subject, html=html, reply_to=reply_to)
             return {"status": "sent", "provider_id": d["_id"], "via": prov}
@@ -187,6 +190,32 @@ RESEND_URL = "https://api.resend.com"
 RESEND_WHY = {401: "the email key isn't valid", 403: "the sending domain isn't verified in Resend, or the key can't use it", 422: "Resend refused the address or the content"}
 
 
+class _Pace:
+    """At most `rps` starts a second in this process, whoever asks: fifty book batches approved at once share it."""
+    def __init__(self):
+        self.lock, self.next = None, 0.0
+
+    async def wait(self, rps):
+        import time
+        if self.lock is None:
+            self.lock = asyncio.Lock()
+        async with self.lock:
+            t = time.monotonic()
+            if self.next > t:
+                await asyncio.sleep(self.next - t)
+            self.next = max(t, self.next) + 1 / max(rps, 0.1)
+
+
+_resend_pace = _Pace()
+
+
+def _retry_after(r, wait):
+    try:
+        return min(30.0, float(r.headers.get("retry-after")))
+    except (TypeError, ValueError):
+        return wait + random.random()
+
+
 async def _resend_send(to, subject, html, reply_to, from_name):
     """One email through Resend. The same Idempotency-Key on every try, so a retry never sends it twice."""
     body = {"from": formataddr((from_name or settings.BRAND_NAME, settings.EMAIL_FROM)), "to": [to], "subject": subject, "html": html}
@@ -195,11 +224,14 @@ async def _resend_send(to, subject, html, reply_to, from_name):
     headers = {"Authorization": f"Bearer {settings.RESEND_API_KEY}", "Idempotency-Key": new_id()}
     r = None
     async with httpx.AsyncClient(timeout=20) as c:
-        for wait in (1, 2, None):
+        # 10 requests a second for the whole team: paced here, and a 429 that isn't a used-up quota is waited out
+        # (Retry-After when Resend gives one), so a busy minute at the event delays notes instead of failing them.
+        for wait in (1, 2, 4, 8, None):
+            await _resend_pace.wait(settings.RESEND_RPS)
             r = await c.post(f"{RESEND_URL}/emails", headers=headers, json=body)
             if wait is None or not (r.status_code >= 500 or r.status_code == 429 and "quota" not in r.text):
                 break
-            await asyncio.sleep(wait)      # 10 requests a second per team: a large book batch can touch it
+            await asyncio.sleep(_retry_after(r, wait))
     if r.status_code < 300:
         return {"status": "sent", "provider_id": r.json().get("id"), "via": "resend"}
     log.error("Resend refused an email: %s %s", r.status_code, r.text[:300])
@@ -332,20 +364,22 @@ async def access_token(conn):
 
 # ---------------- LinkedIn (outcome 2: weekly thinking) ----------------
 
-async def linkedin_post(ws_id, conn, text):
+async def linkedin_post(ws_id, conn, text, image=None):
     """Post on the consultant's own LinkedIn. Returns {"status": "posted", "post_id", "url"}.
 
     live: LinkedIn's Posts API for the signed-in member (written to the public docs, not yet tested
     against a live app); fake: recorded in the vendor log; off: refused, so the screen falls back
-    to "copy and post". Never reports a post that LinkedIn didn't accept."""
+    to "copy and post". Never reports a post that LinkedIn didn't accept.
+    image: {"name", "mimetype", "data"} goes up with the post; if it can't, nothing is posted (a post is never
+    published without the picture it was approved with)."""
     m = mode("linkedin")
     if m == "off" or not conn:
         _off("Posting to LinkedIn")
     if m == "fake":
-        d = await _log("linkedin", ws_id, text=text[:3000])
+        d = await _log("linkedin", ws_id, text=text[:3000], image=(image or {}).get("name"))
         return {"status": "posted", "post_id": d["_id"], "url": f"https://www.linkedin.com/feed/update/urn:li:share:{d['_id']}/"}
     if m == "composio" or conn.get("via") == "composio":
-        return await _linkedin_post_composio(conn, text)
+        return await _linkedin_post_composio(conn, text, image)
     tok = await access_token(conn)
     failed = AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
     try:
@@ -355,9 +389,31 @@ async def linkedin_post(ws_id, conn, text):
                 raise _reconnect("linkedin")
             if me.status_code >= 300 or not (me.json() or {}).get("sub"):
                 raise failed
-            body = {"author": f"urn:li:person:{me.json()['sub']}", "commentary": little_text(text)[:3000], "visibility": "PUBLIC",
+            author = f"urn:li:person:{me.json()['sub']}"
+            body = {"author": author, "commentary": little_text(text)[:3000], "visibility": "PUBLIC",
                     "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
                     "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False}
+            if image:
+                # Images API: initializeUpload gives an upload URL and the image's URN; PUT the bytes; the post names it.
+                for ver in linkedin_versions():
+                    up = await c.post("https://api.linkedin.com/rest/images?action=initializeUpload",
+                                      json={"initializeUploadRequest": {"owner": author}},
+                                      headers={"Authorization": f"Bearer {tok}", "LinkedIn-Version": ver,
+                                               "X-Restli-Protocol-Version": "2.0.0", "Content-Type": "application/json"})
+                    if up.status_code != 426:
+                        break
+                if up.status_code in (401, 403):
+                    raise _reconnect("linkedin")
+                v = (up.json() or {}).get("value") or {} if up.status_code < 300 else {}
+                if not v.get("uploadUrl") or not v.get("image"):
+                    log.warning("linkedin image refused", extra={"fields": {"status": up.status_code, "reply": up.text[:300]}})
+                    raise failed
+                put = await c.put(v["uploadUrl"], content=image["data"], headers={"Authorization": f"Bearer {tok}",
+                                                                                   "Content-Type": image["mimetype"]})
+                if put.status_code >= 300:
+                    log.warning("linkedin image upload refused", extra={"fields": {"status": put.status_code}})
+                    raise failed
+                body["content"] = {"media": {"id": v["image"]}}
             # LinkedIn versions live about a year. Ask for a recent one; if LinkedIn says that month isn't active
             # (426), step back a month, so the app keeps posting without anyone editing a version string.
             for ver in linkedin_versions():
@@ -377,7 +433,7 @@ async def linkedin_post(ws_id, conn, text):
     return {"status": "posted", "post_id": pid, "url": f"https://www.linkedin.com/feed/update/{pid}/" if pid else None}
 
 
-async def _linkedin_post_composio(conn, text):
+async def _linkedin_post_composio(conn, text, image=None):
     """Same promise as the direct path (never reports a post LinkedIn didn't accept), through Composio's tools."""
     from app.integrations import composio
     if conn.get("via") != "composio" or not conn.get("composio_account_id"):
@@ -391,6 +447,13 @@ async def _linkedin_post_composio(conn, text):
         log.warning("composio linkedin: no person id in GET_MY_INFO", extra={"fields": {"keys": list(me)[:20] if isinstance(me, dict) else type(me).__name__}})
         raise AppError("vendor_failed", "LinkedIn didn't publish the post. Copy it and post it yourself, then mark it posted.", 502)
     body = {"author": f"urn:li:person:{pid}", "commentary": little_text(text)[:3000], "visibility": "PUBLIC", "lifecycleState": "PUBLISHED"}
+    if image:
+        try:
+            body["images"] = [await composio.upload_file(image["name"], image["data"], image["mimetype"],
+                                                         "LINKEDIN_CREATE_LINKED_IN_POST", "linkedin")]
+        except AppError:
+            raise AppError("vendor_failed", "LinkedIn didn't take the picture, so nothing was posted. Copy the post and "
+                                            "post it with the picture yourself, then mark it posted.", 502)
     out = await composio.execute("LINKEDIN_CREATE_LINKED_IN_POST", uid, aid, body)
     post = composio.find_value(out, ("x-restli-id", "x_restli_id", "post_id", "postId", "urn", "id", "share_urn"))
     url = f"https://www.linkedin.com/feed/update/{post}/" if post and post.startswith("urn:li:") else None
@@ -429,6 +492,9 @@ async def calendar_busy(conn, start, end):
         return []
     prov = conn["provider"]
     cal_mode = mode("gcal" if prov == "gmail" else "outlook_cal")
+    if conn.get("via") == "composio" and cal_mode == "composio":
+        from app.integrations import composio_channels
+        return await composio_channels.busy(conn, start, end)
     if cal_mode == "fake":
         # One repeatable busy block each weekday 13:00–14:00 IST (lunch).
         out, d = [], aware(start).replace(hour=7, minute=30, second=0, microsecond=0)
@@ -452,10 +518,22 @@ async def calendar_busy(conn, start, end):
         return [(aware(i["start"]["dateTime"]), aware(i["end"]["dateTime"])) for i in items]
 
 
+def calendar_guests(attendees, want_meet):
+    """The call's guests, plus the notetaker's Google Group when it signs in (so Meet admits it without a click)."""
+    out = [a for a in attendees or [] if a]
+    if want_meet and settings.NOTETAKER_GUEST_EMAIL and settings.NOTETAKER_GUEST_EMAIL not in out:
+        out.append(settings.NOTETAKER_GUEST_EMAIL)
+    return out
+
+
 async def calendar_create_event(ws_id, conn, title, start, end, attendees, want_meet=False):
     if conn is None:
         return {"event_id": None, "meet_link": None}
+    attendees = calendar_guests(attendees, want_meet)
     prov = conn["provider"]
+    if conn.get("via") == "composio" and mode("gcal" if prov == "gmail" else "outlook_cal") == "composio":
+        from app.integrations import composio_channels
+        return await composio_channels.create_event(conn, title, start, end, attendees, want_meet)
     if mode("gcal" if prov == "gmail" else "outlook_cal") == "fake":
         d = await _log("calendar_event", ws_id, provider=prov, title=title, start=aware(start).isoformat(), attendees=attendees)
         link = f"https://meet.google.com/{d['_id'][:3]}-{d['_id'][3:7]}-{d['_id'][7:10]}" if want_meet else None
@@ -479,8 +557,8 @@ async def calendar_create_event(ws_id, conn, title, start, end, attendees, want_
 
 
 async def calendar_delete_event(conn, event_id):
-    if not conn or not event_id or mode("gcal" if conn["provider"] == "gmail" else "outlook_cal") == "fake":
-        return
+    if not conn or not event_id or mode("gcal" if conn["provider"] == "gmail" else "outlook_cal") in ("fake", "composio"):
+        return      # ponytail: Composio bookings aren't removed from the calendar on cancel yet; add GOOGLECALENDAR_DELETE_EVENT when needed
     tok = await access_token(conn)
     async with httpx.AsyncClient(timeout=20) as c:
         if conn["provider"] == "gmail":
@@ -512,10 +590,19 @@ async def meetbot_join(ws_id, meeting_url, bot_name, join_at):
             return {"status": "refused", "bot_id": None}
         d = await _log("meetbot", ws_id, url=meeting_url, bot_name=bot_name, join_at=aware(join_at).isoformat())
         return {"status": "scheduled", "bot_id": d["_id"]}
+    # Recall.ai (docs read 8 Dec 2026): a scheduled bot (join_at at least 10 minutes ahead), Recall's own transcription,
+    # and our workspace in metadata (strings only). It tells us transcript.done by webhook (/api/hooks/meetbot).
+    body = {"meeting_url": meeting_url, "bot_name": bot_name, "metadata": {"workspace_id": str(ws_id or "")},
+            "recording_config": {"transcript": {"provider": {"recallai_streaming": {}}}, "video_mixed_mp4": {}}}
+    if aware(join_at) > now() + timedelta(minutes=10):
+        body["join_at"] = aware(join_at).isoformat()
+    if settings.MEETBOT_GOOGLE_LOGIN_GROUP_ID and "meet.google.com" in (meeting_url or ""):
+        # Signed in to Google: with its group on the calendar invite (calendar_guests), Meet lets it straight in.
+        body["google_meet"] = {"google_login_group_id": settings.MEETBOT_GOOGLE_LOGIN_GROUP_ID}
     async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(f"{settings.MEETBOT_API_URL}/bot", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"},
-                         json={"meeting_url": meeting_url, "bot_name": bot_name, "join_at": aware(join_at).isoformat()})
+        r = await c.post(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"}, json=body)
     if r.status_code >= 300:
+        log.warning("notetaker refused", extra={"fields": {"status": r.status_code, "reply": r.text[:300]}})
         return {"status": "refused", "bot_id": None}
     return {"status": "scheduled", "bot_id": r.json().get("id")}
 
@@ -533,12 +620,85 @@ Consultant: Could you share last year's P&L and your monthly sales numbers by Fr
 
 
 async def meetbot_transcript(bot_id):
+    """The call as plain lines, 'Name: what they said'. Recall keeps the transcript behind a short-lived download link
+    on the bot's recording (recordings[].media_shortcuts.transcript.data.download_url, fetched without our key)."""
     if mode("meetbot") == "fake":
         return FAKE_TRANSCRIPT
     async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.get(f"{settings.MEETBOT_API_URL}/bot/{bot_id}/transcript",
-                        headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
-    return r.text if r.status_code < 300 else ""
+        r = await c.get(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/{bot_id}/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
+        if r.status_code >= 300:
+            return ""
+        url = None
+        for rec in r.json().get("recordings") or []:
+            url = ((((rec.get("media_shortcuts") or {}).get("transcript") or {}).get("data")) or {}).get("download_url")
+            if url:
+                break
+        if not url:
+            return ""
+        t = await c.get(url)
+    if t.status_code >= 300:
+        return ""
+    return recall_lines(t.json())
+
+
+# Why a bot left without a recording, in the consultant's words (Recall's sub-codes, read 10 Dec 2026).
+BOT_WHY = {
+    "timeout_exceeded_waiting_room": "The notetaker waited to be let into the call and nobody admitted it. In Google Meet, click Admit when the notetaker asks to join.",
+    "bot_kicked_from_waiting_room": "The notetaker was turned away at the door of the call.",
+    "bot_kicked_from_call": "The notetaker was removed from the call.",
+    "meeting_not_started": "The call never started while the notetaker was waiting.",
+    "timeout_exceeded_noone_joined": "Nobody joined the call while the notetaker was there.",
+    "timeout_exceeded_only_bots_detected_using_participant_events": "Only the notetaker was in the call.",
+    "meeting_password_incorrect": "The call needs a passcode the notetaker didn't have.",
+    "google_meet_sign_in_required": "This Google Meet only lets in signed-in people from the host's organisation.",
+    "recording_permission_denied": "The host didn't allow the notetaker to record.",
+}
+
+
+async def meetbot_state(bot_id) -> dict:
+    """Where the notetaker is: {"code", "sub_code", "since", "recorded"}. code is Recall's latest status (joining_call,
+    in_waiting_room, in_call_recording, call_ended, done, fatal, ...); recorded: a recording exists."""
+    if mode("meetbot") == "fake":
+        return {"code": "done", "sub_code": None, "since": None, "recorded": True}
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/{bot_id}/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
+        if r.status_code >= 300:
+            return {"code": "unknown", "sub_code": None, "since": None, "recorded": False}
+        j = r.json()
+    except Exception:  # noqa: BLE001 - unknown: the caller waits and asks again
+        return {"code": "unknown", "sub_code": None, "since": None, "recorded": False}
+    changes = j.get("status_changes") or []
+    last = changes[-1] if changes else {}
+    ended = next((x for x in reversed(changes) if x.get("code") in ("call_ended", "fatal")), {})
+    return {"code": last.get("code") or "scheduled", "sub_code": ended.get("sub_code") or last.get("sub_code"), "since": last.get("created_at"),
+            "recorded": bool(j.get("recordings"))}
+
+
+async def meetbot_video(bot_id):
+    """A fresh link to the call's recording (Recall's links are short-lived, so it is asked for when someone opens it)."""
+    if mode("meetbot") == "fake":
+        return None
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get(f"{settings.MEETBOT_API_URL.rstrip('/')}/bot/{bot_id}/", headers={"Authorization": f"Token {settings.MEETBOT_API_KEY}"})
+    if r.status_code >= 300:
+        return None
+    for rec in r.json().get("recordings") or []:
+        url = ((((rec.get("media_shortcuts") or {}).get("video_mixed") or {}).get("data")) or {}).get("download_url")
+        if url:
+            return url
+    return None
+
+
+def recall_lines(parts) -> str:
+    """Recall's transcript JSON ([{participant: {name}, words: [{text}]}, ...]) as 'Name: text' lines, in order."""
+    out = []
+    for p in parts or []:
+        name = ((p.get("participant") or {}).get("name") or "Speaker").strip()
+        text = " ".join(w.get("text", "") for w in p.get("words") or []).strip()
+        if text:
+            out.append(f"{name}: {text}")
+    return "\n".join(out)
 
 
 # ---------------- Inbox lead finder (read connected inbox) ----------------
@@ -546,6 +706,9 @@ async def meetbot_transcript(bot_id):
 async def inbox_new_messages(conn, since):
     if conn is None:
         return []
+    if conn.get("via") == "composio" and mode(conn["provider"]) == "composio":
+        from app.integrations import composio_channels
+        return await composio_channels.new_mail(conn, since)
     if mode(conn["provider"]) == "fake":
         return []  # QA seeds suggested leads directly; nothing new arrives by itself
     tok = await access_token(conn)

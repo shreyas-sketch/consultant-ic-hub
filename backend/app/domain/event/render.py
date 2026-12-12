@@ -1,0 +1,819 @@
+"""Event documents as HTML: the same markup is the on-screen preview and, through WeasyPrint, the PDF.
+
+Print design: Newsreader for headlines and pull quotes, Manrope for reading, ink for every word, one accent per practice
+(its theme colour) for rules, marks and the pictures drawn in code (visuals.py). A4 documents open with a cover (the
+cover picture, or a quiet pattern when none came); decks are 16:9 pages, one idea each. Every value from the participant
+or the AI is escaped; [placeholders] are highlighted so they're filled in before the document goes anywhere.
+"""
+import base64
+import html
+import os
+import re
+from datetime import date
+from functools import lru_cache
+
+from app.core.util import now
+from app.domain.event import visuals as V
+from app.domain.event.check import BRACKET
+from app.domain.event.features import BY_KEY, DAYS, FEATURES
+from app.domain.event.render_fit import TIGHT, onepage_probe  # noqa: F401  (used by the PDF routes)
+
+FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "assets", "fonts")
+FONTS = [("Newsreader", 400, "normal", "newsreader-400-normal.ttf"), ("Newsreader", 400, "italic", "newsreader-400-italic.ttf"),
+         ("Newsreader", 500, "normal", "newsreader-500-normal.ttf"), ("Newsreader", 600, "normal", "newsreader-600-normal.ttf"),
+         ("Manrope", 400, "normal", "manrope-400-normal.ttf"), ("Manrope", 500, "normal", "manrope-500-normal.ttf"),
+         ("Manrope", 600, "normal", "manrope-600-normal.ttf"), ("Manrope", 700, "normal", "manrope-700-normal.ttf")]
+
+
+@lru_cache(maxsize=1)
+def _font_data() -> dict:
+    out = {}
+    for fam, wt, st, fn in FONTS:
+        with open(os.path.join(FONT_DIR, fn), "rb") as fh:
+            out[fn] = "data:font/ttf;base64," + base64.b64encode(fh.read()).decode()
+    return out
+
+
+def font_css(target: str) -> str:
+    data = _font_data() if target == "pdf" else {}
+    return "".join(f"@font-face{{font-family:'{fam}';font-weight:{wt};font-style:{st};src:url('{data.get(fn) or '/api/event/fonts/' + fn}') format('truetype');}}"
+                   for fam, wt, st, fn in FONTS)
+
+
+def css(pal: dict) -> str:
+    a, deep, t10, t20, t40 = pal["accent"], pal["deep"], pal["t10"], pal["t20"], pal["t40"]
+    return f"""
+@page {{ size: A4; margin: 24mm 20mm 22mm 20mm;
+  @top-left {{ content: string(practice); font: 600 7.5pt Manrope, sans-serif; color: #7A7F96; }}
+  @top-right {{ content: string(doctitle); font: 500 7.5pt Manrope, sans-serif; color: #7A7F96; }}
+  @bottom-left {{ content: string(contact); font: 500 7pt Manrope, sans-serif; color: #9A9EB2; }}
+  @bottom-right {{ content: counter(page) " of " counter(pages); font: 600 7.5pt Manrope, sans-serif; color: #7A7F96; }} }}
+@page cover {{ margin: 0; @top-left {{ content: none; }} @top-right {{ content: none; }} @bottom-left {{ content: none; }} @bottom-right {{ content: none; }} }}
+@page deck {{ size: 338.67mm 190.5mm; margin: 0; @top-left {{ content: none; }} @top-right {{ content: none; }} @bottom-left {{ content: none; }} @bottom-right {{ content: none; }} }}
+@page onepage {{ size: A4; margin: 15mm 16mm 13mm 16mm; @top-left {{ content: none; }} @top-right {{ content: none; }} @bottom-left {{ content: none; }} @bottom-right {{ content: none; }} }}
+@page divider {{ margin: 0; @top-left {{ content: none; }} @top-right {{ content: none; }} @bottom-left {{ content: none; }} @bottom-right {{ content: none; }} }}
+* {{ box-sizing: border-box; }}
+html {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+body {{ margin: 0; font-family: Manrope, 'DejaVu Sans', sans-serif; font-size: 10pt; line-height: 1.58; color: #151B42; font-variant-numeric: lining-nums; }}
+h1, h2, h3, .serif {{ font-family: Newsreader, 'DejaVu Serif', serif; font-weight: 500; color: #151B42; margin: 0; }}
+p {{ margin: 0 0 7pt; orphans: 3; widows: 3; }}
+.meta-strings {{ string-set: practice attr(data-practice), doctitle attr(data-title), contact attr(data-contact); position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; }}
+.doc {{ page-break-before: always; }}
+.doc:first-of-type {{ page-break-before: auto; }}
+.doc-head {{ margin: 0 0 16pt; padding-bottom: 12pt; border-bottom: 1.2pt solid {a}; }}
+.doc-head .for {{ font-size: 8.5pt; font-weight: 600; color: #6A6F88; margin-bottom: 4pt; }}
+.doc-head h1 {{ font-size: 28pt; line-height: 1.1; letter-spacing: -0.01em; }}
+.doc-head .sub {{ font-size: 10.5pt; color: #454B66; margin-top: 5pt; max-width: 125mm; }}
+.sec {{ margin: 0 0 15pt; page-break-inside: auto; }}
+.sec > h2 {{ font-size: 15pt; line-height: 1.2; margin: 0 0 7pt; page-break-after: avoid; }}
+.sec > h2 .n {{ color: {deep}; font-family: Manrope, sans-serif; font-size: 9pt; font-weight: 700; margin-right: 6pt; vertical-align: 2pt; }}
+.lede {{ font-family: Newsreader, serif; font-size: 13pt; line-height: 1.45; color: #151B42; }}
+.quote {{ font-family: Newsreader, serif; font-style: italic; font-size: 15pt; line-height: 1.4; color: #151B42; padding: 2pt 0 2pt 12pt; border-left: 2.5pt solid {a}; margin: 4pt 0 10pt; page-break-inside: avoid; }}
+.pull {{ font-family: Newsreader, serif; font-size: 19pt; line-height: 1.28; color: #151B42; margin: 12pt 0; padding: 12pt 0; border-top: 0.8pt solid {t40}; border-bottom: 0.8pt solid {t40}; page-break-inside: avoid; }}
+ul.clean {{ margin: 0; padding: 0; list-style: none; }}
+ul.clean > li {{ position: relative; padding-left: 14pt; margin: 0 0 5pt; }}
+ul.clean > li:before {{ content: ""; position: absolute; left: 1pt; top: 6.2pt; width: 5pt; height: 5pt; border-radius: 50%; background: {a}; }}
+ul.check > li:before {{ width: 7pt; height: 7pt; top: 4.6pt; border-radius: 1.5pt; background: #fff; border: 1pt solid {deep}; }}
+.ph {{ background: #FFF1C9; border-radius: 2pt; padding: 0 2pt; color: #6B4A00; font-weight: 600; }}
+sup.src {{ font-size: 6.5pt; font-weight: 700; color: {deep}; margin-left: 1pt; }}
+table.t {{ width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 9.3pt; }}
+table.t th {{ text-align: left; font-size: 8pt; font-weight: 700; color: #454B66; padding: 5pt 6pt; border-bottom: 1.2pt solid {a}; }}
+table.t td {{ padding: 6pt 6pt; border-bottom: 0.6pt solid #DCDFEC; vertical-align: top; }}
+table.t tr {{ page-break-inside: avoid; }}
+table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15mm; }}
+.grid2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8pt 14pt; }}
+.grid3 {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10pt; }}
+.tile {{ background: {t10}; border-radius: 5pt; padding: 8pt 10pt; page-break-inside: avoid; }}
+.tile .k {{ font-size: 8pt; font-weight: 700; color: {deep}; margin-bottom: 2pt; }}
+.card {{ border: 0.8pt solid #DCDFEC; border-radius: 6pt; padding: 10pt 12pt; page-break-inside: avoid; }}
+.card h3 {{ font-size: 12.5pt; margin: 0 0 4pt; line-height: 1.25; }}
+.qa {{ display: grid; grid-template-columns: 18pt 1fr; gap: 0 8pt; margin: 0 0 9pt; page-break-inside: avoid; }}
+.qa .dot {{ align-self: start; justify-self: start; width: 16pt; height: 16pt; min-height: 0; border-radius: 50%; font: 700 8pt Manrope, sans-serif; color: #fff; text-align: center; line-height: 16pt; margin-top: 1pt; }}
+.qa .q {{ font-family: Newsreader, serif; font-size: 12pt; line-height: 1.3; margin-bottom: 2pt; }}
+.qa .w {{ font-size: 8.8pt; color: #454B66; }}
+.qa .w b {{ color: #151B42; font-weight: 700; }}
+.timeline {{ border-left: 1.2pt solid {t40}; margin-left: 4pt; padding-left: 12pt; }}
+.timeline .ev {{ position: relative; margin-bottom: 7pt; }}
+.timeline .ev:before {{ content: ""; position: absolute; left: -16.4pt; top: 4pt; width: 7pt; height: 7pt; border-radius: 50%; background: #fff; border: 1.4pt solid {deep}; }}
+.lines .l {{ border-bottom: 0.6pt solid #C9CDE0; height: 17pt; }}
+.guide {{ color: #7A7F96; font-size: 8.8pt; font-style: italic; margin-bottom: 4pt; }}
+.dq {{ padding: 8pt 0; border-bottom: 0.6pt solid #DCDFEC; page-break-inside: avoid; }}
+.dq .q {{ font-family: Newsreader, serif; font-size: 12pt; line-height: 1.3; }}
+.dq .why {{ font-size: 8.5pt; color: #6A6F88; margin: 2pt 0 5pt; }}
+.yn span {{ display: inline-block; border: 1pt solid {t40}; border-radius: 3pt; padding: 1pt 10pt; margin-right: 6pt; font-size: 8.5pt; font-weight: 700; color: #454B66; }}
+.stagehead {{ font-size: 8.5pt; font-weight: 700; color: {deep}; margin: 12pt 0 0; padding-bottom: 3pt; border-bottom: 1pt solid {a}; page-break-after: avoid; }}
+.callout {{ background: {t10}; border-left: 3pt solid {a}; border-radius: 0 6pt 6pt 0; padding: 10pt 14pt; margin: 6pt 0 10pt; page-break-inside: avoid; }}
+.view {{ display: inline-block; font-size: 7.5pt; font-weight: 700; color: #6A6F88; border: 0.8pt solid #C9CDE0; border-radius: 8pt; padding: 0 6pt; margin-left: 6pt; vertical-align: 1pt; }}
+.trade {{ display: grid; grid-template-columns: 1fr 18pt 1fr 18pt 1fr; align-items: center; gap: 4pt; padding: 6pt 0; border-bottom: 0.6pt solid #DCDFEC; page-break-inside: avoid; }}
+.trade .h {{ font-size: 7.8pt; font-weight: 700; color: #6A6F88; }}
+.levels {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10pt; margin: 4pt 0 10pt; }}
+.level {{ border: 0.8pt solid #DCDFEC; border-top: 3pt solid {t40}; border-radius: 4pt; padding: 9pt 11pt; page-break-inside: avoid; }}
+.level:nth-child(3) {{ border-top-color: {a}; }}
+.level .ln {{ font-size: 8pt; font-weight: 700; color: {deep}; }}
+.level .nm {{ font-family: Newsreader, serif; font-size: 13pt; line-height: 1.2; margin: 2pt 0 4pt; }}
+.level .fee {{ font-family: Newsreader, serif; font-size: 17pt; font-weight: 600; color: #151B42; }}
+.level .per {{ font-size: 8pt; color: #6A6F88; }}
+.level .gets {{ font-size: 8.8pt; color: #454B66; margin-top: 5pt; }}
+.sources {{ margin-top: 18pt; padding-top: 8pt; border-top: 0.6pt solid #DCDFEC; font-size: 7.8pt; color: #5A5F78; page-break-inside: avoid; }}
+.sources ol {{ margin: 3pt 0 0; padding-left: 14pt; }}
+.sources a {{ color: #454B66; text-decoration: none; word-break: break-all; }}
+.notes {{ background: #FFF6DD; border-radius: 5pt; padding: 7pt 10pt; font-size: 8.8pt; margin-bottom: 12pt; color: #5B4300; }}
+.byline {{ display: flex; align-items: center; gap: 12pt; }}
+.byline img, .byline svg {{ width: 58pt; height: 58pt; border-radius: 50%; object-fit: cover; }}
+.byline .who {{ font-family: Newsreader, serif; font-size: 20pt; line-height: 1.1; }}
+.byline .role {{ font-size: 9pt; color: #454B66; }}
+.contact {{ font-size: 8.6pt; color: #454B66; }}
+.contact span {{ margin-right: 12pt; }}
+.logo {{ max-height: 30pt; max-width: 120pt; }}
+.private {{ font-size: 8pt; font-weight: 700; color: #8A3B2F; }}
+.script {{ font-family: Newsreader, serif; font-size: 15pt; line-height: 1.6; color: #151B42; }}
+.script p {{ margin-bottom: 10pt; }}
+.time {{ font-size: 8.5pt; font-weight: 700; color: {deep}; }}
+
+/* ---------- the cover ---------- */
+.cover {{ page: cover; position: relative; width: 210mm; height: 297mm; page-break-after: always; overflow: hidden; background: #fff; }}
+.cover .art {{ position: absolute; left: 0; top: 0; width: 210mm; height: 168mm; overflow: hidden; }}
+.cover .art img {{ width: 100%; height: 100%; object-fit: cover; }}
+.cover .band {{ position: absolute; left: 0; top: 168mm; width: 210mm; height: 2.2mm; background: {a}; }}
+.cover .body {{ position: absolute; left: 20mm; right: 20mm; top: 184mm; }}
+.cover .for {{ font-size: 10pt; font-weight: 600; color: #6A6F88; }}
+.cover h1 {{ font-size: 40pt; line-height: 1.04; letter-spacing: -0.015em; margin: 6pt 0 10pt; }}
+.cover .sub {{ font-size: 11.5pt; color: #454B66; max-width: 140mm; }}
+.cover .foot {{ position: absolute; left: 20mm; right: 20mm; bottom: 16mm; display: flex; justify-content: space-between; align-items: flex-end; font-size: 9pt; color: #454B66; }}
+.cover .foot b {{ display: block; font-family: Newsreader, serif; font-weight: 600; font-size: 13pt; color: #151B42; }}
+
+/* ---------- decks (16:9) ---------- */
+.slide {{ page: deck; position: relative; width: 338.67mm; height: 190.5mm; page-break-after: always; overflow: hidden; background: #fff; padding: 20mm 24mm 18mm 30mm; }}
+.slide:before {{ content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7mm; background: {t10}; }}
+.slide .rule {{ position: absolute; left: 30mm; top: 13mm; width: 22mm; height: 1.4mm; background: {a}; }}
+.slide .kick {{ font-size: 11pt; font-weight: 600; color: #6A6F88; margin-bottom: 6mm; }}
+.slide h2 {{ font-family: Newsreader, serif; font-weight: 500; font-size: 36pt; line-height: 1.12; letter-spacing: -0.01em; max-width: 245mm; margin: 0 0 9mm; }}
+.slide .pts {{ font-size: 17pt; line-height: 1.5; max-width: 235mm; }}
+.slide .pts li {{ margin-bottom: 5mm; padding-left: 16pt; }}
+.slide .pts > li:before {{ top: 10pt; width: 6.5pt; height: 6.5pt; }}
+.slide .foot {{ position: absolute; left: 30mm; right: 24mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 9pt; color: #8A8EA4; }}
+.slide.title {{ padding: 0; }}
+.slide.title:before {{ display: none; }}
+.slide.title .art {{ position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }}
+.slide.title .art img {{ width: 100%; height: 100%; object-fit: cover; }}
+.slide.title .fade {{ position: absolute; left: 0; top: 0; bottom: 0; width: 210mm; background: linear-gradient(90deg, #fff 0%, #fff 52%, rgba(255,255,255,0.86) 72%, rgba(255,255,255,0) 100%); }}
+.slide.title .tx {{ position: absolute; left: 26mm; top: 34mm; width: 150mm; }}
+.slide.title .band {{ position: absolute; left: 26mm; bottom: 20mm; width: 30mm; height: 1.6mm; background: {a}; }}
+.slide.side {{ padding-right: 112mm; }}
+.slide.side .strip {{ position: absolute; right: 0; top: 0; bottom: 0; width: 92mm; overflow: hidden; }}
+.slide.side .strip img, .slide.side .strip svg {{ width: 100%; height: 100%; object-fit: cover; }}
+.slide.side .foot {{ right: 112mm; }}
+.arc-labels {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8pt; margin-top: -2pt; }}
+.arc-labels div {{ font-size: 8.5pt; font-weight: 700; color: {deep}; }}
+.arc-labels div:nth-child(2) {{ text-align: center; }}
+.arc-labels div:nth-child(3) {{ text-align: right; }}
+.onepage p {{ font-size: 10.6pt; line-height: 1.6; }}
+.onepage .lede {{ font-size: 14pt; line-height: 1.45; }}
+.slide.title h1 {{ font-size: 44pt; line-height: 1.05; letter-spacing: -0.015em; margin: 6mm 0 8mm; }}
+.slide .levels {{ gap: 8mm; margin-top: 2mm; }}
+.slide .level {{ padding: 6mm 7mm; }}
+.slide .level .nm {{ font-size: 17pt; }}
+.slide .level .fee {{ font-size: 26pt; }}
+.slide .level .gets {{ font-size: 11.5pt; }}
+.slide .steps {{ display: grid; gap: 6mm; margin-top: 6mm; }}
+.slide .step h3 {{ font-size: 15pt; margin-bottom: 2mm; }}
+.slide .step p {{ font-size: 11.5pt; color: #454B66; }}
+.slide .cols {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9mm; }}
+.slide .cols .k {{ font-size: 12pt; font-weight: 700; color: {deep}; margin-bottom: 2mm; }}
+.slide .cols p {{ font-size: 15pt; line-height: 1.45; }}
+.slide .ladder li {{ font-family: Newsreader, serif; font-size: 17pt; line-height: 1.3; margin-bottom: 4mm; }}
+
+/* ---------- one-pagers ---------- */
+.onepage {{ page: onepage; }}
+.op-head {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 14pt; padding-bottom: 10pt; border-bottom: 1.2pt solid {a}; margin-bottom: 12pt; }}
+.op-head .who {{ font-family: Newsreader, serif; font-size: 24pt; line-height: 1.08; }}
+.op-head .hl {{ font-family: Newsreader, serif; font-style: italic; font-size: 12.5pt; color: #454B66; margin-top: 4pt; max-width: 120mm; }}
+.op-head img.photo {{ width: 34mm; height: 34mm; border-radius: 4pt; object-fit: cover; }}
+.answers .card {{ margin-bottom: 8pt; }}
+.short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
+
+/* ---------- the book ---------- */
+.divider {{ page: divider; width: 210mm; height: 297mm; position: relative; background: {t10}; page-break-before: always; page-break-after: always; }}
+.divider .day {{ position: absolute; left: 22mm; bottom: 40mm; }}
+.divider .day .d {{ font-size: 11pt; font-weight: 700; color: {deep}; }}
+.divider .day h1 {{ font-size: 46pt; line-height: 1.04; margin-top: 6pt; }}
+.toc {{ page-break-after: always; }}
+.toc h1 {{ font-size: 30pt; margin-bottom: 16pt; }}
+.toc .row {{ padding: 5pt 0; font-size: 11pt; }}
+.toc .row a {{ display: block; color: #151B42; text-decoration: none; }}
+.toc .row a::after {{ content: leader(dotted) " " target-counter(attr(href), page); font-weight: 700; color: {deep}; }}
+.toc .day {{ font-size: 8.5pt; font-weight: 700; color: {deep}; margin-top: 12pt; }}
+
+@media screen {{
+  body {{ background: #E9EBF3; padding: 18px 0 40px; }}
+  .sheet {{ width: 210mm; margin: 0 auto 18px; background: #fff; padding: 22mm 20mm; box-shadow: 0 1px 2px rgba(21,27,66,.08), 0 12px 32px -12px rgba(21,27,66,.22); }}
+  .sheet.onepage {{ padding: 15mm 16mm; }}
+  .cover, .slide, .divider {{ margin: 0 auto 18px; box-shadow: 0 1px 2px rgba(21,27,66,.08), 0 12px 32px -12px rgba(21,27,66,.22); }}
+  .meta-strings {{ display: none; }}
+}}
+"""
+
+
+def t(s) -> str:
+    """Escaped text with [placeholders] highlighted."""
+    e = html.escape(str(s or ""))
+    return BRACKET.sub(lambda m: f'<span class="ph">{m.group(0)}</span>', e)
+
+
+def paras(v) -> str:
+    return "".join(f"<p>{t(p)}</p>" for p in (v if isinstance(v, list) else [v]) if str(p or "").strip())
+
+
+def bullets(v, cls="clean") -> str:
+    return f'<ul class="{cls}">' + "".join(f"<li>{t(i)}</li>" for i in v or [] if str(i or "").strip()) + "</ul>" if v else ""
+
+
+def nice_date(iso: str) -> str:
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+        return f"{d.day} {d.strftime('%B %Y')}"
+    except ValueError:
+        return str(iso or "")
+
+
+def short_date(iso: str) -> str:
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+        return f"{d.day} {d.strftime('%b')}"
+    except ValueError:
+        return ""
+
+
+class Doc:
+    """Everything a renderer needs: the feature, the version, the practice, pictures, sources numbering."""
+
+    def __init__(self, f, version, inputs, k, pal, images, dream, docs):
+        self.f, self.v, self.inputs, self.k, self.pal, self.img, self.dream, self.docs = f, version, inputs, k, pal, images, dream, docs
+        self.out = version.get("outputs") or {}
+        self.src_order = []
+        self.src = {s["id"]: s for s in version.get("sources") or []}
+
+    def sup(self, sid) -> str:
+        """The footnote number of a fact's source: one number per page, however many facts come from it."""
+        if sid not in self.src:
+            return ""
+        url = self.src[sid]["url"]
+        if url not in self.src_order:
+            self.src_order.append(url)
+        return f'<sup class="src">{self.src_order.index(url) + 1}</sup>'
+
+    def sources(self) -> str:
+        if not self.src_order:
+            return ""
+        host = {s["url"]: s.get("host") or "" for s in self.src.values()}
+        items = "".join(f'<li>{t(host.get(u))}: <a href="{html.escape(u, quote=True)}">{html.escape(u)}</a></li>' for u in self.src_order)
+        return f'<div class="sources"><b>Sources</b> (public pages, checked when this was written)<ol>{items}</ol></div>'
+
+    @property
+    def name(self):
+        return self.k.get("name") or ""
+
+    @property
+    def practice(self):
+        return self.k.get("practice") or ""
+
+    def contact_line(self) -> str:
+        return "  ·  ".join(x for x in (self.k.get("email"), self.k.get("phone"), self.k.get("website")) if x)
+
+    def photo(self):
+        return self.img.get("photo")
+
+    def for_line(self) -> str:
+        c = self.dream.get("company")
+        if self.f.get("private"):
+            return "Private: for your eyes only"
+        if c and ("dream_client" in (self.f.get("reads") or []) or self.f.get("dream")):
+            return f"Prepared for {c}"
+        return f"{DAYS[self.f['day']].split(' · ')[0]} · {self.f['name']}"
+
+
+# ---------------- sections, by kind ----------------
+
+def section(d: Doc, o, s, n=None) -> str:
+    v = d.out.get(o["key"], {}).get(s["key"])
+    if v in (None, "", [], {}):
+        return ""
+    title = s["title"]
+    h = f'<h2>{f"<span class=n>{n}</span>" if n else ""}{t(title)}</h2>' if title else ""
+    kind = s["kind"]
+    if kind == "para":
+        body = paras(v)
+    elif kind == "bullets":
+        body = bullets(v)
+    elif kind == "quote":
+        body = f'<div class="quote">{t(v)}</div>'
+    elif kind == "facts":
+        body = '<div class="grid2">' + "".join(f'<div class="tile">{t(x["text"])}{d.sup(x.get("source"))}</div>' for x in v) + "</div>"
+    elif kind == "qa":
+        cols = V.rail(len(v), d.pal)
+        body = "".join(f'<div class="qa"><div class="dot" style="background:{c}; color:{"#fff" if V.contrast(c, "#fff") > 3 else "#151B42"}">{i + 1}</div><div>'
+                       f'<div class="q">{t(x.get("q"))}</div>' + (f'<div class="w"><b>Why:</b> {t(x.get("why"))}</div>' if x.get("why") else "")
+                       + (f'<div class="w"><b>Listen for:</b> {t(x.get("listen"))}</div>' if x.get("listen") else "") + "</div></div>"
+                       for i, (x, c) in enumerate(zip(v, cols)))
+    elif kind == "pairs":
+        a, b = (s.get("cols") or ["", ""])[:2]
+        body = (f'<table class="t"><tr><th>{t(a)}</th><th>{t(b)}</th></tr>' + "".join(f'<tr><td style="width:42%">{t(x.get("a"))}</td><td>{t(x.get("b"))}</td></tr>' for x in v) + "</table>")
+    elif kind == "steps":
+        body = '<div class="grid3">' + "".join(f'<div class="card"><h3>{t(x.get("title"))}</h3><p>{t(x.get("text"))}</p></div>' for x in v) + "</div>"
+    elif kind == "rows":
+        cols = s.get("cols") or []
+        body = (f'<table class="t"><tr>' + "".join(f"<th>{t(c)}</th>" for c in cols) + "</tr>"
+                + "".join("<tr>" + "".join(f'<td{" class=wk" if j == 0 and str(c).startswith("Week") else ""}>{t(c)}</td>' for j, c in enumerate(r)) + "</tr>" for r in v)
+                + "</table>")
+    elif kind == "lines":
+        body = "".join(f'<div class="callout"><div class="tile k" style="background:none;padding:0">{t(x.get("label"))}</div>{t(x.get("text"))}</div>'
+                       if s["key"] in ("rules", "walkaway") else f'<p><b>{t(x.get("label"))}.</b> {t(x.get("text"))}</p>' for x in v)
+    elif kind == "levels":
+        body = levels_html(v)
+    else:
+        body = paras(v) if isinstance(v, (str, list)) else ""
+    return f'<div class="sec">{h}{body}</div>'
+
+
+def levels_html(levels) -> str:
+    if not levels:
+        return '<p class="ph">[add your three levels and fees in Settings › Levels]</p>'
+    return '<div class="levels">' + "".join(
+        f'<div class="level"><div class="ln">Level {lv["n"]}</div><div class="nm">{t(lv["name"])}</div>'
+        f'<div class="fee">{t(lv["fee"])}</div><div class="per">{"a month" if lv.get("monthly") else "for the engagement"}</div>'
+        + (f'<div class="gets">{t(lv["gets"])}</div>' if lv.get("gets") else "") + "</div>" for lv in levels) + "</div>"
+
+
+# ---------------- page pieces ----------------
+
+def cover(d: Doc, title: str, sub: str) -> str:
+    art = d.img.get("cover")
+    pic = f'<img src="{art}" alt="">' if art else V.cover_pattern(d.pal, seed=d.f["n"])
+    logo = f'<img class="logo" src="{d.img["logo"]}" alt="">' if d.img.get("logo") else ""
+    return (f'<section class="cover"><div class="art">{pic}</div><div class="band"></div><div class="body">'
+            f'<div class="for">{t(d.for_line())}</div><h1>{t(title)}</h1><div class="sub">{t(sub)}</div></div>'
+            f'<div class="foot"><div><b>{t(d.name)}</b>{t(d.practice)}</div><div style="text-align:right">{logo}<div>{made(d)}</div></div></div></section>')
+
+
+def made(d: Doc) -> str:
+    m = d.v.get("made_at") or now()
+    return nice_date(m.isoformat() if hasattr(m, "isoformat") else str(m))
+
+
+def head(d: Doc, title: str, sub: str = "") -> str:
+    return (f'<div class="doc-head"><div class="for">{t(d.for_line())}</div><h1>{t(title)}</h1>'
+            + (f'<div class="sub">{t(sub)}</div>' if sub else "") + "</div>")
+
+
+def slide(d: Doc, kick: str, inner: str, n: int, total: int, cls="", strip=None) -> str:
+    side = ""
+    if strip is not None:
+        art = d.img.get("cover")
+        side = (f'<div class="strip"><img src="{art}" alt="" style="object-position:{strip}% 50%"></div>' if art
+                else f'<div class="strip">{V.cover_pattern(d.pal, w=400, h=700, seed=n)}</div>')
+        cls = (cls + " side").strip()
+    return (f'<section class="slide {cls}">{side}<div class="rule"></div>' + (f'<div class="kick">{t(kick)}</div>' if kick else "") + inner
+            + f'<div class="foot"><span>{t(d.practice)}{" · " + t(d.dream.get("company")) if d.dream.get("company") and d.f["key"] != "profile_pack" else ""}</span><span>{n} of {total}</span></div></section>')
+
+
+def slide_points(v: dict) -> str:
+    v = v or {}
+    return f'<h2>{t(v.get("headline"))}</h2>' + (f'<ul class="clean pts">' + "".join(f"<li>{t(p)}</li>" for p in v.get("points") or []) + "</ul>" if v.get("points") else "")
+
+
+def title_slide(d: Doc, title: str, sub: str, total: int) -> str:
+    art = d.img.get("cover")
+    pic = f'<img src="{art}" alt="">' if art else V.cover_pattern(d.pal, seed=d.f["n"])
+    return (f'<section class="slide title"><div class="art">{pic}</div><div class="fade"></div><div class="tx"><div class="kick" style="margin:0">{t(d.for_line())}</div>'
+            f'<h1>{t(title)}</h1><div style="font-size:13pt;color:#454B66">{t(sub)}</div>'
+            f'<div style="margin-top:16mm;font-size:11pt"><b class="serif" style="font-size:15pt;font-weight:600">{t(d.name)}</b><br>{t(d.practice)}</div></div>'
+            f'<div class="band"></div></section>')
+
+
+def script_page(d: Doc, title: str, v, speak=True, kind="spoken") -> str:
+    text = " ".join(str(p) for p in (v or []))
+    secs = round(len(text.split()) / 2.4)
+    return (f'<section class="doc sheet">{head(d, title, "")}<div class="time">About {secs} seconds, read aloud</div>'
+            f'<div class="script" style="margin-top:10pt">{paras(v)}</div></section>')
+
+
+# ---------------- each feature ----------------
+
+def body(d: Doc) -> str:
+    """The whole feature: every document it makes, in order."""
+    fn = RENDER.get(d.f["key"], generic)
+    return fn(d) + d.sources()
+
+
+def generic(d: Doc) -> str:
+    out = []
+    for i, o in enumerate(d.f["outputs"]):
+        if o["layout"] == "text":
+            out.append(script_page(d, o["title"], d.out.get(o["key"], {}).get("script")))
+            continue
+        if i == 0 and o["layout"] in ("a4",) and not d.f.get("private"):
+            out.append(cover(d, o["title"], d.f["purpose"]))
+        secs = "".join(section(d, o, s) for s in o["sections"])
+        out.append(f'<section class="doc sheet">{head(d, o["title"])}{secs}</section>')
+    return "".join(out)
+
+
+def r_origin(d: Doc) -> str:
+    sp, pg = d.out.get("spoken", {}), d.out.get("page", {})
+    story = pg.get("story") or []
+    photo = f'<img class="photo" src="{d.photo()}" alt="">' if d.photo() else V.monogram(d.name, d.pal, 90)
+    page = (f'<section class="doc sheet onepage"><div class="op-head"><div><div class="who">{t(d.name)}</div>'
+            f'<div class="hl">{t(pg.get("headline"))}</div><div class="contact" style="margin-top:6pt">{t(d.practice)}</div></div>{photo}</div>'
+            f'<div style="margin:4pt 0 12pt">{V.story_arc(d.pal)}<div class="arc-labels"><div>The problem</div><div>The tension</div><div>Why I do this work</div></div></div>'
+            + "".join(f"<p class='{'lede' if i == 0 else ''}'>{t(p)}</p>" for i, p in enumerate(story))
+            + f'<div class="pull">{t(pg.get("sentence"))}</div>'
+            f'<div class="contact"><span><b>{t(d.practice)}</b></span>' + "".join(f"<span>{t(c)}</span>" for c in (d.k.get("email"), d.k.get("phone"), d.k.get("website")) if c)
+            + "</div></section>")
+    return page + script_page(d, "My origin story, to say aloud", sp.get("script"))
+
+
+def r_client_brief(d: Doc) -> str:
+    o = d.f["outputs"][0]
+    b = d.out.get("brief", {})
+    who = " · ".join(x for x in (d.dream.get("role"), d.dream.get("person"), d.dream.get("place")) if x)
+    notes = "".join(f'<div class="notes">{t(n)}</div>' for n in d.v.get("notes") or [])
+    recent = b.get("changed") or []
+    rec = ('<div class="sec"><h2>What has changed recently</h2><div class="timeline">'
+           + "".join(f'<div class="ev">{t(x["text"])}{d.sup(x.get("source"))}</div>' for x in recent) + "</div></div>") if recent else ""
+    opens = b.get("openings") or []
+    op = ('<div class="sec"><h2>Three ways to open</h2>' + "".join(f'<div class="quote" style="font-size:13pt">{t(x)}</div>' for x in opens) + "</div>") if opens else ""
+    return (cover(d, d.dream.get("company") or "Client brief", "Client brief" + (f" · {who}" if who else ""))
+            + f'<section class="doc sheet">{head(d, "Client brief: " + (d.dream.get("company") or ""), who)}{notes}'
+            + section(d, o, o["sections"][0]) + rec + section(d, o, o["sections"][2]) + section(d, o, o["sections"][3]) + op
+            + (f'<div class="sec"><h2>What to find out</h2>{bullets(b.get("find_out"), "clean check")}</div>' if b.get("find_out") else "")
+            + "</section>")
+
+
+def r_meeting(d: Doc) -> str:
+    o = d.f["outputs"][0]
+    b = d.out.get("brief", {})
+    pieces = [f'<div class="sec"><h2>The goal of this meeting</h2><div class="lede">{t(b.get("goal"))}</div></div>' if b.get("goal") else ""]
+    pieces += [section(d, o, s) for s in o["sections"][1:]]
+    return (cover(d, "Meeting brief", f"First meeting with {d.dream.get('person') or 'the ' + (d.dream.get('role') or 'decision-maker')}")
+            + f'<section class="doc sheet">{head(d, "Meeting brief", (d.dream.get("company") or "") + (" · " + d.dream.get("role") if d.dream.get("role") else ""))}'
+            + "".join(pieces) + "</section>")
+
+
+def r_diagnostic(d: Doc) -> str:
+    dg, rp = d.out.get("diagnostic", {}), d.out.get("report", {})
+    stages = dg.get("stages") or []
+    title = dg.get("title") or "My diagnostic"
+    qs = dg.get("questions") or []
+    blocks = []
+    n = 0
+    for st in stages or sorted({q.get("stage") for q in qs}):
+        group = [q for q in qs if q.get("stage") == st]
+        if not group:
+            continue
+        blocks.append(f'<div class="stagehead">{t(st)}</div>')
+        for q in group:
+            n += 1
+            if q.get("type") == "scale":
+                ans = V.scale_boxes(q.get("low"), q.get("high"), d.pal)
+            elif q.get("type") == "yes_no":
+                ans = '<div class="yn"><span>Yes</span><span>No</span></div>'
+            else:
+                ans = '<div class="lines"><div class="l"></div><div class="l"></div></div>'
+            blocks.append(f'<div class="dq"><div class="q">{n}. {t(q.get("q"))}</div><div class="why">{t(q.get("why"))}</div>{ans}</div>')
+    names = dg.get("names") or []
+    diag = (cover(d, title, f"A diagnostic built on {d.inputs.get('framework') or 'my framework'}")
+            + f'<section class="doc sheet">{head(d, title, ("Built on " + d.inputs["framework"]) if d.inputs.get("framework") and d.inputs["framework"].lower() not in title.lower() else "")}'
+            + f'<div style="margin-bottom:12pt">{V.stage_flow(stages, d.pal)}</div>' + paras(dg.get("intro"))
+            + (f'<div class="notes">Name ideas: {" · ".join(t(x) for x in names)}</div>' if names else "")
+            + "".join(blocks) + (f'<div class="sec" style="margin-top:14pt"><h2>What happens next</h2>{paras(dg.get("next"))}</div>' if dg.get("next") else "")
+            + "</section>")
+    guide = lambda key: rp.get(key) or []
+    rep = [f'<section class="doc sheet">{head(d, "Report: " + title, "A template to fill in after you run the diagnostic")}']
+    for s in d.f["outputs"][1]["sections"]:
+        g = guide(s["key"])
+        rep.append(f'<div class="sec"><h2>{t(s["title"])}</h2>')
+        if s["key"] == "stages":
+            rep.append(V.score_rows(rp.get("stage_names") or [x.get("title") for x in g], d.pal))
+            for x in g:
+                rep.append(f'<div style="margin-top:8pt"><b>{t(x.get("title"))}</b><div class="guide">{t(x.get("instruction"))}</div><div class="lines"><div class="l"></div><div class="l"></div></div></div>')
+        else:
+            for x in g:
+                rep.append(f'<div class="guide">{t(x.get("instruction"))}</div><div class="lines"><div class="l"></div><div class="l"></div><div class="l"></div></div>')
+        rep.append("</div>")
+    rep.append("</section>")
+    return diag + "".join(rep)
+
+
+STRIPS = [12, 50, 88, 30, 70]
+
+
+def _deck(d: Doc, title: str, sub: str, slides: list) -> str:
+    """slides: (kicker, inner html[, True for a text slide that carries a strip of the cover picture])."""
+    total = len(slides) + 1
+    out = [title_slide(d, title, sub, total)]
+    k = 0
+    for i, sl in enumerate(slides):
+        kick, inner = sl[0], sl[1]
+        strip = None
+        if len(sl) > 2 and sl[2]:
+            # The cover picture returns at most twice, a few slides apart: on every slide it reads as wallpaper.
+            if k % 3 == 0 and k < 6:
+                strip = STRIPS[(k // 3) % len(STRIPS)]
+            k += 1
+        out.append(slide(d, kick, inner, i + 2, total, strip=strip))
+    return "".join(out)
+
+
+def r_proposal(d: Doc) -> str:
+    dk = d.out.get("deck", {})
+    stages = [x.get("title") for x in dk.get("approach") or []]
+    approach = (f'<h2>How we get there</h2><div style="margin:2mm 0 7mm">{V.stage_flow(stages, d.pal, w=760, h=96)}</div>'
+                f'<div class="steps" style="grid-template-columns:repeat({max(1, min(len(stages), 4))},1fr)">'
+                + "".join(f'<div class="step"><h3>{t(x.get("title"))}</h3><p>{t(x.get("text"))}</p></div>' for x in (dk.get("approach") or [])[:4]) + "</div>")
+    tl = dk.get("timeline") or []
+    timeline = (f'<h2>{t(d.inputs.get("timeline") or "Timeline")}</h2><div class="steps" style="grid-template-columns:repeat({max(1, min(len(tl), 5))},1fr)">'
+                + "".join(f'<div class="step" style="border-top:1.4mm solid {V.mix(d.pal["accent"], "#FFFFFF", 0.75 - 0.6 * i / max(1, len(tl) - 1))};padding-top:4mm">'
+                          f'<h3>{t(x.get("title"))}</h3><p>{t(x.get("text"))}</p></div>' for i, x in enumerate(tl[:5])) + "</div>")
+    why = dk.get("why") or {}
+    photo = d.photo()
+    why_html = (f'<div style="display:flex;gap:14mm;align-items:flex-start"><div style="flex:1">{slide_points(why)}</div>'
+                + (f'<img src="{photo}" style="width:62mm;height:62mm;object-fit:cover;border-radius:3mm" alt="">' if photo else "") + "</div>")
+    slides = [("Where you are today", slide_points(dk.get("today")), True), ("What it is costing you", slide_points(dk.get("cost")), True),
+              ("What changes", slide_points(dk.get("change")), True), ("", approach),
+              ("Three ways to work together", f'<h2 style="font-size:28pt">Choose the level that fits</h2>{levels_html(dk.get("levels"))}'),
+              ("", timeline), ("Why me", why_html, not photo), ("The next step", slide_points(dk.get("next")), True)]
+    return _deck(d, f"A proposal for {d.dream.get('company') or 'you'}", f"From {d.practice}" if d.practice else "", slides)
+
+
+def r_fee(d: Doc) -> str:
+    sh = d.out.get("sheet", {})
+    ans = "".join(f'<div class="card"><h3>{t(a.get("q"))}</h3><p>{t(a.get("story"))}</p><div class="short">If there\'s no time: {t(a.get("short"))}</div></div>'
+                  for a in sh.get("answers") or [])
+    return (f'<section class="doc sheet onepage"><div class="op-head"><div><div class="private">Private: keep this in front of you</div>'
+            f'<div class="who" style="margin-top:4pt">Fee and answers</div></div><div class="contact">{t(d.name)}</div></div>'
+            f'<div class="sec"><h2>My fee, by level</h2>{levels_html(sh.get("fees"))}</div>'
+            + (f'<div class="sec"><h2>How I say it</h2><div class="quote">{t(sh.get("say"))}</div></div>' if sh.get("say") else "")
+            + f'<div class="sec answers"><h2>Three questions</h2>{ans}</div>'
+            f'<div class="pull" style="font-size:15pt;text-align:center">{t(sh.get("remember"))}</div></section>')
+
+
+def r_engagement(d: Doc) -> str:
+    o = d.f["outputs"][0]
+    pl = d.out.get("plan", {})
+    rows = pl.get("weeks") or []
+    measures = pl.get("measures") or []
+    mz = ('<div class="sec"><h2>How we will measure success</h2><div class="grid3">'
+          + "".join(f'<div class="tile"><div class="k">Measure {i + 1}</div>{t(m)}</div>' for i, m in enumerate(measures)) + "</div></div>") if measures else ""
+    weeks = (f'<div class="sec"><h2>Week by week</h2><div style="margin-bottom:8pt">{V.week_strip(len(rows), d.pal)}</div>'
+             + section(d, o, o["sections"][2]).replace('<div class="sec"><h2>Week by week</h2>', "", 1) + "</div>")
+    plan = (cover(d, "Engagement plan", f"{len(rows)} weeks with {d.dream.get('company') or 'the client'}")
+            + f'<section class="doc sheet">{head(d, "Engagement plan", d.dream.get("company") or "")}'
+            + section(d, o, o["sections"][0]) + mz + weeks + section(d, o, o["sections"][3]) + section(d, o, o["sections"][4]) + "</section>")
+    sn = d.out.get("scope_note", {})
+    client = (sn.get("form") or {}).get("client") or "[client]"
+    form_rows = [("What was asked for", 3), ("What it changes in time", 2), ("What it changes in fee", 2)]
+    form = "".join(f'<div style="margin-bottom:10pt"><b>{t(lab)}</b><div class="lines">' + '<div class="l"></div>' * n + "</div></div>" for lab, n in form_rows)
+    opts = ('<div class="grid2" style="margin:6pt 0 14pt"><div class="card"><h3>Option A: add it</h3><p>We add this to the work, with the revised fee and '
+            'timeline above.</p></div><div class="card"><h3>Option B: swap it</h3><p>We take something of equal size out of the plan, so the fee and '
+            'timeline stay as they are.</p></div></div>')
+    sign = ('<div class="grid2" style="margin-top:22pt"><div><div class="lines"><div class="l"></div></div><div class="guide">Approved by, for '
+            + t(client) + '</div></div><div><div class="lines"><div class="l"></div></div><div class="guide">Date</div></div></div>')
+    note = (f'<section class="doc sheet">{head(d, "Scope change", "For " + client)}{paras(sn.get("intro"))}{form}'
+            f'<b>Two ways forward</b>{opts}<div class="guide">The fee for the agreed scope never goes down; only the scope moves.</div>{sign}</section>')
+    return plan + note
+
+
+def r_profile(d: Doc) -> str:
+    pr, sl, sc = d.out.get("profile", {}), d.out.get("slides", {}), d.out.get("script", {})
+    o = d.f["outputs"][0]
+    photo = f'<img src="{d.photo()}" alt="">' if d.photo() else V.monogram(d.name, d.pal, 76)
+    stages = ((d.docs.get("diagnostic") or {}).get("_stages")) or d.k.get("framework_stages") or []
+    res = pr.get("result")
+    testi = pr.get("testimonials") or []
+    profile = (f'<section class="doc sheet"><div class="byline" style="margin-bottom:14pt">{photo}<div><div class="who">{t(d.name)}</div>'
+               f'<div class="role">{t(d.practice)}</div></div></div><div class="pull" style="margin-top:0">{t(pr.get("headline"))}</div>'
+               + section(d, o, o["sections"][0])
+               + (f'<div class="sec"><h2>A result</h2><div class="callout">{paras(res)}</div></div>' if res else "")
+               + section(d, o, o["sections"][2])
+               + (f'<div class="sec"><h2>My framework</h2>' + (f'<div style="margin-bottom:8pt">{V.stage_flow(stages, d.pal)}</div>' if stages else "") + paras(pr.get("framework")) + "</div>" if pr.get("framework") else "")
+               + section(d, o, o["sections"][4])
+               + (('<div class="sec"><h2>What clients say</h2>' + "".join(f'<div class="quote" style="font-size:12.5pt">{t(x.get("a"))}<div style="font:600 8.5pt Manrope;color:#6A6F88;font-style:normal;margin-top:3pt">{t(x.get("b"))}</div></div>' for x in testi) + "</div>") if testi else "")
+               + (f'<div class="sec"><h2>My book</h2><div class="lede">{t(pr.get("book"))}</div></div>' if pr.get("book") else "")
+               + f'<div class="contact" style="margin-top:10pt">' + "".join(f"<span>{t(c)}</span>" for c in (d.k.get("email"), d.k.get("phone"), d.k.get("website")) if c) + "</div></section>")
+    reach = (sl.get("reach") or {})
+    reach_html = ('<h2>How to reach me</h2><div class="pts" style="font-size:17pt;line-height:1.8">'
+                  + "".join(f"<div>{t(reach.get(x))}</div>" for x in ("email", "phone", "website") if reach.get(x)) + "</div>")
+    slides = [("Who I am and who I help", slide_points(sl.get("who")), True), ("The problem I solve", slide_points(sl.get("problem")), True),
+              ("One result", slide_points(sl.get("result")), True), ("My three topics", slide_points(sl.get("topics"))), ("", reach_html, True)]
+    deck = _deck(d, d.name or "Introduction", sl.get("headline") or "", slides)
+    return profile + deck + script_page(d, "For the host: introducing " + (d.name or "the speaker"), sc.get("script"))
+
+
+def r_negotiation(d: Doc) -> str:
+    sh = d.out.get("sheet", {})
+    o = d.f["outputs"][0]
+    ar = V.arrow(d.pal)
+    trades = sh.get("trades") or []
+    tr = ('<div class="sec"><h2>My trade table</h2><div class="trade"><div class="h">If they ask for this</div><div></div><div class="h">I can offer this</div><div></div><div class="h">In return for this</div></div>'
+          + "".join(f'<div class="trade"><div>{t((r + ["", "", ""])[0])}</div><div>{ar}</div><div>{t((r + ["", "", ""])[1])}</div><div>{ar}</div><div>{t((r + ["", "", ""])[2])}</div></div>' for r in trades)
+          + "</div>") if trades else ""
+    walk = (sh.get("walkaway") or [{}])[0] if sh.get("walkaway") else {}
+    return (f'<section class="doc sheet">{head(d, "Negotiation sheet", "Private: trade scope, never value")}'
+            f'<div class="sec"><h2>My proposal in three lines</h2>{levels_html(sh.get("fees"))}</div>'
+            + section(d, o, o["sections"][1]) + tr + section(d, o, o["sections"][3])
+            + f'<div class="sec"><h2>My walk-away point</h2><div class="callout"><div class="tile k" style="background:none;padding:0">{t(sh.get("walkaway_point"))}</div>'
+            f'<div class="lede" style="font-size:12pt">{t(walk.get("text"))}</div></div></div>'
+            + (f'<div class="sec"><h2>Three things I will not say</h2>{bullets(sh.get("never"))}</div>' if sh.get("never") else "") + "</section>")
+
+
+def r_retainer(d: Doc) -> str:
+    of = d.out.get("offer", {})
+    o = d.f["outputs"][0]
+    fee = (f'<div class="callout" style="display:flex;justify-content:space-between;align-items:baseline"><div><div class="tile k" style="background:none;padding:0">Monthly fee</div>'
+           f'<div class="serif" style="font-size:22pt;font-weight:600">{t(of.get("fee"))}</div></div>'
+           + (f'<div style="text-align:right"><div class="tile k" style="background:none;padding:0">Minimum term</div><div class="serif" style="font-size:15pt">{t(of.get("term"))}</div></div>' if of.get("term") else "")
+           + "</div>")
+    return (cover(d, "Retainer proposal", f"What comes next for {d.dream.get('company') or 'you'}")
+            + f'<section class="doc sheet">{head(d, "Retainer proposal", d.dream.get("company") or "")}'
+            + section(d, o, o["sections"][0]) + section(d, o, o["sections"][1])
+            + f'<div class="sec"><h2>What you get every month</h2>{bullets(of.get("monthly"), "clean check")}</div>'
+            + f'<div class="sec"><h2>What a typical month looks like</h2>{V.month_grid(d.pal, of.get("month") or [])}</div>'
+            + section(d, o, o["sections"][4]) + f'<div class="sec"><h2>Fee, term and how either side can end it</h2>{fee}{paras(of.get("terms"))}</div>'
+            + section(d, o, o["sections"][6]) + "</section>")
+
+
+def r_findings(d: Doc) -> str:
+    dk = d.out.get("deck", {})
+    fs = dk.get("findings") or []
+    answer = (dk.get("answer") or {})
+    ladder = (f'<h2>{t(answer.get("headline"))}</h2><ol class="ladder" style="padding-left:7mm;margin-top:4mm">'
+              + "".join(f"<li>{t(x.get('headline'))}</li>" for x in fs) + "</ol>")
+    slides = [("The answer in one line", ladder)]
+    for i, x in enumerate(fs):
+        slides.append((f"Finding {i + 1} of {len(fs)}", f'<h2>{t(x.get("headline"))}</h2><div class="cols"><div><div class="k">What we found</div><p>{t(x.get("what"))}</p></div>'
+                       f'<div><div class="k">Why it is happening</div><p>{t(x.get("why"))}</p></div><div><div class="k">The evidence</div><p>{t(x.get("evidence"))}</p></div></div>'))
+    slides += [("What it is costing", slide_points(dk.get("cost")), True), ("What we recommend", slide_points(dk.get("recommend")), True),
+               ("The decision we need from you", slide_points(dk.get("decision")), True)]
+    return _deck(d, "What we found", d.dream.get("company") or "", slides)
+
+
+def r_outlook(d: Doc) -> str:
+    pp = d.out.get("paper", {})
+    o = d.f["outputs"][0]
+    industry = d.inputs.get("industry") or d.k.get("niche") or "your industry"
+    horizon = d.inputs.get("horizon") or "the next three years"
+    trends = pp.get("trends") or []
+    tr = ('<div class="sec"><h2>Three trends shaping the industry</h2>'
+          + "".join(f'<div class="card" style="margin-bottom:8pt"><h3><span style="color:{d.pal["deep"]};font:700 9pt Manrope;margin-right:6pt">{i + 1}</span>{t(x.get("trend"))}'
+                    + ('<span class="view">The author\'s view</span>' if x.get("view") else "") + f'</h3><p>{t(x.get("what"))}</p><p><b>What it means:</b> {t(x.get("means"))}</p>'
+                    + "".join(f'<p style="font-size:8.8pt;color:#454B66">{t(f["text"])}{d.sup(f.get("source"))}</p>' for f in x.get("facts") or []) + "</div>"
+                    for i, x in enumerate(trends)) + "</div>") if trends else ""
+    sc = pp.get("scenarios") or []
+    scen = (f'<div class="sec"><h2>Two scenarios</h2>{V.fork([x.get("name") for x in sc], "Over " + horizon, d.pal)}<div class="grid2" style="margin-top:8pt">'
+            + "".join(f'<div class="card"><h3>{t(x.get("name"))}</h3><p>{t(x.get("story"))}</p><p><b>What would have to be true:</b> {t(x.get("must_be_true"))}</p>'
+                      f'<p><b>What to do now:</b> {t(x.get("do_now"))}</p></div>' for x in sc) + "</div></div>") if sc else ""
+    notes = "".join(f'<div class="notes">{t(n)}</div>' for n in d.v.get("notes") or [])
+    return (cover(d, f"Where {industry} is heading", f"An outlook for {horizon}, by {d.name or d.practice}")
+            + f'<section class="doc sheet">{head(d, "Where " + industry + " is heading", "An outlook for " + horizon)}{notes}'
+            + f'<div class="callout"><b>In three lines</b>{bullets(pp.get("summary"))}</div>' + tr
+            + (f'<div class="sec"><h2>One weak signal worth watching</h2><div class="lede">{paras(pp.get("signal"))}</div></div>' if pp.get("signal") else "")
+            + scen + (f'<div class="sec"><h2>Five questions for your leadership team</h2>{bullets(pp.get("questions"), "clean check")}</div>' if pp.get("questions") else "")
+            + section(d, o, o["sections"][5]) + "</section>")
+
+
+def r_ninety(d: Doc) -> str:
+    pl = d.out.get("plan", {})
+    o = d.f["outputs"][0]
+    weeks = pl.get("weeks") or []
+    blocks = []
+    for bi, (lab, rng) in enumerate((("Days 1 to 30", range(0, 4)), ("Days 31 to 60", range(4, 9)), ("Days 61 to 90", range(9, 13)))):
+        rows = [weeks[i] for i in rng if i < len(weeks)]
+        if not rows:
+            continue
+        blocks.append(f'<div class="stagehead">{lab}</div><table class="t">' + "".join(
+            f'<tr><td class="wk">Week {r.get("week")}</td><td style="width:22mm;color:#6A6F88">{short_date(r.get("date"))}</td><td>{t(r.get("action"))}</td></tr>' for r in rows) + "</table>")
+    launch = nice_date(pl.get("launch"))
+    hours = pl.get("hours")
+    return (f'<section class="doc sheet">{head(d, "My first 90 days", (pl.get("practice") or d.practice) + (" · launching " + launch if launch else ""))}'
+            + f'<div style="margin-bottom:12pt">{V.roadmap(launch, d.pal)}</div>'
+            + (f'<div class="tile" style="display:inline-block;margin-bottom:10pt"><span class="k">Time I give it</span> {t(str(hours))} hours a week</div>' if hours else "")
+            + paras(pl.get("intro")) + '<div class="sec"><h2>Week by week</h2>' + "".join(blocks) + "</div>"
+            + section(d, o, o["sections"][2]) + section(d, o, o["sections"][3])
+            + (f'<div class="sec"><h2>My weekly review</h2><div class="guide">Every Friday</div>{bullets(pl.get("review"), "clean check")}</div>' if pl.get("review") else "")
+            + "</section>")
+
+
+RENDER = {"origin_story": r_origin, "client_brief": r_client_brief, "meeting_brief": r_meeting, "diagnostic": r_diagnostic, "proposal": r_proposal,
+          "fee_sheet": r_fee, "engagement_plan": r_engagement, "profile_pack": r_profile, "negotiation": r_negotiation, "retainer": r_retainer,
+          "findings": r_findings, "outlook": r_outlook, "ninety_days": r_ninety}
+
+
+# ---------------- whole documents ----------------
+
+def page(d: Doc, inner: str, target: str, title: str) -> str:
+    meta = (f'<div class="meta-strings" data-practice="{html.escape(d.practice, quote=True)}" data-title="{html.escape(title, quote=True)}" '
+            f'data-contact="{html.escape(d.contact_line(), quote=True)}"></div>')
+    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>{html.escape(title)}</title>"
+            f"<meta name='viewport' content='width=device-width'><style>{font_css(target)}{css(d.pal)}</style></head><body>{meta}{inner}</body></html>")
+
+
+async def images(ctx, version, inputs, target) -> dict:
+    """The cover picture, the participant's photo and the practice logo: data: URLs for the PDF (WeasyPrint fetches nothing
+    else), our own links on screen."""
+    from app.integrations import vendors
+    ws = await ctx.ws()
+    out = {}
+
+    async def data_url(key, mime="image/png"):
+        try:
+            b = await vendors.storage_get(key)
+            return f"data:{mime};base64," + base64.b64encode(b).decode() if b else None
+        except Exception:
+            return None
+    for name, uid in (("cover", version.get("cover")), ("photo", await _photo_id(ctx, inputs))):
+        if not uid:
+            continue
+        up = await ctx.data.uploads.get(uid)
+        if up:
+            out[name] = (await data_url(up["key"], _mime(up)) if target == "pdf" else f"/api/uploads/{uid}")
+    lk = (ws.get("theme") or {}).get("logo_key")
+    if lk:
+        out["logo"] = await data_url(lk, "image/png")
+    return {k: v for k, v in out.items() if v}
+
+
+def _mime(up) -> str:
+    n = (up.get("name") or up.get("key") or "").lower()
+    return "image/jpeg" if n.endswith((".jpg", ".jpeg")) else "image/webp" if n.endswith(".webp") else "image/png"
+
+
+async def _photo_id(ctx, inputs):
+    """The participant's photo: from this feature's form, else the one given in the Origin Story."""
+    if (inputs or {}).get("photo"):
+        return inputs["photo"]
+    d = await ctx.data.event_docs.find_one({"feature": "origin_story"})
+    return ((d or {}).get("inputs") or {}).get("photo")
+
+
+async def build(ctx, key: str, target="screen", version_n=None) -> str:
+    """One feature's documents as a whole HTML page (the screen preview, or the PDF's source)."""
+    from app.domain.event import engine
+    from app.domain.event.visuals import palette
+    f = BY_KEY[key]
+    docs = await engine.docs_by_key(ctx)
+    doc = docs.get(key) or {}
+    v = engine.current(doc)
+    if version_n:
+        v = next((x for x in doc.get("versions") or [] if x["n"] == version_n), v)
+    if not v:
+        return ""
+    k = await engine.known(ctx)
+    ws = await ctx.ws()
+    pal = palette((ws.get("theme") or {}).get("primary"))
+    imgs = await images(ctx, v, doc.get("inputs") or {}, target)
+    dg = engine.current(docs.get("diagnostic"))
+    if dg:
+        docs.setdefault("diagnostic", {})["_stages"] = ((dg.get("outputs") or {}).get("diagnostic") or {}).get("stages")
+    d = Doc(f, v, doc.get("inputs") or {}, k, pal, imgs, engine.dream_client(docs), docs)
+    return page(d, body(d), target, f["name"])
+
+
+async def book(ctx, target="pdf") -> str:
+    """My Practice Book: every ready document, bound in order, with a cover, contents and a divider for each day."""
+    from app.domain.event import engine
+    from app.domain.event.visuals import palette
+    docs = await engine.docs_by_key(ctx)
+    k = await engine.known(ctx)
+    ws = await ctx.ws()
+    pal = palette((ws.get("theme") or {}).get("primary"))
+    ready = [f for f in FEATURES if engine.current(docs.get(f["key"]))]
+    if not ready:
+        return ""
+    dg = engine.current(docs.get("diagnostic"))
+    if dg:
+        docs["diagnostic"]["_stages"] = ((dg.get("outputs") or {}).get("diagnostic") or {}).get("stages")
+    parts, toc = [], []
+    first = None
+    for day in sorted({f["day"] for f in ready}):
+        parts.append(f'<section class="divider"><div class="day"><div class="d">{html.escape(DAYS[day].split(" · ")[0])}</div>'
+                     f'<h1>{html.escape(DAYS[day].split(" · ")[1])}</h1></div></section>')
+        toc.append(f'<div class="day">{html.escape(DAYS[day])}</div>')
+        for f in [x for x in ready if x["day"] == day]:
+            doc = docs[f["key"]]
+            v = engine.current(doc)
+            imgs = await images(ctx, v, doc.get("inputs") or {}, target)
+            d = Doc(f, v, doc.get("inputs") or {}, k, pal, imgs, engine.dream_client(docs), docs)
+            first = first or d
+            parts.append(f'<div id="f-{f["key"]}"></div>' + body(d))
+            toc.append(f'<div class="row"><a href="#f-{f["key"]}">{html.escape(f["name"])}</a></div>')
+    photo = first.photo()
+    pic = f'<img src="{photo}" alt="">' if photo else V.cover_pattern(pal, seed=3)
+    cov = (f'<section class="cover"><div class="art">{pic}</div><div class="band"></div><div class="body"><div class="for">{html.escape(k.get("practice") or "")}</div>'
+           f'<h1>My practice book</h1><div class="sub">Everything I built at the Gandhinagar programme, 16 to 19 December 2026</div></div>'
+           f'<div class="foot"><div><b>{html.escape(k.get("name") or "")}</b>{html.escape(k.get("practice") or "")}</div></div></section>')
+    contents = f'<section class="toc sheet"><h1>Contents</h1>{"".join(toc)}</section>'
+    return page(Doc(ready[0], {}, {}, k, pal, {}, {}, docs), cov + contents + "".join(parts), target, "My practice book")
+
+
+def slug(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", s or "").strip("-")[:60] or "document"

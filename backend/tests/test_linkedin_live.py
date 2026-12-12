@@ -18,6 +18,11 @@ def fake_linkedin(calls, posts=201, me=200, raise_on=None):
             raise httpx.ConnectTimeout("timed out", request=req)
         if req.url.path == "/v2/userinfo":
             return httpx.Response(me, json={"sub": "abc123"} if me == 200 else {})
+        if req.url.path == "/rest/images":
+            return httpx.Response(200, json={"value": {"uploadUrl": "https://www.linkedin.com/dms-uploads/img1?sig=x",
+                                                       "image": "urn:li:image:C4E10AQ"}})
+        if req.url.path.startswith("/dms-uploads/"):
+            return httpx.Response(201)
         if req.url.path == "/rest/posts":
             for h in ("LinkedIn-Version", "X-Restli-Protocol-Version", "Authorization"):
                 if h not in req.headers:
@@ -138,3 +143,16 @@ async def test_network_timeouts_are_clean_errors(live, where):
     with pytest.raises(vendors.AppError) as e:
         await vendors.linkedin_post("ws", conn(), "hi")
     assert e.value.code == "vendor_failed" and "reached" in e.value.message
+
+
+async def test_a_post_with_a_picture_uploads_it_and_names_it_in_the_post(live):
+    calls, _ = live
+    import json
+    r = await vendors.linkedin_post("ws", conn(), "Hook line", {"name": "p.png", "mimetype": "image/png", "data": b"PNG"})
+    assert r["status"] == "posted"
+    init = next(c for c in calls if c.url.path == "/rest/images")
+    assert json.loads(init.content) == {"initializeUploadRequest": {"owner": "urn:li:person:abc123"}}
+    put = next(c for c in calls if c.url.path.startswith("/dms-uploads/"))
+    assert put.method == "PUT" and put.content == b"PNG"
+    body = json.loads([c for c in calls if c.url.path == "/rest/posts"][-1].content)
+    assert body["content"] == {"media": {"id": "urn:li:image:C4E10AQ"}}

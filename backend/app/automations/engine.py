@@ -19,7 +19,7 @@ from pymongo.errors import DuplicateKeyError
 from app.domain.registry import call
 from app.core.context import system_ctx
 from app.db import get_db
-from app.core.events import log
+from app.core.events import log, notify
 from app.core.util import AppError, aware, new_id, now
 
 TRIGGERS = {
@@ -442,25 +442,101 @@ async def apply_stage_rules(ctx, ev, project):
     return project
 
 
-async def dispatch(limit=300):
-    """Process new events across all workspaces. Safe to call from several workers."""
+EVENT_LEASE_SECONDS = 600      # an event can start an employee run (a model call or several)
+EVENT_TRIES = 3
+
+
+def _dispatch_concurrency():
+    from app.core import settings
+    return max(1, settings.DISPATCH_CONCURRENCY)
+
+
+async def dispatch(limit=2000, concurrency=None):
+    """Process new events across all workspaces, several at once. Safe to call from several workers.
+
+    Events of one project (or, without a project, one practice) are handled one after another, in order; different
+    projects run side by side, so one slow employee run never holds up everyone else's enquiries. An event that fails
+    is tried again (after 30 s, then 60 s), and after three tries is put aside as failed: it never stops the others.
+    """
+    import logging
+    elog = logging.getLogger("app.dispatch")
     db = get_db()
+    conc = max(1, concurrency or _dispatch_concurrency())
     n = 0
-    while n < limit:
-        ev = await db.events.find_one_and_update({"processed": False, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now()}}]},
-                                                 {"$set": {"lease_until": now() + timedelta(seconds=LEASE_SECONDS)}},
-                                                 sort=[("created_at", 1)])
-        if not ev:
-            break
-        n += 1
+    busy_p, busy_w = set(), set()
+    handled = set()          # never claimed twice in one run, even if it outlives its lease
+    tasks = set()
+
+    async def keep(ev_id):
+        """However long an event takes (an employee writing a proposal), its lease is renewed so no one else takes it."""
+        while True:
+            await asyncio.sleep(EVENT_LEASE_SECONDS / 3)
+            await db.events.update_one({"_id": ev_id, "processed": False}, {"$set": {"lease_until": now() + timedelta(seconds=EVENT_LEASE_SECONDS)}})
+
+    async def one(ev):
+        keeper = asyncio.create_task(keep(ev["_id"]))
         try:
             await handle_event(ev)
+            await db.events.update_one({"_id": ev["_id"]}, {"$set": {"processed": True, "processed_at": now(), "lease_until": None}})
+        except Exception as e:
+            keeper.cancel()            # before setting the retry time, so the renewal can't push it back
+            tries = int(ev.get("tries") or 0) + 1
+            elog.exception("event failed", extra={"fields": {"event": ev.get("type"), "tries": tries}})
+            last = tries >= EVENT_TRIES
+            await db.events.update_one({"_id": ev["_id"]}, {"$set": {
+                "tries": tries, "error": f"{type(e).__name__}: {getattr(e, 'message', '') or str(e)}"[:300],
+                "processed": last, "failed": last, "processed_at": now() if last else None,
+                "lease_until": None if last else now() + timedelta(seconds=30 * tries)}})
         finally:
-            await db.events.update_one({"_id": ev["_id"]}, {"$set": {"processed": True, "processed_at": now()}})
+            keeper.cancel()
+            if ev.get("project_id"):
+                busy_p.discard(ev["project_id"])
+            else:
+                busy_w.discard(ev["workspace_id"])
+
+    # Keeps claiming while there is work (the job's lease is renewed while it runs): no batch end where new events wait
+    # for the slowest one.
+    while n < limit:
+        if len(tasks) >= conc:
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
+        t = now()
+        q = {"processed": False, "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]}
+        skip = [{"_id": {"$in": list(handled)}}] if handled else []
+        if busy_p:
+            skip.append({"project_id": {"$in": list(busy_p)}})
+        if busy_w:
+            skip.append({"project_id": None, "workspace_id": {"$in": list(busy_w)}})
+        if skip:
+            q = {"$and": [q, {"$nor": skip}]}
+        ev = await db.events.find_one_and_update(q, {"$set": {"lease_until": t + timedelta(seconds=EVENT_LEASE_SECONDS)}},
+                                                 sort=[("created_at", 1)])
+        if not ev:
+            if not tasks:
+                break
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)   # its project's next event may be free now
+            continue
+        n += 1
+        handled.add(ev["_id"])
+        if ev.get("project_id"):
+            busy_p.add(ev["project_id"])
+        else:
+            busy_w.add(ev["workspace_id"])
+        tasks.add(asyncio.create_task(one(ev)))
+    if tasks:
+        await asyncio.wait(tasks)
     return n
 
 
 async def handle_event(ev):
+    # Employees started while handling this event were set off by whoever caused it: a handoff on the brain
+    # when that was another employee (app/agents/activity.py).
+    from app.agents.activity import caused_by
+    with caused_by(ev.get("actor")):
+        await _handle_event(ev)
+
+
+async def _handle_event(ev):
     ctx = system_ctx(ev["workspace_id"])
     pid = ev.get("project_id")
     project = await ctx.data.projects.get(pid) if pid else None
@@ -485,10 +561,19 @@ async def handle_event(ev):
     await addon_hooks(ctx, ev, project)
     # Consultant's Office: the client journey, levels, growth moments, proof and speaking requests.
     await office_hooks(ctx, ev, project)
+    if ev["type"] == "brief.ready":
+        from app.domain.workspace.kickoff import kickoff
+        await kickoff(ctx, ev)
     # Meeting agent: prep before, notes after.
     if ev["type"] in ("session.scheduled", "session.starting", "session.ended") and pid:
         from app.agents.runtime import AgentOff, run_agent
         sid = (ev.get("payload") or {}).get("session_id")
+        if ev["type"] == "session.ended" and sid:
+            # A call the notetaker sat in on is written up once, from its transcript, by the notetaker path
+            # (scheduling.notetaker_write_up): writing it up here as well would give the client two sets of tasks.
+            s = await ctx.data.sessions.get(sid)
+            if ((s or {}).get("notetaker") or {}).get("bot_id"):
+                return
         if ev["type"] in ("session.scheduled", "session.starting") and sid:
             # The prep brief is written once, as soon as the call is booked (not an hour before it as well).
             from app.db import get_db
@@ -563,6 +648,31 @@ async def office_hooks(ctx, ev, project):
             t = await ctx.data.tasks.get(pl["task_id"])
             if t:
                 await on_client_task_done(ctx, t)
+        if et == "outreach.due":            # the book flow runs in the worker's research queue (book.notes_run)
+            from app.domain.authority.research_runs import start
+            await start(ctx, "book_pr", "Drafting book notes for the new people on your list", "book_notes", join="queued")
+        if et == "meeting.written_up" and project and not project.get("archived") and project.get("contact_ids"):
+            # What the call decided (app/agents/defs.write_up_call) says who works next. Anything to the client waits for the OK.
+            out = pl.get("outcome")
+            early = (project.get("journey") or {}).get("step") in (None, "enquiry", "first_meeting", "proposal")
+            if out == "proposal" or (out is None and early and pl.get("type_key") in ("discovery", "instant")):
+                await run_agent(ctx.ws_id, "proposal", trigger={"kind": "event", "event": et, "payload": pl}, project_id=project["_id"],
+                                instruction="Draft the proposal from the call notes.", idem_prefix=f"ev:{ev['_id']}")
+                from app.domain.success.plans import redraft_from_call
+                await redraft_from_call(ctx, project["_id"])
+            elif out == "not_a_fit":
+                await notify(ctx, f"{project['name']}: the call says it isn't a fit for now, so no proposal was drafted. "
+                                  "Archive the lead, or ask your Follow-up Executive to keep in touch.", "agent", link=f"/projects/{project['_id']}")
+            else:
+                # Later, another call, or an existing client: the Follow-up Executive drafts the right note from the call.
+                await run_agent(ctx.ws_id, "followup", trigger={"kind": "event", "event": et, "payload": pl}, project_id=project["_id"],
+                                instruction="Write to the client after the call, from the call notes.", idem_prefix=f"ev:{ev['_id']}:recap")
+        if et == "message.received" and project and not project.get("archived"):
+            await lead_wrote_again(ctx, ev, project)
+        if et == "opportunities.found":
+            await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "found", "event": et},
+                            instruction="Draft pitches, with your book, for the podcasts, events and exhibitions your Research Analyst found.",
+                            idem_prefix=f"ev:{ev['_id']}")
         if et == "opportunity.received":
             await run_agent(ctx.ws_id, "book_pr", trigger={"kind": "event", "event": et, "opportunity_id": pl.get("opportunity_id")},
                             instruction="Draft a reply pitch for the new speaking request.", idem_prefix=f"ev:{ev['_id']}")
@@ -570,49 +680,81 @@ async def office_hooks(ctx, ev, project):
         pass
 
 
-TICK_BATCH = 500
+async def lead_wrote_again(ctx, ev, project):
+    """Someone whose enquiry is already in has written again (to book a call, say), before any call is booked. Their
+    message used to sit on the thread unanswered. Now the Lead Manager reads it: if it is really about working together,
+    a reply (with call times) is drafted and waits in Approvals, replacing an older waiting reply to them; if not, the
+    project says why nothing was drafted."""
+    from app.agents.runtime import run_agent
+    from app.domain.journey.journey import current
+    from app.domain.sales.hub import genuine_follow_up
+    if current(project) not in (None, "enquiry") or project.get("booked"):
+        return
+    m = await ctx.data.messages.get((ev.get("payload") or {}).get("message_id") or "")
+    text = " ".join(str((m or {}).get("body_text") or "").split())
+    if not m or m.get("direction") != "in" or not text:
+        return
+    earlier = [x for x in await ctx.data.messages.find({"project_id": project["_id"], "direction": "in", "_id": {"$ne": m["_id"]}},
+                                                       sort=[("created_at", -1)], limit=5)]
+    notes = await ctx.data.notes.find({"project_id": project["_id"], "kind": "enquiry"}, limit=3)
+    before = " ".join([n["text"] for n in notes] + [x.get("body_text") or "" for x in reversed(earlier)])
+    yes, why = await genuine_follow_up(ctx, m.get("channel") or "", text, before)
+    if not yes:
+        await log(ctx.child(actor="agent:lead"), project["_id"], "lead",
+                  "Lead Manager read their new message: not about working together, so no reply was drafted" + (f" ({why})" if why else "") + ".",
+                  ref=m["_id"], engine="revenue")
+        return
+    await run_agent(ctx.ws_id, "lead", trigger={"kind": "follow_up", "event": "message.received",
+                                                "payload": {"message_id": m["_id"], "message": text[:3000], "channel": m.get("channel")}},
+                    project_id=project["_id"], instruction="They wrote again about working with you: reply to their latest message and offer call times.",
+                    idem_prefix=f"ev:{ev['_id']}")
+
+
 TICK_CONCURRENCY = 25
 
 
-async def tick(limit=5000):
-    """Run every due step.
+TICK_LEASE_SECONDS = 600     # a step can be an employee run (several model calls, with retries)
 
-    Claims due runs in batches (one indexed query per batch, then a conditional
-    update per run, so two workers never take the same run) and works through
-    them concurrently.
+
+async def tick(limit=5000):
+    """Run every due step, up to TICK_CONCURRENCY at once.
+
+    Claims one due run at a time (a conditional update, so two workers never take the same run) and keeps a rolling set
+    running: a new enquiry's Lead Manager step starts as soon as a slot is free, never after a whole batch.
     """
     db = get_db()
     done = 0
-    sem = asyncio.Semaphore(TICK_CONCURRENCY)
+    tasks = set()
+    handled = set()
 
     async def one(r):
-        async with sem:
-            if r["status"] == "waiting" and r.get("waiting_for") and not r.get("event_arrived") \
-                    and aware(r["wake_at"]) < aware(r["waiting_for"]["until"]):
-                await db.automation_runs.update_one({"_id": r["_id"]}, {"$set": {"lease_until": None}})
-                return
-            r["status"] = "running"
-            await execute(r)
+        if r["status"] == "waiting" and r.get("waiting_for") and not r.get("event_arrived")                 and aware(r["wake_at"]) < aware(r["waiting_for"]["until"]):
+            await db.automation_runs.update_one({"_id": r["_id"]}, {"$set": {"lease_until": None}})
+            return
+        r["status"] = "running"
+        await execute(r)
 
     while done < limit:
+        if len(tasks) >= TICK_CONCURRENCY:
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
         t = now()
-        due = await db.automation_runs.find(
-            {"status": {"$in": ["running", "waiting"]}, "wake_at": {"$lte": t},
-             "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]},
-            {"_id": 1}).sort("wake_at", 1).limit(min(TICK_BATCH, limit - done)).to_list(None)
-        if not due:
-            break
-        claimed = []
-        for d in due:
-            r = await db.automation_runs.find_one_and_update(
-                {"_id": d["_id"], "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]},
-                {"$set": {"lease_until": t + timedelta(seconds=LEASE_SECONDS)}})
-            if r:
-                claimed.append(r)
-        if not claimed:
-            break
-        await asyncio.gather(*[one(r) for r in claimed])
-        done += len(claimed)
+        q = {"status": {"$in": ["running", "waiting"]}, "wake_at": {"$lte": t},
+             "$or": [{"lease_until": None}, {"lease_until": {"$lt": t}}]}
+        if handled:
+            q["_id"] = {"$nin": list(handled)}
+        r = await db.automation_runs.find_one_and_update(q, {"$set": {"lease_until": t + timedelta(seconds=TICK_LEASE_SECONDS)}},
+                                                         sort=[("wake_at", 1)])
+        if not r:
+            if not tasks:
+                break
+            _, tasks = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            continue
+        handled.add(r["_id"])
+        done += 1
+        tasks.add(asyncio.create_task(one(r)))
+    if tasks:
+        await asyncio.wait(tasks)
     return done
 
 

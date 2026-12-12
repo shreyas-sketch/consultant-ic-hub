@@ -1,110 +1,238 @@
-import { useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
-import { Archive, Bot, Copy, ExternalLink, FileText, Mail, MessageCircle, Plus, Sparkles, Video } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Archive, Bot, CalendarDays, ChevronDown, Copy, ExternalLink, FileText, Mail, Plus, Receipt, Sparkles, Video } from "lucide-react";
+import { BrandMark } from "@/app/ui/brands";
 import { act, useAct, useRefresh } from "@/shared/api";
-import { ago, date, dt, fromDateInput, hm, inr, istDateInput, plural, titleCase } from "@/shared/lib/format";
+import { ago, date, dt, fromDateInput, hm, inr, istDateInput, titleCase } from "@/shared/lib/format";
 import { BudgetBar, ClientTaskSheet, LogTimeSheet, TimeInvoiceSheet } from "@/app/widgets/billing";
 import { useRole, useWs } from "@/app/layout/AppShell";
-import { who as whoOf } from "@/app/lib/office";
+import { usePageActions, usePageTitle } from "@/app/layout/places";
+import { BookSheet } from "@/app/features/calendar/Calendar";
+import { employeeName, who as whoOf } from "@/app/lib/office";
 import ClientStory from "@/app/features/projects/Story";
+import { Badge, Desk, Dot, Lamp, MarginBlock, PageHead, Section } from "@/app/ui/lamp";
 import { DeliveryTab, JourneyPanel, LevelPicker, PlanTab, ResearchTab, ResultsTab, UpdatesTab } from "@/app/features/projects/Journey";
 import {
   AgentChip, Button, Card, Chip, Empty, ErrorCard, Field, Input, Kicker, MoneyInput, Segmented, Select, Sheet, SkeletonList, Tabs, Textarea, Toggle, cx, toast,
 } from "@/app/ui";
 
+const TAB_ALIAS = { activity: "conversation" };
+
 export default function Project() {
   const { id } = useParams();
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") || "activity";
+  const tab = TAB_ALIAS[sp.get("tab")] || sp.get("tab") || "overview";
   const q = useAct("projects.get", { id });
   const ws = useWs();
   const refresh = useRefresh();
   const nav = useNavigate();
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [booking, setBooking] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const pd = q.data;
+  const first = pd?.contacts?.[0]?.first_name || pd?.contacts?.[0]?.name?.split(" ")[0] || "the client";
+  usePageTitle(pd?.name);
+  const message = () => setSp({ tab: "conversation", compose: "1" });
+  // ⌘K on this page offers these first ("Send invoice to Rajesh"), and they have their own keys.
+  usePageActions(pd ? [
+    { label: `Send invoice to ${first}`, Icon: Receipt, keys: "i", run: () => setSp({ tab: "payments", request: "1" }) },
+    { label: `Book a session with ${first}`, Icon: CalendarDays, keys: "b", run: () => setBooking(true) },
+    { label: `Message ${first}`, Icon: Mail, keys: "m", run: message },
+    { label: "Draft the proposal", Icon: Bot, run: async () => { try { const r = await act("agents.run", { agent: "proposal", project_id: id }); toast(r.summary, "ai"); } catch (e) { toast(e.message, "error"); } } },
+  ] : []);
   if (q.isLoading) return <SkeletonList rows={6} />;
   if (q.isError) return <ErrorCard error={q.error} retry={() => q.refetch()} />;
   const p = q.data;
   const stages = ws.data?.stages || [];
   const c = p.contacts[0];
-  const reload = () => refresh("projects", "threads", "invoices", "files", "payments", "tasks");
+  const reload = () => refresh("projects", "threads", "invoices", "files", "payments", "tasks", "journey");
   async function moveStage(sid) {
     try { await act("projects.move_stage", { id, stage_id: sid }); reload(); } catch (e) { toast(e.message, "error"); }
   }
+  async function draftProposal() {
+    if (drafting) return;
+    setDrafting(true);
+    try { const r = await act("agents.run", { agent: "proposal", project_id: id }); toast(r.summary, "ai"); reload(); }
+    catch (e) { toast(e.message, "error"); } finally { setDrafting(false); }
+  }
   const openTasks = p.tasks.filter((t) => !t.done && t.audience !== "client");
-  const due = p.invoices.filter((i) => ["sent", "partially_paid"].includes(i.status)).reduce((a, i) => a + (i.totals?.due || 0), 0);
   const running = p.runs.filter((r) => ["running", "waiting", "waiting_approval"].includes(r.status));
+  const go = (t) => setSp({ tab: t });
+  const line = [c && `${c.name}${c.company ? ` · ${c.company}` : ""}`, p.type, p.source && `came from ${p.source.toLowerCase()}`].filter(Boolean).join(" · ");
 
   return (
-    <div>
-      <div className="mb-4 rise">
-        <div className="kicker">{p.type || "Project"}{p.source ? ` · ${p.source}` : ""}</div>
-        <div className="mt-1 flex flex-wrap items-center gap-3">
-          <h1 className="text-[26px] font-extrabold tracking-[-0.02em]">{p.name}</h1>
-          {p.booked && <Chip tone="gold">Booked</Chip>}
-          {p.archived && <Chip>Archived{p.archived_reason ? `: ${p.archived_reason}` : ""}</Chip>}
-          {p.waiting_on_client && <button onClick={() => setSp({ tab: "tasks" })}><Chip>Waiting on client</Chip></button>}
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-ivory-70">
-          {c && <button onClick={() => nav(`/contacts/${c.id}`)} className="font-bold text-ivory hover:text-gold">{c.name}{c.company ? ` · ${c.company}` : ""}</button>}
-          <select value={p.stage_id} onChange={(e) => moveStage(e.target.value)} className="h-9 rounded-full border border-hairline bg-panel px-3 text-[14px] font-bold">
+    <div className="rise">
+      <PageHead className="mb-5" back={{ to: "/projects", label: "Clients" }} title={p.name} line={line}
+        action={<>
+          <Button variant="secondary" icon={Bot} busy={drafting} disabled={drafting} onClick={draftProposal}>{drafting ? "Drafting…" : "Draft proposal"}</Button>
+          <Button variant="primary" icon={Mail} onClick={message}>Message {first}</Button>
+        </>} />
+      <div className="mb-8 flex flex-wrap items-center gap-2 text-[13.5px]">
+        <label className="relative inline-flex h-8 items-center gap-2 rounded-full border border-hairline bg-panel pl-3 pr-1 text-ivory">
+          <Dot tone="teal" /><span className="sr-only">Stage</span>
+          <select value={p.stage_id} onChange={(e) => moveStage(e.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-6 font-medium outline-none">
             {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          {p.value_paise !== null && p.value_paise > 0 && <span className="tnum font-bold text-gold">{inr(p.value_paise)}</span>}
-          <div className="flex w-full flex-wrap gap-2 md:ml-auto md:w-auto">
-            <LevelPicker p={p} onChange={reload} />
-            <Button size="sm" variant="ai" icon={Bot} onClick={async () => { try { const r = await act("agents.run", { agent: "proposal", project_id: id }); toast(r.summary, "ai"); reload(); } catch (e) { toast(e.message, "error"); } }}>Draft proposal</Button>
-            {!p.archived ? <Button size="sm" variant="quiet" icon={Archive} onClick={() => setArchiveOpen(true)}>Archive</Button> :
-              <Button size="sm" variant="quiet" onClick={async () => { await act("projects.unarchive", { id }); reload(); }}>Unarchive</Button>}
-          </div>
-        </div>
+          <ChevronDown size={13} className="pointer-events-none absolute right-2.5 text-ivory-70" aria-hidden />
+        </label>
+        {p.waiting_on_client && <button onClick={() => go("tasks")} className="inline-flex h-8 items-center gap-2 rounded-full border border-gold/30 bg-gold/[0.08] px-3 text-gold"><Dot />Waiting on client</button>}
+        {p.booked && <span className="inline-flex h-8 items-center rounded-full border border-hairline px-3 text-ivory-70">Booked</span>}
+        {p.archived && <span className="inline-flex h-8 items-center rounded-full border border-hairline px-3 text-ivory-70">Archived{p.archived_reason ? `: ${p.archived_reason}` : ""}</span>}
+        {p.value_paise > 0 && <span className="numeral px-1 text-[15px] text-ivory">{inr(p.value_paise)}</span>}
+        <span className="ml-auto flex flex-wrap items-center gap-1">
+          <LevelPicker p={p} onChange={reload} />
+          {c && <Button size="sm" variant="quiet" onClick={() => nav(`/contacts/${c.id}`)}>Contact</Button>}
+          {!p.archived ? <Button size="sm" variant="quiet" icon={Archive} onClick={() => setArchiveOpen(true)}>Archive</Button> :
+            <Button size="sm" variant="quiet" onClick={async () => { await act("projects.unarchive", { id }); reload(); }}>Unarchive</Button>}
+        </span>
       </div>
 
+      <BookSheet open={booking} onClose={() => setBooking(false)} contactId={c?.id} />
       <JourneyPanel p={p} />
-      <ClientStory p={p} onTab={(t) => { setSp({ tab: t }); requestAnimationFrame(() => document.getElementById("project-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
-      <div className="lg:grid lg:grid-cols-[1fr_320px] lg:gap-6">
-        <div className="min-w-0 scroll-mt-20" id="project-tabs">
-          <Tabs value={tab} onChange={(t) => setSp({ tab: t })} tabs={[
-            { value: "activity", label: "Activity" }, { value: "plan", label: "Plan" }, { value: "delivery", label: "Delivery" },
-            { value: "updates", label: "Updates" }, { value: "research", label: "Next problems" }, { value: "results", label: "Results" },
-            { value: "files", label: "Files", count: p.files.length },
-            { value: "tasks", label: "Tasks", count: openTasks.length }, { value: "time", label: "Time" }, { value: "budget", label: "Budget" },
-            { value: "payments", label: "Payments", count: p.invoices.length },
-            { value: "notes", label: "Notes", count: p.notes.length }, { value: "details", label: "Details" }]} />
-          {tab === "plan" && <PlanTab p={p} />}
-          {tab === "delivery" && <DeliveryTab p={p} />}
-          {tab === "updates" && <UpdatesTab p={p} />}
-          {tab === "research" && <ResearchTab p={p} />}
-          {tab === "results" && <ResultsTab p={p} />}
-          {tab === "activity" && (
-            <>
-              {openTasks.length > 0 && <details className="mb-3 rounded-card border border-hairline bg-panel p-3 lg:hidden"><summary className="font-bold">{plural(openTasks.length, "open task")}</summary>
-                <TaskList tasks={openTasks} onChange={reload} /></details>}
-              <div className="mb-3 lg:hidden"><SessionsCard p={p} onChange={reload} /></div>
-              <Composer p={p} onSent={reload} />
-              <Activity items={p.activity} />
-            </>
-          )}
-          {tab === "files" && <FilesTab p={p} onChange={reload} />}
-          {tab === "tasks" && <TasksTab p={p} onChange={reload} />}
-          {tab === "time" && <TimeTab p={p} onChange={reload} />}
-          {tab === "budget" && <BudgetTab p={p} onChange={reload} />}
-          {tab === "payments" && <PaymentsTab p={p} onChange={reload} />}
-          {tab === "notes" && <NotesTab p={p} onChange={reload} />}
-          {tab === "details" && <DetailsTab p={p} onChange={reload} />}
-        </div>
-        <aside className="mt-6 hidden space-y-4 lg:mt-0 lg:block">
-          <Card><Kicker>Open tasks</Kicker>{openTasks.length ? <TaskList tasks={openTasks} onChange={reload} /> : <p className="mt-2 text-[14px] text-ivory-70">None.</p>}</Card>
-          <SessionsCard p={p} onChange={reload} />
-          <Card><Kicker>Payments</Kicker><div className="mt-2 text-[14px] text-ivory-70">Due: <b className="text-gold">{inr(due)}</b></div></Card>
-          {p.budget && <Card><Kicker>Budget</Kicker><div className="mt-2"><BudgetBar b={p.budget} /></div>
-            <button className="mt-2 text-[13px] font-bold text-gold" onClick={() => setSp({ tab: "budget" })}>Details</button></Card>}
-          {p.portal_url && <Card><Kicker>Client portal</Kicker><PortalBox p={p} onChange={reload} /></Card>}
-          <Card><Kicker>Automations running</Kicker>{running.length ? running.map((r) => <div key={r.id} className="mt-2 text-[14px]"><b>{r.name}</b> <span className="text-ivory-35">{r.status.replace("_", " ")}</span></div>) : <p className="mt-2 text-[14px] text-ivory-70">None right now.</p>}
-            <WhyButton p={p} /></Card>
-        </aside>
+      <div className="scroll-mt-20" id="project-tabs">
+        <Tabs value={tab} onChange={go} tabs={[
+          { value: "overview", label: "Overview" }, { value: "conversation", label: "Conversation" },
+          { value: "plan", label: "Plan" }, { value: "delivery", label: "Delivery" }, { value: "updates", label: "Updates" },
+          { value: "research", label: "Next problems" }, { value: "results", label: "Results" },
+          { value: "files", label: "Files", count: p.files.length }, { value: "payments", label: "Money", count: p.invoices.length },
+          { value: "notes", label: "Notes", count: p.notes.length }, { value: "tasks", label: "Tasks", count: openTasks.length },
+          { value: "time", label: "Time" }, { value: "budget", label: "Budget" }, { value: "details", label: "Details" }]} />
       </div>
+      <Desk className="mt-8" margin={<>
+        <TeamOnClient id={id} />
+        <SessionsCard p={p} onChange={reload} onBook={() => setBooking(true)} />
+        <MoneyBlock p={p} onOpen={() => go("payments")} />
+        {tab !== "overview" && tab !== "tasks" && openTasks.length > 0 && <MarginBlock title="Open tasks"><TaskList tasks={openTasks} onChange={reload} /></MarginBlock>}
+        {p.budget && <MarginBlock title="Budget" right={<button className="text-[13.5px] text-gold" onClick={() => go("budget")}>Details</button>}><BudgetBar b={p.budget} /></MarginBlock>}
+        {p.portal_url && <MarginBlock title="Client portal"><PortalBox p={p} onChange={reload} /></MarginBlock>}
+        <MarginBlock title="Automations running">
+          {running.length ? running.map((r) => <div key={r.id} className="mt-2 text-[14px]"><span className="font-medium">{r.name}</span> <span className="text-ivory-35">{r.status.replace("_", " ")}</span></div>) : <p className="text-[14px] text-ivory-70">None right now.</p>}
+          <WhyButton p={p} />
+        </MarginBlock>
+      </>}>
+        {tab === "overview" && (
+          <>
+            <WaitingOnYou p={p} tasks={openTasks} onTasks={() => go("tasks")} />
+            <ClientStory p={p} onTab={(t) => { go(t); requestAnimationFrame(() => document.getElementById("project-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
+            <Section title="Latest" right={<button onClick={() => go("conversation")} className="text-[13.5px] text-gold hover:text-gold-light">Everything, and reply</button>}>
+              <Activity items={p.activity.slice(0, 6)} />
+            </Section>
+          </>
+        )}
+        {tab === "conversation" && (
+          <>
+            {(() => { const last = calls(p)[0]; return last ? <div className="mb-3"><CallRecord s={last} /></div> : null; })()}
+            <Composer p={p} onSent={reload} />
+            <Activity items={p.activity} />
+          </>
+        )}
+        {tab === "plan" && <PlanTab p={p} />}
+        {tab === "delivery" && <DeliveryTab p={p} />}
+        {tab === "updates" && <UpdatesTab p={p} />}
+        {tab === "research" && <ResearchTab p={p} />}
+        {tab === "results" && <ResultsTab p={p} />}
+        {tab === "files" && <FilesTab p={p} onChange={reload} />}
+        {tab === "tasks" && <TasksTab p={p} onChange={reload} />}
+        {tab === "time" && <TimeTab p={p} onChange={reload} />}
+        {tab === "budget" && <BudgetTab p={p} onChange={reload} />}
+        {tab === "payments" && <PaymentsTab p={p} onChange={reload} />}
+        {tab === "notes" && <NotesTab p={p} onChange={reload} />}
+        {tab === "details" && <DetailsTab p={p} onChange={reload} />}
+      </Desk>
       <ArchiveSheet open={archiveOpen} onClose={() => setArchiveOpen(false)} p={p} reasons={ws.data?.settings?.lost_reasons || []} onDone={reload} />
     </div>
+  );
+}
+
+/** The focal point of a client: everything waiting on the principal, in lamplight. */
+function WaitingOnYou({ p, tasks, onTasks }) {
+  const j = useAct("journey.get", { project_id: p.id }).data;
+  const nav = useNavigate();
+  const items = j?.waiting || [];
+  const seen = new Set(items.filter((w) => w.kind === "task").map((w) => w.id));
+  const later = tasks.filter((t) => !seen.has(t.id)).slice(0, 4);
+  if (!items.length && !later.length) {
+    return <Section title="Waiting on you"><p className="border-y border-hairline py-5 text-[15px] text-ivory-70">Nothing. Your team has this client in hand.</p></Section>;
+  }
+  const lead = (w) => (w.agent || w.kind === "findings") ? <Badge agent={w.agent || "research"} size={32} /> : <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-panel-hover text-[11px] font-semibold text-ivory-70" aria-hidden>{w.kind === "task" ? "YOU" : "✓"}</span>;
+  const sub = (w) => w.kind === "approval" ? w.who : w.kind === "task" ? `Your task${w.due ? ` · due ${date(w.due)}` : ""}` : w.kind === "countersign" ? "Needs your signature" : "From the Research Analyst";
+  return (
+    <Lamp className="mb-12">
+      <div className="flex items-baseline justify-between gap-3 border-b border-hairline px-5 py-4">
+        <h2 className="display text-[21px] leading-tight">Waiting on you ({items.length + later.length})</h2>
+        {items.some((w) => w.overdue) ? <span className="flex items-center gap-2 text-[13.5px] text-alert"><Dot tone="alert" />Overdue</span>
+          : items.length > 0 && <span className="flex items-center gap-2 text-[13.5px] text-gold"><Dot />Needs attention</span>}
+      </div>
+      <ul className="divide-y divide-hairline">
+        {items.map((w) => (
+          <li key={`${w.kind}:${w.id}`} className="flex items-center gap-4 px-5 py-3.5">
+            {lead(w)}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15.5px] text-ivory">{w.text}</span>
+              <span className="mt-0.5 block truncate text-[13.5px] text-ivory-70">{sub(w)}</span>
+            </span>
+            {w.kind === "task" ? <span className={cx("shrink-0 text-[13.5px]", w.overdue ? "text-alert" : "text-gold")}>{w.overdue ? "Overdue" : w.due ? `Due ${date(w.due)}` : ""}</span>
+              : <Button size="sm" variant="secondary" onClick={() => w.link ? nav(w.link) : onTasks()}>Review</Button>}
+          </li>
+        ))}
+        {later.map((t) => (
+          <li key={t.id}>
+            <button onClick={onTasks} className="flex w-full items-center gap-4 px-5 py-3.5 text-left hover:bg-panel-hover/50">
+              {lead({ kind: "task" })}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15.5px] text-ivory">{t.title}</span>
+                <span className="mt-0.5 block truncate text-[13.5px] text-ivory-70">Your task{t.due_at ? ` · due ${date(t.due_at)}` : ""}</span>
+              </span>
+              {t.due_at && <span className="shrink-0 text-[13.5px] text-ivory-70">{date(t.due_at)}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Lamp>
+  );
+}
+
+/** Which employees have worked for this client, latest first, and what each last did. */
+function TeamOnClient({ id }) {
+  const q = useAct("agents.runs", { project_id: id, limit: 30 });
+  const seen = new Map();
+  for (const r of q.data || []) if (!["chat", "setup"].includes(r.agent) && !seen.has(r.agent)) seen.set(r.agent, r);
+  const rows = [...seen.values()].slice(0, 5);
+  if (!rows.length) return null;
+  const tone = (st) => (["failed", "stopped", "partial"].includes(st) ? "text-alert" : st === "waiting_approval" || st === "running" ? "text-gold" : "text-ivory-70");
+  return (
+    <MarginBlock title="Your team on this client">
+      <ul className="divide-y divide-hairline">
+        {rows.map((r) => (
+          <li key={r.agent}>
+            <Link to={`/agents/${r.agent}`} className="flex items-center gap-3 py-3 hover:opacity-90">
+              <Badge agent={r.agent} size={30} pulse={r.status === "running"} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14.5px] text-ivory">{employeeName(r.agent)}</span>
+                <span className={cx("block truncate text-[13px]", tone(r.status))} title={r.summary}>{r.summary || r.status.replace("_", " ")} · {ago(r.created_at)}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </MarginBlock>
+  );
+}
+
+function MoneyBlock({ p, onOpen }) {
+  const live = p.invoices.filter((i) => !["draft", "void", "cancelled"].includes(i.status));
+  const invoiced = live.reduce((a, i) => a + (i.totals?.total || 0), 0);
+  const due = live.filter((i) => ["sent", "partially_paid", "overdue"].includes(i.status)).reduce((a, i) => a + (i.totals?.due || 0), 0);
+  return (
+    <MarginBlock title="Money" right={<button onClick={onOpen} className="text-[13.5px] text-gold hover:text-gold-light">Invoices</button>}>
+      {!live.length ? <p className="text-[14px] text-ivory-70">Nothing invoiced yet.</p> : (
+        <dl className="space-y-2.5 text-[14.5px]">
+          <div className="flex justify-between"><dt className="text-ivory-70">Invoiced</dt><dd className="numeral">{inr(invoiced)}</dd></div>
+          <div className="flex justify-between"><dt className="text-ivory-70">Paid</dt><dd className="numeral text-teal">{inr(invoiced - due)}</dd></div>
+          <div className="flex justify-between border-t border-hairline pt-2.5"><dt className={due ? "text-gold" : "text-ivory-70"}>Still to come</dt><dd className={cx("numeral", due ? "text-gold" : "")}>{inr(due)}</dd></div>
+        </dl>
+      )}
+    </MarginBlock>
   );
 }
 
@@ -173,6 +301,14 @@ function Composer({ p, onSent }) {
   const [aiBusy, setAiBusy] = useState(false);
   const [dir, setDir] = useState("");
   const [open, setOpen] = useState(false);
+  const [sp, setSp] = useSearchParams();
+  const box = useMemo(() => ({ current: null }), []);
+  useEffect(() => {
+    if (sp.get("compose") !== "1") return;
+    setOpen(true);
+    setSp((x) => { x.delete("compose"); return x; }, { replace: true });
+    requestAnimationFrame(() => box.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
   const windowOpen = thread.data?.whatsapp_window_open;
   async function draft() {
     setAiBusy(true);
@@ -190,13 +326,13 @@ function Composer({ p, onSent }) {
   }
   if (!p.contacts.length) return <Card className="text-ivory-70">Add a client in Details to start messaging.</Card>;
   return (
-    <Card>
+    <Card ref={(el) => { box.current = el; }}>
       {!open ? (
         <button onClick={() => setOpen(true)} className="flex w-full items-center gap-3 text-left text-ivory-70"><Mail size={18} /> Write to {p.contacts[0].name}…</button>
       ) : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented value={ch} onChange={setCh} options={[{ value: "email", label: <span className="flex items-center gap-1"><Mail size={14} />Email</span> }, { value: "whatsapp", label: <span className="flex items-center gap-1"><MessageCircle size={14} />WhatsApp</span> }]} />
+            <Segmented value={ch} onChange={setCh} options={[{ value: "email", label: <span className="flex items-center gap-1"><Mail size={14} />Email</span> }, { value: "whatsapp", label: <span className="flex items-center gap-1"><BrandMark brand="whatsapp" size={14} />WhatsApp</span> }]} />
             {drafted && <AgentChip />}
           </div>
           {ch === "whatsapp" && !windowOpen && <p className="text-[13px] text-ivory-70">WhatsApp only allows free text within 24 hours of the client's last message. This goes as the approved "update" template.</p>}
@@ -424,6 +560,12 @@ function TimeStatus({ s }) {
 
 function PaymentsTab({ p, onChange }) {
   const [reqOpen, setReqOpen] = useState(false);
+  const [sp, setSp] = useSearchParams();
+  useEffect(() => {
+    if (sp.get("request") !== "1") return;
+    setReqOpen(true);
+    setSp((x) => { x.delete("request"); return x; }, { replace: true });
+  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
   const [recOpen, setRecOpen] = useState(false);
   return (
     <div className="space-y-3">
@@ -636,13 +778,47 @@ function NotesTab({ p, onChange }) {
         <Textarea ai className="mt-2" placeholder="Paste a transcript or your notes from the call" value={tr} onChange={(e) => setTr(e.target.value)} />
         <Button className="mt-2" size="sm" variant="ai" busy={busy} onClick={async () => { setBusy(true); try { const r = await act("meetings.add_transcript", { project_id: p.id, text: tr }); toast(r.summary, "ai"); setTr(""); onChange(); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); } }}>Write it up</Button>
       </Card>
+      {calls(p).map((s) => <CallRecord key={s.id} s={s} />)}
       {p.notes.map((n) => (
         <Card key={n.id}>
-          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
+          <div className="mb-1 flex items-center gap-2">{n.actor?.startsWith("agent:") && <AgentChip who={whoOf(n.actor)} agent={n.actor.slice(6)} />}{n.shared && <Chip tone="gold">Shared</Chip>}{n.kind === "enquiry" && <Chip>Enquiry</Chip>}{n.kind === "call" && <Chip>Call notes</Chip>}<span className="ml-auto text-[12px] text-ivory-35">{ago(n.created_at)}</span></div>
           <p className={cx("whitespace-pre-wrap text-[14px]", n.kind === "enquiry" && "font-mono")}>{n.text}</p>
         </Card>
       ))}
     </div>
+  );
+}
+
+/** Calls the notetaker was sent to, newest first. */
+const calls = (p) => p.sessions.filter((s) => s.notetaker?.bot_id && new Date(s.start).getTime() <= Date.now() && s.status !== "cancelled")
+  .sort((a, b) => new Date(b.start) - new Date(a.start));
+
+/** A call the notetaker sat in on: its recording (a fresh link each time) and the full transcript. */
+function CallRecord({ s }) {
+  const [rec, setRec] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const nt = s.notetaker || {};
+  const state = nt.written ? (nt.gave_up ? (nt.why || "The notetaker didn't get a recording of this call.") : "Written up by your Project Coordinator: the notes are below, and your team has taken the next steps.")
+    : "The notetaker is on it. The write-up follows on its own a minute or two after the call ends.";
+  const open = async () => {
+    setBusy(true);
+    try { setRec(await act("sessions.recording", { id: s.id })); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2"><Video size={16} className="text-teal" /><b>{s.title}</b>
+        <span className="text-[13px] text-ivory-70">{dt(s.start)}</span></div>
+      <p className="mt-1 text-[14px] text-ivory-70">{state}</p>
+      {!rec && !nt.gave_up && <Button className="mt-2" size="sm" busy={busy} onClick={open}>Watch the recording and read the transcript</Button>}
+      {rec && (
+        <div className="mt-2 space-y-2">
+          {rec.video_url ? <a className="inline-flex items-center gap-1 text-[14px] font-bold text-gold" href={rec.video_url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Watch the recording</a>
+            : <p className="text-[14px] text-ivory-70">No recording is available for this call yet.</p>}
+          {rec.transcript ? <details><summary className="cursor-pointer text-[14px] font-bold">Read the transcript</summary>
+            <p className="mt-2 max-h-96 overflow-y-auto whitespace-pre-wrap font-mono text-[13px]">{rec.transcript}</p></details>
+            : <p className="text-[14px] text-ivory-70">No transcript yet.</p>}
+        </div>)}
+    </Card>
   );
 }
 
@@ -679,7 +855,7 @@ function DetailsTab({ p, onChange }) {
           <Field label="End date"><input type="date" className="w-full rounded-input border border-hairline bg-panel px-3 py-3" value={(d.end_date || "").slice(0, 10)} onChange={(e) => setD({ ...d, end_date: e.target.value })} /></Field>
           <Field label="Location or format"><Input value={d.shared_details.location || ""} onChange={(e) => setD({ ...d, shared_details: { ...d.shared_details, location: e.target.value } })} placeholder="Online / client office" /></Field>
         </div>
-        <div className="my-5 flex items-center gap-3 text-[12px] font-bold uppercase tracking-[0.16em] text-ivory-35"><span className="h-px flex-1 bg-gold-deep" /> Private below this line <span className="h-px flex-1 bg-gold-deep" /></div>
+        <div className="my-5 flex items-center gap-3 text-[12px] font-bold tracking-[0.16em] text-ivory-35"><span className="h-px flex-1 bg-gold-deep" /> Private below this line <span className="h-px flex-1 bg-gold-deep" /></div>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Value"><MoneyInput paise={d.value_paise} onChange={(v) => setD({ ...d, value_paise: v || 0 })} /></Field>
           <Field label="Type"><Select value={d.type} onChange={(e) => setD({ ...d, type: e.target.value })} options={[{ value: "", label: "Not set" }, ...(st.project_types || [])]} /></Field>
@@ -730,7 +906,7 @@ function ArchiveSheet({ open, onClose, p, reasons, onDone }) {
 }
 
 /** Upcoming sessions (reschedule, cancel) and past ones still to mark (done, no-show). */
-function SessionsCard({ p, onChange }) {
+function SessionsCard({ p, onChange, onBook }) {
   const t = Date.now();
   const upcoming = p.sessions.filter((s) => s.status === "booked" && new Date(s.start).getTime() > t);
   const toMark = p.sessions.filter((s) => s.status === "booked" && new Date(s.start).getTime() <= t).slice(-3);
@@ -740,12 +916,11 @@ function SessionsCard({ p, onChange }) {
     try { await act(name, body); toast(msg); setAsking(null); onChange(); } catch (e) { toast(e.message, "error"); }
   };
   return (
-    <Card>
-      <Kicker>Sessions</Kicker>
-      {!upcoming.length && !toMark.length && <p className="mt-2 text-[14px] text-ivory-70">Nothing booked.</p>}
+    <MarginBlock title={upcoming.length ? "Next meeting" : "Meetings"} right={onBook && <button onClick={onBook} className="text-[13.5px] text-gold hover:text-gold-light">Book</button>}>
+      {!upcoming.length && !toMark.length && <p className="text-[14px] text-ivory-70">Nothing booked.</p>}
       {upcoming.map((s) => (
-        <div key={s.id} className="mt-2 border-t border-hairline pt-2 first-of-type:border-0">
-          <b>{s.title}</b><div className="text-[14px] text-ivory-70">{dt(s.start)}</div>
+        <div key={s.id} className="border-t border-hairline py-3 first:border-0 first:pt-0">
+          <div className="text-[15px] text-ivory">{s.title}</div><div className="mt-0.5 flex items-center gap-2 text-[13.5px] text-teal"><Dot tone="teal" />{dt(s.start)}</div>
           {s.meet_link && <a className="mt-1 inline-flex items-center gap-1 text-[14px] font-bold text-gold" href={s.meet_link} target="_blank" rel="noreferrer"><Video size={14} /> Join link</a>}
           {asking === s.id ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]"><span>Cancel it and tell the client?</span>
@@ -760,8 +935,8 @@ function SessionsCard({ p, onChange }) {
         </div>
       ))}
       {toMark.map((s) => (
-        <div key={s.id} className="mt-2 border-t border-hairline pt-2">
-          <b>{s.title}</b><div className="text-[14px] text-ivory-70">{dt(s.start)} · how did it go?</div>
+        <div key={s.id} className="border-t border-hairline py-3 first:border-0 first:pt-0">
+          <div className="text-[15px] text-ivory">{s.title}</div><div className="text-[13.5px] text-ivory-70">{dt(s.start)} · how did it go?</div>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" onClick={() => run("sessions.mark", { id: s.id, status: "completed" }, "Marked as done")}>Done</Button>
             <Button size="sm" variant="quiet" onClick={() => run("sessions.mark", { id: s.id, status: "no_show" }, "Marked as a no-show")}>No-show</Button>
@@ -769,7 +944,7 @@ function SessionsCard({ p, onChange }) {
         </div>
       ))}
       <RescheduleSheet s={moving} onClose={() => setMoving(null)} onDone={onChange} />
-    </Card>
+    </MarginBlock>
   );
 }
 

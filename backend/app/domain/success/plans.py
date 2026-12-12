@@ -495,3 +495,17 @@ async def results_get(ctx, p: PidIn):
 
 
 _ = (fmt_date,)
+
+
+async def redraft_from_call(ctx, project_id):
+    """A draft plan made before the call is made again once the call is written up, so it reads what was said.
+    An approved plan, or none at all, is left as it is (the plan is drafted when the advance is paid)."""
+    existing = await ctx.data.plans.find_one({"project_id": project_id})
+    if not existing or existing.get("status") != "draft":
+        return None
+    try:
+        return await plans_draft(ctx, PidIn(project_id=project_id))
+    except Exception:  # noqa: BLE001 - a plan that can't be redone now stays as it was
+        import logging
+        logging.getLogger(__name__).warning("plan redraft after the call failed", exc_info=True)
+        return None

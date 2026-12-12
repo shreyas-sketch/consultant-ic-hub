@@ -6,6 +6,7 @@ service faked. No keys, no database, no internet.
 `validate()` runs at startup (web and worker) and refuses to boot a production
 process with unsafe values, e.g. the default SECRET_KEY.
 """
+import json
 import os
 
 
@@ -45,7 +46,7 @@ CLIENT_DOMAIN = os.getenv("CLIENT_DOMAIN", "")
 # Railway's MongoDB service exposes MONGO_URL; DATABASE_URL is accepted too.
 MONGO_URL = os.getenv("MONGO_URL") or os.getenv("DATABASE_URL") or "mongodb://localhost:27017"
 DB_NAME = os.getenv("DB_NAME", "practice_os")
-MONGO_MAX_POOL = _i("MONGO_MAX_POOL", 50)          # per process; size for (replicas × uvicorn workers)
+MONGO_MAX_POOL = _i("MONGO_MAX_POOL", 100)          # per process; size for (replicas × uvicorn workers)
 MONGO_MIN_POOL = _i("MONGO_MIN_POOL", 2)
 MONGO_TIMEOUT_MS = _i("MONGO_TIMEOUT_MS", 5000)    # server selection / connect
 MONGO_SOCKET_TIMEOUT_MS = _i("MONGO_SOCKET_TIMEOUT_MS", 30000)
@@ -74,6 +75,15 @@ RUN_JOBS = _b("RUN_JOBS", "true")
 # and scheduled agents (daily brief, follow-up, collections) this many; agents call the AI.
 JOB_WS_CONCURRENCY = _i("JOB_WS_CONCURRENCY", 8)
 JOB_AGENT_CONCURRENCY = _i("JOB_AGENT_CONCURRENCY", 4)
+NOTETAKER_CONCURRENCY = _i("NOTETAKER_CONCURRENCY", 16)     # call write-ups at once (many calls end together at an event)
+# Events (and the employees they start) handled at once, each for a different practice; one practice's stay in order.
+DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 32)
+# Research runs (target list, content week) a worker does at once; each waits mostly on treg.to and Claude, so this
+# is sized for 50 to 100 practices researching together (the HVC event), within LLM_MAX_CONCURRENCY and TREG_MAX_CONCURRENCY.
+# scripts/load_research.py, 100 practices, 15% of outside calls refused: 24/32/16 (research/Claude/events) gave target
+# lists in 5.0 min (median) and an enquiry waiting 2.2 min; 40/64/32 gave 4.1 and 1.1. Claude's limits for our key
+# (13,000 requests and 2M output tokens a minute) are far above 64 at once per process.
+RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 40)
 
 # ---- Logging ----
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -83,17 +93,24 @@ LOG_JSON = _b("LOG_JSON", "false" if QA_MODE else "true")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 MODEL_SMALL = os.getenv("MODEL_SMALL", "claude-haiku-5-5")
 MODEL_LARGE = os.getenv("MODEL_LARGE", "claude-sonnet-5-5")
-LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 32)
+LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 64)
 LLM_WAIT_SECONDS = float(os.getenv("LLM_WAIT_SECONDS", "15"))
+# Background work (jobs, research runs) queues for a free slot this long instead: nobody is waiting on a screen.
+LLM_BACKGROUND_WAIT_SECONDS = float(os.getenv("LLM_BACKGROUND_WAIT_SECONDS", "600"))
+# A rate limit, overload or dropped connection is tried again: this many times in background work, once for a person
+# waiting on a screen. The pause doubles from LLM_RETRY_BASE_SECONDS (or is what the API asks for), at most 30 s.
+LLM_RETRIES = _i("LLM_RETRIES", 4)
+LLM_RETRY_BASE_SECONDS = float(os.getenv("LLM_RETRY_BASE_SECONDS", "2"))
 # Price per million tokens in paise (input, output). Editable in Admin > Settings.
-PRICE_SMALL = (_i("PRICE_SMALL_IN", 8500), _i("PRICE_SMALL_OUT", 42500))
-PRICE_LARGE = (_i("PRICE_LARGE_IN", 25500), _i("PRICE_LARGE_OUT", 127500))
+# Haiku 5.5 $0.10 / $0.50 and Sonnet 5.5 $2 / $10 per million tokens (Anthropic price list, Nov 2026).
+PRICE_SMALL = (_i("PRICE_SMALL_IN", 850), _i("PRICE_SMALL_OUT", 4250))
+PRICE_LARGE = (_i("PRICE_LARGE_IN", 17000), _i("PRICE_LARGE_OUT", 85000))
 USD_TO_INR_NOTE = "Prices above assume about ₹85 per US$. Check the current price list before launch."
 
 # Vendor modes: live | fake | off. QA_MODE forces fake.
 VENDORS = [
     "ai", "whatsapp", "sms", "email", "gmail", "outlook", "gcal", "outlook_cal",
-    "meet", "zoom", "meetbot", "enrich", "storage", "dns", "linkedin",
+    "meet", "zoom", "meetbot", "enrich", "storage", "dns", "linkedin", "treg", "instagram", "unipile",
 ]
 
 
@@ -102,6 +119,29 @@ def vendor_mode(name: str) -> str:
         return "fake"
     return os.getenv(f"VENDOR_{name.upper()}", "fake").strip().lower()
 
+
+# Book-list emails through treg's verified-email tools (integrations/apollo.py): only a verified email is used, and each
+# new target list tops the Book list up to BOOK_LEADS_PER_RUN people. false: the older routed email finder.
+LEADS_VERIFIED_EMAILS = _b("LEADS_VERIFIED_EMAILS", "true")
+BOOK_LEADS_PER_RUN = _i("BOOK_LEADS_PER_RUN", 8)
+
+# treg.to: pay-per-call business data, social search and image models (see integrations/treg.py).
+TREG_TOKEN = os.getenv("TREG_TOKEN", "")
+TREG_ORG_ID = os.getenv("TREG_ORG_ID", "")          # only for reading treg's ledger and setting its caps
+TREG_MARKUP_PCT = float(os.getenv("TREG_MARKUP_PCT", "0"))   # what we add on top of treg's cost when billing a practice
+# Lookups one process makes at once (50 practices researching together stay a steady stream, not a flood), and how
+# often a rate-limited or unreachable lookup is tried again (pause doubling from TREG_RETRY_BASE_SECONDS).
+TREG_MAX_CONCURRENCY = _i("TREG_MAX_CONCURRENCY", 40)
+TREG_RETRIES = _i("TREG_RETRIES", 3)
+TREG_RETRY_BASE_SECONDS = float(os.getenv("TREG_RETRY_BASE_SECONDS", "2"))
+USD_TO_INR = float(os.getenv("USD_TO_INR", "85"))
+
+# Unipile: the consultant's own WhatsApp number (see integrations/unipile.py).
+UNIPILE_DSN = os.getenv("UNIPILE_DSN", "").strip()          # e.g. api8.unipile.com:13851
+UNIPILE_API_KEY = os.getenv("UNIPILE_API_KEY", "").strip()
+
+# Accounts that can be connected through Composio instead of our own OAuth apps.
+COMPOSIO_VENDORS = ("linkedin", "gmail", "outlook", "gcal", "outlook_cal", "instagram")
 
 # Provider keys (only read in live mode)
 AISENSY_API_KEY = os.getenv("AISENSY_API_KEY", "")
@@ -125,6 +165,9 @@ INBOUND_DOMAIN = os.getenv("INBOUND_DOMAIN", "reply.example.com")
 EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "").strip().lower()
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET", "").strip()
+# Resend allows 10 requests a second for the whole team (every key, every process). Each process paces itself to this many,
+# so the web's two workers and the worker together stay under it: 3 x 3 = 9.
+RESEND_RPS = float(os.getenv("RESEND_RPS", "3") or 3)
 # Book notes normally go only from the consultant's own inbox. true: a practice with no inbox connected sends them through Resend,
 # from EMAIL_FROM. It applies to every practice, and cold notes count against our own domain's reputation.
 BOOK_NOTES_VIA_RESEND = _b("BOOK_NOTES_VIA_RESEND", "false")
@@ -134,6 +177,9 @@ MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")
 MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")
 ZOOM_CLIENT_ID = os.getenv("ZOOM_CLIENT_ID", "")
 ZOOM_CLIENT_SECRET = os.getenv("ZOOM_CLIENT_SECRET", "")
+# The notetaker can join Zoom calls only with production Zoom SDK credentials on Recall and an on-behalf-of token
+# (Zoom, since Feb 2026). Off until both are in place (docs/EVENT_READINESS.md, round 2).
+ZOOM_BOT_READY = os.getenv("ZOOM_BOT_READY", "").lower() in ("1", "true", "yes")
 LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "")
 LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "")
 # Pin LinkedIn's API version (YYYYMM). Empty: a recent month, stepping back if LinkedIn says it isn't active.
@@ -142,8 +188,18 @@ LINKEDIN_VERSION = os.getenv("LINKEDIN_VERSION", "").strip()
 # (empty = Composio's managed LinkedIn app; set ac_... to use your own LinkedIn app inside Composio).
 COMPOSIO_API_KEY = os.getenv("COMPOSIO_API_KEY", "").strip()
 COMPOSIO_LINKEDIN_AUTH_CONFIG = os.getenv("COMPOSIO_LINKEDIN_AUTH_CONFIG", "").strip()
+# Our own Composio auth configs per toolkit, as JSON ({"gmail": "ac_...", "instagram": "ac_..."}); empty uses Composio's apps.
+try:
+    COMPOSIO_AUTH_CONFIGS = json.loads(os.getenv("COMPOSIO_AUTH_CONFIGS", "") or "{}")
+except ValueError:
+    COMPOSIO_AUTH_CONFIGS = {}
 MEETBOT_API_URL = os.getenv("MEETBOT_API_URL", "")
 MEETBOT_API_KEY = os.getenv("MEETBOT_API_KEY", "")
+# The notetaker joins without being admitted when it is signed in to Google (Recall's "Google Login Group", accounts in a
+# dedicated Google Workspace) and that account's Google Group email is a guest on the call's calendar event.
+# Both empty: the notetaker joins as a guest and the host clicks Admit.
+MEETBOT_GOOGLE_LOGIN_GROUP_ID = os.getenv("MEETBOT_GOOGLE_LOGIN_GROUP_ID", "")
+NOTETAKER_GUEST_EMAIL = os.getenv("NOTETAKER_GUEST_EMAIL", "")
 
 # ---- File storage ----
 # S3-compatible bucket: Railway Storage Buckets, Cloudflare R2, AWS S3, MinIO.
@@ -215,11 +271,12 @@ def problems() -> list:
     if not HOOK_SECRET and any(vendor_mode(v) == "live" for v in ("whatsapp", "email", "gmail", "outlook", "meetbot")):
         out.append("HOOK_SECRET must be set when WhatsApp, email or the notetaker is live (it protects /api/hooks/*).")
     for v in VENDORS:
-        allowed = ("live", "fake", "off", "composio") if v == "linkedin" else ("live", "fake", "off")
+        allowed = ("live", "fake", "off", "composio") if v in COMPOSIO_VENDORS else ("live", "fake", "off")
         if vendor_mode(v) not in allowed:
             out.append(f"VENDOR_{v.upper()} must be {', '.join(allowed[:-1])} or {allowed[-1]}.")
-    if vendor_mode("linkedin") == "composio" and not COMPOSIO_API_KEY:
-        out.append("VENDOR_LINKEDIN=composio needs COMPOSIO_API_KEY (Composio dashboard → Settings → API keys).")
+    for v in COMPOSIO_VENDORS:
+        if vendor_mode(v) == "composio" and not COMPOSIO_API_KEY:
+            out.append(f"VENDOR_{v.upper()}=composio needs COMPOSIO_API_KEY (Composio dashboard → Settings → API keys).")
     return out
 
 

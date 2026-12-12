@@ -6,7 +6,7 @@ EVENT_TYPES = [
     "tag.added", "questionnaire.submitted", "file.sent", "file.viewed", "file.completed",
     "contract.signed", "contract.fully_signed", "invoice.sent", "payment.claimed",
     "payment.first_paid", "invoice.paid_in_full", "payment.overdue", "session.scheduled",
-    "session.starting", "session.ended", "session.cancelled", "message.received",
+    "session.starting", "session.ended", "session.cancelled", "meeting.written_up", "message.received",
     "message.sent_by_hand", "task.completed", "approval.decided",
     # add-ons
     "rate.changed", "time.logged", "time.billed", "budget.threshold_reached", "budget.exceeded",
@@ -17,6 +17,12 @@ EVENT_TYPES = [
     "journey.step_started", "journey.step_completed", "plan.approved", "measure.updated", "result.recorded",
     "research.findings_ready", "update.sent", "case_study.published", "outreach.replied", "growth.next_level_due",
     "client.level_changed", "promise.due_soon", "enquiry.first_replied", "opportunity.received",
+    # The Research Analyst found podcasts, events and exhibitions: the Book and PR Manager pitches them
+    "opportunities.found",
+    # HVC event: the Practice Brief is in place, so the team starts its first work
+    "brief.ready",
+    # New people on the book target list (from the Research Analyst) and a book to send them
+    "outreach.due",
 ]
 
 
@@ -30,10 +36,14 @@ async def emit(ctx, etype: str, payload: dict = None, project_id: str = None):
     assert etype in EVENT_TYPES, etype
     if ctx.dry_run:
         return None
+    from app.core.context import agent_cause
     from app.core.engines import event_engine
+    actor = ctx.actor
+    if actor == "system" and agent_cause.get():      # raised while an employee's work is handled: the chain stays visible
+        actor = f"agent:{agent_cause.get()}"
     return await ctx.data.events.insert({
         "type": etype, "payload": payload or {}, "project_id": project_id,
-        "processed": LOADING_HISTORY, "actor": ctx.actor, "engine": event_engine(etype),
+        "processed": LOADING_HISTORY, "actor": actor, "engine": event_engine(etype),
     })
 
 

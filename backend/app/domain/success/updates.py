@@ -87,6 +87,15 @@ async def updates_draft(ctx, p: PidIn):
     u = await build_update(ctx, pr)
     c = await ctx.data.contacts.get(pr["contact_ids"][0]) if pr.get("contact_ids") else None
     text = update_text(pr, u, (c or {}).get("first_name") or "")
+    if u["done"] or u["next"] or u["measures"]:
+        # The opening is the consultant's own words about the week (from the facts below it); the lists stay exact.
+        from app.agents import compose
+        w = await compose.write(ctx, "Write the opening of this week's client update: two short sentences on how the work is going "
+                                     "and the one thing that matters most next. If something is waiting on the client, ask for it kindly. "
+                                     "Use only these facts; never add a number.", facts=u, max_words=60,
+                                fallback={"subject": "", "paragraphs": ["Here is this week's update on our work together."]})
+        if w["by"] == "ai":
+            text = text.replace("Here is this week's update on our work together.", " ".join(w["paragraphs"]), 1)
     try:
         doc = await ctx.data.updates.insert(dict(u, project_id=pr["_id"], week=wk, key=key, status="draft", text=text,
                                                  channel="email" if (c or {}).get("email") else "whatsapp", drafted_by=ctx.actor))

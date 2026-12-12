@@ -29,7 +29,7 @@ module.exports = async ({ journey, expect, api, persona, BASE }) => {
     await page.getByLabel("Code").fill("000000");
     await page.waitForURL(BASE + "/", { timeout: 10000 });
     await page.getByText("Set up your office").waitFor({ timeout: 10000 });
-    await page.getByRole("heading", { name: /Asha/ }).waitFor();
+    await page.getByText(/Good (morning|afternoon|evening), Asha/).first().waitFor();
   });
 
   await journey("Deep link while logged out returns there after login", async (mk) => {

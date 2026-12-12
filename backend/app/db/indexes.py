@@ -88,6 +88,11 @@ def specs():
         Ix("login_failures", ["at"], ttl=STAFF_LOCK_WINDOW_S, name="at_ttl"),
         Ix("account_overrides", [WS, "key"]),
         Ix("job_runs", ["job", ("started_at", -1)]),
+        # Research runner and research_stale: queued and running research across practices.
+        Ix("research_runs", ["status", "claimed_until"], name="research_queue"),
+        # Per practice: "is one of this kind running?", its latest run (the 15-minute sweep asks for every practice).
+        Ix("research_runs", [WS, "kind", ("started_at", -1)], name="research_runs_by_kind"),
+        Ix("research_steps", ["run_id", ("seq", -1)], name="research_steps_by_run"),
         Ix("job_runs", ["started_at"], ttl=settings.RETAIN_JOB_RUNS_DAYS * DAY, name="started_at_ttl"),
         Ix("vendor_log", ["at"], ttl=settings.RETAIN_VENDOR_LOG_DAYS * DAY, name="at_ttl"),
 
@@ -123,6 +128,8 @@ def specs():
         Ix("memberships", ["user_id", "active"]),
         Ix("projects", [WS, "stage_id", "archived", ("created_at", -1)]),
         Ix("projects", [WS, "contact_ids"]),
+        Ix("projects", [WS, "book_token"], name="projects_book_token"),
+        Ix("projects", [WS, "reply_route.chat_id"], name="projects_reply_chat"),
         Ix("contacts", [WS, "phone"]),
         Ix("contacts", [WS, "email"]),
         Ix("client_files", ["token"], unique=True),
@@ -173,7 +180,18 @@ def specs():
         Ix("approvals", ["status", "expires_at"]),
         Ix("approvals", [WS, "project_id", "status"]),
         Ix("agent_runs", [WS, "agent", ("created_at", -1)]),
+        Ix("agent_events", [WS, ("seq", -1)]),
         Ix("suggested_leads", [WS, "status"]),
+        # HVC event: one enquiry per channel message (the webhook and the poller can both see it), the live research view
+        # (polled every second while open), the stale-run sweep, and the webhook queue.
+        Ix("inbound_seen", [WS, "key"], unique=True, name="inbound_seen_key", opts={"dedupe": True}),
+        Ix("research_steps", [WS, "run_id", "seq"]),
+        Ix("research_runs", [WS, ("started_at", -1)]),
+        Ix("research_runs", ["status", "started_at"]),
+        Ix("inbound_pending", ["at"]),
+        # Gandhinagar event: one record per participant per feature; the coaches' grid reads them across practices
+        Ix("event_docs", [WS, "feature"], unique=True, name="event_docs_feature"),
+        Ix("event_docs", ["feature", "status"]),
         Ix("exports", ["status", DEL]),
         Ix("connections", ["provider", "lead_finder"]),
         Ix("usage", ["month"]),
@@ -186,6 +204,8 @@ def specs():
         Ix("outreach", ["token"], unique=True, sparse=True),
         Ix("content_pieces", ["key"], unique=True),
         Ix("content_pieces", [WS, "status", "planned_for"]),
+        Ix("content_pieces", [WS, "week"]),
+        Ix("content_pieces", [WS, "run_id"], sparse=True),
         Ix("updates", ["key"], unique=True),
         Ix("updates", [WS, "project_id", ("created_at", -1)]),
         Ix("findings", ["key"], unique=True),
@@ -208,6 +228,18 @@ def specs():
 _CONFLICT = {85, 86}
 
 
+async def _dedupe(db, coll, keys):
+    """Before a unique index is added to a collection that may already hold duplicates: keep the oldest of each, so the
+    index can be built (a failed build would stop the deploy)."""
+    group = {k.replace(".", "_"): f"${k}" for k in keys}
+    dupes = await db[coll].aggregate([{"$sort": {"_id": 1}}, {"$group": {"_id": group, "ids": {"$push": "$_id"}, "n": {"$sum": 1}}},
+                                      {"$match": {"n": {"$gt": 1}}}]).to_list(None)
+    extra = [i for d in dupes for i in d["ids"][1:]]
+    if extra:
+        await db[coll].delete_many({"_id": {"$in": extra}})
+        log.warning("removed %s duplicate rows from %s before adding a unique index", len(extra), coll)
+
+
 async def ensure_indexes(db=None):
     """Create any missing index. Conflicts with an existing index are logged, not fatal:
     changing an index's options is done by a migration (drop + create)."""
@@ -218,6 +250,8 @@ async def ensure_indexes(db=None):
     made = 0
     for ix in specs():
         keys, kw = ix.spec()
+        if kw.pop("dedupe", False):
+            await _dedupe(db, ix.coll, [k for k, _ in keys])
         try:
             await db[ix.coll].create_index(keys, **kw)
             made += 1

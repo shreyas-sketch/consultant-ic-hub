@@ -40,10 +40,11 @@ async def agents_list(ctx, p):
         out.append({"agent": name, "label": d.label, "role": d.role, "engine": d.engine, "engine_name": ENGINES[d.engine]["name"],
                     "utility": name in UTILITIES, "wakes_on": d.wakes_on, "autonomy": s.get("autonomy", d.default_mode),
                     "default_mode": d.default_mode, "enabled": s.get("enabled", True), "instructions": s.get("instructions", ""),
-                    "max_cost_paise": int(s.get("max_cost_paise") or MAX_COST_PER_RUN), "model_size": d.model_size,
+                    "max_cost_paise": int(s.get("max_cost_paise") or MAX_COST_PER_RUN.get(d.model_size, MAX_COST_PER_RUN["small"])), "model_size": d.model_size,
                     "available": await limits.value(ctx.ws_id, f"agent_{name}"),
                     "runs": [{"id": r["_id"], "summary": r["summary"], "status": r["status"], "at": clean(r)["created_at"],
-                              "cost_paise": r["cost_paise"], "approvals": len(r.get("approvals", []))} for r in runs],
+                              "cost_paise": r["cost_paise"], "approvals": len(r.get("approvals", [])),
+                              "caused_by": r.get("caused_by"), "reason": r.get("reason") or ""} for r in runs],
                     "month_cost_paise": sum(r["cost_paise"] for r in month), "month_runs": len(month)})
     return {"agents": out, "budget": await limits.ai_budget(ctx.ws_id)}
 
@@ -132,8 +133,8 @@ async def agents_run(ctx, p: RunIn):
     if p.project_id:
         await perm.project(ctx, p.project_id, act=True)
     try:
-        return await run_agent(ctx.ws_id, p.agent, trigger={"kind": "by_hand", "user_id": ctx.user_id}, project_id=p.project_id,
-                               instruction=p.instruction)
+        return await run_agent(ctx.ws_id, p.agent, trigger={"kind": "by_hand", "user_id": ctx.user_id, "asked": bool((p.instruction or "").strip())},
+                               project_id=p.project_id, instruction=p.instruction)
     except AgentOff as e:
         raise AppError("agent_off", str(e), 409)
 

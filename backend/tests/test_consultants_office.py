@@ -221,9 +221,14 @@ async def test_employees_have_role_names_never_agent_and_the_same_controls():
         assert names[key]["label"] == name and "agent" not in names[key]["label"].lower()
     for key in ("content_strategist", "book_pr", "case_study", "client_growth", "engagement", "research", "reporting"):
         e = names[key]
-        assert e["autonomy"] == "draft" and e["enabled"] and e["available"] and e["max_cost_paise"] == 2500 and not e["utility"]
+        # The per-run cap follows the model size: ₹25 on the small model, ₹60 on the large one.
+        from app.agents.runtime import MAX_COST_PER_RUN
+        assert e["autonomy"] == "draft" and e["enabled"] and e["available"] and e["max_cost_paise"] == MAX_COST_PER_RUN[e["model_size"]] and not e["utility"]
     assert {k for k, e in names.items() if e["utility"]} == {"setup", "automation_builder", "chat"}
     # Standing instructions, autonomy and the per-run cost cap are settable; the cap is enforced.
+    # Priced like a dearer model, so two turns of the fake model pass the ₹1 cap and the run stops before its next step.
+    from app.db import get_db
+    await get_db().admin_settings.update_one({"_id": "ai"}, {"$set": {"price_large": [34000, 170000]}}, upsert=True)
     await act(c, "agents.update", {"agent": "content_strategist", "instructions": "Write about hiring", "max_cost_paise": 100})
     from app.agents.runtime import run_agent
     r = await run_agent(ws["id"], "content_strategist", trigger={"kind": "by_hand"})
@@ -239,7 +244,7 @@ async def test_employees_have_role_names_never_agent_and_the_same_controls():
 
 async def test_ai_budget_default_is_raised_for_the_new_employees():
     from app.core import limits
-    assert limits.REGISTRY["ai_cost_cap_paise"][2] == 100000
+    assert limits.REGISTRY["ai_cost_cap_paise"][2] == 1000000      # ₹10,000 for the event (founder, 9 Dec 2026)
     for k in ("book_outreach", "content_calendar", "proof_page", "speaking_pitches", "enquiry_target", "first_reply_auto", "lead_revival",
               "client_levels", "engagement_plans", "weekly_updates", "promise_alerts", "research_findings", "client_journey", "delivery_drafts",
               "agent_content_strategist", "agent_reporting", "book_outreach_per_month", "whatsapp_alerts_per_month"):

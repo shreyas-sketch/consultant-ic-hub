@@ -26,7 +26,24 @@ from app.core.util import IST, AppError, as_html, aware, clean, new_id, not_foun
 
 logger = logging.getLogger("app.inbox")     # `log` in this module is the activity log
 
-CH = {"whatsapp": "WhatsApp", "email": "Email", "portal": "Portal message"}
+CH = {"whatsapp": "WhatsApp", "email": "Email", "portal": "Portal message", "instagram": "Instagram message"}
+
+
+def render_wa(template, params):
+    """An approved template's text with its values, for sending as plain text from the consultant's own number."""
+    t = WA_TEMPLATES.get(template or "", "{{1}}")
+    for i, v in enumerate(params or [], 1):
+        t = t.replace("{{%d}}" % i, str(v))
+    return re.sub(r"\{\{\d+\}\}", "", t).strip()
+
+
+async def own_whatsapp(ctx):
+    """The consultant's own WhatsApp number, linked through Unipile, if any (messages to clients go from it)."""
+    return await ctx.data.connections.find_one({"provider": "whatsapp_own", "status": {"$ne": "disconnected"}})
+
+
+async def instagram_connection(ctx):
+    return await ctx.data.connections.find_one({"provider": "instagram"})
 
 # Sends that failed while handling the current request. The actions route turns these into a
 # response header so the screen can say "WhatsApp failed" instead of "sent".
@@ -101,10 +118,15 @@ async def send_message(ctx, project_id, contact, channel, subject="", html="", t
         return {"dry_run": True, "channel": channel, "subject": subject}
     ws = await ctx.ws()
     th = await thread_for(ctx, project_id)
-    to = contact.get("email") if channel == "email" else contact.get("phone")
+    to = {"email": contact.get("email"), "instagram": contact.get("ig_id")}.get(channel, contact.get("phone"))
+    if not to and channel == "whatsapp" and await own_whatsapp(ctx):
+        # WhatsApp hid their number: the reply goes back into the chat they wrote from, on the consultant's own number.
+        pr = await ctx.data.projects.get(project_id) or {}
+        to = (pr.get("reply_route") or {}).get("chat_id") if (pr.get("reply_route") or {}).get("channel") == "whatsapp" else None
     if not to:
-        raise AppError("no_address", f"This client has no {'email' if channel == 'email' else 'mobile number'} yet.", 400)
-    if channel == "whatsapp" and text is not None and wa_template is None:
+        raise AppError("no_address", f"This client has no {'email' if channel == 'email' else 'Instagram conversation' if channel == 'instagram' else 'mobile number'} yet.", 400)
+    # The 24-hour rule is Meta's for the official number; from the consultant's own WhatsApp any reply may go.
+    if channel == "whatsapp" and text is not None and wa_template is None and not await own_whatsapp(ctx):
         last = th.get("last_client_whatsapp_at")
         if not last or aware(last) < now() - timedelta(hours=24):
             raise AppError("window_closed", "WhatsApp only allows free-form replies within 24 hours of the client's last "
@@ -139,16 +161,35 @@ async def send_message(ctx, project_id, contact, channel, subject="", html="", t
 async def deliver(ctx, msg):
     ws = await ctx.ws()
     try:
-        if msg["channel"] == "whatsapp":
+        own = await own_whatsapp(ctx) if msg["channel"] == "whatsapp" else None
+        if own:
+            from app.integrations import unipile
+            pr = await ctx.data.projects.get(msg["project_id"]) or {}
+            route = pr.get("reply_route") or {}
+            text = msg.get("body_text") or render_wa(msg.get("wa_template"), msg.get("wa_params"))
+            r = await unipile.send(own, msg["to"], text, chat_id=route.get("chat_id") if route.get("channel") == "whatsapp" else None)
+        elif msg["channel"] == "whatsapp":
             await limits.consume(ctx, "whatsapp_per_month")
             r = await vendors.whatsapp_send(ctx.ws_id, msg["to"], template=msg.get("wa_template"), params=msg.get("wa_params"),
                                             text=msg.get("body_text") if not msg.get("wa_template") else None)
+        elif msg["channel"] == "instagram":
+            conn = await instagram_connection(ctx)
+            if not conn:
+                raise AppError("no_connection", "Connect your Instagram in Settings › Connected accounts to reply there.", 400)
+            from app.integrations import composio_channels
+            if vendors.mode("instagram") == "composio":
+                r = await composio_channels.instagram_reply(conn, msg["to"], msg.get("body_text") or "")
+            else:
+                d = await vendors._log("instagram", ctx.ws_id, to=msg["to"], text=msg.get("body_text"))
+                r = {"status": "sent", "provider_id": d["_id"], "via": "instagram"}
         else:
             conn = await gmail_connection(ctx)
             r = await vendors.email_send(ctx.ws_id, msg["to"], msg["subject"], email_wrap(ws, msg["body_html"], msg.get("button")),
                                          reply_to=vendors.reply_address(msg["thread_id"]),
                                          from_name=ws.get("profile", {}).get("consultant_name") or ws["name"], connection=conn)
         status = "delivered" if r.get("status") == "sent" and vendors.mode("email" if msg["channel"] == "email" else "whatsapp") == "fake" else r.get("status", "sent")
+        if r.get("chat_id"):          # the client's WhatsApp chat on the consultant's own number: replies go back into it
+            await ctx.data.projects.update({"_id": msg["project_id"]}, {"reply_route": {"channel": "whatsapp", "chat_id": r["chat_id"]}})
         ch = {"status": status, "provider_id": r.get("provider_id"), "sent_at": now(), "via": r.get("via")}
         if status == "failed":
             ch.update({"sent_at": None, "error": r.get("error") or "The sending service didn't accept it."})
@@ -221,7 +262,7 @@ async def contact_for(ctx, project, contact_id=None):
 
 class SendIn(P):
     project_id: str
-    channel: str = "email"     # email | whatsapp
+    channel: str = "email"     # email | whatsapp | instagram
     subject: str = ""
     body: str = ""             # html for email, text for WhatsApp
     template_id: Optional[str] = None
@@ -246,6 +287,10 @@ async def messages_send(ctx, p: SendIn):
         if not body.strip():
             raise AppError("invalid", "The message is empty.", 400)
         m = await send_message(ctx, pr["_id"], c, "email", fill(subject, vals, False), fill(as_html(body), vals), schedule_at=p.schedule_at)
+    elif p.channel == "instagram":
+        if not body.strip():
+            raise AppError("invalid", "The message is empty.", 400)
+        m = await send_message(ctx, pr["_id"], c, "instagram", text=fill(body, vals, False), schedule_at=p.schedule_at)
     elif p.wa_template:
         if p.wa_template not in WA_TEMPLATES:
             raise AppError("invalid", "That WhatsApp template is not approved.", 400)

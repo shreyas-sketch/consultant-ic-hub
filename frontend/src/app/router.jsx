@@ -23,8 +23,10 @@ const f = {
   Payments: lazy(() => import("@/app/features/payments/Payments")),
   Reports: lazy(() => import("@/app/features/reports/Reports")),
   Agents: lazy(() => import("@/app/features/agents/Agents")),
+  Employee: lazy(() => import("@/app/features/agents/Employee")),
   Engine: lazy(() => import("@/app/features/engines/Engine")),
   Book: lazy(() => import("@/app/features/authority/Book")),
+  Research: lazy(() => import("@/app/features/research/Research")),
   Content: lazy(() => import("@/app/features/authority/Content")),
   Proof: lazy(() => import("@/app/features/authority/Proof")),
   Speaking: lazy(() => import("@/app/features/authority/Speaking")),
@@ -40,6 +42,10 @@ const f = {
   Estimates: lazy(() => import("@/app/features/estimates/Estimates")),
   OAuthConsent: lazy(() => import("@/app/features/oauth/OAuthConsent")),
   Admin: lazy(() => import("@/app/features/admin/Admin")),
+  EventWork: lazy(() => import("@/app/features/event/EventWork")),
+  EventFeature: lazy(() => import("@/app/features/event/EventFeature")),
+  EventRoom: lazy(() => import("@/app/features/eventroom/EventRoom")),
+  Presenter: lazy(() => import("@/app/features/eventroom/Presenter")),
 };
 
 // [path, screen, bare?]  bare = full-screen, without the app shell.
@@ -62,8 +68,10 @@ export const ROUTES = [
   ["/reports", f.Reports],
   ["/employees", f.Agents],
   ["/agents", f.Agents],
+  ["/agents/:key", f.Employee],
   ["/engines/:key", f.Engine],
   ["/book", f.Book],
+  ["/research", f.Research],
   ["/content", f.Content],
   ["/proof", f.Proof],
   ["/speaking", f.Speaking],
@@ -78,6 +86,10 @@ export const ROUTES = [
   ["/estimates", f.Estimates],
   ["/estimates/:id", f.Estimates],
   ["/oauth/consent", f.OAuthConsent, true],
+  ["/event", f.EventWork],
+  ["/event/:key", f.EventFeature],
+  ["/event-room", f.EventRoom],
+  ["/event-room/show", f.Presenter, true],
   ["/settings", f.Settings],
   ["/settings/:section", f.Settings],
 ];

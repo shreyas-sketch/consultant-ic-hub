@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ArrowLeft, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { date, hm, inr, titleCase } from "@/shared/lib/format";
 import { ProjectSelect } from "@/app/widgets/billing";
-import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, Meter, MoneyInput, PageHeader, Segmented, Select, Sheet, Stat, Toggle, cx, toast } from "@/app/ui";
+import { Button, Empty, Field, Input, Loadable, Meter, MoneyInput, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
+import { Desk, Dot, Lamp, MarginBlock, PageHead, Section } from "@/app/ui/lamp";
 
 export default function Retainers() {
   const { id } = useParams();
@@ -16,26 +17,29 @@ function List() {
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
   return (
-    <div>
-      <PageHeader kicker="Retainers" title="Monthly work that" accent="runs itself" sub="Hours tracked against the period, the client told as they go, the period closed and invoiced, the next one opened."
-        right={<Button variant="primary" icon={Plus} onClick={() => setOpen(true)}>New retainer</Button>} />
+    <div className="rise">
+      <PageHead title="Monthly work that runs itself" line="Hours tracked against the period, the client told as they go, the period closed and invoiced, the next one opened."
+        action={<Button variant="primary" icon={Plus} onClick={() => setOpen(true)}>New retainer</Button>} />
       <Loadable q={q} empty={<Empty title="No retainers yet" line="Set one up for a client you work with every month." action={<Button onClick={() => setOpen(true)}>New retainer</Button>} />}>
         {(rows) => (
-          <div className="space-y-2">{rows.map((r) => {
+          <div className="divide-y divide-hairline border-y border-hairline">{rows.map((r) => {
             const c = r.current;
             const p = c && c.available ? (c.used * 100) / c.available : 0;
             return (
-              <Card key={r.id} className="cursor-pointer hover:border-gold-deep" onClick={() => nav(`/retainers/${r.id}`)}>
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <b className="text-[16px]">{r.client || r.projects[0]?.name}</b><span className="text-ivory-70">· {r.name}</span>
-                  <Chip tone={r.status === "active" ? "gold" : "muted"}>{titleCase(r.status)}</Chip>
-                  <span className="tnum ml-auto font-bold text-gold">{r.kind === "payg" ? `up to ${inr(r.cap_paise)}` : inr(r.fee_paise)}<span className="text-[13px] font-medium text-ivory-35"> / {r.period === "quarterly" ? "quarter" : "month"}</span></span>
-                </div>
-                <div className="mt-1 text-[13px] text-ivory-70">{r.kind_label}{r.kind === "hours" ? ` · ${hm(r.included_minutes)} included` : ""}{r.end_date ? ` · ends ${date(r.end_date)}` : " · ongoing"}</div>
-                {c && r.kind === "hours" && <div className="mt-3"><div className="mb-1 flex justify-between text-[13px]"><span>{c.label}: {hm(c.used)} of {hm(c.available)}</span><span className="text-ivory-70">{hm(c.left)} left</span></div><Meter pct={p} alert={p >= 100} /></div>}
-                {c && r.kind !== "hours" && <div className="mt-2 text-[13px] text-ivory-70">{c.label}: {hm(c.used)} logged</div>}
-                {!c && <div className="mt-2 text-[13px] text-ivory-35">No open period.</div>}
-              </Card>
+              <button key={r.id} onClick={() => nav(`/retainers/${r.id}`)} className="grid w-full gap-x-8 gap-y-3 px-2 py-5 text-left transition-colors hover:bg-panel-hover/50 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
+                <span className="min-w-0">
+                  <span className="block text-[16px] font-medium">{r.client || r.projects[0]?.name}</span>
+                  <span className="mt-0.5 block text-[13.5px] text-ivory-70">{r.name} · {r.kind_label}{r.kind === "hours" ? ` · ${hm(r.included_minutes)} included` : ""}{r.end_date ? ` · ends ${date(r.end_date)}` : " · ongoing"}</span>
+                </span>
+                <span className="min-w-0">
+                  {c && r.kind === "hours" ? <><span className="mb-1.5 flex justify-between text-[13px]"><span className="text-ivory-70">{c.label}: {hm(c.used)} of {hm(c.available)}</span><span className={p >= 100 ? "text-alert" : "text-ivory-70"}>{hm(c.left)} left</span></span><Meter pct={p} alert={p >= 100} /></>
+                    : <span className="text-[13px] text-ivory-70">{c ? `${c.label}: ${hm(c.used)} logged` : "No open period."}</span>}
+                </span>
+                <span className="flex items-center gap-4 md:justify-end">
+                  <span className={cx("flex items-center gap-2 text-[13.5px]", r.status === "active" ? "text-teal" : "text-ivory-70")}><Dot tone={r.status === "active" ? "teal" : "muted"} />{titleCase(r.status)}</span>
+                  <span className="numeral text-[19px]">{r.kind === "payg" ? `up to ${inr(r.cap_paise)}` : inr(r.fee_paise)}<span className="font-sans text-[13px] font-normal text-ivory-35"> / {r.period === "quarterly" ? "quarter" : "month"}</span></span>
+                </span>
+              </button>
             );
           })}</div>
         )}
@@ -105,51 +109,65 @@ function Detail({ id }) {
         const c = r.current;
         const p = c && c.available ? (c.used * 100) / c.available : 0;
         return (
-          <div>
-            <button onClick={() => nav("/retainers")} className="mb-3 inline-flex items-center gap-1 text-[14px] font-bold text-ivory-70 hover:text-gold"><ArrowLeft size={16} /> Retainers</button>
-            <PageHeader kicker={r.client || "Retainer"} title={r.name} sub={`${r.kind_label} · ${r.period} · ${r.billing === "advance" ? "invoiced at the start" : "invoiced at the end"}${r.end_date ? ` · ends ${date(r.end_date)}` : " · ongoing"}`}
-              right={<div className="flex gap-2">
-                {r.status !== "ended" && <Button size="sm" variant="quiet" onClick={() => setEdit(true)}>Change plan</Button>}
-                {r.status === "active" && <Button size="sm" variant="quiet" onClick={async () => { await act("retainers.pause", { id }); toast("Paused from the next period"); q.refetch(); }}>Pause</Button>}
-                {r.status === "paused" && <Button size="sm" onClick={async () => { await act("retainers.resume", { id }); q.refetch(); }}>Resume</Button>}
-                {r.status !== "ended" && <Button size="sm" variant="quiet" onClick={async () => { try { const x = await act("retainers.close_period", { id }); toast(x.summary); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Close ended periods</Button>}
-              </div>} />
-            {r.pending_plan && <Card className="mb-3 text-[14px]">Plan change waiting: starts from the next period.</Card>}
-            {c ? (
-              <Card className="mb-4">
-                <Kicker>{c.label} · this period</Kicker>
-                {r.kind === "hours" ? <>
-                  <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-                    <Stat label="Included" value={hm(c.included)} gold={false} sub={c.borrowed ? `${hm(c.borrowed)} borrowed last period` : null} />
-                    <Stat label="Carried in" value={hm(c.carried_in_minutes)} gold={false} />
-                    <Stat label="Used" value={hm(c.used)} sub={c.adjustments ? `incl. ${hm(c.adjustments)} adjustments` : null} />
-                    <Stat label="Left" value={hm(c.left)} alert={c.left === 0 && c.used > c.available} gold={false} />
+          <div className="rise">
+            <PageHead back={{ to: "/retainers", label: "Retainers" }} title={r.client ? `${r.client} · ${r.name}` : r.name}
+              line={`${r.kind_label} · ${r.period} · ${r.billing === "advance" ? "invoiced at the start" : "invoiced at the end"}${r.end_date ? ` · ends ${date(r.end_date)}` : " · ongoing"}`}
+              action={<>
+                {r.status !== "ended" && <Button variant="secondary" onClick={() => setEdit(true)}>Change plan</Button>}
+                {r.status === "active" && <Button variant="quiet" onClick={async () => { await act("retainers.pause", { id }); toast("Paused from the next period"); q.refetch(); }}>Pause</Button>}
+                {r.status === "paused" && <Button variant="secondary" onClick={async () => { await act("retainers.resume", { id }); q.refetch(); }}>Resume</Button>}
+                {r.status !== "ended" && <Button variant="quiet" onClick={async () => { try { const x = await act("retainers.close_period", { id }); toast(x.summary); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Close ended periods</Button>}
+              </>} />
+            {r.pending_plan && <p className="mb-6 flex items-center gap-2 text-[14px] text-gold"><Dot />Plan change waiting: starts from the next period.</p>}
+            <Desk margin={<>
+              <MarginBlock title="Invoices" right={<button onClick={() => nav(`/projects/${r.project_ids[0]}?tab=payments`)} className="text-[13.5px] text-gold hover:text-gold-light">Open the client</button>}>
+                {!r.invoices.length ? <p className="text-[14px] text-ivory-70">None yet.</p> : (
+                  <ul className="divide-y divide-hairline">{r.invoices.map((i) => (
+                    <li key={i.id} className="flex items-center gap-3 py-3 text-[14px]">
+                      <span className="min-w-0 flex-1"><span className="block truncate">{i.number || "Draft"}</span><span className="block truncate text-[12.5px] text-ivory-70">{i.title}</span></span>
+                      <span className="text-right"><span className="numeral block">{inr(i.total_paise)}</span><span className={cx("text-[12.5px]", i.status === "paid" ? "text-teal" : "text-ivory-70")}>{titleCase(i.status)}</span></span>
+                    </li>))}</ul>
+                )}
+              </MarginBlock>
+              <MarginBlock title="Past periods">
+                <ul className="divide-y divide-hairline text-[14px]">{r.periods.map((x) => (
+                  <li key={x.id} className="flex items-baseline gap-3 py-2.5">
+                    <span className="min-w-0 flex-1 truncate">{x.label}</span>
+                    <span className="numeral">{hm(x.used)}</span>
+                    {x.overage_minutes ? <span className="text-[12.5px] text-alert">+{hm(x.overage_minutes)}</span> : x.carried_out_minutes ? <span className="text-[12.5px] text-ivory-70">{hm(x.carried_out_minutes)} carried</span> : null}
+                    <span className={cx("text-[12.5px]", x.status === "open" ? "text-gold" : "text-ivory-35")}>{titleCase(x.status)}</span>
+                  </li>))}</ul>
+              </MarginBlock>
+            </>}>
+              {c ? (
+                <Lamp className="mb-12">
+                  <div className="p-6">
+                    <div className="flex flex-wrap items-baseline justify-between gap-3">
+                      <h2 className="display text-[21px]">{c.label}</h2>
+                      {r.kind === "hours" && <span className={cx("numeral text-[34px] leading-none", c.left === 0 && c.used > c.available ? "text-alert" : "text-gold")}>{hm(c.left)}<span className="ml-2 font-sans text-[14px] font-normal text-ivory-70">left</span></span>}
+                    </div>
+                    {r.kind === "hours" ? <>
+                      <div className="mt-5"><Meter pct={p} alert={p >= 100} /></div>
+                      <div className="mt-5 grid grid-cols-3 gap-4 text-[13.5px]">
+                        <div><div className="numeral text-[20px]">{hm(c.included)}</div><div className="text-ivory-70">Included{c.borrowed ? ` (${hm(c.borrowed)} borrowed)` : ""}</div></div>
+                        <div><div className="numeral text-[20px]">{hm(c.carried_in_minutes)}</div><div className="text-ivory-70">Carried in</div></div>
+                        <div><div className="numeral text-[20px]">{hm(c.used)}</div><div className="text-ivory-70">Used{c.adjustments ? `, incl. ${hm(c.adjustments)} adjustments` : ""}</div></div>
+                      </div>
+                    </> : <p className="mt-2 text-[15px]">{hm(c.used)} logged this period.</p>}
                   </div>
-                  <div className="mt-3"><Meter pct={p} alert={p >= 100} /></div>
-                </> : <p className="mt-2">{hm(c.used)} logged this period.</p>}
-              </Card>
-            ) : <Card className="mb-4 text-ivory-70">No open period{r.status === "paused" ? " (paused)" : ""}.</Card>}
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card><Kicker>Period history</Kicker>
-                <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[460px] text-[14px]"><thead className="text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="py-2">Period</th><th className="py-2 text-right">Used</th><th className="py-2 text-right">Carried</th><th className="py-2 text-right">Extra</th><th className="py-2 pl-4">Status</th></tr></thead>
-                  <tbody>{r.periods.map((x) => (
-                    <tr key={x.id} className="border-t border-hairline"><td className="py-2">{x.label}</td><td className="tnum py-2 text-right">{hm(x.used)}</td>
-                      <td className="tnum py-2 text-right">{x.carried_out_minutes ? hm(x.carried_out_minutes) : "—"}</td>
-                      <td className={cx("tnum py-2 text-right", x.overage_minutes ? "text-alert" : "")}>{x.overage_minutes ? hm(x.overage_minutes) : "—"}</td>
-                      <td className="py-2 pl-4"><Chip tone={x.status === "open" ? "gold" : "muted"}>{titleCase(x.status)}</Chip></td></tr>))}</tbody></table></div></Card>
-              <Card><Kicker>Invoices</Kicker>
-                {!r.invoices.length ? <p className="mt-2 text-ivory-70">None yet.</p> : r.invoices.map((i) => (
-                  <div key={i.id} className="flex items-center gap-2 border-t border-hairline py-2 first:border-0"><span className="min-w-0 flex-1 truncate">{i.number || "Draft"} · {i.title}</span>
-                    <Chip tone={i.status === "paid" ? "gold" : "muted"}>{titleCase(i.status)}</Chip><span className="tnum font-bold text-gold">{inr(i.total_paise)}</span></div>))}
-                <button onClick={() => nav(`/projects/${r.project_ids[0]}?tab=payments`)} className="mt-2 text-[14px] font-bold text-gold">Open the project</button></Card>
-            </div>
-            <Card className="mt-4"><Kicker>This period's time</Kicker>
-              {!(r.entries || []).length ? <p className="mt-2 text-ivory-70">No time logged yet this period.</p> : (r.entries || []).map((e) => (
-                <div key={e.id} className="flex gap-3 border-t border-hairline py-2 text-[14px] first:border-0"><span className="w-24 text-ivory-70">{date(e.date)}</span>
-                  <span className="min-w-0 flex-1 truncate">{e.note || e.task || "—"}{e.adjustment && <span className="ml-1 text-[12px] text-ivory-35">(adjustment)</span>}</span>
-                  <span className="text-ivory-70">{e.person}</span><span className="tnum w-16 text-right">{hm(e.minutes)}</span></div>))}</Card>
+                </Lamp>
+              ) : <p className="mb-10 border-y border-hairline py-5 text-ivory-70">No open period{r.status === "paused" ? " (paused)" : ""}.</p>}
+              <Section title="This period's time">
+                {!(r.entries || []).length ? <p className="border-y border-hairline py-5 text-ivory-70">No time logged yet this period.</p> : (
+                  <ul className="divide-y divide-hairline border-y border-hairline">{(r.entries || []).map((e) => (
+                    <li key={e.id} className="flex gap-4 px-2 py-3 text-[14.5px]"><span className="w-24 shrink-0 text-ivory-70">{date(e.date)}</span>
+                      <span className="min-w-0 flex-1 truncate">{e.note || e.task || "—"}{e.adjustment && <span className="ml-1 text-[12px] text-ivory-35">(adjustment)</span>}</span>
+                      <span className="text-ivory-70">{e.person}</span><span className="numeral w-16 text-right">{hm(e.minutes)}</span></li>))}</ul>
+                )}
+              </Section>
+              <p className="text-[13px] text-ivory-35">The client sees this period's statement in their portal{r.statement_entries_visible ? ", with the entries" : " (totals only)"}.</p>
+            </Desk>
             {edit && <NewRetainer open edit={r} onClose={() => { setEdit(false); q.refetch(); }} />}
-            <p className="mt-3 text-[13px] text-ivory-35">The client sees this period's statement in their portal{r.statement_entries_visible ? ", with the entries" : " (totals only)"}.</p>
           </div>
         );
       }}

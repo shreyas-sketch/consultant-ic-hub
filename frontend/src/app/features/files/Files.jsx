@@ -4,7 +4,7 @@ import { Download, FileText, Mail, Plus, ScrollText } from "lucide-react";
 import { act, useAct } from "@/shared/api";
 import { ago, titleCase } from "@/shared/lib/format";
 import RichText from "@/app/ui/RichText";
-import { Button, Card, Chip, Empty, Field, Input, Loadable, PageHeader, Sheet, Tabs, toast } from "@/app/ui";
+import { Button, Chip, Empty, Field, Input, Loadable, PageHeader, Sheet, Tabs, toast } from "@/app/ui";
 import { StatusChip } from "@/app/features/projects/Project";
 
 const KINDS = [["file", "Client files"], ["email", "Emails"], ["contract", "Contracts"], ["invoice", "Invoices"], ["package", "Service packages"]];
@@ -27,10 +27,10 @@ function Recent() {
   const nav = useNavigate();
   return (
     <Loadable q={q} empty={<Empty title="No client files yet" line="Create one from a project: a proposal, a booking file or a questionnaire." />}>
-      {(rows) => <div className="space-y-2">{rows.map((f) => (
-        <Card key={f.id} className="flex items-center gap-3"><FileText size={18} className="text-gold" />
-          <button className="min-w-0 flex-1 text-left" onClick={() => nav(`/files/${f.id}`)}><b className="block truncate">{f.title}</b><span className="text-[13px] text-ivory-70">{f.project_name} · {ago(f.updated_at)}</span></button>
-          <StatusChip s={f.status} /></Card>))}</div>}
+      {(rows) => <div className="divide-y divide-hairline border-y border-hairline">{rows.map((f) => (
+        <div key={f.id} className="flex items-center gap-3 px-2 py-4 transition-colors hover:bg-panel-hover/50"><FileText size={18} className="shrink-0 text-ivory-70" />
+          <button className="min-w-0 flex-1 text-left" onClick={() => nav(`/files/${f.id}`)}><span className="block truncate text-[15.5px] font-medium">{f.title}</span><span className="text-[13.5px] text-ivory-70">{f.project_name} · {ago(f.updated_at)}</span></button>
+          <StatusChip s={f.status} /></div>))}</div>}
     </Loadable>
   );
 }
@@ -49,12 +49,12 @@ function Templates({ kind }) {
     <>
       <Button size="sm" icon={Plus} className="mb-3" onClick={newOne}>New template</Button>
       <Loadable q={q} empty={<Empty title="No templates of this kind yet" line="Start from the gallery or write your own." />}>
-        {(rows) => <div className="grid gap-2 md:grid-cols-2">{rows.map((t) => (
-          <Card key={t.id} className="flex items-center gap-3">
-            {kind === "email" ? <Mail size={17} className="text-gold" /> : <ScrollText size={17} className="text-gold" />}
-            <button className="min-w-0 flex-1 truncate text-left font-bold" onClick={async () => kind === "file" ? nav(`/templates/${t.id}`) : setEdit(await act("templates.get", { id: t.id }))}>{t.name}</button>
+        {(rows) => <div className="divide-y divide-hairline border-y border-hairline">{rows.map((t) => (
+          <div key={t.id} className="flex items-center gap-3 px-2 py-4 transition-colors hover:bg-panel-hover/50">
+            {kind === "email" ? <Mail size={17} className="shrink-0 text-ivory-70" /> : <ScrollText size={17} className="shrink-0 text-ivory-70" />}
+            <button className="min-w-0 flex-1 truncate text-left text-[15.5px] font-medium" onClick={async () => kind === "file" ? nav(`/templates/${t.id}`) : setEdit(await act("templates.get", { id: t.id }))}>{t.name}</button>
             {t.by_setup && <Chip tone="teal">Written during setup</Chip>}
-          </Card>))}</div>}
+          </div>))}</div>}
       </Loadable>
       {edit && <TemplateSheet t={edit} onClose={() => { setEdit(null); q.refetch(); }} />}
     </>
@@ -90,9 +90,9 @@ function Gallery() {
   const q = useAct("templates.gallery");
   return (
     <Loadable q={q}>
-      {(rows) => <div className="grid gap-2 md:grid-cols-2">{rows.map((g) => (
-        <Card key={g.key} className="flex items-center gap-3"><Chip>{titleCase(g.kind)}</Chip><b className="min-w-0 flex-1 truncate">{g.name}</b>
-          <Button size="sm" variant="quiet" icon={Download} onClick={async () => { await act("templates.install", { key: g.key }); toast("Copied to your templates"); }}>Use</Button></Card>))}</div>}
+      {(rows) => <div className="divide-y divide-hairline border-y border-hairline">{rows.map((g) => (
+        <div key={g.key} className="flex items-center gap-3 px-2 py-4 transition-colors hover:bg-panel-hover/50"><span className="w-24 shrink-0 text-[13px] text-ivory-70">{titleCase(g.kind)}</span><span className="min-w-0 flex-1 truncate text-[15.5px] font-medium">{g.name}</span>
+          <Button size="sm" variant="quiet" icon={Download} onClick={async () => { await act("templates.install", { key: g.key }); toast("Copied to your templates"); }}>Use</Button></div>))}</div>}
     </Loadable>
   );
 }

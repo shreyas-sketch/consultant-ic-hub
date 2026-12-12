@@ -4,6 +4,7 @@ import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
 
 const root = dirname(fileURLToPath(import.meta.url));
+const API = process.env.API_URL || "http://localhost:8765";
 
 // Three bundles: the consultant app (index.html), the small client bundle
 // (client.html) for lead forms, booking pages, client files and the portal, and
@@ -29,5 +30,5 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 900,
   },
-  server: { proxy: { "/api": "http://localhost:8765", "/mcp": "http://localhost:8765", "/.well-known": "http://localhost:8765" } },
+  server: { proxy: { "/api": API, "/mcp": API, "/.well-known": API } },
 });

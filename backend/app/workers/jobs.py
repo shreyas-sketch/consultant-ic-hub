@@ -3,7 +3,7 @@ database lease lock so each job runs once even with several workers."""
 import asyncio
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -119,7 +119,7 @@ async def j_outbound():
 async def j_sessions():
     """Holds, reminders, session.starting and session.ended events, notetaker transcripts."""
     from app.domain.engagement.inbox import send_message
-    from app.domain.engagement.scheduling import cancel_session
+    from app.domain.engagement.scheduling import cancel_session, whatsapp_reachable
     from app.core.events import emit
     from app.core.util import fmt_dt
     db = get_db()
@@ -133,9 +133,13 @@ async def j_sessions():
         start = aware(s["start"])
         for off in st.get("reminders", [1440, 60]):
             if off not in s.get("reminders_sent", []) and now() >= start - timedelta(minutes=off) and now() < start:
+                if s.get("created_at") and aware(s["created_at"]) > start - timedelta(minutes=off) + timedelta(minutes=30):
+                    # Booked inside this reminder's window: the booking confirmation just told them, so no "reminder" a minute later.
+                    await db.sessions.update_one({"_id": s["_id"]}, {"$addToSet": {"reminders_sent": off}})
+                    continue
                 c = await ctx.data.contacts.get(s["contact_id"])
                 ws = await ctx.ws()
-                if c and c.get("phone"):
+                if c and await whatsapp_reachable(ctx, c, s["project_id"]):
                     await send_message(ctx, s["project_id"], c, "whatsapp", wa_template="session_reminder",
                                        wa_params=[c.get("first_name") or c["name"], ws["name"], fmt_dt(start), s.get("meet_link") or "-"],
                                        kind="reminder", idem_key=f"rem:{s['_id']}:{off}")
@@ -353,6 +357,13 @@ async def j_content_weekly():
     async def one(ws_id):
         if not await _once(ws_id, f"content:{week_of()}"):
             return 0
+        if await get_db().content_pieces.find_one({"workspace_id": ws_id, "week": week_of(), "deleted_at": None}):
+            return 0        # this week's posts already exist (made at kickoff, or by hand): never a second set for the same week
+        ws = await get_db().workspaces.find_one({"_id": ws_id}, {"setup.brief": 1})
+        if ((ws or {}).get("setup") or {}).get("brief"):       # practices with a brief get the researched week with pictures (queued)
+            from app.domain.authority import content_studio
+            await content_studio.start(system_ctx(ws_id))
+            return 1
         try:
             await run_agent(ws_id, "content_strategist", trigger={"kind": "schedule"})
             return 1
@@ -363,18 +374,64 @@ async def j_content_weekly():
 
 async def j_book_monthly():
     """The 1st of the month (to the 7th as a catch-up): the Book and PR Manager prepares the month's batch, once a month."""
-    from app.agents.runtime import AgentOff, run_agent
 
     async def one(ws_id):
-        if not await _once(ws_id, f"book:{month_key()}"):
+        from app.core.context import system_ctx
+        from app.domain.authority.prospecting import book_ready
+        from app.domain.authority.research_runs import start
+        ctx = system_ctx(ws_id)
+        if not book_ready(await ctx.ws()) or not await _once(ws_id, f"book:{month_key()}"):
             return 0
-        try:
-            await run_agent(ws_id, "book_pr", trigger={"kind": "monthly"}, instruction="Prepare this month's book batch.",
-                            idem_prefix=f"book:{month_key()}")
-            return 1
-        except AgentOff:
-            return 0
+        await start(ctx, "book_pr", "Drafting this month's book notes", "book_notes", join="queued")   # in the worker
+        return 1
     return await for_each_workspace(one, concurrency=settings.JOB_AGENT_CONCURRENCY)
+
+
+async def j_book_sweep():
+    """Every 15 minutes: any practice whose book flow has something left to do (people on its target lists not yet on
+    the Book and PR list, or people due a note this month with the book in) gets it done, with no button to press:
+    accounts made before the flow was automatic, a book added later, a lookup that failed, a new month. Only practices
+    with target lists or a book are looked at, and only queries until one has work."""
+    from app.domain.authority.book import notes_due
+    from app.domain.authority.research_runs import start
+    db = get_db()
+    ids = set(await db.prospect_lists.distinct("workspace_id", {"deleted_at": None}))
+    ids |= set(await db.workspaces.distinct("_id", {"book.title": {"$nin": [None, ""]}, "read_only": {"$ne": True}}))
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(ws_id):
+        async with sem:
+            try:
+                ctx = system_ctx(ws_id)
+                if await _book_stuck(ws_id):
+                    return 0
+                why = await notes_due(ctx)
+                if not why:
+                    return 0
+                await start(ctx, "book_pr", "Adding people to your Book and PR list" if why == "people to add" else "Drafting book notes",
+                            "book_notes", join="queued")
+                return 1
+            except Exception:
+                log.exception("book sweep failed for workspace %s", ws_id)
+                return 0
+    return sum(await asyncio.gather(*(one(w) for w in ids)))
+
+
+async def _book_stuck(ws_id) -> bool:
+    """Three book runs in a row failed: stop retrying every 15 minutes (each try pays for lookups) and tell the
+    consultant once. It tries again 6 hours after the last failure, or as soon as a run succeeds (the button still works)."""
+    db = get_db()
+    last = await db.research_runs.find({"workspace_id": ws_id, "kind": "book_notes", "status": {"$in": ["done", "failed"]}},
+                                       {"status": 1, "finished_at": 1}).sort("started_at", -1).limit(3).to_list(3)
+    if len(last) < 3 or any(r["status"] != "failed" for r in last):
+        return False
+    if aware(last[0].get("finished_at") or now()) < now() - timedelta(hours=6):
+        return False
+    if await _once(ws_id, f"book_stuck:{last[0]['_id']}"):      # told once per stuck spell
+        from app.core.events import notify
+        await notify(system_ctx(ws_id), "Your Book and PR Manager couldn't finish its last three runs, so it has paused for a few hours. "
+                                        "Nothing went out. You can still start it from Book.", "alert", link="/book")
+    return True
 
 
 async def j_revive_quarterly():
@@ -472,31 +529,200 @@ async def j_project_dates():
 
 
 async def j_inbox_finder():
-    """Watch connected inboxes for new enquiries; suggest them as leads."""
+    """Watch the consultants' connected inboxes and Instagram DMs; every new message goes to the enquiry hub
+    (a client's reply lands on their thread, a new enquiry becomes a lead the Lead Manager answers)."""
+    from app.domain.sales.hub import intake
+    from app.domain.workspace.connections import mark
+    from app.integrations import composio_channels, unipile, vendors
+    db = get_db()
+    n = 0
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(conn):
+        nonlocal n
+        if conn["provider"] != "whatsapp_own" and conn.get("last_scan") and aware(conn["last_scan"]) > now() - timedelta(seconds=170):
+            return          # WhatsApp is checked every minute; email and Instagram stay at every 3 (their APIs count each look)
+        async with sem:
+            from app.domain.event.mode import office_live
+            if not await office_live(conn["workspace_id"]):
+                return      # an event practice in practice mode: its inboxes aren't turned into leads and replies
+            ctx = system_ctx(conn["workspace_id"])
+            # WhatsApp starts a quarter of an hour before it was linked: a message sent while linking is still answered.
+            # Email starts when the inbox was linked: yesterday's real mail never turns into leads and drafts on day one.
+            first = aware(conn.get("created_at") or now()) - timedelta(minutes=15 if conn["provider"] == "whatsapp_own" else 0)
+            since = aware(conn.get("last_scan") or first)
+            try:
+                if conn["provider"] == "whatsapp_own":
+                    msgs = await unipile.recent_messages(conn, since - timedelta(minutes=2))
+                elif conn["provider"] == "instagram":
+                    msgs = await composio_channels.instagram_threads(conn) if vendors.mode("instagram") == "composio" else []
+                else:
+                    msgs = await vendors.inbox_new_messages(conn, since)
+            except Exception as e:
+                log.warning("inbox could not read connection %s", conn["_id"], exc_info=True)
+                if conn.get("via") == "composio" and getattr(e, "code", "") == "reconnect":
+                    await mark(ctx, conn, False)       # revoked or expired: Settings says so, and the consultant is told once
+                return
+            if conn.get("via") == "composio":
+                await mark(ctx, conn, True)            # working again (linked again, or a passing fault)
+            await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
+            if conn["provider"] == "instagram" and not conn.get("last_scan"):
+                # Instagram has no "since": the first look only notes what is already there, so old DMs aren't answered.
+                from pymongo.errors import DuplicateKeyError
+                for m in msgs:
+                    try:
+                        await ctx.data.inbound_seen.insert({"key": f"instagram:{m['id']}", "at": now()})
+                    except DuplicateKeyError:
+                        pass
+                return
+            for m in msgs:
+                if conn["provider"] == "whatsapp_own":
+                    q = {"channel": "whatsapp", "ref": m["id"], "text": m["text"], "name": m["name"],
+                         "phone": unipile.sender_phone(m["sender_id"] or m["chat_id"]), "route": {"chat_id": m["chat_id"]}}
+                elif conn["provider"] == "instagram":
+                    q = {"channel": "instagram", "ref": m["id"], "text": m["text"], "name": m.get("from_name") or "", "ig_id": m.get("from_id") or "",
+                         "route": {"conversation_id": m.get("conversation_id")}}
+                else:
+                    frm = m.get("from", "")
+                    q = {"channel": "email", "ref": m["id"], "text": m.get("snippet", ""), "name": m.get("from_name") or frm.split("<")[0].strip().strip('"'),
+                         "email": (frm.split("<")[-1].rstrip(">") if "<" in frm else frm).strip().lower(), "subject": m.get("subject", ""),
+                         "route": {"thread_id": m.get("thread_id")}}
+                    if q["email"] and q["email"] == (conn.get("account") or "").strip().lower():
+                        continue        # mail from the consultant's own address (our booking or reminder email to them, say): not a client writing in
+                try:
+                    out = await intake(ctx, q["channel"], q["ref"], q["text"], name=q.get("name") or "", phone=q.get("phone") or "",
+                                       email=q.get("email") or "", ig_id=q.get("ig_id") or "", subject=q.get("subject") or "", route=q.get("route"))
+                    n += 1 if out.get("lead") else 0
+                except Exception:
+                    # This inbox won't show the message again (we read from last_scan on): queue it, so it is tried again.
+                    log.warning("inbox message not handled yet; queued to try again", exc_info=True)
+                    await ctx.data.inbound_pending.insert(dict(q, at=now(), tries=1))
+    conns = await db.connections.find({"provider": {"$in": ["gmail", "outlook", "instagram", "whatsapp_own"]}, "lead_finder": True, "deleted_at": None}).to_list(None)
+    await asyncio.gather(*(one(c) for c in conns))
+    return n
+
+
+async def j_inbound():
+    """Messages the webhooks queued (inbound_pending): sorted here, where the AI can wait its turn. One that fails is tried
+    again on the next run (up to 5 times), then left for the consultant with a note: never dropped silently."""
+    from app.domain.sales.hub import intake
+    db = get_db()
+    n = 0
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(q):
+        nonlocal n
+        async with sem:
+            ctx = system_ctx(q["workspace_id"])
+            try:
+                await intake(ctx, q["channel"], q["ref"], q["text"], name=q.get("name") or "", phone=q.get("phone") or "",
+                             email=q.get("email") or "", ig_id=q.get("ig_id") or "", subject=q.get("subject") or "", route=q.get("route"))
+                await db.inbound_pending.delete_one({"_id": q["_id"]})
+                n += 1
+            except Exception:
+                log.warning("queued message not handled yet", exc_info=True)
+                tries = int(q.get("tries") or 0) + 1
+                if tries >= 5:
+                    await db.inbound_pending.delete_one({"_id": q["_id"]})
+                    await ctx.data.suggested_leads.insert({"msg_id": f"{q['channel']}:{q['ref']}", "status": "new", "via": q["channel"],
+                                                           "why": "Couldn't be sorted automatically: please look",
+                                                           "lead": {"name": q.get("name") or q.get("phone") or "", "phone": q.get("phone") or "",
+                                                                    "message": (q.get("text") or "")[:2000], "source": q["channel"].capitalize()}})
+                else:
+                    await db.inbound_pending.update_one({"_id": q["_id"]}, {"$set": {"tries": tries}})
+    rows = await db.inbound_pending.find({}).sort("at", 1).to_list(300)
+    await asyncio.gather(*(one(q) for q in rows))
+    return n
+
+
+async def j_connection_health():
+    """Accounts connected through Composio (Gmail, Outlook, Instagram, LinkedIn) that stopped working (expired, revoked
+    in Google or Meta, removed) show as Disconnected in Settings, and the consultant is told once; one that works again
+    shows as connected. WhatsApp needs no check: Unipile tells us itself (its account.status webhook)."""
+    from app.domain.workspace.connections import mark
+    from app.integrations import composio
+    if not composio.configured():
+        return 0
+    db = get_db()
+    n = 0
+    sem = asyncio.Semaphore(settings.JOB_WS_CONCURRENCY)
+
+    async def one(c):
+        nonlocal n
+        async with sem:
+            ok = await composio.health(c["composio_account_id"])
+            if ok is not None and await mark(system_ctx(c["workspace_id"]), c, ok):
+                n += 1
+    conns = await db.connections.find({"via": "composio", "deleted_at": None, "composio_account_id": {"$nin": [None, ""]}}).to_list(None)
+    await asyncio.gather(*(one(c) for c in conns))
+    return n
+
+
+async def j_research_stale():
+    """Research that can't finish would show 'working' forever. Closed, and the consultant told to start it again:
+    - a run whose worker died twice (the runner starts a cut-off run again once; research_runs.MAX_ATTEMPTS);
+    - a run nobody is working on that has shown nothing new for 10 minutes (no worker running, or an old in-process run).
+    A run a worker still holds (its lease is current) is left alone, however long it takes."""
+    from app.domain.authority.research_runs import MAX_ATTEMPTS
+    db = get_db()
+    n = 0
+    cut = now() - timedelta(minutes=10)
+    async for r in db.research_runs.find({"status": "running", "$or": [{"claimed_until": None}, {"claimed_until": {"$lt": now()}}]}):
+        if (r.get("attempts") or 0) < MAX_ATTEMPTS or not r.get("kind"):
+            last = await db.research_steps.find_one({"run_id": r["_id"]}, sort=[("seq", -1)])
+            if aware((last or {}).get("at") or r["started_at"]) >= cut:
+                continue
+        msg = "This was interrupted before it finished. Nothing was lost; please start it again."
+        await db.research_runs.update_one({"_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "finished_at": now(), "summary": msg,
+                                                                                             "claimed_until": None}})
+        await db.research_steps.update_many({"run_id": r["_id"], "status": "running"}, {"$set": {"status": "failed", "error": "Interrupted"}})
+        n += 1
+    return n
+
+
+async def j_notetaker():
+    """Calls the notetaker is in or was in (started in the last 6 hours). Each one is asked where it is, every 2 minutes:
+    - done with a recording: the call is written up at once, even when it ended before its booked end;
+    - waiting to be let in: the consultant is told once to click Admit;
+    - left with no recording: the consultant is told why in plain words, and asked for their notes straight away.
+    (Recall's webhook writes a call up sooner when it's set up; this works without it.)"""
+    from app.core.events import notify
+    from app.domain.engagement.scheduling import notetaker_gave_up, notetaker_write_up
     from app.integrations import vendors
     db = get_db()
     n = 0
-    async for conn in db.connections.find({"provider": {"$in": ["gmail", "outlook"]}, "lead_finder": True}).batch_size(BATCH):
-        ctx = system_ctx(conn["workspace_id"])
-        since = aware(conn.get("last_scan") or now() - timedelta(days=1))
-        try:
-            msgs = await vendors.inbox_new_messages(conn, since)
-        except Exception:
-            log.warning("inbox lead finder could not read connection %s", conn["_id"], exc_info=True)
-            continue
-        await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"last_scan": now()}})
-        for m in msgs:
-            frm = m.get("from", "")
-            email = (frm.split("<")[-1].rstrip(">") if "<" in frm else frm).strip().lower()
-            if not email or await ctx.data.contacts.find_one({"email": email}) or await ctx.data.suggested_leads.find_one({"msg_id": m["id"]}):
-                continue
-            words = (m.get("subject", "") + " " + m.get("snippet", "")).lower()
-            if not any(w in words for w in ("enquiry", "inquiry", "consult", "help", "quote", "proposal", "call", "services", "interested")):
-                continue
-            await ctx.data.suggested_leads.insert({"msg_id": m["id"], "status": "new", "via": "inbox", "why": m.get("subject", ""),
-                                                   "lead": {"name": frm.split("<")[0].strip().strip('"') or email, "email": email,
-                                                            "message": m.get("snippet", ""), "source": "Email"}})
-            n += 1
+    sem = asyncio.Semaphore(max(1, settings.NOTETAKER_CONCURRENCY))
+
+    async def one(s):
+        nonlocal n
+        nt = s.get("notetaker") or {}
+        async with sem:
+            st = await vendors.meetbot_state(nt["bot_id"])
+            try:
+                if st["code"] in ("done", "call_ended", "recording_done", "analysis_done") and st["recorded"] and await notetaker_write_up(s):
+                    n += 1
+                    return
+            except Exception:
+                log.warning("notetaker write-up failed for session %s", s["_id"], exc_info=True)
+                return
+            ctx = system_ctx(s["workspace_id"])
+            if st["code"] == "in_waiting_room" and not nt.get("admit_nudged"):
+                since = aware(datetime.fromisoformat(st["since"].replace("Z", "+00:00"))) if st.get("since") else now()
+                if now() - since >= timedelta(seconds=60):
+                    got = await db.sessions.update_one({"_id": s["_id"], "notetaker.admit_nudged": {"$ne": True}}, {"$set": {"notetaker.admit_nudged": True}})
+                    if got.modified_count:
+                        await notify(ctx, f"Your notetaker is waiting to be let into \u201c{s.get('title') or 'your call'}\u201d. "
+                                          "In Google Meet, click Admit so it can record the call.", "notetaker", link=f"/projects/{s['project_id']}")
+                return
+            if (st["code"] in ("done", "fatal") and not st["recorded"]) or (
+                    st["code"] in ("done", "fatal", "unknown") and aware(s["end"]) < now() - timedelta(minutes=60)):
+                why = vendors.BOT_WHY.get(st.get("sub_code") or "", "The notetaker couldn't record this call.")
+                if await notetaker_gave_up(s, why):
+                    n += 1
+
+    rows = await db.sessions.find({"notetaker.bot_id": {"$exists": True, "$ne": None}, "notetaker.written": {"$ne": True}, "status": {"$ne": "cancelled"},
+                                   "start": {"$gte": now() - timedelta(hours=6), "$lte": now()}}).to_list(500)
+    await asyncio.gather(*(one(s) for s in rows))
     return n
 
 
@@ -511,7 +737,12 @@ JOBS = {
     "daily_brief": (j_daily_brief, "daily 07:45 IST", "Daily brief for every practice"),
     "followup": (j_followup, "daily 08:00 IST", "Follow-up Executive"),
     "collections": (j_collections, "daily 10:00 IST", "Accounts Manager"),
-    "inbox_finder": (j_inbox_finder, "every 15 min", "Inbox lead finder"),
+    "inbox_finder": (j_inbox_finder, "every 1 min (WhatsApp; email and Instagram every 3)", "New messages in connected inboxes and Instagram, into the enquiry hub"),
+    "inbound": (j_inbound, "every 15 s", "Sort messages the webhooks queued (WhatsApp), retrying when the AI is busy"),
+    "connection_health": (j_connection_health, "every 15 min", "Show connected accounts that stopped working as Disconnected, and say so once"),
+    "book_sweep": (j_book_sweep, "every 15 min", "Finish any practice's book flow left undone: people onto the Book and PR list, then this month's notes"),
+    "research_stale": (j_research_stale, "every 2 min", "Close research a restart cut off, so it never shows 'working' forever"),
+    "notetaker": (j_notetaker, "every 2 min", "Write up calls once the notetaker's transcript is ready"),
     "housekeeping": (j_housekeeping, "hourly", "Expire approvals, clean codes"),
     "budgets": (j_budgets, "hourly", "Budget cycles, resets and alerts"),
     "retainers": (j_retainers, "hourly", "Close retainer periods, invoices, renewals"),
@@ -544,7 +775,9 @@ async def run_job(name, force=False):
     keeper = asyncio.create_task(_keep_lease(lock, LEASE_SECONDS))
     await db.job_runs.insert_one({"_id": rid, "job": name, "started_at": now(), "status": "running"})
     try:
-        n = await fn()
+        from app.integrations.llm import background
+        with background():                      # nobody waits on a screen: queue for the AI, and retry, rather than fail
+            n = await fn()
         secs = round(time.time() - t0, 2)
         await db.job_runs.update_one({"_id": rid}, {"$set": {"status": "ok", "items": n, "seconds": secs}})
         if n:
@@ -565,7 +798,7 @@ def start_scheduler():
             "sessions": IntervalTrigger(minutes=1), "money": IntervalTrigger(hours=1), "recurring": CronTrigger(hour=9, minute=5),
             "project_dates": CronTrigger(hour=7, minute=30), "daily_brief": CronTrigger(hour=7, minute=45),
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
-            "inbox_finder": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
+            "inbox_finder": IntervalTrigger(minutes=1), "notetaker": IntervalTrigger(minutes=2), "inbound": IntervalTrigger(seconds=15), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "book_sweep": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
             "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),

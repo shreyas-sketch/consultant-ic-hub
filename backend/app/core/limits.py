@@ -25,8 +25,9 @@ REGISTRY = {
     "session_types": ("Session types", "number", None, "session types"),
     "active_automations": ("Active automations", "number", None, "automations"),
     "saved_views": ("Saved pipeline views", "number", 5, "views"),
-    # Raised from ₹400 to ₹1,000 with the seven new employees (estimate in docs/FEATURES_AND_LIMITS.md).
-    "ai_cost_cap_paise": ("AI cost cap per workspace per month", "money", 100000, "paise"),
+    # ₹10,000 for the HVC event (founder's decision, 9 Dec 2026): a heavy test day cost one practice ₹225.
+    "ai_cost_cap_paise": ("AI cost cap per workspace per month", "money", 1000000, "paise"),
+    "research_cost_cap_paise": ("Research data (treg.to) per workspace per month", "money", 50000, "paise"),
     "whatsapp_per_month": ("WhatsApp messages per month", "number", 500, "messages"),
     "meetbot_hours_per_month": ("Meeting-bot hours per month", "number", 20, "hours"),
     "storage_mb": ("File storage", "number", 10240, "MB"),

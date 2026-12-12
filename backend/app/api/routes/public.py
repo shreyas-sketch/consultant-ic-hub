@@ -145,15 +145,27 @@ async def send_code(key, ip):
 
 # ---------------- booking pages ----------------
 
+async def _booking_for(ctx, r):
+    """The enquiry a personal booking link (?r=) belongs to, and its client. Looked up inside this practice only."""
+    if not r or not isinstance(r, str) or len(r) > 40:
+        return None, None
+    pr = await ctx.data.projects.find_one({"book_token": r, "archived": {"$ne": True}})
+    c = await ctx.data.contacts.get((pr.get("contact_ids") or [None])[0]) if pr else None
+    return (pr, c) if pr and c else (None, None)
+
+
 @router.get("/{ws_slug}/book/{type_slug}")
-async def booking_get(ws_slug: str, type_slug: str):
+async def booking_get(ws_slug: str, type_slug: str, r: str = None):
     ws = await ws_by_slug(ws_slug)
     ctx = cctx(ws["_id"])
     st = await get_type(ctx, type_slug)
     if not st.get("active", True):
         raise not_found("That booking page")
+    _, c = await _booking_for(ctx, r)
+    known = {"name": c["name"] if not (c["name"] or "").startswith("+") else "", "has_phone": bool(c.get("phone")),
+             "has_email": bool(c.get("email"))} if c else None
     return {"type": {k: st.get(k) for k in ("name", "duration", "format", "questions", "price_paise", "max_attendees")} | {"id": st["_id"]},
-            "brand": await brand_of(ws)}
+            "brand": await brand_of(ws), "known": known}
 
 
 @router.get("/{ws_slug}/book/{type_slug}/slots")
@@ -172,9 +184,26 @@ async def booking_post(ws_slug: str, type_slug: str, body: dict, request: Reques
     ctx = cctx(ws["_id"])
     st = await get_type(ctx, type_slug)
     c = body.get("contact") or {}
-    if not (c.get("name") or "").strip() or not (c.get("email") or c.get("phone")):
-        raise AppError("invalid", "Please add your name and a mobile number or email.", 400)
-    contact, _ = await upsert_contact(ctx, {"name": c["name"], "phone": c.get("phone"), "email": c.get("email"), "source": "Booking page"})
+    pr, known = await _booking_for(ctx, body.get("r"))
+    if known:
+        # Their own link from our reply: the call joins their enquiry. What they typed fills in only what we didn't have.
+        from app.domain.sales.crm import norm_phone_soft
+        contact, add = known, {}
+        ph, em = norm_phone_soft(c.get("phone")), (c.get("email") or "").strip().lower()
+        if ph and not contact.get("phone") and not await ctx.data.contacts.find_one({"phone": ph}):
+            add["phone"] = ph
+        if em and not contact.get("email") and not await ctx.data.contacts.find_one({"email": em}):
+            add["email"] = em
+        given = (c.get("name") or "").strip()[:120]
+        if given and (contact.get("name") or "").startswith("+"):
+            add.update({"name": given, "first_name": given.split()[0]})     # WhatsApp hid their name and number: now we know it
+        if add:
+            await ctx.data.contacts.update({"_id": contact["_id"]}, add)
+            contact = dict(contact, **add)
+    else:
+        if not (c.get("name") or "").strip() or not (c.get("email") or c.get("phone")):
+            raise AppError("invalid", "Please add your name and a mobile number or email.", 400)
+        contact, _ = await upsert_contact(ctx, {"name": c["name"], "phone": c.get("phone"), "email": c.get("email"), "source": "Booking page"})
     for q in st.get("questions", []):
         if q.get("required") and not str((body.get("answers") or {}).get(q["id"], "")).strip():
             raise AppError("invalid", f"Please answer: {q['label']}", 400)
@@ -182,7 +211,7 @@ async def booking_post(ws_slug: str, type_slug: str, body: dict, request: Reques
     failed = []
     token = FAILED_SENDS.set(failed)
     try:
-        s = await book(ctx, st, body.get("start"), contact, None, body.get("answers"))
+        s = await book(ctx, st, body.get("start"), contact, pr["_id"] if pr else None, body.get("answers"))
     finally:
         FAILED_SENDS.reset(token)
     if contact.get("name_given"):
@@ -191,7 +220,9 @@ async def booking_post(ws_slug: str, type_slug: str, body: dict, request: Reques
                                                 f"{contact['name']}. Edit the contact if that's wrong.")
     # Only promise the confirmations that actually went out (the consultant is told about the rest).
     bad = {f["channel"] for f in failed}
-    sent = [ch for ch, addr in (("whatsapp", contact.get("phone")), ("email", contact.get("email"))) if addr and ch not in bad]
+    from app.domain.engagement.scheduling import whatsapp_reachable
+    wa = await whatsapp_reachable(ctx, contact, s["project_id"])
+    sent = [ch for ch, ok in (("whatsapp", wa), ("email", contact.get("email"))) if ok and ch not in bad]
     return {"ok": True, "session": {"start": s["start"].isoformat(), "end": s["end"].isoformat(), "meet_link": s.get("meet_link"),
                                     "label": fmt_dt(s["start"]), "confirmations": sent}}
 
@@ -946,6 +977,26 @@ async def book_open(tok: str, request: Request):
     return RedirectResponse(f"/c/{ws['slug']}/proof", status_code=302)
 
 
+@router.get("/e/{tok}")
+async def book_enquire(tok: str):
+    """The "Write to …" link in a book note: the consultant's enquiry form, which knows which note it came from."""
+    from fastapi.responses import RedirectResponse
+
+    from app.domain.authority.book import enquiry_form
+    from app.domain.documents.merge import client_base
+    row, ctx = await _outreach_by_token(tok)
+    ws = await ctx.ws()
+    f = await enquiry_form(ctx)
+    return RedirectResponse(f"{client_base(ws)}/form/{f['slug']}?utm_source=book&utm_content={tok}", status_code=302)
+
+
+@router.get("/e/{tok}/who")
+async def book_enquire_who(tok: str):
+    """Fills in the enquiry form for the person the note went to, so they only write their message."""
+    row, ctx = await _outreach_by_token(tok)
+    return {"name": row.get("name") or "", "email": row.get("email") or ""}
+
+
 @router.get("/optout/{tok}")
 async def optout_view(tok: str):
     row, ctx = await _outreach_by_token(tok)
@@ -1102,14 +1153,86 @@ async def email_events(body: dict):
     return {"ok": True}
 
 
+_notetaker_tasks = set()
+
+
 @hooks.post("/meetbot")
 async def meetbot_hook(body: dict):
-    """The meeting-bot provider tells us a transcript is ready."""
-    bot = body.get("bot_id")
-    s = await get_db().sessions.find_one({"notetaker.bot_id": bot})
-    if s:
-        await get_db().sessions.update_one({"_id": s["_id"]}, {"$set": {"notetaker.transcript_ready": True}})
+    """The notetaker (Recall.ai) tells us the transcript is ready: transcript.done, with the bot in data.bot.id.
+    The Project Coordinator then writes the call up from it. Recall waits 15 s for an answer, so that runs after we reply."""
+    import asyncio
+    ev = str(body.get("event") or "")
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    bot = body.get("bot_id") or (data.get("bot") if isinstance(data.get("bot"), dict) else {}).get("id")
+    if not isinstance(bot, str):
+        return {"ok": True}
+    if ev and ev not in ("transcript.done", "recording.done", "bot.done"):
+        return {"ok": True}
+    s = await get_db().sessions.find_one({"notetaker.bot_id": bot}) if bot else None
+    if not s:
+        return {"ok": True}
+    if s.get("project_id"):
+        async def write_up():
+            from app.domain.engagement.scheduling import notetaker_write_up
+            try:
+                await notetaker_write_up(s)
+            except Exception:
+                logging.getLogger("app.hooks").exception("call write-up from the notetaker failed")
+        t = asyncio.create_task(write_up())
+        _notetaker_tasks.add(t)
+        t.add_done_callback(_notetaker_tasks.discard)
     return {"ok": True}
 
 
 _ = (build, session_values, limits, clean)
+
+
+# ---------------- Unipile (v2): the consultant's own WhatsApp ----------------
+
+@hooks.post("/unipile/event")
+async def unipile_event(body: dict):
+    """Every Unipile event: {type, account_id, payload}. New messages go to the enquiry hub; status changes keep the
+    connection's state (and tell the consultant when WhatsApp drops). Unipile waits 5 s, so nothing slow happens here."""
+    account = body.get("account") if isinstance(body.get("account"), dict) else {}
+    typ, acc = str(body.get("type") or body.get("event") or ""), body.get("account_id") or account.get("id")
+    pl = next((body[k] for k in ("payload", "data", "message") if isinstance(body.get(k), dict)), {})
+    # The shape only (never the text): what Unipile sent, so a change on their side is visible in the logs.
+    logging.getLogger("app.unipile").info("unipile event", extra={"fields": {
+        "type": typ, "keys": sorted(body)[:12], "payload_keys": sorted(pl)[:20], "group": "@g.us" in str(pl.get("chat_id") or ""),
+        "has_text": bool(str(pl.get("text") or "").strip()), "own": bool(pl.get("is_sender"))}})
+    if not isinstance(acc, str):
+        return {"ok": True}
+    db = get_db()
+    conn = await db.connections.find_one({"provider": "whatsapp_own", "unipile_account_id": acc, "deleted_at": None})
+    if not conn:
+        return {"ok": True, "matched": 0}
+    if typ.startswith("account."):
+        ok = typ in ("account.status.running", "account.reconnect", "account.add")
+        await db.connections.update_one({"_id": conn["_id"]}, {"$set": {"status": "ok" if ok else "disconnected"}})
+        if not ok:
+            from app.core.events import notify
+            await notify(cctx(conn["workspace_id"]), "Your WhatsApp got disconnected, so new messages aren't coming in. "
+                                                     "Link it again in Settings › Connected accounts.", "connection", link="/settings/connections")
+        return {"ok": True}
+    if typ != "message.new":
+        return {"ok": True}
+    from app.domain.sales.hub import intake
+    from app.integrations import unipile
+    if pl.get("is_sender"):
+        return {"ok": True, "own": True}
+    chat = str(pl.get("chat_id") or "")
+    if unipile.is_group(chat):
+        return {"ok": True, "group": True}        # groups are never answered by an employee
+    sender = pl.get("sender") if isinstance(pl.get("sender"), dict) else {}
+    text = str(pl.get("text") or "")[:5000]
+    if not text.strip():
+        return {"ok": True}
+    phone = unipile.sender_phone(str(pl.get("sender_id") or sender.get("id") or chat))
+    # Queued, not sorted here: the worker sorts it within seconds (jobs.j_inbound) and tries again if the AI is busy,
+    # so a message is never lost and this web process stays free for the people using the app.
+    _ = intake
+    await cctx(conn["workspace_id"]).data.inbound_pending.insert({
+        "channel": "whatsapp", "ref": str(pl.get("id") or ""), "text": text, "name": str(sender.get("display_name") or ""),
+        "phone": phone, "route": {"chat_id": chat}, "at": now(), "tries": 0})
+    return {"ok": True}
+

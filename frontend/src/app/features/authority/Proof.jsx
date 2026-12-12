@@ -4,7 +4,8 @@ import { useNavigate } from "react-router";
 import { Copy, ExternalLink } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { date } from "@/shared/lib/format";
-import { Button, Card, Chip, Empty, Field, Input, Kicker, Loadable, PageHeader, Select, Sheet, Textarea, Toggle, toast } from "@/app/ui";
+import { Button, Empty, Field, Input, Loadable, Select, Sheet, Textarea, Toggle, cx, toast } from "@/app/ui";
+import { Badge, Desk, Dot, Lamp, MarginBlock, PageHead, Section } from "@/app/ui/lamp";
 
 const PERM = { not_asked: "Anonymised", requested: "Permission asked", granted: "Client said yes to being named", refused: "Stays anonymised" };
 
@@ -13,31 +14,51 @@ export default function Proof() {
   const cs = useAct("case_studies.list");
   const ts = useAct("testimonials.list");
   const [open, setOpen] = useState(null);
+  const link = ov.data?.link;
+  const row = (c) => (
+    <li key={c.id}>
+      <button onClick={() => setOpen(c)} className="flex w-full items-start gap-4 px-4 py-4 text-left transition-colors hover:bg-panel-hover/50">
+        <Badge agent="case_study" size={30} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15.5px] font-medium text-ivory">{c.title}</span>
+          <span className="mt-0.5 block text-[13.5px] text-ivory-70">{c.client_label}{c.anonymised === false && c.project_name ? ` · ${c.project_name}` : ""} · {PERM[c.named_permission] || "Anonymised"}</span>
+          {c.gaps?.length > 0 && c.status === "draft" && <span className="mt-1 block text-[13px] text-gold">{c.gaps.length} thing{c.gaps.length !== 1 ? "s" : ""} to check before publishing</span>}
+        </span>
+        <span className={cx("flex shrink-0 items-center gap-2 pt-0.5 text-[13.5px]", c.status === "published" ? "text-teal" : "text-gold")}><Dot tone={c.status === "published" ? "teal" : "gold"} />{c.status === "published" ? "Published" : "Draft"}</span>
+      </button>
+    </li>
+  );
   return (
-    <div>
-      <PageHeader kicker="Authority · Outcome 3" title="Every result becomes" accent="published proof"
-        sub="When a project is completed your Case Study Writer drafts a case study in the client's own numbers, anonymised by default. You publish it to your proof page." />
-      <div className="space-y-5">
-        <Loadable q={ov}>{(d) => <ProofPage d={d} onChange={() => ov.refetch()} />}</Loadable>
-        <section>
-          <Kicker className="mb-2">Case studies</Kicker>
-          <Loadable q={cs} empty={<Empty title="No case studies yet" line="The first one is drafted the day a project is completed." />}>
-            {(rows) => (
-              <div className="space-y-2">
-                {rows.map((c) => (
-                  <button key={c.id} onClick={() => setOpen(c)} className="flex w-full items-start gap-3 rounded-card border border-hairline bg-panel p-4 text-left hover:border-gold-deep">
-                    <span className="min-w-0 flex-1"><b className="block">{c.title}</b><span className="block text-[13px] text-ivory-70">{c.client_label}{c.anonymised === false && c.project_name ? ` · ${c.project_name}` : ""}</span>
-                      {c.gaps?.length > 0 && c.status === "draft" && <span className="mt-1 block text-[13px] text-gold">{c.gaps.length} thing{c.gaps.length !== 1 ? "s" : ""} to check before publishing</span>}</span>
-                    <span className="flex shrink-0 flex-col items-end gap-1"><Chip tone={c.status === "published" ? "gold" : "teal"}>{c.status === "published" ? "Published" : "Draft"}</Chip>
-                      <span className="text-[12px] text-ivory-35">{PERM[c.named_permission] || "Anonymised"}</span></span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </Loadable>
-        </section>
+    <div className="rise">
+      <PageHead title="Every result becomes proof"
+        line="When a project is completed your Case Study Writer drafts a case study in the client's own numbers, anonymised by default. You publish it to your proof page."
+        action={link && <>
+          <Button variant="secondary" icon={Copy} onClick={() => { navigator.clipboard?.writeText(link); toast("Link copied"); }}>Copy link</Button>
+          <a href={link} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink hover:brightness-[1.06]"><ExternalLink size={16} />Open your proof page</a>
+        </>} />
+      <Desk margin={<Loadable q={ov}>{(d) => <ProofPage d={d} onChange={() => ov.refetch()} />}</Loadable>}>
+        <Loadable q={cs} empty={<Section title="Case studies"><Empty title="No case studies yet" line="The first one is drafted the day a project is completed." /></Section>}>
+          {(rows) => {
+            const drafts = rows.filter((c) => c.status === "draft");
+            const done = rows.filter((c) => c.status !== "draft");
+            return (
+              <>
+                {drafts.length > 0 && (
+                  <Lamp className="mb-12">
+                    <div className="flex items-baseline justify-between gap-3 border-b border-hairline px-5 py-4">
+                      <h2 className="display text-[21px]">Drafts to publish ({drafts.length})</h2>
+                      <span className="text-[13.5px] text-ivory-70">Case Study Writer</span>
+                    </div>
+                    <ul className="divide-y divide-hairline">{drafts.map(row)}</ul>
+                  </Lamp>
+                )}
+                {done.length > 0 && <Section title="Published"><ul className="divide-y divide-hairline border-y border-hairline">{done.map(row)}</ul></Section>}
+              </>
+            );
+          }}
+        </Loadable>
         <Testimonials q={ts} />
-      </div>
+      </Desk>
       <CaseSheet key={open?.id || "none"} c={open} onClose={() => { setOpen(null); cs.refetch(); ov.refetch(); }} />
     </div>
   );
@@ -46,22 +67,17 @@ export default function Proof() {
 function ProofPage({ d, onChange }) {
   const [headline, setHeadline] = useState(d.settings.headline || "");
   return (
-    <Card>
-      <div className="flex flex-wrap items-center gap-2">
-        <Kicker className="flex-1">Your public proof page</Kicker>
-        <Button size="sm" icon={Copy} onClick={() => { navigator.clipboard?.writeText(d.link); toast("Link copied"); }}>Copy link</Button>
-        <a href={d.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-gold-deep px-4 text-[14px] font-bold"><ExternalLink size={14} />Open</a>
-      </div>
-      <p className="mt-2 text-[14px] text-ivory-70">{d.published} case stud{d.published !== 1 ? "ies" : "y"} and {d.testimonials} testimonial{d.testimonials !== 1 ? "s" : ""} on it, in your branding, with your enquiry form.</p>
-      <div className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_auto] md:items-end">
+    <MarginBlock title="Your proof page">
+      <p className="text-[14px] text-ivory-70">{d.published} case stud{d.published !== 1 ? "ies" : "y"} and {d.testimonials} testimonial{d.testimonials !== 1 ? "s" : ""} on it, in your branding, with your enquiry form.</p>
+      <div className="mt-4 grid gap-3">
         <Field label="Headline"><Input value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder="Results from my clients" /></Field>
         <Field label="Enquiry form on the page">
           <Select value={d.settings.form_id || ""} onChange={async (e) => { await act("proof.settings", { form_id: e.target.value }); onChange(); }}
             options={[{ value: "", label: "Your first enquiry form" }, ...d.forms.map((f) => ({ value: f.id, label: f.name }))]} />
         </Field>
-        <Button size="sm" onClick={async () => { try { await act("proof.settings", { headline }); toast("Saved"); onChange(); } catch (e) { toast(e.message, "error"); } }}>Save</Button>
+        <Button size="sm" variant="secondary" onClick={async () => { try { await act("proof.settings", { headline }); toast("Saved"); onChange(); } catch (e) { toast(e.message, "error"); } }}>Save</Button>
       </div>
-    </Card>
+    </MarginBlock>
   );
 }
 
@@ -111,26 +127,28 @@ function Testimonials({ q }) {
   const [f, setF] = useState({ quote: "", name: "", role: "" });
   const [add, setAdd] = useState(false);
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between"><Kicker>Testimonials</Kicker><Button size="sm" onClick={() => setAdd(!add)}>Add one</Button></div>
+    <Section title="In their words" right={<Button size="sm" variant="secondary" onClick={() => setAdd(!add)}>{add ? "Close" : "Add one"}</Button>}>
       {add && (
-        <Card className="mb-3 space-y-2">
-          <Textarea rows={3} placeholder="Paste the client's words (for example, their reply to your testimonial request)" value={f.quote} onChange={(e) => setF({ ...f, quote: e.target.value })} />
-          <div className="grid gap-2 md:grid-cols-2"><Input placeholder="Name as they'd like it shown" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            <Input placeholder="Role and company (optional)" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} /></div>
+        <div className="mb-6 space-y-3 rounded-[14px] border border-hairline bg-panel-raised p-4">
+          <Field label="The client's words"><Textarea rows={3} placeholder="For example, their reply to your testimonial request" value={f.quote} onChange={(e) => setF({ ...f, quote: e.target.value })} /></Field>
+          <div className="grid gap-3 md:grid-cols-2"><Field label="Name as they'd like it shown"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+            <Field label="Role and company (optional)"><Input value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} /></Field></div>
           <Button size="sm" variant="primary" onClick={async () => { try { await act("testimonials.add", f); toast("Saved"); setAdd(false); setF({ quote: "", name: "", role: "" }); q.refetch(); } catch (e) { toast(e.message, "error"); } }}>Save</Button>
-        </Card>
+        </div>
       )}
       <Loadable q={q} empty={<Empty title="No testimonials yet" line="Your Case Study Writer sends the testimonial request when a project completes. Paste the reply here." />}>
         {(rows) => (
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="divide-y divide-hairline border-y border-hairline">
             {rows.map((t) => (
-              <Card key={t.id}><p className="text-[15px] leading-relaxed">“{t.quote}”</p><p className="mt-2 text-[13px] text-ivory-70">{t.name}{t.role ? `, ${t.role}` : ""}</p>
-                <div className="mt-2"><Toggle on={t.show} onChange={async (on) => { await act("testimonials.set_show", { id: t.id, show: on }); q.refetch(); }} label="On the proof page" /></div></Card>
+              <figure key={t.id} className="flex flex-wrap items-start gap-x-8 gap-y-3 py-6">
+                <blockquote className="display min-w-0 flex-1 basis-[420px] text-[20px] font-medium leading-snug text-ivory">“{t.quote}”
+                  <figcaption className="mt-3 font-sans text-[14px] font-normal text-ivory-70">{t.name}{t.role ? `, ${t.role}` : ""}</figcaption></blockquote>
+                <Toggle on={t.show} onChange={async (on) => { await act("testimonials.set_show", { id: t.id, show: on }); q.refetch(); }} label="On the proof page" />
+              </figure>
             ))}
           </div>
         )}
       </Loadable>
-    </section>
+    </Section>
   );
 }

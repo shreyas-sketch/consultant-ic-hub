@@ -22,6 +22,11 @@ MODULES = [
     "app.domain.workspace.workspace",
     "app.domain.workspace.approvals",
     "app.domain.workspace.connections",
+    "app.domain.workspace.brief",
+    "app.domain.authority.prospecting",
+    "app.domain.authority.research_runs",
+    "app.domain.event.actions",
+    "app.domain.authority.content_studio",
     "app.domain.automation.automations",
     "app.domain.automation.agent_actions",
     "app.domain.analytics.reports",
@@ -42,6 +47,7 @@ MODULES = [
     "app.domain.journey.alerts",
     "app.domain.journey.journey",
     "app.domain.journey.dashboard",
+    "app.domain.journey.brain",
 ]
 
 

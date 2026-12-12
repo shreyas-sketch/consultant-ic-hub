@@ -185,6 +185,9 @@ async def confirm_session(ctx, s, st=None):
     conn = await host_connection(ctx, host) if host else None
     link = None
     ev = {}
+    from app.core import settings
+    if st.get("video") == "zoom" and not settings.ZOOM_BOT_READY:     # Meet only until the notetaker can join Zoom (round 2)
+        st = dict(st, video="meet")
     if s["format"] == "video" and st.get("video", "meet") == "zoom":
         zconn = await ctx.data.connections.find_one({"provider": "zoom", "user_id": host})
         link = await vendors.zoom_create(ctx.ws_id, zconn, st["name"], s["start"], st["duration"])
@@ -211,9 +214,11 @@ async def confirm_session(ctx, s, st=None):
     if contact.get("email"):
         await send_message(sys, s["project_id"], contact, "email", f"Booked: {st['name']} on {when}",
                            f"<p>Hi {contact.get('first_name') or contact['name']},</p><p>You're booked for <b>{st['name']}</b> on {when}.</p>"
-                           f"<p>{('Join link: ' + link) if link else ''}</p><p>{rec}</p><p><a href='{add}'>Add to Google Calendar</a></p>",
+                           + (f"<p>Join the call: <a href='{link}'>{link}</a></p>" if link else "") + (f"<p>{rec}</p>" if rec else "")
+                           + f"<p><a href='{add}'>Add to Google Calendar</a></p>",
                            kind="booking", idem_key=f"book:{s['_id']}")
-    if contact.get("phone"):
+    if await whatsapp_reachable(ctx, contact, s["project_id"]):
+        # Also when WhatsApp hid their number: it goes into the chat they wrote from, on the consultant's own number.
         await send_message(sys, s["project_id"], contact, "whatsapp", wa_template="booking_confirmed",
                            wa_params=[contact.get("first_name") or contact["name"], ws["name"], when, link or "-"], kind="booking",
                            idem_key=f"book:{s['_id']}")
@@ -223,6 +228,16 @@ async def confirm_session(ctx, s, st=None):
     if conflict:
         await notify(ctx, f"Heads up: {st['name']} on {when} overlaps the project date of \"{conflict['name']}\".", "calendar")
     return s
+
+
+async def whatsapp_reachable(ctx, contact, project_id) -> bool:
+    """Can a WhatsApp reach this client? Their number, or the chat they wrote in from on the consultant's own number."""
+    if (contact or {}).get("phone"):
+        return True
+    from app.domain.engagement.inbox import own_whatsapp
+    pr = await ctx.data.projects.get(project_id) if project_id else None
+    return bool(pr and (pr.get("reply_route") or {}).get("channel") == "whatsapp" and (pr.get("reply_route") or {}).get("chat_id")
+                and await own_whatsapp(ctx))
 
 
 async def schedule_notetaker(ctx, s, st, link):
@@ -381,6 +396,121 @@ async def sessions_book(ctx, p: BookIn):
     return clean(s)
 
 
+class InstantIn(P):
+    mode: str = "start"                 # start: a new Meet now; link: send the notetaker to a meeting already going
+    url: Optional[str] = None
+    contact_id: Optional[str] = None    # who it's with; none: an internal meeting (notes and tasks only)
+    minutes: int = 45
+    notify: list = []                   # "email", "whatsapp": send the client the link
+    title: Optional[str] = None
+
+
+_MEETING_HOSTS = ("meet.google.com", "teams.microsoft.com", "teams.live.com")
+
+
+def meeting_link_ok(url: str) -> str:
+    """A link the notetaker can join, or a plain reason it can't."""
+    from urllib.parse import urlparse
+    from app.core import settings
+    u = urlparse((url or "").strip())
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or not host:
+        return "Paste the full meeting link, starting with https://"
+    if host == "zoom.us" or host.endswith(".zoom.us"):
+        return "" if settings.ZOOM_BOT_READY else ("The notetaker can't join Zoom calls yet. Start a Google Meet here instead, "
+                                                   "or add your notes to the client's page after the call.")
+    if host in _MEETING_HOSTS:
+        return ""
+    return "The notetaker joins Google Meet and Microsoft Teams links."
+
+
+async def internal_project(ctx):
+    """One place per practice for meetings with no client: kept archived, so it never counts as a lead, a client or
+    pipeline, and no client-facing employee ever works on it. Notes and tasks from those calls land here."""
+    pr = await ctx.data.projects.find_one({"internal": True})
+    if pr:
+        return pr
+    from app.domain.sales.crm import first_stage
+    st = await first_stage(ctx)
+    return await ctx.data.projects.insert({"name": "Internal meetings", "contact_ids": [], "type": "Internal", "stage_id": st["_id"],
+                                           "value_paise": 0, "source": "", "tags": [], "owner_id": ctx.user_id, "team_ids": [],
+                                           "booked": False, "archived": True, "archived_reason": "Internal meetings", "internal": True,
+                                           "custom": {}, "shared_details": {}, "portal_link_on": False, "last_activity_at": now(),
+                                           "stage_entered_at": now(), "via": "instant_meeting", "level": None})
+
+
+@action("sessions.instant", "external", InstantIn, roles=STAFF, agent_ok=False,
+        desc="Start a meeting now (a new Google Meet) or send the notetaker to a meeting link; the call is written up afterwards.")
+async def sessions_instant(ctx, p: InstantIn):
+    minutes = max(15, min(int(p.minutes or 45), 180))
+    contact = None
+    if p.contact_id:
+        contact = await ctx.data.contacts.get(p.contact_id)
+        if not contact:
+            raise AppError("no_contact", "That contact wasn't found.", 404)
+    if p.mode == "link":
+        why = meeting_link_ok(p.url or "")
+        if why:
+            raise AppError("bad_link", why, 400)
+    elif p.mode != "start":
+        raise AppError("bad_mode", "Choose start a Meet now, or send the notetaker to a link.", 400)
+    if contact:
+        open_pr = await ctx.data.projects.find_one({"contact_ids": contact["_id"], "archived": {"$ne": True}}, sort=[("created_at", -1)])
+        if open_pr:
+            pr = open_pr
+        else:
+            from app.domain.sales.crm import create_project
+            pr = await create_project(ctx, {"name": f"{contact['name']} — Call", "contact_ids": [contact["_id"]], "source": contact.get("source") or "Call",
+                                            "owner_id": ctx.user_id})
+        title = p.title or f"Call with {contact['name']}"
+    else:
+        pr = await internal_project(ctx)
+        title = p.title or "Internal meeting"
+    start = now()
+    end = start + timedelta(minutes=minutes)
+    link, ev = (p.url or "").strip(), {}
+    if p.mode == "start":
+        conn = await host_connection(ctx, ctx.user_id)
+        r = await vendors.calendar_create_event(ctx.ws_id, conn, title, start, end, [contact.get("email")] if contact and contact.get("email") else [],
+                                                want_meet=True)
+        link = r.get("meet_link")
+        if not link:
+            raise AppError("no_calendar", "Connect Google Calendar in Settings › Connected accounts to start a Meet from here.", 409)
+        ev[ctx.user_id] = r.get("event_id")
+    sid = new_id()
+    # Already started: no prep brief, no reminders, no "starting soon" (prep_at, reminders_sent, starting_emitted are set).
+    s = {"_id": sid, "type_id": None, "type_key": "instant", "title": title, "host_ids": [ctx.user_id],
+         "contact_id": contact["_id"] if contact else None, "project_id": pr["_id"], "start": start, "end": end, "status": "booked",
+         "buffer_before": 0, "buffer_after": 0, "lock_keys": [], "hold_expires_at": None, "file_id": None, "reserve_requires": [],
+         "answers": {}, "reminders_sent": [1440, 60], "starting_emitted": True, "prep_at": start, "meet_link": link,
+         "calendar_event_ids": ev, "notetaker": {"status": "off"}, "format": "video", "price_paise": 0, "attendee_count": 1,
+         "internal": not contact}
+    await ctx.data.sessions.insert(s)
+    s["notetaker"] = await schedule_notetaker(ctx, s, {"name": title, "duration": minutes}, link)
+    await ctx.data.sessions.update({"_id": sid}, {"notetaker": s["notetaker"]})
+    sent = []
+    if contact and p.notify:
+        from app.domain.engagement.inbox import send_message
+        ws = await ctx.ws()
+        who = ws["profile"].get("consultant_name") or ws["name"]
+        first = contact.get("first_name") or contact["name"]
+        if "email" in p.notify and contact.get("email"):
+            await send_message(ctx, pr["_id"], contact, "email", f"Join the call with {who} now",
+                               f"<p>Hi {first},</p><p>{who} is ready for the call now. Join here: <a href='{link}'>{link}</a></p>",
+                               kind="booking", idem_key=f"instant:{sid}")
+            sent.append("email")
+        if "whatsapp" in p.notify and await whatsapp_reachable(ctx, contact, pr["_id"]):
+            await send_message(ctx, pr["_id"], contact, "whatsapp", wa_template="booking_confirmed",
+                               wa_params=[first, ws["name"], "right now", link], kind="booking", idem_key=f"instant:{sid}")
+            sent.append("whatsapp")
+    await log(ctx, pr["_id"], "session", f"{title} started now" + (" with the notetaker" if s["notetaker"].get("status") == "scheduled" else ""), ref=sid)
+    if contact:
+        # The client's journey moves as for a booked call (no prep: prep_at is set). An internal meeting raises nothing here.
+        await emit(ctx, "session.scheduled", {"session_id": sid, "type_key": "instant", "type_id": None}, pr["_id"])
+    return {"session_id": sid, "project_id": pr["_id"], "meet_link": link, "notetaker": s["notetaker"].get("status"), "sent": sent,
+            "internal": not contact}
+
+
 class SessIn(P):
     id: str
 
@@ -411,6 +541,29 @@ async def sessions_reschedule(ctx, p: ReschedIn):
     new = await book(ctx, st, p.start, c, s["project_id"], s.get("answers"))
     await cancel_session(ctx, s, tell_client=False)
     return clean(new)
+
+
+@action("sessions.recording", "read", SessIn, agent_ok=False, desc="A call's notetaker transcript and a fresh link to its recording.")
+async def sessions_recording(ctx, p: SessIn):
+    s = await ctx.data.sessions.get(p.id)
+    if not s:
+        raise not_found("That session")
+    await perm.project(ctx, s["project_id"])
+    nt = s.get("notetaker") or {}
+    mn = await ctx.data.meeting_notes.find_one({"session_id": s["_id"]})
+    text = nt.get("transcript") or (mn or {}).get("transcript") or ""
+    video = None
+    if nt.get("bot_id"):
+        if not text:
+            try:
+                text = await vendors.meetbot_transcript(nt["bot_id"])
+            except Exception:
+                text = ""
+        try:
+            video = await vendors.meetbot_video(nt["bot_id"])
+        except Exception:
+            video = None
+    return {"transcript": text, "video_url": video, "summary": (mn or {}).get("summary")}
 
 
 class MarkIn(P):
@@ -479,3 +632,69 @@ async def types_overview(ctx, p):
 
 
 _ = datetime
+
+
+async def end_now(s):
+    """The call is over (the notetaker has its recording): it ends now, not at its booked end, so the journey moves on
+    and the write-up isn't held back. Raised once, whichever of this or the sessions job comes first."""
+    from app.core.context import system_ctx
+    if s.get("ended_emitted"):
+        return
+    ctx = system_ctx(s["workspace_id"])
+    end = min(aware(s["end"]), now())
+    got = await ctx.data.sessions.update({"_id": s["_id"], "ended_emitted": {"$ne": True}},
+                                         {"ended_emitted": True, "end": end, "status": "completed" if s.get("status") == "booked" else s.get("status")})
+    if got.modified_count:
+        await emit(ctx, "session.ended", {"session_id": s["_id"], "type_key": s.get("type_key"), "type_id": s.get("type_id")}, s["project_id"])
+
+
+async def notetaker_gave_up(s, why: str) -> bool:
+    """The notetaker has nothing to give for this call: say why, and the Project Coordinator asks for the consultant's notes now."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.core.context import system_ctx
+    ctx = system_ctx(s["workspace_id"])
+    got = await ctx.data.sessions.update({"_id": s["_id"], "notetaker.written": {"$ne": True}},
+                                         {"notetaker.written": True, "notetaker.gave_up": True, "notetaker.why": why[:300]})
+    if not got.modified_count or not s.get("project_id"):
+        return False
+    await notify(ctx, f"No recording of \u201c{s.get('title') or 'your call'}\u201d: {why} Paste your notes on the client's page and your team "
+                      "takes it from there.", "notetaker", link=f"/projects/{s['project_id']}?tab=notes")
+    try:
+        await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended", "payload": {"session_id": s["_id"]}},
+                        project_id=s["project_id"], idem_prefix=f"notetaker-none:{s['_id']}")
+    except AgentOff:
+        pass
+    return True
+
+
+async def notetaker_write_up(s) -> bool:
+    """The notetaker's transcript, once ready, goes to the Project Coordinator: call summary, promises, tasks.
+    Done once per session whichever way we hear first (Recall's webhook, or the job that asks every 2 minutes)."""
+    from app.agents.runtime import AgentOff, run_agent
+    from app.core.context import system_ctx
+    bot = (s.get("notetaker") or {}).get("bot_id")
+    if not bot or not s.get("project_id") or (s.get("notetaker") or {}).get("written"):
+        return False
+    text = await vendors.meetbot_transcript(bot)
+    if not text:
+        return False
+    got = await system_ctx(s["workspace_id"]).data.sessions.update({"_id": s["_id"], "notetaker.written": {"$ne": True}},
+                                                                   {"notetaker.transcript_ready": True, "notetaker.written": True,
+                                                                    "notetaker.transcript": text[:100000]})
+    if not got.modified_count:
+        return False
+    await end_now(s)
+    ok = False
+    try:
+        r = await run_agent(s["workspace_id"], "meeting", trigger={"kind": "event", "event": "session.ended",
+                                                                   "payload": {"session_id": s["_id"], "transcript": text}},
+                            project_id=s["project_id"], idem_prefix=f"notetaker:{bot}")
+        ok = (r or {}).get("status") not in ("failed", "stopped")
+    except AgentOff:
+        ok = True             # the Coordinator is off: nothing to retry
+    finally:
+        if not ok:
+            # The write-up didn't happen (the AI was busy, say): let the next check try again, up to three times.
+            tries = int((s.get("notetaker") or {}).get("tries") or 0) + 1
+            await system_ctx(s["workspace_id"]).data.sessions.update({"_id": s["_id"]}, {"notetaker.written": tries >= 3, "notetaker.tries": tries})
+    return ok

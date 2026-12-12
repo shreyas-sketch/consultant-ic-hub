@@ -21,6 +21,11 @@ export function FormPage() {
   const [started, setStarted] = useState(false);
   useBrand(s.data?.brand);
   const utm = Object.fromEntries([...sp.entries()].filter(([k]) => k.startsWith("utm_") || ["gclid", "fbclid"].includes(k)));
+  // From a book note's "Write to …" link: fill in who they are, so they only write their message.
+  useEffect(() => {
+    if (utm.utm_source !== "book" || !utm.utm_content) return;
+    cget(`/api/public/e/${encodeURIComponent(utm.utm_content)}/who`).then((w) => setC((x) => ({ ...x, name: x.name || w.name, email: x.email || w.email }))).catch(() => {});
+  }, [utm.utm_source, utm.utm_content]);
   useEffect(() => { if (s.data) cpost(`/api/public/${slug}/form/${form}/event`, { kind: "view", source: utm.utm_source || (document.referrer ? "Referral" : "Direct") }).catch(() => {}); }, [s.data]); // eslint-disable-line
   function start() { if (!started) { setStarted(true); cpost(`/api/public/${slug}/form/${form}/event`, { kind: "start", source: utm.utm_source || "Direct" }).catch(() => {}); } }
   if (s.loading) return <Loading />;
@@ -86,9 +91,13 @@ export function Question({ q, v, set, locked }) {
 
 export function Booking() {
   const params = useParams(); const slug = slugOf(params); const { type } = params;
-  const s = useLoad(() => cget(`/api/public/${slug}/book/${type}`), [slug, type]);
+  const [sp] = useSearchParams();
+  const r = sp.get("r") || "";      // their own link from our reply: the call joins their enquiry
+  const s = useLoad(() => cget(`/api/public/${slug}/book/${type}${r ? `?r=${encodeURIComponent(r)}` : ""}`), [slug, type, r]);
   const [slot, setSlot] = useState(null);
   const [c, setC] = useState({ name: "", phone: "", email: "" });
+  const known = s.data?.known;
+  useEffect(() => { if (known?.name) setC((x) => (x.name ? x : { ...x, name: known.name })); }, [known?.name]);
   const [ans, setAns] = useState({});
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -99,14 +108,16 @@ export function Booking() {
   const t = s.data.type;
   async function book() {
     setBusy(true); setErr(null);
-    try { setDone((await cpost(`/api/public/${slug}/book/${type}`, { contact: c, start: slot, answers: ans })).session); } catch (e) { setErr(e); } finally { setBusy(false); }
+    try { setDone((await cpost(`/api/public/${slug}/book/${type}`, { contact: c, start: slot, answers: ans, ...(r ? { r } : {}) })).session); } catch (e) { setErr(e); } finally { setBusy(false); }
   }
   if (done) {
     const g = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${t.name} with ${s.data.brand.name}`)}&dates=${done.start.replace(/[-:]/g, "").slice(0, 15)}Z/${done.end.replace(/[-:]/g, "").slice(0, 15)}Z&details=${encodeURIComponent(done.meet_link || "")}`;
     return (
       <div className="min-h-screen"><Header brand={s.data.brand} />
         <main className="mx-auto max-w-2xl px-5 py-10 rise"><div className="c-kicker">Booked</div><h1 className="mt-1 text-[28px] font-extrabold">{fmtDay(done.start, myTz())}, {fmtTime(done.start, myTz())}</h1>
-          <p className="mt-2 c-muted">{confirmLine(done)}</p>
+          {done.meet_link && <a href={done.meet_link} target="_blank" rel="noreferrer" className="c-btn mt-5 flex w-full items-center justify-center">Join the call{/zoom\.us\//.test(done.meet_link) ? " (Zoom)" : /meet\.google\.com/.test(done.meet_link) ? " (Google Meet)" : ""}</a>}
+          {done.meet_link && <p className="mt-2 break-all text-[14px] c-muted">{done.meet_link}</p>}
+          <p className="mt-3 c-muted">{confirmLine(done)}</p>
           <a href={g} target="_blank" rel="noreferrer" className="c-btn2 mt-5 inline-flex items-center">Add to Google Calendar</a></main></div>
     );
   }
@@ -117,7 +128,7 @@ export function Booking() {
         <SlotPicker picked={slot} onPick={setSlot} loadSlots={(a, b) => cget(`/api/public/${slug}/book/${type}/slots?date_from=${encodeURIComponent(a)}&date_to=${encodeURIComponent(b)}`)} />
         {slot && <div className="space-y-3 rise">
           <input className="c-in" placeholder="Your name" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
-          <div className="grid gap-3 md:grid-cols-2"><input className="c-in" placeholder="Mobile number" inputMode="tel" value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} /><input className="c-in" placeholder="Email" type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} /></div>
+          <div className="grid gap-3 md:grid-cols-2"><input className="c-in" placeholder={known ? "Mobile number (optional)" : "Mobile number"} inputMode="tel" value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} /><input className="c-in" placeholder={known ? "Email, for the calendar invite" : "Email"} type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} /></div>
           {(t.questions || []).map((q) => <Question key={q.id} q={q} v={ans[q.id]} set={(v) => setAns({ ...ans, [q.id]: v })} />)}
           {err && <p className="font-bold text-[#B33A2A]">{err.message}</p>}
           <button className="c-btn w-full" disabled={busy} onClick={book}>{busy ? "Booking…" : `Book ${fmtDay(slot, myTz())}, ${fmtTime(slot, myTz())}`}</button></div>}

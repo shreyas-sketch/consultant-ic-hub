@@ -1,0 +1,146 @@
+// My Event Work: the one page a participant needs during the event. A hero with the programme's progress, the dream
+// client and what's up next, then the four days as tabs and each day's documents as tiles.
+// Data: event.list (backend/app/domain/event/actions.py).
+import { useState } from "react";
+import { Link } from "react-router";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowRight, Check, Download, Lock, ShieldCheck } from "lucide-react";
+import { useAct } from "@/shared/api";
+import { ErrorCard, Skeleton, cx } from "@/app/ui";
+import { DocThumb, EASE, ProgressRing, StatusChip } from "./shared";
+import { Desk, Dot, Lamp, MarginBlock, PageHead } from "@/app/ui/lamp";
+
+export default function EventWork() {
+  const q = useAct("event.list", {}, { refetchInterval: (query) => (query.state.data?.features || []).some((f) => f.status === "writing") ? 3000 : 20000 });
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorCard error={q.error} retry={q.refetch} />;
+  return <Work d={q.data} />;
+}
+
+function Loading() {
+  return (
+    <div className="mx-auto max-w-[1180px] space-y-5">
+      <Skeleton className="h-[230px] rounded-frame" />
+      <div className="grid gap-5 md:grid-cols-3"><Skeleton className="h-[150px] rounded-frame" /><Skeleton className="h-[150px] rounded-frame md:col-span-2" /></div>
+      <Skeleton className="h-[72px] rounded-frame" />
+    </div>
+  );
+}
+
+const SHORT = (s) => s.replace("Wednesday", "Wed").replace("Thursday", "Thu").replace("Friday", "Fri").replace("Saturday", "Sat").replace(" December", " Dec");
+
+function Work({ d }) {
+  const fs = d.features;
+  const next = fs.find((f) => f.open && f.status !== "ready");
+  const [day, setDay] = useState((next || fs.find((f) => f.open) || fs[0]).day);
+  const reduce = useReducedMotion();
+  const writing = fs.filter((f) => f.status === "writing").length;
+  const more = fs.filter((f) => f.status === "needs_more").length;
+  return (
+    <div className="rise">
+      <PageHead title="My event work"
+        line="Gandhinagar, 16 to 19 December. Write it in your workbook, type it here, press one button. Every document is yours, in your name. Nothing here is sent to anyone."
+        action={d.ready > 0 && d.ready < fs.length && <a href="/api/event/book" className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:brightness-[1.06] hover:shadow-[0_0_24px_rgb(var(--c-gold)/0.25)]"><Download size={17} aria-hidden />Download my practice book</a>} />
+      <Desk margin={<>
+        <MarginBlock title="The programme">
+          <div className="flex items-center gap-5">
+            <ProgressRing value={d.ready} total={fs.length} size={104} />
+            <div className="min-w-0">
+              <p className="display text-[20px] leading-tight">{d.ready} of {fs.length} ready</p>
+              <p className="mt-1 text-[13.5px] text-ivory-70">{[writing && `${writing} writing`, more && `${more} need${more === 1 ? "s" : ""} more`].filter(Boolean).join(" · ") || "Nothing waiting on you"}</p>
+            </div>
+          </div>
+        </MarginBlock>
+        <MarginBlock title="Your dream client" right={<Link to="/event/client_brief" className="text-[13.5px] text-gold hover:text-gold-light">Edit</Link>}>
+          {d.dream_client?.company ? <>
+            <p className="display text-[20px] leading-tight">{d.dream_client.company}</p>
+            <p className="mt-1 text-[14px] text-ivory-70">{d.dream_client.role}</p>
+          </> : <p className="text-[14.5px] text-ivory-70">Name them in the Client Brief.</p>}
+          <p className="mt-3 flex items-center gap-2 text-[13px] text-ivory-35"><ShieldCheck size={15} aria-hidden />For practice only, never contacted</p>
+        </MarginBlock>
+      </>}>
+        {next ? (
+          <Lamp className="mb-12">
+            <Link to={`/event/${next.key}`} className="group flex flex-col gap-5 p-6 md:flex-row md:items-center md:justify-between">
+              <div className="min-w-0">
+                <span className="flex items-center gap-2 text-[13.5px] text-gold"><Dot />Up next · Day {next.day}, by {next.by}</span>
+                <p className="display mt-2 text-[28px] leading-tight">{next.name}</p>
+                <p className="mt-1.5 max-w-[60ch] text-[15px] text-ivory-70">{next.purpose}</p>
+              </div>
+              <span className="inline-flex h-12 shrink-0 items-center gap-2 self-start rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition group-hover:shadow-[0_0_28px_rgb(var(--c-gold)/0.3)] md:self-center">
+                {next.status === "not_started" ? "Start" : "Continue"}<ArrowRight size={17} className="transition-transform group-hover:translate-x-0.5" aria-hidden /></span>
+            </Link>
+          </Lamp>
+        ) : d.ready === fs.length ? (
+          <Lamp className="mb-12">
+            <a href="/api/event/book" className="group flex flex-col gap-5 p-6 md:flex-row md:items-center md:justify-between">
+              <div className="min-w-0">
+                <span className="flex items-center gap-2 text-[13.5px] text-teal"><Check size={15} aria-hidden />All {fs.length} documents ready</span>
+                <p className="display mt-2 text-[28px] leading-tight">Your practice book is ready</p>
+                <p className="mt-1.5 max-w-[60ch] text-[15px] text-ivory-70">Every document bound into one book, with a cover, contents and a page for each day.</p>
+              </div>
+              <span className="inline-flex h-12 shrink-0 items-center gap-2 self-start rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition group-hover:shadow-[0_0_28px_rgb(var(--c-gold)/0.3)] md:self-center"><Download size={17} aria-hidden />Download</span>
+            </a>
+          </Lamp>
+        ) : (
+          <div className="mb-12 flex items-center gap-4 border-y border-hairline py-6">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-teal/15 text-teal"><Check size={20} /></span>
+            <div><p className="display text-[22px]">All caught up</p><p className="text-[14.5px] text-ivory-70">Every open document is ready. The next ones open on their day.</p></div>
+          </div>
+        )}
+
+        <div role="tablist" aria-label="Days" className="scroll-x mb-2 flex gap-1 border-b border-hairline">
+          {d.days.map((dd) => {
+            const rows = fs.filter((f) => f.day === dd.n);
+            const ready = rows.filter((f) => f.status === "ready").length;
+            const open = rows.some((f) => f.open);
+            const [dl, date] = dd.label.split(" · ");
+            const on = day === dd.n;
+            return (
+              <button key={dd.n} role="tab" aria-selected={on} onClick={() => setDay(dd.n)}
+                className={cx("relative shrink-0 px-3 pb-3 pt-1 text-left transition-colors", on ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
+                <span className="flex items-center gap-2 text-[15px] font-medium">{dl} · {SHORT(date)}
+                  {!open ? <Lock size={13} className="text-ivory-35" aria-hidden /> : ready === rows.length ? <Check size={14} className="text-teal" aria-hidden /> : null}</span>
+                <span className="mt-0.5 block text-[12.5px] text-ivory-35">{ready} of {rows.length} ready{!open ? " · opens on the day" : ""}</span>
+                {on && <motion.span layoutId="day-tab" className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-gold" transition={{ duration: 0.3, ease: EASE }} />}
+              </button>
+            );
+          })}
+        </div>
+
+        <AnimatePresence mode="wait">
+          <motion.ul key={day} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.28, ease: EASE }} className="divide-y divide-hairline border-b border-hairline">
+            {fs.filter((f) => f.day === day).map((f) => <Tile key={f.key} f={f} next={next?.key === f.key} />)}
+          </motion.ul>
+        </AnimatePresence>
+        <p className="mt-10 text-[13px] text-ivory-35">Your office's other screens are under My office. During the event, nothing is sent from it.</p>
+      </Desk>
+    </div>
+  );
+}
+
+function Tile({ f, next }) {
+  const status = f.open ? f.status : "locked";
+  const inner = (
+    <>
+      <span className="w-14 shrink-0">{f.status === "ready" ? <DocThumb cover={f.cover} deck={f.deck} /> : <span className={cx("grid h-[60px] w-12 place-items-center rounded-[6px] border border-dashed", f.status === "writing" ? "border-teal/50 text-teal" : "border-hairline text-ivory-35")}>{f.open ? <ArrowRight size={15} aria-hidden /> : <Lock size={14} aria-hidden />}</span>}</span>
+      <span className="min-w-0 flex-1">
+        <span className="display block text-[19px] leading-tight">{f.name}{f.private && <span className="ml-2 align-middle font-sans text-[12px] font-normal text-ivory-35">Private</span>}</span>
+        <span className="mt-1 line-clamp-2 block text-[14px] leading-snug text-ivory-70">{f.purpose}</span>
+        {f.status === "ready" && f.placeholders > 0 && <span className="mt-1 block text-[13px] text-gold">{f.placeholders} gap{f.placeholders > 1 ? "s" : ""} to fill in</span>}
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-1.5 text-[13.5px]">
+        <StatusChip status={status} />
+        <span className="numeral text-ivory-35">{f.open ? `by ${f.by}` : `Day ${f.day}`}</span>
+      </span>
+    </>
+  );
+  const cls = cx("group relative flex items-center gap-4 px-2 py-5 transition-colors", f.open ? "hover:bg-panel-hover/50" : "opacity-60");
+  return (
+    <li className="relative">
+      {next && <span className="absolute left-0 top-3 bottom-3 w-[3px] rounded-full bg-gold" aria-hidden />}
+      {f.open ? <Link to={`/event/${f.key}`} className={cls} aria-label={`${f.name}: ${status.replace("_", " ")}`}>{inner}</Link> : <div className={cls}>{inner}</div>}
+    </li>
+  );
+}

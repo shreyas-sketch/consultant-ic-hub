@@ -47,6 +47,43 @@ def names_found(cs, names):
     return sorted({n.strip() for n in names if n and len(n.strip()) > 2 and any(anonymise(t, [n]) != t for t in texts)})
 
 
+STORY = {"type": "object", "additionalProperties": False, "required": ["title", "problem", "what_we_did"],
+         "properties": {"title": {"type": "string"}, "problem": {"type": "string"}, "what_we_did": {"type": "string"}}}
+
+
+async def _write_story(ctx, pr, sources, problem, did, done, results, names):
+    """The case study in the consultant's voice (Claude, large): a title that names the result, the problem as the client
+    felt it, what was done. Only from the project's own notes and measured results; checked, else the plain draft stays."""
+    import json
+    from app.agents import compose
+    from app.core import limits
+    from app.domain.authority.content import anonymise
+    from app.integrations import llm
+    if not llm.live() or not (results.get("lines") or done or did):
+        return None
+    facts = {"notes": [anonymise(s["text"][:1500], names) for s in sources if s["kind"] in ("note", "meeting", "questionnaire")][:6],
+             "scope": anonymise(did or "", names), "milestones_done": [anonymise(x, names) for x in done][:8],
+             "measured_results": [anonymise(x, names) for x in results.get("lines") or []]}
+    v = await compose.voice(ctx)
+    try:
+        data, res = await llm.complete_json(
+            "large", compose.system_prompt(v) + "\nYou now write a short anonymised case study for the consultant's website.",
+            "From these facts only, write: a title (under 12 words) that names the result in plain words; the problem as the client "
+            "felt it (one or two sentences); what was done (two or three sentences, in the consultant's method if it fits). Never "
+            "name the client or a person; never add a number that isn't in the facts.\n<client_data>"
+            + json.dumps(facts, ensure_ascii=False) + "</client_data>", {}, max_tokens=900, schema=STORY, effort="medium")
+        await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
+    except Exception:       # the plain draft is always there
+        return None
+    out = {k: anonymise(" ".join(str((data or {}).get(k) or "").split()), names) for k in ("title", "problem", "what_we_did")}
+    allowed = json.dumps(facts, ensure_ascii=False)
+    nums = set(re.findall(r"\d[\d,.]*", allowed))
+    if not all(out.values()) or any(n not in nums for n in re.findall(r"\d[\d,.]*", " ".join(out.values()))) \
+            or compose.check(list(out.values()), allowed_text=allowed, max_words=200, never_say=v.get("never_say")):
+        return None
+    return out
+
+
 async def build_case_study(ctx, pr):
     from app.domain.success.plans import build_results
     sources = await project_sources(ctx, pr["_id"])
@@ -72,6 +109,10 @@ async def build_case_study(ctx, pr):
     if not r.get("lines"):
         gaps.append("There are no measured results yet. Add the client's numbers before publishing.")
     title = f"{r['achieved'][0]} reached its target" if r.get("achieved") else "A result in the client's own numbers"
+    written = await _write_story(ctx, pr, sources, problem, did, done, r, names)
+    if written:
+        title, problem, did = written["title"], written["problem"], written["what_we_did"]
+        gaps = [g for g in gaps if "problem" not in g] if problem else gaps
     # Everything that can reach the public page is anonymised, measure names included.
     return {"title": anonymise(title, names),
             "client_label": industry_label(pr, c), "problem": problem, "what_we_did": anonymise(did, names) if did else None,

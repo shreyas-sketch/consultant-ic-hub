@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, LogOut, Undo2 } from "lucide-react";
 import { get, post, req } from "@/shared/api";
 import { date, dt, inr, titleCase } from "@/shared/lib/format";
-import { Wordmark, useMe } from "@/app/layout/AppShell";
+import { useMe } from "@/app/layout/AppShell";
+import { Brand } from "@/app/features/auth/Login";
 import { Button, Card, Chip, ErrorCard, Field, Input, Kicker, Loadable, Segmented, Select, Sheet, SkeletonList, Stat, Textarea, Toggle, cx, toast } from "@/app/ui";
 
 const useA = (path, opts) => useQuery({ queryKey: ["admin", path], queryFn: () => get(`/api/admin/${path}`), ...opts });
@@ -12,6 +13,7 @@ const TABS = [["", "Overview"], ["invites", "Invites"], ["limits", "Limits"], ["
 
 export default function Admin() {
   const me = useMe();
+  const loc = useLocation();
   const nav = useNavigate();
   const qc = useQueryClient();
   const [leaving, setLeaving] = useState(false);
@@ -25,18 +27,19 @@ export default function Admin() {
   if (me.isError) return <Navigate to="/admin/login" replace />;
   if (!me.data.user.is_admin) return <div className="p-6"><Card>This area is for the product team only.</Card></div>;
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-5 md:px-8">
-      <div className="mb-4 flex items-center gap-3">
+    <div className="rise mx-auto max-w-[1240px] px-4 py-6 md:px-8">
+      <div className="mb-10 flex items-center gap-3">
         {/* Back to the consultant app only for people who also have a practice; staff-only accounts would bounce straight back. */}
         {me.data.workspaces.length > 0 && <button onClick={() => nav("/")} className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel" aria-label="Back to the app"><ArrowLeft size={18} /></button>}
-        <Wordmark /><Chip>Admin</Chip>
+        <Brand /><span className="rounded-full border border-hairline px-2.5 py-0.5 text-[12.5px] text-ivory-70">Product team</span>
         <div className="ml-auto flex items-center gap-3">
           <span className="hidden text-[13px] text-ivory-70 sm:inline">{me.data.user.name || me.data.user.email || "Staff"}</span>
-          <Button size="sm" icon={LogOut} busy={leaving} onClick={logout}>Log out</Button>
+          <Button size="sm" variant="secondary" icon={LogOut} busy={leaving} onClick={logout}>Log out</Button>
         </div>
       </div>
-      <nav className="scroll-x mb-5 flex gap-1 border-b border-hairline">{TABS.map(([p, l]) => (
-        <NavLink key={p} end to={`/admin/${p}`} className={({ isActive }) => cx("h-11 shrink-0 whitespace-nowrap px-3 pt-3 text-[14px] font-bold", isActive ? "text-gold" : "text-ivory-70")}>{l}</NavLink>))}</nav>
+      <h1 className="display mb-6 text-[38px] leading-[1.06] md:text-[48px]">{(TABS.find(([p]) => loc.pathname.replace(/\/$/, "") === `/admin${p ? `/${p}` : ""}`) || TABS[0])[1]}</h1>
+      <nav className="scroll-x mb-8 flex gap-1 border-b border-hairline">{TABS.map(([p, l]) => (
+        <NavLink key={p} end to={p ? `/admin/${p}` : "/admin"} className={({ isActive }) => cx("relative h-11 shrink-0 whitespace-nowrap px-3 pt-2.5 text-[14.5px] font-medium transition-colors", isActive ? "text-ivory after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full after:bg-gold" : "text-ivory-70 hover:text-ivory")}>{l}</NavLink>))}</nav>
       <Routes>
         <Route index element={<Overview />} /><Route path="invites" element={<Invites />} /><Route path="limits" element={<Limits />} /><Route path="workspaces" element={<Workspaces />} />
         <Route path="usage" element={<Usage />} /><Route path="ai" element={<Ai />} /><Route path="funnel" element={<Funnel />} /><Route path="health" element={<Health />} />
@@ -49,7 +52,7 @@ export default function Admin() {
 function Overview() {
   const q = useA("kpis");
   return <Loadable q={q}>{(k) => (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-4">
       <Stat label="Invited" value={k.invited} gold={false} /><Stat label="Joined" value={k.joined} gold={false} /><Stat label="Practices" value={k.workspaces} gold={false} />
       <Stat label="Active this week" value={k.active_week} gold={false} /><Stat label="Files sent" value={k.files_sent} gold={false} /><Stat label="Payments recorded" value={k.payments_recorded} gold={false} />
       <Stat label="Waiting approvals" value={k.pending_approvals} gold={false} /><Stat label="AI cost this month" value={inr(k.ai_cost_month_paise)} />
@@ -71,12 +74,13 @@ function Invites() {
       <Card className="space-y-2"><Kicker>Invite people</Kicker>
         <Textarea rows={3} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder="One mobile number, or paste a list (one per line)" />
         <div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note, e.g. Sept batch" /><Button variant="primary" onClick={add} disabled={!txt.trim()}>Invite</Button></div>
-        <input type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setTxt(await f.text()); }} className="text-[13px]" />
+        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[12px] border border-hairline bg-panel px-3 text-[13.5px] text-ivory-70 hover:bg-panel-raised hover:text-ivory">Or load a CSV or text file
+          <input type="file" accept=".csv,.txt" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setTxt(await f.text()); }} className="sr-only" /></label>
       </Card>
       <div className="flex flex-wrap gap-2"><Segmented value={status} onChange={setStatus} options={[{ value: "", label: "All" }, { value: "invited", label: "Invited" }, { value: "joined", label: "Joined" }, { value: "removed", label: "Removed" }]} />
         <Input className="max-w-xs" placeholder="Search number, name or note" value={qs} onChange={(e) => setQs(e.target.value)} /></div>
       <Loadable q={q}>{(rows) => (
-        <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Number</th><th className="p-3">Name</th><th className="p-3">Note</th><th className="p-3">Invited</th><th className="p-3">Status</th><th className="p-3" /></tr></thead>
+        <div className="overflow-x-auto border-y border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="text-left text-[13px] text-ivory-70"><tr><th className="p-3">Number</th><th className="p-3">Name</th><th className="p-3">Note</th><th className="p-3">Invited</th><th className="p-3">Status</th><th className="p-3" /></tr></thead>
           <tbody>{rows.map((i) => (
             <tr key={i.id} className="border-t border-hairline"><td className="p-3 tnum">{i.phone}</td><td className="p-3">{i.name}</td><td className="p-3 text-ivory-70">{i.note}</td><td className="p-3 text-ivory-70">{date(i.created_at)} · {i.invited_by}</td>
               <td className="p-3"><Chip tone={i.status === "joined" ? "gold" : i.status === "removed" ? "alert" : "muted"}>{titleCase(i.status)}</Chip></td>
@@ -94,7 +98,7 @@ function Limits() {
     <div className="space-y-4">
       <p className="text-ivory-70">Every limit, from the registry. Changes take effect within a minute, with no deploy. {q.data?.note}</p>
       <Loadable q={q}>{(d) => (
-        <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[600px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Everyone</th><th className="p-3" /></tr></thead>
+        <div className="overflow-x-auto border-y border-hairline"><table className="w-full min-w-[600px] text-[14px]"><thead className="text-left text-[13px] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Everyone</th><th className="p-3" /></tr></thead>
           <tbody>{d.limits.map((l) => (
             <tr key={l.key} className="border-t border-hairline"><td className="p-3"><b>{l.label}</b><div className="font-mono text-[12px] text-ivory-35">{l.key}</div></td>
               <td className="p-3 tnum">{fmt(l, l.value)}{l.legacy_before && <div className="text-[12px] text-ivory-35">Older accounts keep {fmt(l, l.legacy_value)}</div>}</td>
@@ -197,7 +201,7 @@ function Usage() {
   return <Loadable q={q}>{(d) => (
     <div className="space-y-4">
       <p className="text-ivory-70">{d.note} {d.accounts} accounts.</p>
-      <div className="overflow-x-auto rounded-card border border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="bg-panel text-left text-[12px] uppercase tracking-[0.12em] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Under half</th><th className="p-3">Half to 80%</th><th className="p-3">Above 80%</th><th className="p-3">At limit</th><th className="p-3">Not used</th></tr></thead>
+      <div className="overflow-x-auto border-y border-hairline"><table className="w-full min-w-[640px] text-[14px]"><thead className="text-left text-[13px] text-ivory-70"><tr><th className="p-3">Limit</th><th className="p-3">Under half</th><th className="p-3">Half to 80%</th><th className="p-3">Above 80%</th><th className="p-3">At limit</th><th className="p-3">Not used</th></tr></thead>
         <tbody>{d.limits.map((l) => <tr key={l.key} className="border-t border-hairline tnum"><td className="p-3 font-bold">{l.label}</td><td className="p-3">{l.under_half}</td><td className="p-3">{l.half_to_80}</td><td className="p-3">{l.above_80}</td><td className="p-3 text-alert">{l.at_limit}</td><td className="p-3 text-ivory-35">{l.unused}</td></tr>)}</tbody></table></div>
       <Card><Kicker className="mb-2">Accounts using each feature</Kicker>{Object.entries(d.features_used_by_accounts).map(([k, v]) => <div key={k} className="flex justify-between border-t border-hairline py-1.5 text-[14px] first:border-0"><span>{k}</span><b className={v ? "" : "text-ivory-35"}>{v}</b></div>)}</Card>
     </div>)}</Loadable>;
@@ -207,8 +211,8 @@ function Ai() {
   const q = useA("ai-cost");
   return <Loadable q={q}>{(d) => (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3"><Stat label="Total this month" value={inr(d.total_paise)} /><Stat label="Average per practice" value={inr(d.average_paise)} /><Stat label="Practices using AI" value={d.accounts} gold={false} /></div>
-      <Card><Kicker className="mb-2">Top 20 practices</Kicker>{d.top.map((t) => <div key={t.workspace_id} className="flex justify-between border-t border-hairline py-1.5 text-[14px] first:border-0"><span>{t.name}</span><b className="tnum text-gold">{inr(t.cost_paise)}</b></div>)}</Card>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-3"><Stat label="Total this month" value={inr(d.total_paise)} /><Stat label="Average per practice" value={inr(d.average_paise)} /><Stat label="Practices using AI" value={d.accounts} gold={false} /></div>
+      <Card><Kicker className="mb-2">Top 20 practices</Kicker>{d.top.map((t) => <div key={t.workspace_id} className="flex justify-between border-t border-hairline py-1.5 text-[14px] first:border-0"><span>{t.name}</span><b className="numeral font-normal">{inr(t.cost_paise)}</b></div>)}</Card>
       <Card ai><Kicker ai className="mb-2">Employee kill switches (for everyone)</Kicker>
         {d.agents.map((a) => <Toggle key={a} ai on={!d.agents_off.includes(a)} onChange={async (on) => { await post("/api/admin/agents/kill", { agent: a, off: !on }); q.refetch(); }} label={(d.agent_names || {})[a] || titleCase(a)} />)}</Card>
       <p className="text-[13px] text-ivory-35">The cap is a limit (AI cost cap per workspace per month). Change it for everyone in Limits, or for one practice in Accounts.</p>
@@ -232,7 +236,7 @@ function Health() {
       <Card><Kicker className="mb-2">Automation runs</Kicker>{Object.entries(h.automation_runs).map(([k, v]) => <div key={k} className="flex justify-between text-[14px]"><span>{titleCase(k)}</span><b className={k === "failed" && v ? "text-alert" : ""}>{v}</b></div>)}</Card>
       <Card><Kicker className="mb-2">Agent runs (24 h)</Kicker>{Object.entries(h.agent_runs_24h).map(([k, v]) => <div key={k} className="flex justify-between text-[14px]"><span>{titleCase(k)}</span><b>{v}</b></div>)}
         <div className="mt-2 flex justify-between text-[14px]"><span>Events waiting</span><b>{h.events_backlog}</b></div><div className="flex justify-between text-[14px]"><span>Failed sends (24 h)</span><b>{h.outbound_failed_24h}</b></div></Card>
-      <Card><Kicker className="mb-2">WhatsApp templates</Kicker>{h.whatsapp_templates.map((t) => <div key={t.name} className="flex justify-between text-[14px]"><span className="font-mono">{t.name}</span><span className="text-ivory-70">{t.status}</span></div>)}</Card>
+      <Card><Kicker className="mb-2">WhatsApp templates</Kicker>{h.whatsapp_templates.map((t) => <div key={t.name} className="flex justify-between text-[14px]"><span >{t.name}</span><span className="text-ivory-70">{t.status}</span></div>)}</Card>
     </div>)}</Loadable>;
 }
 
@@ -244,7 +248,7 @@ function Jobs() {
       <Loadable q={q}>{(rows) => <Card>{rows.map((j) => (
         <div key={j.name} className="flex flex-wrap items-center gap-2 border-t border-hairline py-2.5 text-[14px] first:border-0"><div className="min-w-0 flex-1"><b>{j.label}</b><div className="text-[12px] text-ivory-35">{j.schedule} · last: {j.last ? `${j.last.status} ${dt(j.last.started_at)}${j.last.items !== undefined ? ` · ${j.last.items} items` : ""}` : "never"}</div></div>
           <Button size="sm" variant="quiet" onClick={async () => { const r = await post(`/api/admin/jobs/${j.name}/run`); toast(r.ok ? `Done: ${r.items ?? 0} items` : r.error || r.skipped, r.ok ? "ok" : "error"); q.refetch(); }}>Run now</Button></div>))}</Card>}</Loadable>
-      <Loadable q={v}>{(rows) => <Card><Kicker className="mb-2">Outside services</Kicker><div className="grid grid-cols-2 gap-1 md:grid-cols-4">{rows.map((r) => <div key={r.name} className="text-[14px]"><span className="font-mono">{r.name}</span> <Chip tone={r.mode === "live" ? "gold" : "muted"}>{r.mode}</Chip></div>)}</div></Card>}</Loadable>
+      <Loadable q={v}>{(rows) => <Card><Kicker className="mb-2">Outside services</Kicker><div className="grid grid-cols-2 gap-1 md:grid-cols-4">{rows.map((r) => <div key={r.name} className="text-[14px]"><span >{r.name}</span> <Chip tone={r.mode === "live" ? "gold" : "muted"}>{r.mode}</Chip></div>)}</div></Card>}</Loadable>
     </div>
   );
 }
