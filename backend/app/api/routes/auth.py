@@ -116,9 +116,11 @@ async def signup_verify(body: SignupVerify, response: Response):
     user = await login_phone(phone)
     ws_id = await default_workspace(user)
     if new_user and ws_id:
-        # A new practice lands on the dashboard; the setup interview stays available from there.
-        await db.workspaces.update_one({"_id": ws_id, "owner_id": user["_id"], "onboarded": False},
-                                       {"$set": {"onboarded": True, "signup": {"via": "self", "at": now()}}})
+        # A new practice starts at the setup (upload the niche document → brief → kick-off), which starts the employees.
+        await db.workspaces.update_one({"_id": ws_id, "owner_id": user["_id"]}, {"$set": {"signup": {"via": "self", "at": now()}}})
+        if settings.EVENT_OPEN_SIGNUP and not (inv or {}).get("event"):
+            from app.auth.accounts import apply_event_invite
+            await apply_event_invite(user, {"role": "participant", "group": ""})
     await start_session(response, user, ws_id)
     return {"ok": True, "user": public_user(user), "new": new_user}
 

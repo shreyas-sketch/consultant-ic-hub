@@ -22,6 +22,10 @@ async def login_phone(phone):
         user = {"_id": new_id(), "phone": phone, "name": (inv or {}).get("name", ""), "email": "",
                 "is_admin": phone in settings.ADMIN_PHONES, "created_at": now(), "access_removed": False}
         await db.users.insert_one(user)
+    elif phone in settings.ADMIN_PHONES and not user.get("is_admin"):
+        # a number added to ADMIN_PHONES later becomes a platform admin (and event host) at its next sign-in
+        user["is_admin"] = True
+        await db.users.update_one({"_id": user["_id"]}, {"$set": {"is_admin": True}})
     if inv and inv.get("status") != "joined":
         await db.invites.update_one({"_id": inv["_id"]}, {"$set": {"status": "joined", "joined_at": now(), "user_id": user["_id"]}})
     has_ws = await db.memberships.find_one({"user_id": user["_id"], "active": True})
