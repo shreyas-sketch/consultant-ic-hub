@@ -175,3 +175,19 @@ async def test_a_number_added_to_admin_phones_later_becomes_admin_and_host(monke
     assert r.status_code == 200, r.text
     u = (await c2.get("/api/auth/me")).json()["user"]
     assert u["is_admin"] is True and u["event_role"] == "host"
+
+
+async def test_with_event_open_signup_a_new_practice_is_an_event_practice_with_its_office_locked(monkeypatch):
+    monkeypatch.setattr(settings, "EVENT_OPEN_SIGNUP", True)
+    c = client()
+    await signup(c)
+    [ws] = (await c.get("/api/auth/me")).json()["workspaces"]
+    w = await get_db().workspaces.find_one({"_id": ws["id"]})
+    assert w["event"] == {"on": True, "group": "", "office_unlocked": False}
+
+
+async def test_without_it_a_new_practice_is_not_an_event_practice():
+    c = client()
+    await signup(c)
+    [ws] = (await c.get("/api/auth/me")).json()["workspaces"]
+    assert not (await get_db().workspaces.find_one({"_id": ws["id"]})).get("event")

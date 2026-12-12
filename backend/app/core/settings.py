@@ -233,6 +233,8 @@ FORM_CODES_PER_HOUR = _i("FORM_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
 # SIGNUP_OPEN=false goes back to invitation only. SIGNUP_CODES_PER_HOUR caps codes sent to new numbers across
 # the whole product in an hour, so a script can't run up the WhatsApp bill.
 SIGNUP_OPEN = _b("SIGNUP_OPEN", "true")
+# During the event: every new self sign-up is an event participant (Event work + My office, office locked until a host opens it)
+EVENT_OPEN_SIGNUP = _b("EVENT_OPEN_SIGNUP", "false")
 SIGNUP_CODES_PER_HOUR = _i("SIGNUP_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
 # Akshat AI on the sales page (no login): questions per visitor IP per hour, and across the site per day,
 # so the open chat can't run up the AI bill.
