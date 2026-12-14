@@ -68,7 +68,14 @@ async def event_list(ctx, p):
     dream = engine.dream_client(docs)
     return {"days": [{"n": n, "label": DAYS[n]} for n in DAYS], "features": rows, "event": bool((ws.get("event") or {}).get("on")),
             "office_locked": await office_locked(ws, cfg), "dream_client": {k: dream.get(k) for k in ("company", "role", "person", "problem") if dream.get(k)},
-            "ready": sum(1 for r in rows if r["status"] == "ready")}
+            "ready": sum(1 for r in rows if r["status"] == "ready"), "levels_ready": levels_ready(ws),
+            "needs_levels": [f["name"] for f in FEATURES if f.get("levels")]}
+
+
+def levels_ready(ws) -> bool:
+    """Whether the practice has its levels and fees: the Proposal, Fee Sheet and Negotiation Sheet use them exactly."""
+    from app.domain.revenue.levels import practice_levels
+    return any(lv.get("fee_paise") for lv in practice_levels(ws))
 
 
 class KeyIn(P):
@@ -235,15 +242,17 @@ async def event_edit(ctx, p: EditIn):
     import json
     if len(json.dumps(p.value, ensure_ascii=False)) > 20000:
         raise AppError("invalid", "That's too long for one section.", 400)
-    versions = d["versions"]
-    for x in versions:
-        if x["n"] == v["n"]:
-            x["outputs"].setdefault(p.output, {})[p.section] = p.value
-            x["rev"] = (x.get("rev") or 0) + 1
-            x["placeholders"] = check.placeholders(x["outputs"])
-            x["edited_at"] = now()
-    await ctx.data.event_docs.update({"_id": d["_id"]}, {"versions": versions})
-    return {"ok": True, "rev": v.get("rev", 0) + 1}
+    # Change only this section of this version, on the server: a PDF being made, a new version landing, or an edit to
+    # another section at the same moment can't undo it (nor this undo them).
+    at = {"_id": d["_id"], "versions.n": v["n"]}
+    await ctx.data.event_docs.update(at, {f"versions.$.outputs.{p.output}.{p.section}": p.value, "versions.$.edited_at": now()})
+    await ctx.data.event_docs.update(at, {}, raw={"$inc": {"versions.$.rev": 1}})      # separate: mongomock misplaces a combined $inc
+    d = await ctx.data.event_docs.find_one({"_id": d["_id"]})
+    v = next((x for x in d.get("versions") or [] if x["n"] == v["n"]), None)
+    if v is None:            # the version was dropped meanwhile (three newer ones landed)
+        raise AppError("not_found", "That version isn't kept any more.", 404)
+    await ctx.data.event_docs.update(at, {"versions.$.placeholders": check.placeholders(v.get("outputs") or {})})
+    return {"ok": True, "rev": v.get("rev") or 0}
 
 
 class RestoreIn(P):

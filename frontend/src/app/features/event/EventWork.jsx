@@ -59,6 +59,16 @@ function Work({ d }) {
           <p className="mt-3 flex items-center gap-2 text-[13px] text-ivory-35"><ShieldCheck size={15} aria-hidden />For practice only, never contacted</p>
         </MarginBlock>
       </>}>
+        {d.levels_ready === false && (
+          <Link to="/settings/levels" className="group mb-6 flex flex-col gap-3 rounded-frame border border-gold/40 bg-gold/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-[16px] font-medium">Add your three levels and fees before Day 2</p>
+              <p className="mt-1 text-[14px] text-ivory-70">{(d.needs_levels || ["The Proposal"]).join(", ")} use them exactly as you set them. It takes two minutes.</p>
+            </div>
+            <span className="inline-flex h-11 shrink-0 items-center gap-2 self-start rounded-[12px] border border-gold/50 px-4 text-[14.5px] font-semibold text-gold transition group-hover:bg-gold/10 sm:self-center">
+              Set my levels<ArrowRight size={16} aria-hidden /></span>
+          </Link>
+        )}
         {next ? (
           <Lamp className="mb-12">
             <Link to={`/event/${next.key}`} className="group flex flex-col gap-5 p-6 md:flex-row md:items-center md:justify-between">

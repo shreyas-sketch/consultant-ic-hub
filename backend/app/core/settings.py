@@ -83,7 +83,13 @@ DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 32)
 # scripts/load_research.py, 100 practices, 15% of outside calls refused: 24/32/16 (research/Claude/events) gave target
 # lists in 5.0 min (median) and an enquiry waiting 2.2 min; 40/64/32 gave 4.1 and 1.1. Claude's limits for our key
 # (13,000 requests and 2M output tokens a minute) are far above 64 at once per process.
-RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 40)
+# The Gandhinagar event (Dec 2026): 60 participants press "Create" in the same minute. At 40, a third of them queued behind
+# the rest (a Profile Pack's slowest wait went past four minutes in scripts' event burst); 72 starts every one at once.
+RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 72)
+
+# A finished event document's PDF is made right away by the worker, so 60 people pressing Download at the end of a
+# session get the kept copy instead of queueing for PDF_WORKERS renders on the web process. Off in QA unless asked.
+EVENT_PDF_PRERENDER = _b("EVENT_PDF_PRERENDER", "false" if QA_MODE else "true")
 
 # ---- Logging ----
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -93,7 +99,8 @@ LOG_JSON = _b("LOG_JSON", "false" if QA_MODE else "true")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 MODEL_SMALL = os.getenv("MODEL_SMALL", "claude-haiku-5-5")
 MODEL_LARGE = os.getenv("MODEL_LARGE", "claude-sonnet-5-5")
-LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 64)
+# A Profile Pack writes three documents in parallel plus a picture: 60 of them need well over 64 calls at once.
+LLM_MAX_CONCURRENCY = _i("LLM_MAX_CONCURRENCY", 128)
 LLM_WAIT_SECONDS = float(os.getenv("LLM_WAIT_SECONDS", "15"))
 # Background work (jobs, research runs) queues for a free slot this long instead: nobody is waiting on a screen.
 LLM_BACKGROUND_WAIT_SECONDS = float(os.getenv("LLM_BACKGROUND_WAIT_SECONDS", "600"))

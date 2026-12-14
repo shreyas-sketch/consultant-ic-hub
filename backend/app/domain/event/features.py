@@ -48,7 +48,7 @@ FEATURES = [
                         "note": "Written to be said aloud: short sentences, no brackets, no bullet points, first person."}]},
          {"key": "page", "title": "My origin story", "layout": "onepage",
           "sections": [{"key": "headline", "title": "", "kind": "quote", "words": [6, 16], "note": "A one-line headline under the name."},
-                       {"key": "story", "title": "", "kind": "para", "words": [230, 320], "count": 3,
+                       {"key": "story", "title": "", "kind": "para", "words": [240, 320], "count": 3,
                         "note": "Exactly three short paragraphs: problem, tension, resolution."}]},
      ],
      "musts": ["sentence_verbatim"]},
@@ -178,6 +178,9 @@ FEATURES = [
      "purpose": "A private sheet to keep in front of you when the fee conversation comes.",
      "reads": ["profile", "levels", "proposal", "origin_story"], "levels": True,
      "fields": [
+         {"key": "fees", "type": "list", "n": 3, "label": "My fee", "prefill": "level_fees",
+          "hint": "Your three levels and fees, from Settings › Levels. Change them here if you like; this sheet uses what you write.",
+          "example": "Diagnostic: ₹3,00,000", "ask": "Please write your fee for each level, such as \"Diagnostic: ₹3,00,000\"."},
          {"key": "fears", "type": "list", "n": 3, "label": "The three questions I fear most", "need": True, "hint": "For example \"Why are you so expensive?\"",
           "example": "Why are you so expensive?", "ask": "Please write the three questions you fear most."},
          {"key": "stories", "type": "list", "n": 3, "label": "A story from my career for each", "need": True, "words": 12,
@@ -186,6 +189,7 @@ FEATURES = [
      ],
      "rules": ["Stories come only from what was entered. Never make one up.",
                "Each answer: the situation, what the participant did, the result, and one closing line that ties back to the question.",
+               "Each story answer is 60 to 90 words; the one-line answer is a single sentence.",
                "State the fee plainly, then silence, no apology. Change the scope, never the value."],
      "outputs": [
          {"key": "sheet", "title": "Fee and answers sheet", "layout": "onepage",
@@ -194,7 +198,7 @@ FEATURES = [
                        {"key": "answers", "title": "Three questions", "kind": "answers", "count": 3},
                        {"key": "remember", "title": "", "kind": "quote", "code": True}]},
      ],
-     "musts": ["levels_ready"]},
+     "musts": ["levels_ready", "story_words"]},
 
     {"key": "engagement_plan", "n": 7, "day": 2, "by": "8:15 PM", "name": "Engagement Plan", "doc": "engagement plan",
      "purpose": "A plan for the first engagement, with clear rules for scope creep, bad news and pushback.",

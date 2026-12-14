@@ -19,7 +19,7 @@ import re
 from datetime import date, timedelta
 from urllib.parse import urlparse
 
-from app.core import limits
+from app.core import limits, settings
 from app.core.util import AppError, inr, now
 from app.domain.event import check
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
@@ -84,8 +84,16 @@ async def known(ctx) -> dict:
             "proof": [{"title": x.get("title"), "story": x.get("story"), "figures": x.get("figures")} for x in (b.get("proof") or [])[:3]]}
 
 
-def prefill(key: str, k: dict) -> str:
+def level_fee_lines(k: dict) -> list:
+    """The levels as the fee sheet's editable lines: "Name: ₹3,00,000" (monthly ones say so)."""
+    return [f"{lv.get('name') or 'Level ' + str(lv['n'])}: {lv['fee']}{' a month' if lv.get('monthly') else ''}"
+            for lv in k.get("levels") or [] if lv.get("fee_paise")]
+
+
+def prefill(key: str, k: dict):
     lv = k.get("levels") or []
+    if key == "level_fees":
+        return level_fee_lines(k)
     return {"method": k.get("framework"), "niche": k.get("niche") or k.get("ideal_client"), "practice": k.get("practice"),
             "monthly_fee": next((x["fee"] for x in reversed(lv) if x.get("monthly") and x.get("fee")), "")}.get(key) or ""
 
@@ -151,8 +159,11 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict) -> list:
             ok = _filled(v) and check.words(str(v)) >= (fld.get("words") or 1)
         if not ok:
             qs.append(fld.get("ask") or f"Please fill in \"{fld['label']}\".")
-    if f.get("levels") and not [x for x in k.get("levels") or [] if x.get("fee_paise")]:
-        qs.insert(0, "Add your three levels and their fees (Settings › Levels). The fees are used exactly as you set them.")
+    typed_fees = [x for x in inputs.get("fees") or [] if str(x or "").strip()] if f["key"] == "fee_sheet" else []
+    if f.get("levels") and not typed_fees and not [x for x in k.get("levels") or [] if x.get("fee_paise")]:
+        qs.insert(0, ("Write your fee for each level in \"My fee\" above, or add your three levels in Settings › Levels."
+                      if f["key"] == "fee_sheet" else
+                      "Add your three levels and their fees (Settings › Levels). The fees are used exactly as you set them."))
     if f.get("reads") and "dream_client" in f["reads"] and not dream_client(docs).get("company"):
         qs.insert(0, "Name your dream client first, in the Client Brief.")
     return qs[:3]
@@ -231,6 +242,9 @@ def system_prompt(k: dict, f: dict) -> str:
             "placeholder in square brackets, such as [add the client's revenue].\n"
             "- Plain, confident business English, the way a senior Indian consultant writes. No jargon, no hype, no emojis, no exclamation marks.\n"
             "- Indian formats: ₹, lakh and crore.\n"
+            "- When a person's name or pronouns aren't given, refer to them by their role (\"the founder\", \"the COO\") or as "
+            "\"they\". Never assume he or she.\n"
+            "- Every sentence, and every question you reword, must be grammatical English. Read each one back before you finish.\n"
             + ("- Write in the first person unless a section says otherwise.\n" if not third else "- The profile is in the first person; the host script is in the third person.\n")
             + f"- Tone: {k['tone']}.\n"
             + (f"- Never write these lines or anything like them: {json.dumps(k['never_say'], ensure_ascii=False)}.\n" if k.get("never_say") else "")
@@ -370,6 +384,25 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
     return data
 
 
+RETRY_CODES = ("ai_failed", "busy", "ai_error", "timeout")
+WRITE_RETRY_SECONDS = 4
+
+
+async def write_output_retrying(*a, **kw):
+    """One part of the document. A part whose AI call fails or times out is tried once more before the whole run fails,
+    so one bad call in a busy hall doesn't cost the participant their document."""
+    try:
+        return await write_output(*a, **kw)
+    except Exception as e:  # noqa: BLE001
+        retryable = (isinstance(e, AppError) and e.code in RETRY_CODES) or isinstance(e, (asyncio.TimeoutError, TimeoutError, OSError)) \
+            or type(e).__module__.startswith("httpx")
+        if not retryable:
+            raise
+        log.info("event write retrying", extra={"fields": {"feature": a[1]["key"], "error": type(e).__name__}})
+        await asyncio.sleep(WRITE_RETRY_SECONDS)
+        return await write_output(*a, **kw)
+
+
 # ---------------- 6. what code adds ----------------
 
 def _launch_weeks(launch: str):
@@ -388,8 +421,23 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
         for s in o["sections"]:
             kind = s["kind"]
             if kind == "levels":
-                got[s["key"]] = [{"n": lv["n"], "name": lv["name"], "gets": lv["gets"], "fee": lv["fee"], "monthly": lv["monthly"]}
-                                 for lv in k.get("levels") or [] if lv.get("fee_paise")]
+                profile = [{"n": lv["n"], "name": lv["name"], "gets": lv["gets"], "fee": lv["fee"], "monthly": lv["monthly"]}
+                           for lv in k.get("levels") or [] if lv.get("fee_paise")]
+                typed = [str(x).strip() for x in inputs.get("fees") or [] if str(x or "").strip()] if f["key"] == "fee_sheet" else []
+                if typed and typed != level_fee_lines(k):
+                    # the participant's own fee lines, as written: "Name: ₹fee" keeps the name, a bare amount keeps the level's
+                    rows = []
+                    for i, line in enumerate(typed):
+                        base = profile[i] if i < len(profile) else {"n": i + 1, "name": f"Level {i + 1}", "gets": "", "monthly": False}
+                        name, sep, fee = line.rpartition(":")
+                        fee = (fee if sep else line).strip()
+                        monthly = bool(re.search(r"\bmonth", fee, re.I))
+                        fee = re.sub(r"\s*(?:a|per|/|each)\s*month(?:ly)?\b\.?|\s*monthly\b", "", fee, flags=re.I).strip()
+                        rows.append({**base, "n": i + 1, "name": name.strip() if sep and name.strip() else base["name"],
+                                     "fee": fee, "monthly": monthly})
+                    got[s["key"]] = rows
+                else:
+                    got[s["key"]] = profile
             elif s["key"] == "remember":
                 got[s["key"]] = REMEMBER
             elif kind == "scopeform":
@@ -528,6 +576,16 @@ async def _generate(ctx, trace, f, run) -> dict:
     if f.get("research"):
         r = await research(ctx, trace, f, inputs, k)
         facts, found = r["facts"], r["found"]
+        company = (inputs.get("company") or "").strip()
+        if not found and key == "client_brief" and not (inputs.get("website") or "").strip() and company \
+                and (doc.get("asked_site_for") or "").lower() != company.lower():
+            # Spec 2.8: say so and ask for its website first; pressed again without one, the brief is written from the notes.
+            q = (f"I couldn't find {company} online. What is its website? Add it above and press the button again. "
+                 "If it has no website, just press the button again and I'll write the brief from your notes.")
+            await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": [q], "run_id": run["_id"], "error": "",
+                                                                "asked_site_for": company})
+            await trace.step("think", "Couldn't find the company online", status="done", chips=[q])
+            return {"summary": "Needs the company's website", "needs_more": True}
         if not found:
             notes.append("No public information was found about this company, so this brief is written from your notes only."
                          if key == "client_brief" else "No published sources were found for these trends, so they are shown as your view.")
@@ -540,7 +598,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     instruction = run.get("instruction") or ""
     allowed = allowed_text(inputs, k, docs, facts)
     outs = list(f["outputs"])
-    results = await asyncio.gather(*[write_output(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction)
+    results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction)
                                      for i, o in enumerate(outs)])
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
@@ -559,9 +617,26 @@ async def _generate(ctx, trace, f, run) -> dict:
     if probs:
         await trace.end(sid, chips=probs[:3])
         sid = await trace.step("think", "Tightening the draft")
-        redo = await asyncio.gather(*[write_output(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs) for o in outs])
-        outputs = {o["key"]: r for o, r in zip(outs, redo)}
-    outputs, wrapped, hard = finish(f, outputs, inputs, k, facts, docs, allowed)
+        try:
+            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs)
+                                          for o in outs])
+            outputs = {o["key"]: r for o, r in zip(outs, redo)}
+        except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
+            log.warning("event redo failed, keeping the first draft", extra={"fields": {"feature": key, "error": type(e).__name__}})
+    import copy
+    built, wrapped, hard = finish(f, copy.deepcopy(outputs), inputs, k, facts, docs, allowed)
+    if hard:
+        # One more targeted pass at what would stop it (a missing section, a count, the sentence word for word)
+        # before the participant sees "Try again".
+        await trace.end(sid, chips=hard[:3])
+        sid = await trace.step("think", "Fixing the last details")
+        try:
+            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard)
+                                          for o in outs])
+            built, wrapped, hard = finish(f, {o["key"]: r for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
+        except Exception as e:  # noqa: BLE001
+            log.warning("event last fix failed", extra={"fields": {"feature": key, "error": type(e).__name__}})
+    outputs = built
     if hard:
         await trace.end(sid, status="failed", error=hard[0])
         raise AppError("check_failed", "The draft didn't pass the checks (" + hard[0].rstrip(".") + "). Please try again.", 422)
@@ -576,13 +651,19 @@ async def _generate(ctx, trace, f, run) -> dict:
     for x in facts:
         if x["id"] in used:
             sources.append({"id": x["id"], "url": x["url"], "host": _host(x["url"]), "text": x["text"]})
-    n = max([v.get("n", 0) for v in doc.get("versions") or []] + [0]) + 1
+    # Number it from the document as it is now (not as it was when the run started a minute or two ago).
+    fresh = await ctx.data.event_docs.find_one({"feature": key}) or doc
+    n = max([v.get("n", 0) for v in fresh.get("versions") or []] + [0]) + 1
     version = {"n": n, "outputs": outputs, "sources": sources, "placeholders": check.placeholders(outputs), "confirm": wrapped,
                "notes": notes, "instruction": instruction[:400], "made_at": now(), "rev": 0, "cover": cover,
                "by": "ai" if llm.live() else "test"}
-    versions = (doc.get("versions") or []) + [version]
-    await ctx.data.event_docs.update({"feature": key}, {"status": "ready", "versions": versions[-KEEP_VERSIONS:], "current": n, "questions": [],
-                                                        "run_id": run["_id"], "error": "", "ready_at": now()})
+    # Add it on the server: edits and PDFs made to earlier versions while this one was being written are kept.
+    await ctx.data.event_docs.update({"feature": key}, {"status": "ready", "current": n, "questions": [], "run_id": run["_id"], "error": "",
+                                                        "ready_at": now()},
+                                     raw={"$push": {"versions": {"$each": [version], "$slice": -KEEP_VERSIONS}}})
+    if settings.EVENT_PDF_PRERENDER:
+        from app.domain.event.pdfs import prerender
+        prerender(ctx, key, n)
     await trace.step("found", f"Your {f['doc']} is ready", status="done", lane="result",
                      items=[{"title": o["title"]} for o in f["outputs"]])
     return {"summary": f"{f['name']}: ready", "version": n}
