@@ -230,6 +230,8 @@ h3.sub {{ font-size: 10pt; font-weight: 700; color: {deep}; margin: 11pt 0 4pt; 
 .value .vh {{ font-size: 9pt; font-weight: 700; margin: 6pt 0 3pt; }}
 .copybox {{ border: 1pt dashed {deep}; border-radius: 6pt; padding: 10pt 14pt; margin: 6pt 0 10pt; page-break-inside: avoid; }}
 .copybox .ck {{ font-size: 8.5pt; font-weight: 700; color: {deep}; margin-bottom: 4pt; }}
+.rung {{ font-size: 8.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; margin: 10pt 0 2pt; }}
+.muted {{ color: #5A607A; font-size: 9.6pt; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -353,7 +355,7 @@ class Doc:
 
     def for_line(self) -> str:
         c = self.dream.get("company")
-        if self.f["key"] == "client_brief":
+        if self.f["key"] in ("client_brief", "meeting_brief"):
             return "Private: for your preparation only"      # never "Prepared for" the company: it is never sent to them
         if self.f.get("private"):
             return "Private: for your eyes only"
@@ -671,14 +673,71 @@ def B_date(x: dict) -> str:
 
 
 def r_meeting(d: Doc) -> str:
-    o = d.f["outputs"][0]
+    """The Meeting Brief: nine parts, private, summary first (instructions of 15 Dec 2026)."""
+    from app.domain.event import meeting as M
     b = d.out.get("brief", {})
-    pieces = [f'<div class="sec"><h2>The goal of this meeting</h2><div class="lede">{t(b.get("goal"))}</div></div>' if b.get("goal") else ""]
-    pieces += [section(d, o, s) for s in o["sections"][1:]]
-    return (cover(d, "Meeting brief", f"First meeting with {d.dream.get('person') or 'the ' + (d.dream.get('role') or 'decision-maker')}")
-            + f'<section class="doc sheet">{head(d, "Meeting brief", (d.dream.get("company") or "") + (" · " + d.dream.get("role") if d.dream.get("role") else ""))}'
-            + "".join(pieces) + "</section>")
-
+    company = d.dream.get("company") or ""
+    sm = b.get("summary") or {}
+    who = ", ".join(x for x in (sm.get("name"), sm.get("role")) if x) or d.dream.get("person") or d.dream.get("role") or "the decision-maker"
+    h = lambda n, title: f'<h2><span class=n>{n}</span>{t(title)}</h2>'
+    box = lambda label, inner: f'<div class="copybox"><div class="ck">{t(label)}</div>{inner}</div>'
+    plan = b.get("plan") or []
+    rows = [("Who", t(who) + (f"<br><span class=muted>{t(sm.get('dials'))}</span>" if sm.get("dials") else "")),
+            ("The one next step to win", t(sm.get("next_step"))), ("The one insight", t(sm.get("insight"))),
+            ("Listen for", t(sm.get("listen_for"))),
+            ("The plan", " · ".join(f"{t(m['move'])} {m['minutes']} min" for m in plan))]
+    summary = ('<div class="brief-box"><div class="bb-h">The meeting on one page</div>'
+               + "".join(f'<div class="bb-r"><div class="bb-k">{k}</div><div>{v}</div></div>' for k, v in rows if v) + "</div>")
+    p2 = (h(2, "The plan: 45 minutes in five moves")
+          + '<table class="t"><tr><th>Move</th><th>Minutes</th><th>What you do</th><th>What you say</th></tr>'
+          + "".join(f'<tr><td><b>{t(m["move"])}</b></td><td>{m["minutes"]}</td><td>{t(m["do"])}</td><td>{t(m["say"])}</td></tr>' for m in plan)
+          + f'</table><p class="callout">{t(b.get("finish") or M.FINISH)}</p>')
+    fl = b.get("first_line") or {}
+    first = (f'<p><b>Your line.</b> {t(fl.get("theirs"))}</p>'
+             + (f'<p><b>About them instead.</b> {t(fl["better"])}</p><p class=muted>Your line is about you; the second version is about them. '
+                'Use whichever you will say naturally.</p>' if fl.get("better") else ""))
+    p3 = (h(3, "How to open") + '<h3 class="sub">The first line</h3>' + first
+          + '<h3 class="sub">Your 60-second introduction</h3>' + box("Say it in under a minute", paras(b.get("intro")))
+          + (f'<h3 class="sub">Then hand over to them</h3><div class="lede">{t(b.get("handover"))}</div>' if b.get("handover") else ""))
+    ins = b.get("insight") or {}
+    behind = b.get("behind") or []
+    p4 = (h(4, "The insight")
+          + box("The insight, in three parts", f"<p>{t(ins.get('noticed'))}{_src(d, ins)}</p><p>{t(ins.get('experience'))}</p><p><b>{t(ins.get('question'))}</b></p>")
+          + ('<h3 class="sub">The facts behind it</h3><ul class="clean">' + "".join(f'<li>{t(x["text"])}{_src(d, x)}</li>' for x in behind) + "</ul>" if behind else "")
+          + (f'<p><b>If they agree.</b> {t(b.get("if_agree"))}</p>' if b.get("if_agree") else "")
+          + f'<p><b>If they disagree.</b> “{t(b.get("if_disagree") or M.IF_DISAGREE)}” {t(M.DISAGREE_WHY)}</p>')
+    qs = b.get("questions") or []
+    ql, last = [], None
+    for i, q in enumerate(qs):
+        if q.get("rung") != last:
+            ql.append(f'<div class="rung">{t(M.RUNG_NAMES.get(q.get("rung"), ""))}</div>')
+            last = q.get("rung")
+        ql.append(f'<div class="hyp"><b>{i + 1}. {t(q.get("q"))}</b>' + ("" if q.get("own") else ' <span class="flag">suggested</span>')
+                  + "".join(f'<div class="sign"><b>{k}:</b> {t(q.get(f))}</div>' for k, f in
+                            (("Why you ask it", "why"), ("Listen for", "listen"), ("Your follow-up", "follow_up")) if q.get(f)) + "</div>")
+    p5 = h(5, "Your seven questions") + "<p class=muted>They talk seventy percent, you talk thirty. Ask, then stop, and write their words down.</p>" + "".join(ql)
+    p6 = (h(6, "What they will ask you") + '<table class="t"><tr><th>They may ask</th><th>Your answer</th></tr>'
+          + "".join(f'<tr><td style="width:34%"><b>{t(x.get("a"))}</b></td><td>{t(x.get("b"))}</td></tr>' for x in b.get("asked") or []) + "</table>")
+    p7 = (h(7, "What not to say") + '<table class="t"><tr><th>Don\'t say</th><th>Why</th></tr>'
+          + "".join(f'<tr><td style="width:40%">{t(x.get("a"))}</td><td>{t(x.get("b"))}</td></tr>' for x in b.get("dont") or []) + "</table>")
+    sh = b.get("short") or {}
+    p8 = (h(8, "If the meeting is cut to 15 minutes")
+          + box("The short version", f"<p><b>First line.</b> {t(sh.get('first_line'))}</p><p><b>The insight.</b> {t(sh.get('insight'))}</p>"
+                + "<p><b>Three questions.</b></p>" + bullets(sh.get("questions")) + f"<p><b>The next step.</b> {t(sh.get('next_step'))}</p>"))
+    em = b.get("followup") or {}
+    note = ((f"<p><b>Subject:</b> {t(em.get('subject'))}</p>" if em.get("subject") else "") + f"<p>{t(em.get('thanks'))}</p>"
+            + ("<p>What I heard:</p>" + bullets(em.get("heard")) if em.get("heard") else "")
+            + f"<p>{t(em.get('next_step'))}</p><p>{t(em.get('others'))}</p>" + (f"<p>{t(em.get('close'))}</p>" if em.get("close") else ""))
+    p9 = h(9, "After the meeting: your follow-up note") + f'<div class="flag-line">{t(b.get("followup_label") or M.FOLLOWUP_LABEL)}</div>' + box("Ready to send the same day", note)
+    title = f"Meeting Brief: {company}" if company else "Meeting Brief"
+    cov = cover(d, title, f"First meeting with {who} · Prepared by the Consultant's Office for {d.name or 'you'}")
+    return cov + _inline_cites(d, f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(M.PRIVATE)}</div><h1>{t(title)}</h1>'
+                                  f'<div class=muted>First meeting with {t(who)}</div></div>'
+                                  + summary + f'<div class="sec">{p2}</div></section>'
+                                  + f'<section class="doc sheet"><div class="sec">{p3}</div><div class="sec">{p4}</div></section>'
+                                  + f'<section class="doc sheet"><div class="sec">{p5}</div></section>'
+                                  + f'<section class="doc sheet"><div class="sec">{p6}</div><div class="sec">{p7}</div><div class="sec">{p8}</div></section>'
+                                  + f'<section class="doc sheet"><div class="sec">{p9}</div></section>')
 
 def r_diagnostic(d: Doc) -> str:
     dg, rp = d.out.get("diagnostic", {}), d.out.get("report", {})

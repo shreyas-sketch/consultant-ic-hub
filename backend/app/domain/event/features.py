@@ -220,32 +220,88 @@ FEATURES = [
      ],
      "musts": []},
     {"key": "meeting_brief", "n": 3, "day": 2, "by": "11:35 AM", "name": "Meeting Brief", "doc": "meeting brief",
-     "purpose": "A one-page plan for your first meeting with your dream client.",
-     "reads": ["profile", "dream_client", "client_brief", "origin_story"],
+     "purpose": "A plan to hold before you walk into the first meeting: what to say, what to ask, what to listen for, what they will ask you, "
+                "how to close and what to send afterwards. Private: it is never sent to the company.",
+     "reads": ["profile", "levels", "dream_client", "client_brief", "origin_story"], "max_tokens": 12000, "loose_schema": True, "facts_from": "client_brief",
+     "audience": "This is a private preparation document for the consultant's first meeting. It is never sent to the company.",
+     "voice": "Speak to the consultant as \"you\" in all guidance. Write anything they will say or send in their own first-person voice.",
      "fields": [
-         {"key": "insight", "type": "text", "label": "The one insight I will bring", "need": True, "words": 8,
-          "hint": "One thing you know about this kind of problem that the client may not.",
+         {"key": "next_step", "type": "line", "label": "The one next step I want from this meeting", "need": True,
+          "hint": "Name it as your diagnostic: what, and how long.", "example": "Agreement to a two-week review of month-end close",
+          "ask": "What is the one next step you want from this meeting?"},
+         {"key": "first_line", "type": "text", "label": "My first line", "need": True, "hint": "The first thing you will say, about them.",
+          "example": "Most finance teams I meet spend the first week of every month rebuilding last month.",
+          "ask": "What is the first line you will say when the meeting starts?"},
+         {"key": "insight", "type": "text", "label": "My one insight", "need": True, "words": 8,
+          "hint": "Something you have noticed about their world, and what you have seen many times.",
           "example": "Most delays aren't in the plant; they're in the approval chain above it.",
-          "ask": "What is the one thing you know about this problem that the client probably doesn't?"},
+          "ask": "What is the one insight you will bring to this meeting?"},
          {"key": "questions", "type": "list", "n": 7, "label": "My seven questions", "need": True, "hint": "Seven separate questions.",
           "example": "What happens today when a plant head wants to change a process?",
           "ask": "Please write all seven questions you plan to ask."},
-         {"key": "goal", "type": "line", "label": "What I want from this meeting", "hint": "Optional.", "example": "Agreement to run a diagnostic"},
+         {"key": "fee_answer", "type": "text", "label": "What I will say if asked my fee", "hint": "Park it calmly until you understand enough.",
+          "example": "It depends on what we find today. Let me understand the problem first, and I'll come back with a clear figure."},
      ],
-     "rules": ["Sharpen the wording of each question without changing what it asks.", "Order: broad first, money and decision questions later.",
-               "Use exactly the seven questions entered, reworded at most."],
+     "rules": [
+         "Trust is earned before you speak: the introduction is never longer than 60 seconds (about 140 words).",
+         "The insight has three parts: \"I noticed…\" (a specific fact from the client's world, with a number or a name, from <facts> or the Client "
+         "Brief, cited), \"In my experience…\" (a pattern the consultant has seen many times), and \"Is that what you're seeing?\" (always a question, "
+         "never a verdict). A general belief is not an insight: rewrite it into the three parts with a real fact.",
+         "The seven questions climb a ladder in this order: Context, Priority, Problem, Cost, Tried, People, Success. Keep every one of the "
+         "consultant's questions in their own wording (sharpen at most), each on its rung. If a rung is missing, above all Cost or Success, "
+         "add a question for it, marked suggested.",
+         "They talk seventy percent, you talk thirty. Don't solve it in the first meeting: the next step is always the diagnostic, Level 1 of "
+         "the offer, with its name, a fixed length and a fixed fee.",
+         "Hard questions are answered honestly with a short story from the consultant's own career: acknowledge, tell the story with a number, "
+         "bridge it to their business, then check \"Does that answer it?\". Never claim experience the consultant does not have.",
+         "Don't repeat the Client Brief, and don't fill space with facts the decision-maker already knows about their own company: use the "
+         "research only where it sharpens the insight or a question.",
+         "If the Client Brief recommended a different first contact (for example a business-unit finance head rather than the group CFO), "
+         "write the meeting for that person.",
+         "Never invent facts, numbers, clients or experience. Never send or schedule anything.",
+     ],
      "outputs": [
-         {"key": "brief", "title": "Meeting brief", "layout": "a4",
-          "sections": [{"key": "goal", "title": "The goal of this meeting", "kind": "quote", "words": [5, 30]},
-                       {"key": "who", "title": "Who you are meeting", "kind": "para", "words": [40, 110]},
-                       {"key": "open", "title": "How to open", "kind": "quote", "words": [8, 45], "note": "Take the best opening line from the client brief."},
-                       {"key": "insight", "title": "The insight you bring", "kind": "para", "words": [30, 80], "note": "Two or three sentences, ready to say."},
-                       {"key": "questions", "title": "Your seven questions", "kind": "qa", "count": 7},
-                       {"key": "theirs", "title": "Questions they may ask you", "kind": "pairs", "count": [3, 5], "cols": ["They may ask", "A short answer"]},
-                       {"key": "close", "title": "How to close", "kind": "para", "words": [25, 80], "note": "And the next step to propose."}]},
+         {"key": "brief", "title": "Meeting Brief", "layout": "a4",
+          "sections": [
+              {"key": "summary", "title": "The meeting on one page", "kind": "msummary",
+               "note": "name and role: the person this meeting is with (the Client Brief's recommended first contact; a name only if it is known); "
+                       "dials: the four dials in one line, e.g. \"Task first, straight, the group decides, time fixed\"; next_step: Box 1 named as "
+                       "their diagnostic; insight: the insight in one line; listen_for: the one signal that the problem is real for them."},
+              {"key": "plan", "title": "The plan: 45 minutes in five moves", "kind": "moves", "count": 5,
+               "note": "Open, The insight, Seven questions, Play it back, One next step, in that order: what you do, and what you say (first person)."},
+              {"key": "first_line", "title": "The first line", "kind": "firstline",
+               "note": "theirs: Box 2 word for word; about_them: true if it is about the client; better: if it is about the consultant, the same "
+                       "line rewritten to be about the client, else empty."},
+              {"key": "intro", "title": "Your 60-second introduction", "kind": "para", "words": [70, 140], "speak": True,
+               "note": "From the origin story, set to this person's four dials: task first and straight, lead with the problem and the number "
+                       "and keep the story to two sentences; relationship first, begin with respect for what they have built."},
+              {"key": "handover", "title": "Then hand over to them", "kind": "quote", "words": [6, 30],
+               "note": "One sentence, e.g. \"Before I say more, I'd like to hear how it looks from your side.\""},
+              {"key": "insight", "title": "The insight", "kind": "insight3", "copy": True,
+               "note": "noticed: \"I noticed…\" with a real fact, number or name (source: its fact id); experience: \"In my experience…\"; "
+                       "question: \"Is that what you're seeing?\" or close to it, always a question."},
+              {"key": "behind", "title": "The facts behind it", "kind": "facts", "count": [1, 3],
+               "note": "The sourced, dated facts the insight rests on."},
+              {"key": "if_agree", "title": "If they agree", "kind": "quote", "words": [5, 35], "note": "The follow-up question."},
+              {"key": "questions", "title": "Your seven questions", "kind": "ladder", "count": [7, 9],
+               "note": "Every one of their questions, on its rung, in ladder order; a question you add for a missing rung has own: false."},
+              {"key": "asked", "title": "What they will ask you", "kind": "pairs", "count": [5, 7], "cols": ["They may ask", "Your answer"],
+               "note": "Always: \"What will this cost?\" (park it calmly with Box 5; if they insist, the Level 1 diagnostic fee only, once set); "
+                       "\"Have you worked with a company our size?\" (honest, a short story from their career, bridged to why the diagnostic "
+                       "starts small); the insider question (name who the company already uses, such as the group's IT company, its auditors "
+                       "or a large firm, then why you and not them, criticising no one); and, where their work touches tools, \"Are you tied "
+                       "to any software vendor?\". Answers in the first person, short and honest."},
+              {"key": "dont", "title": "What not to say", "kind": "pairs", "count": [3, 5], "cols": ["Don't say", "Why"]},
+              {"key": "short", "title": "If the meeting is cut to 15 minutes", "kind": "short15", "copy": True,
+               "note": "The first line, the insight in one or two sentences, the three most important questions (normally Problem, Cost and "
+                       "Success), and the next step."},
+              {"key": "followup", "title": "After the meeting: your follow-up note", "kind": "email", "copy": True,
+               "note": "Same-day email, under 150 words, first person: subject; thanks (one line); heard: three bullets with gaps in square "
+                       "brackets for their exact words, e.g. \"[their words on …]\"; next_step: the next step agreed, with a gap for its date; "
+                       "others: one line naming who else they mentioned should be involved, with a gap; close: the sign-off with the name."},
+          ]},
      ],
-     "musts": ["seven_questions"]},
-
+     "musts": []},
     {"key": "diagnostic", "n": 4, "day": 2, "by": "1:50 PM", "name": "My Diagnostic", "doc": "diagnostic",
      "purpose": "Your framework as a diagnostic you can run with any client, and the report format to present what you find.",
      "reads": ["profile"],

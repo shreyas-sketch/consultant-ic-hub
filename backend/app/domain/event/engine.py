@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, origin
+from app.domain.event import brief, check, meeting, origin
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
 
@@ -65,6 +65,15 @@ KIND_SCHEMA = {
     "firstlines": _arr(_obj({"kind": {"type": "string", "enum": ["question", "observation", "experience"]}, "line": S, "source": S})),
     "letter": _obj({"greeting": S, "why_company": S, "source": S, "why_you": S, "discuss": _arr(S), "close": S}),
     "alternatives": _arr(_obj({"company": S, "why": S, "source": S})),
+    # the Meeting Brief
+    "msummary": _obj({"name": S, "role": S, "dials": S, "next_step": S, "insight": S, "listen_for": S}),
+    "moves": _arr(_obj({"move": S, "do": S, "say": S})),
+    "firstline": _obj({"theirs": S, "about_them": B, "better": S}),
+    "insight3": _obj({"noticed": S, "source": S, "experience": S, "question": S}),
+    "ladder": _arr(_obj({"rung": {"type": "string", "enum": ["context", "priority", "problem", "cost", "tried", "people", "success"]},
+                         "q": S, "own": B, "why": S, "listen": S, "follow_up": S})),
+    "short15": _obj({"first_line": S, "insight": S, "questions": _arr(S), "next_step": S}),
+    "email": _obj({"subject": S, "thanks": S, "heard": _arr(S), "next_step": S, "others": S, "close": S}),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -82,6 +91,13 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "firstlines": "three items {kind: question | observation | experience, line, source: the fact's id for an observation, else empty}",
          "letter": "{greeting: e.g. Dear Ms Rao, why_company, source: the fact's id for its number, why_you, discuss: three short points, close: only the sign-off and the consultant's name, e.g. Warm regards, Meera Iyer (nothing after the next step)}",
          "alternatives": "items {company, why: one line, source: the fact's id}",
+         "msummary": "{name, role, dials: one line, next_step, insight: one line, listen_for}",
+         "moves": "five items {move, do: what you do, say: what you say}",
+         "firstline": "{theirs: their line word for word, about_them: true or false, better: the rewrite about the client, or empty}",
+         "insight3": "{noticed: I noticed…, source: the fact's id, experience: In my experience…, question: the closing question}",
+         "ladder": "items {rung: context | priority | problem | cost | tried | people | success, q: the question, own: true if it is one of theirs, why, listen: what to listen for, follow_up: If they say X, ask Y}",
+         "short15": "{first_line, insight, questions: three, next_step}",
+         "email": "{subject, thanks, heard: three bullets, next_step, others, close}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -475,6 +491,23 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
     if kind == "letter":
         return {"greeting": "Dear Sir or Madam,", "why_company": short, "source": src, "why_you": short, "discuss": [short] * 3,
                 "close": "Warm regards"}
+    if kind == "msummary":
+        return {"name": inputs.get("person") or "", "role": inputs.get("role") or "", "dials": "Task first, straight, the group decides, time fixed",
+                "next_step": inputs.get("next_step") or short, "insight": short, "listen_for": short}
+    if kind == "moves":
+        return [{"move": m, "do": short, "say": short} for m in ("Open", "The insight", "Seven questions", "Play it back", "One next step")]
+    if kind == "firstline":
+        return {"theirs": inputs.get("first_line") or short, "about_them": True, "better": ""}
+    if kind == "insight3":
+        return {"noticed": "I noticed " + short, "source": src, "experience": "In my experience, " + short, "question": "Is that what you're seeing?"}
+    if kind == "ladder":
+        rungs = ["context", "priority", "problem", "cost", "tried", "people", "success"]
+        own = [str(q) for q in inputs.get("questions") or [] if str(q).strip()]
+        return [{"rung": rungs[min(i, 6)], "q": q, "own": True, "why": short, "listen": short, "follow_up": short} for i, q in enumerate(own)]
+    if kind == "short15":
+        return {"first_line": inputs.get("first_line") or short, "insight": short, "questions": [short] * 3, "next_step": inputs.get("next_step") or short}
+    if kind == "email":
+        return {"subject": "Thank you for today", "thanks": short, "heard": ["[their words]"] * 3, "next_step": short, "others": short, "close": "Warm regards"}
     if kind == "alternatives":
         return [{"company": x["text"][:40], "why": short, "source": x["id"]} for x in facts if x.get("about") == "alternative"][:3]
     return short
@@ -650,6 +683,8 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
         origin.assemble(outputs, inputs, k)
     if f["key"] == "client_brief":
         brief.assemble(outputs, inputs, facts)
+    if f["key"] == "meeting_brief":
+        meeting.assemble(outputs, inputs, facts)
     if f["key"] == "profile_pack":
         for o in ("profile", "slides", "script"):
             outputs.setdefault(o, {})["headline"] = (inputs.get("headline") or "").strip()
@@ -662,11 +697,6 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
             outputs["profile"]["testimonials"] = []
         if _filled(inputs.get("book")):
             outputs["profile"]["book"] = inputs["book"].strip()
-    if f["key"] == "meeting_brief":
-        rows = outputs.get("brief", {}).get("questions") or []
-        own = [str(q).strip() for q in inputs.get("questions") or [] if str(q).strip()]
-        if len(rows) != len(own):                     # never a different set of questions
-            outputs["brief"]["questions"] = [{"q": q, "why": "", "listen": ""} for q in own]
     if f["key"] == "diagnostic":
         stages = [str(x).strip() for x in inputs.get("stages") or [] if str(x).strip()]
         rows = outputs.get("diagnostic", {}).get("questions") or []
@@ -787,6 +817,8 @@ async def _generate(ctx, trace, f, run) -> dict:
         elif not found:
             notes.append("No public information was found about this company, so this brief is written from your notes only."
                          if key == "client_brief" else "No published sources were found for these trends, so they are shown as your view.")
+    if f.get("facts_from") and not facts:
+        facts = earlier_facts(docs.get(f["facts_from"]))      # the Client Brief's researched facts, with their sources and ids
     prev = current(doc)
     want_new_picture = bool(re.search(r"\b(picture|image|cover|photo)\b", run.get("instruction") or "", re.I))
     cover = None if want_new_picture else prev.get("cover")
@@ -915,6 +947,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += origin.raw_problems(raw, inputs, missing)
     if f["key"] == "client_brief":
         probs += brief.raw_problems(raw, inputs, facts)
+    if f["key"] == "meeting_brief":
+        probs += meeting.raw_problems(raw, inputs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:
@@ -935,6 +969,17 @@ def finish(f, raw: dict, inputs, k, facts, docs, allowed):
     outputs = assemble(f, raw, inputs, k, facts, docs)
     hard = [p for p in check.problems(f, outputs, inputs, allowed + "\n" + check.text_of(outputs), k.get("never_say")) if any(h in p for h in HARD)]
     return outputs, wrapped, hard
+
+
+def earlier_facts(d) -> list:
+    """The sourced facts an earlier document used (its version's sources), as facts this one may cite by the same ids."""
+    v = current(d) if d else None
+    out = []
+    for x in (v or {}).get("sources") or []:
+        if x.get("id") and x.get("url"):
+            out.append({"id": x["id"], "text": x.get("text") or "", "url": x["url"], "about": "earlier", "date": x.get("date") or "",
+                        "old": bool(x.get("old")), "publisher": x.get("publisher") or "", "title": x.get("title") or "", "wiki": bool(x.get("wiki"))})
+    return out
 
 
 def check_sources(outputs) -> list:

@@ -152,7 +152,7 @@ async def test_a_document_keeps_its_own_cover_when_the_notes_change_later():
     ctx = system_ctx(ws["_id"])
     for key in ("client_brief", "meeting_brief"):
         page = await render.build(ctx, key, "screen")
-        shown = f"Client Brief: {company}" if key == "client_brief" else f"Prepared for {company}"     # the brief is never "for" the company
+        shown = {"client_brief": f"Client Brief: {company}", "meeting_brief": f"Meeting Brief: {company}"}[key]   # never "for" the company
         assert shown in page and "Another Company Ltd" not in page, key
 
 
