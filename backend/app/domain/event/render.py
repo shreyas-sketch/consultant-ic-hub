@@ -516,7 +516,7 @@ class Doc:
             if s.get("title"):
                 bits.append(f"“{t(s['title'])}”")
             if s.get("date"):
-                bits.append(t(nice_month(s["date"])) + (" (old)" if s.get("old") else ""))
+                bits.append(t(nice_month(s["date"])) + (" (old)" if s.get("old") and self.f["key"] != "outlook" else ""))
             if s.get("wiki"):
                 bits.append("a wiki, used only where nothing better was found")
             return f'<li>{", ".join(b for b in bits if b)}. <a href="{html.escape(u, quote=True)}">{html.escape(u)}</a></li>'
@@ -1672,7 +1672,7 @@ def r_outlook(d: Doc) -> str:
         unit = str(ex.get("unit") or "").strip()
         if len(items) == 1:
             v = f"{items[0]['value']:,.10g}"
-            v = f"{v}%" if unit in ("%", "percent") else f"₹{v}{unit.replace('₹', ' ').rstrip()}" if unit.startswith("₹") else f"{v} {unit}".strip()
+            v = f"{v}%" if unit.lower().startswith(("%", "percent")) else f"₹{v}{unit.replace('₹', ' ').rstrip()}" if unit.startswith("₹") else f"{v} {unit}".strip()
             return f'<div class="ol-ex one"><b>{t(v)}</b><span>{c(items[0]["label"])}. {c(ex.get("label"))}</span>{line}</div>'
         return f'<div class="ol-ex"><div class="ol-lab">{c(ex.get("label"))}</div>{V.exhibit(ex, d.pal)}{line}</div>'
 
@@ -1702,11 +1702,12 @@ def r_outlook(d: Doc) -> str:
     p9 = page("The next 12 months", "An agenda for the next 12 months", '<div class="grid3">' + "".join(
         f'<div class="ol-ag"><h2>{lab}</h2>{cbullets(ag.get(key), "clean check")}</div>' for lab, key in (("First 90 days", "d90"), ("By six months", "m6"), ("By twelve months", "m12"))) + "</div>@@") if ag else ""
     photo = f'<img src="{d.photo()}" alt="">' if d.photo() else ""
-    mail = d.k.get("email") or ""
+    mail, phone, li = d.k.get("email") or "", d.k.get("phone") or "", d.k.get("linkedin") or ""
+    reach = f"write to me at {mail}" if mail else f"call or message me on {phone}" if phone else f"message me on LinkedIn ({li})" if li else ""
     contact = " · ".join(t(x) for x in (mail, d.k.get("phone"), d.k.get("linkedin")) if x)
     about = (f'<div class="ol-bio">{photo}<div>{cparas(pp.get("bio"))}</div></div>'
-               + (f'<div class="callout"><p>If you\'d like to talk through where your business stands, write to me at {t(mail)}. I set aside a few 30-minute conversations each month for '
-                  f'leaders who have read this paper.</p><p>{contact}</p></div>' if mail else f"<p>{contact}</p>") + d.sources())
+               + (f'<div class="callout"><p>If you\'d like to talk through where your business stands, {t(reach)}. I set aside a few 30-minute conversations each month for '
+                  f'leaders who have read this paper.</p><p>{contact}</p></div>' if reach else f"<p>{contact}</p>") + d.sources())
     d.sourced = True
     # the agenda and the author share a page: neither fills one alone
     p9 = p9.replace("@@", f'<h2 class="ol-about">About the author: {t(d.name)}</h2>{about}') if p9 else page("About the author", d.name or "The author", about)
@@ -1719,7 +1720,7 @@ def r_outlook(d: Doc) -> str:
     k1 = page(priv, "Your paper opens doors", "<p>Use it in your first 90 days to start conversations with your network, on LinkedIn, and when you speak at events.</p>"
               + (sub("Where it appears in your First 90 Days") + cbullets(kt.get("plan")) if kt.get("plan") else "")
               + sub("Who to send it to, and how") + '<table class="t"><tr><th>Who</th><th>How</th><th>When</th></tr>' + "".join(f"<tr><td><b>{t(a)}</b></td><td>{t(b)}</td><td>{t(w)}</td></tr>" for a, b, w in O.WHO) + "</table>"
-              + sub("Messages, ready to send") + "".join(msg(x) for x in kt.get("messages") or []), True)
+              + sub("Messages, ready to send") + "<p class=muted>Before each email, add one personal line at the top: something only the two of you would know.</p>" + "".join(msg(x) for x in kt.get("messages") or []), True)
     k2 = page(priv, "Six LinkedIn posts", "<p class=muted>Most of your network isn't ready to buy today, so posts keep them warm until they are. Two a week, in this order.</p>"
               + "".join(f'<div class="copybox"><div class="ck">{t(x["when"])} · {t(x["about"])}</div><p><b>{c(x.get("hook"))}</b></p>{cparas(x.get("lines"))}<p>{c(x.get("question"))}</p></div>' for x in kt.get("posts") or []), True)
     k3 = page(priv, "The talk, and when someone replies", (sub("The 20-minute talk" + (f": {c_raw(tk['title'])}" if tk.get("title") else "")) + (f'<div class="callout"><b>Open with</b><p>{c(tk["opening"])}</p></div>' if tk.get("opening") else "")

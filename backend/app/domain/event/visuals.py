@@ -218,7 +218,7 @@ def exhibit(ex: dict, pal: dict, w=1000) -> str:
     fall = ex.get("type") == "waterfall"
     num = lambda v: f"{v:,.10g}"
     unit = str(ex.get("unit") or "").strip()
-    show = lambda v: (f"₹{num(v)}{unit.replace('₹', ' ').rstrip()}" if unit.startswith("₹") else f"{num(v)}%" if unit in ("%", "percent") else f"{num(v)} {unit}".strip())
+    show = lambda v: (f"₹{num(v)}{unit.replace('₹', ' ').rstrip()}" if unit.startswith("₹") else f"{num(v)}%" if unit.lower().startswith(("%", "percent")) else f"{num(v)} {unit}".strip())
     rows = [(i["label"], float(i["value"]), bool(i.get("highlight")), 0.0) for i in items]
     if fall:
         at, out = 0.0, []

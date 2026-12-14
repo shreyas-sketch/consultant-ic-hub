@@ -773,6 +773,9 @@ FEATURES = [
      "fields": [
          {"key": "monthly", "type": "list", "n": 5, "label": "What the client gets every month", "need": True, "hint": "A list.",
           "example": "Two working sessions", "ask": "What does the client get every month?"},
+         {"key": "results", "type": "text", "label": "What we have achieved so far",
+          "hint": "Each measure, before and after, as the client would agree it. Leave it empty if there are no results yet: the proposal never claims any for you.",
+          "example": "Days to approve a change: 19 before, 3 now"},
          {"key": "option_fees", "type": "list", "n": 3, "label": "The monthly fee for each option", "need": True, "prefill": "retainer_fees",
           "hint": "Care keeps it running; Grow adds one new improvement each quarter; Partner adds a monthly leadership session. Before GST.",
           "example": "Grow: ₹1,50,000", "ask": "What is the monthly fee for each option: Care, Grow and Partner?"},
@@ -789,8 +792,8 @@ FEATURES = [
      ],
      "rules": [
          "The proposal is ready to send: never a placeholder in it. Gaps go in the playbook's \"before you send\".",
-         "Never invent results. Results come only from the engagement plan and the findings; if the engagement hasn't finished, they are "
-         "results so far.",
+         "Never invent results. Results come only from what the consultant wrote under \"What we have achieved so far\": a target or a plan is "
+         "not a result.",
          "Never offer a lower fee for the same option. Fees are the consultant's own, plus GST; they are added for you.",
          "The monthly list is built from exactly what was entered.",
      ],
@@ -800,7 +803,7 @@ FEATURES = [
               {"key": "title", "title": "", "kind": "quote", "words": [6, 18],
                "note": "A title that names the outcome, e.g. \"Keeping Tata Steel's month-end close at 6 days, and getting faster.\""},
               {"key": "achieved", "title": "What we achieved together", "kind": "baresults", "count": [1, 4], "optional": True,
-               "note": "The engagement's measures, before and after (results so far if it's still running). Only real numbers from earlier work."},
+               "note": "The measures, before and after, exactly as the consultant wrote them under \"What we have achieved so far\". None if they wrote none."},
               {"key": "risks", "title": "What's at risk without ongoing care", "kind": "slips", "count": 3,
                "note": "Three specific points for this client (systems change, people move, small faults bring back manual work), each with the cost "
                        "of slipping back where a number is known (else \"\")."},
@@ -871,9 +874,10 @@ FEATURES = [
               {"key": "title", "title": "", "kind": "quote", "words": [8, 30],
                "note": "The answer, not \"What we found\": what can change, from what to what, by fixing what, starting when (only with numbers given)."},
               {"key": "answer", "title": "The answer on one page", "kind": "fanswer",
-               "note": "The main message; one line for each finding with its number; the recommendation; the decision needed."},
+               "note": "The main message; lines: one for each finding, the finding alone in at most 18 words, with its number; the recommendation; the decision needed."},
               {"key": "looked", "title": "What we looked at", "kind": "looked", "optional": True,
-               "note": "From where the numbers came from and the engagement plan. Leave a part empty when it isn't known."},
+               "note": "Only what the consultant wrote under \"Where the numbers came from\". Never name people spoken to or data reviewed that they didn't "
+                       "write: leave the part empty."},
               {"key": "findings", "title": "Findings", "kind": "finding4", "count": [1, 3],
                "note": "One per finding entered, in order. what: the fact. why: the root cause. so_what: the cost in ₹ or days, or the risk. "
                        "About ten words each. exhibit: one chart built only from the client's numbers (bars: a ranked list; waterfall: where "
@@ -954,7 +958,7 @@ FEATURES = [
                "note": "uncertainty: the one question that decides between them. For each: what it looks like at the end of the period, what would have to be "
                        "true, early signs. both: two or three moves that work in either."},
               {"key": "ready", "title": "Where does your business stand?", "kind": "ready",
-               "note": "Eight to ten questions, each scored 0, 1 or 2, following the author's Signature Framework; three bands, lowest first. Useful on its own."},
+               "note": "Eight to ten questions, each scored 0, 1 or 2, following the author's Signature Framework; three bands, lowest first (name and meaning only: the scores are worked out for you). Useful on its own."},
               {"key": "agenda", "title": "The next 12 months", "kind": "agenda3"},
               {"key": "bio", "title": "About the author", "kind": "para", "words": [80, 115], "count": 1,
                "note": "Third person, from the Origin Story. Lead with the problem they solve, not a CV line."},

@@ -543,6 +543,8 @@ def system_prompt(k: dict, f: dict) -> str:
                "placeholder in square brackets, such as [add the client's revenue].\n")
             + "- Plain, confident business English, the way a senior Indian consultant writes. No jargon, no hype, no emojis, no exclamation marks.\n"
             "- Indian formats: ₹, lakh and crore.\n"
+            "- The profile's wording about their levels and offer may come from another industry. Say the same promise in this document's world: "
+            "no trucks, sites, plants or shop floors unless the client or the industry written about has them.\n"
             "- When a person's name or pronouns aren't given, refer to them by their role (\"the founder\", \"the COO\") or as "
             "\"they\". Never assume he or she.\n"
             "- Every sentence, and every question you reword, must be grammatical English. Read each one back before you finish.\n"
