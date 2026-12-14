@@ -200,7 +200,7 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .op-sec h3 {{ font-size: 9pt; font-weight: 700; color: {deep}; letter-spacing: .04em; text-transform: uppercase; margin: 10pt 0 3pt; }}
 .figure {{ display: grid; grid-template-columns: auto 1fr; gap: 12pt; align-items: center; margin: 14pt 0 10pt; padding: 10pt 14pt; background: {t10};
   border-left: 3pt solid {a}; border-radius: 0 6pt 6pt 0; page-break-inside: avoid; }}
-.figure .big {{ font-family: Newsreader, serif; font-size: 26pt; line-height: 1; color: #151B42; white-space: nowrap; }}
+.figure .big {{ font-family: Newsreader, serif; font-size: 26pt; line-height: 1.05; color: #151B42; max-width: 100mm; overflow-wrap: anywhere; }}
 .figure .cap {{ font-size: 10pt; color: #454B66; }}
 .checks {{ margin: 0; padding: 0; list-style: none; }}
 .checks li {{ display: grid; grid-template-columns: 16pt 1fr; gap: 8pt; padding: 6pt 0; border-bottom: 0.6pt solid #DCDFEC; page-break-inside: avoid; }}
@@ -266,8 +266,9 @@ def short_date(iso: str) -> str:
 class Doc:
     """Everything a renderer needs: the feature, the version, the practice, pictures, sources numbering."""
 
-    def __init__(self, f, version, inputs, k, pal, images, dream, docs):
+    def __init__(self, f, version, inputs, k, pal, images, dream, docs, part=None):
         self.f, self.v, self.inputs, self.k, self.pal, self.img, self.dream, self.docs = f, version, inputs, k, pal, images, dream, docs
+        self.part = part              # one shareable part on its own (the origin kit's one-page story), or the whole
         self.out = version.get("outputs") or {}
         self.src_order = []
         self.src = {s["id"]: s for s in version.get("sources") or []}
@@ -457,27 +458,36 @@ def r_origin(d: Doc) -> str:
     first = (d.name.split() or [""])[0]
     h = lambda letter, title: f'<h2><span class=n>{letter}</span>{t(title)}</h2>'
     n = origin.spoken_words(sp.get("script"))
-    kit = (f'<section class="doc sheet">{head(d, "Your Origin Story Kit")}'
+    private = '<div class="for">Private: for you only</div>'
+    send = origin.before_send(d.k, bool(d.photo()), pg, d.inputs)
+    kit = (f'<section class="doc sheet"><div class="doc-head">{private}<h1>Your Origin Story Kit</h1></div>'
            + (f'<div class="kit-intro">{t(first)}, this is your story, ready to use tomorrow morning.</div>' if first else "")
            + f'<div class="sec">{h("A", "Your 60-second story")}<div class="time">{n} words · about {origin.seconds(n)} seconds out loud</div>'
-           f'<div class="script" style="margin-top:10pt">{_script_with_line(sp.get("script"), sp.get("line"))}</div></div></section>')
-    photo = f'<img class="photo" src="{d.photo()}" alt="">' if d.photo() else V.monogram(d.name, d.pal, 90)
+           f'<div class="script" style="margin-top:10pt">{_script_with_line(sp.get("script"), sp.get("line"))}</div></div>'
+           f'<div class="sec">{h("B", "Your one-page story")}<p>It is on the next page, ready to print or send as it is, for example to a host before you speak.</p>'
+           + (f'<div class="callout"><b>Before you send it</b>{bullets(send)}</div>' if send else "")
+           + "</div></section>")
+    # The one-page story can go to anyone as it is: no kit labels, no workshop marks, no stand-in picture (standards 2, 8, 9).
+    photo = f'<img class="photo" src="{d.photo()}" alt="">' if d.photo() else ""
     paras_ = "".join(f'<div class="op-sec"><h3>{t(title)}</h3>{paras(pg.get(key))}</div>'
                      for key, title in (("problem", "The problem I kept seeing"), ("moment", "The moment it became clear"), ("why_now", "Why I do this now"))
                      if pg.get(key))
     figure = (f'<div class="figure"><div class="big">{t(pg.get("figure"))}</div><div class="cap">{t(pg.get("caption"))}</div></div>'
               if pg.get("figure") else "")
-    page = (f'<section class="doc sheet onepage"><div class="sec" style="margin:0">{h("B", "Your one-page story")}</div>'
+    contact = [c for c in (d.k.get("email"), d.k.get("phone"), d.k.get("linkedin"), d.k.get("website"), d.k.get("city")) if c]
+    page = (f'<section class="doc sheet onepage">'
             f'<div class="op-head"><div><div class="who">{t(d.name)}</div>'
-            f'<div class="help">{t(pg.get("help_line"))}</div></div>{photo}</div>'
+            + (f'<div class="help">{t(pg.get("help_line"))}</div>' if pg.get("help_line") else "") + f'</div>{photo}</div>'
             f'<div class="pull" style="margin-top:4pt;border-top:none;padding-top:2pt">{t(pg.get("sentence"))}</div>{paras_}{figure}'
-            f'<div class="contact"><span><b>{t(d.practice)}</b></span>' + "".join(f"<span>{t(c)}</span>" for c in (d.k.get("email"), d.k.get("phone"), d.k.get("website")) if c)
-            + "</div></section>")
+            '<div class="contact">' + (f'<span><b>{t(d.practice)}</b></span>' if d.practice else "")
+            + "".join(f"<span>{t(c)}</span>" for c in contact) + "</div></section>")
+    if d.part == "page":
+        return page
     rows = use.get("where") or []
     cols = ["Situation", "Which version", "How long", "How to lead in", "How to hand over"]
     table = ('<table class="t use"><tr>' + "".join(f"<th>{c}</th>" for c in cols) + "</tr>"
              + "".join("<tr>" + "".join(f"<td>{t(c)}</td>" for c in (list(r) + [""] * 5)[:5]) + "</tr>" for r in rows) + "</table>")
-    versions = (f'<section class="doc sheet"><div class="sec">{h("C", "Your 20-second version")}<div class="script">{paras(sp.get("short"))}</div></div>'
+    versions = (f'<section class="doc sheet"><div class="doc-head">{private}</div><div class="sec">{h("C", "Your 20-second version")}<div class="script">{paras(sp.get("short"))}</div></div>'
                 f'<div class="sec">{h("D", "Your one-liner")}<div class="quote">{t(sp.get("oneliner"))}</div></div>'
                 f'<div class="sec">{h("E", "Where to use it, and how")}{table}'
                 f'<h3 style="margin:10pt 0 5pt">When not to use it</h3>{bullets(use.get("not_when"))}</div></section>')
@@ -490,7 +500,7 @@ def r_origin(d: Doc) -> str:
                      + (f'<div class="fix"><b>Ask yourself:</b> {t(c["question"])}</div>' if c.get("question") else "")
                      + "</div></li>" for c in use.get("checks") or [])
     steps = "".join(f"<li>{t(x)}</li>" for x in use.get("practice") or [])
-    how = (f'<section class="doc sheet"><div class="sec">{h("F", "How to say it")}{bullets(use.get("say"))}</div>'
+    how = (f'<section class="doc sheet"><div class="doc-head">{private}</div><div class="sec">{h("F", "How to say it")}{bullets(use.get("say"))}</div>'
            f'<div class="sec">{h("G", "The check")}<ul class="checks">{checks}</ul></div>'
            f'<div class="sec">{h("H", "Your practice for today")}<ol style="margin:0 0 0 14pt">{steps}</ol></div></section>')
     return kit + page + versions + how
@@ -819,7 +829,7 @@ async def _photo_id(ctx, inputs):
     return ((d or {}).get("inputs") or {}).get("photo")
 
 
-async def build(ctx, key: str, target="screen", version_n=None) -> str:
+async def build(ctx, key: str, target="screen", version_n=None, part=None) -> str:
     """One feature's documents as a whole HTML page (the screen preview, or the PDF's source)."""
     from app.domain.event import engine
     from app.domain.event.visuals import palette
@@ -839,8 +849,8 @@ async def build(ctx, key: str, target="screen", version_n=None) -> str:
     dg = engine.current(docs.get("diagnostic"))
     if dg:
         docs.setdefault("diagnostic", {})["_stages"] = ((dg.get("outputs") or {}).get("diagnostic") or {}).get("stages")
-    d = Doc(f, v, inputs, k, pal, imgs, dream, docs)
-    return page(d, body(d), target, f["name"])
+    d = Doc(f, v, inputs, k, pal, imgs, dream, docs, part)
+    return page(d, body(d), target, (f.get("parts") or {}).get(part) or f["name"])
 
 
 def written_from(v: dict, doc: dict, docs: dict):

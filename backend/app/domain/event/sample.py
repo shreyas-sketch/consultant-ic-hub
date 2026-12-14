@@ -2,7 +2,7 @@
 The dream client here is a made-up company, so nothing real is ever looked up from test data."""
 
 PROFILE = {"consultant_name": "Meera Iyer", "practice_name": "Iyer Operations Advisory", "email": "meera@iyerops.in", "phone": "+91 98200 11223",
-           "website": "iyerops.in"}
+           "website": "iyerops.in", "linkedin": "linkedin.com/in/meera-iyer-ops", "city": "Pune"}
 SETUP = {"ideal_client": "Second-generation owners of family manufacturing businesses between ₹100 and ₹500 crore",
          "problem": "Every decision still goes through the founder, so the business can't grow past them", "tone": "warm, direct and calm",
          "brief": {"headline": "Operations advisor to family manufacturers", "positioning": "I help family manufacturers build plants that run without the founder in every meeting.",
@@ -16,7 +16,7 @@ INPUTS = {
     "origin_story": {"problem": "In 22 years across four manufacturing companies I watched talented plant heads wait days for the founder to approve changes worth less than a lakh.",
                      "tension": "It cost them their best people and a year on every improvement. The moment I knew was when a plant head I had trained resigned, saying he was tired of asking permission.",
                      "resolution": "That is why today I help second-generation owners build plants that run without them in every meeting.",
-                     "number": "Approval time for plant changes: 9 days down to 2", "sentence": "She made our plant run without my father in every meeting."},
+                     "number": "Approval time for plant changes: 9 days down to 2", "photo": "sample-photo", "sentence": "She made our plant run without my father in every meeting."},
     "client_brief": {"company": "Kaveri Auto Components", "website": "", "place": "Pune, India", "role": "Managing Director", "person": "",
                      "problem": "Plant heads can't take decisions without the MD, so every improvement takes a year and the best engineers leave."},
     "meeting_brief": {"insight": "Most delays aren't in the plant; they sit in the approval chain above it, and nobody measures that time.",
@@ -83,4 +83,5 @@ async def seed(ws_id):
     await get_db().workspaces.update_one({"_id": ws_id}, {"$set": {"profile.consultant_name": PROFILE["consultant_name"],
                                                                      "profile.practice_name": PROFILE["practice_name"], "profile.email": PROFILE["email"],
                                                                      "profile.phone": PROFILE["phone"], "profile.website": PROFILE["website"],
+                                                                     "profile.linkedin": PROFILE["linkedin"], "profile.city": PROFILE["city"],
                                                                      "setup": SETUP, "levels": LEVELS}})

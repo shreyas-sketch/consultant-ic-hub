@@ -143,3 +143,86 @@ async def test_a_line_they_changed_is_kept_when_the_kit_is_written_again(monkeyp
     keep = dict(prompts)
     assert keep["page"] == {"help_line": "I help family manufacturers run plants without the founder in every meeting."}
     assert keep["spoken"] is None
+
+
+# ---------------- the standards for every output (14 Dec 2026), as they apply to the kit ----------------
+
+def test_a_stand_in_practice_name_is_never_used():
+    assert engine.real_practice("Shreyas practice", "Shreyas") == "" and engine.real_practice("My practice", "") == ""
+    assert engine.real_practice("Meera practice", "Meera Iyer") == ""
+    assert engine.real_practice("Iyer Operations Advisory", "Meera Iyer") == "Iyer Operations Advisory"
+
+
+async def test_missing_profile_details_are_asked_in_the_same_single_round(monkeypatch):
+    async def gaps(inputs):
+        return ["number"]
+    monkeypatch.setattr(origin, "gaps", gaps)
+    from app.db import get_db
+    c, ws = await _participant()
+    await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"profile.practice_name": "Meera practice", "profile.linkedin": "",
+                                                                         "profile.city": ""}})
+    inputs = {k: v for k, v in INPUTS["origin_story"].items() if k != "photo"}
+    _, g = await _make(c, "origin_story", inputs)
+    qs = " ".join(g["questions"])
+    assert g["status"] == "needs_more" and "practice called" in qs and "photo" in qs and "LinkedIn URL and city" in qs
+    assert origin.QUESTIONS["number"] in g["questions"]
+    _, g = await _make(c, "origin_story", inputs)                  # asked once: the next press writes the kit
+    assert g["status"] == "ready"
+    html = (await c.get("/api/event/doc/origin_story/preview")).text
+    assert "Meera practice" not in html and "Add your practice name" in html and "Add your photo" in html
+
+
+async def test_the_one_page_story_is_clean_and_the_private_pages_say_so():
+    c, ws = await _participant()
+    await _make(c, "origin_story")
+    html = (await c.get("/api/event/doc/origin_story/preview")).text
+    assert "Private: for you only" in html and "Day 1" not in html and "Origin Story</div>" not in html
+    page = html[html.index('class="doc sheet onepage"'):]
+    page = page[:page.index("</section>")]
+    assert "[" not in page and "Private" not in page and "Your one-page story" not in page
+    assert "linkedin.com/in/meera-iyer-ops" in page and "Pune" in page and "Iyer Operations Advisory" in page
+    assert "Before you send it" in html and "Add your photo" in html          # no photo: no stand-in picture, and it says so
+
+
+def test_a_sentence_with_a_number_nobody_gave_is_left_off_the_one_page_and_listed():
+    raw = {"page": {"problem": ["I kept seeing it. It cost them ₹12 crore a year. Nobody owned it."], "moment": ["One day [add the date] it broke."],
+                    "why_now": ["Now I help owners."], "help_line": "I help owners", "figure": "9 days to 2", "caption": "approval time"}}
+    origin.clean_page(raw, "Approval time: 9 days down to 2")
+    pg = raw["page"]
+    assert pg["problem"] == ["I kept seeing it. Nobody owned it."] and pg["moment"] == [] and pg["figure"] == "9 days to 2"
+    assert len(pg["left_out"]) == 2 and "₹12 crore" in pg["left_out"][0]
+
+
+def test_words_from_the_example_and_brackets_go_back_to_the_writer():
+    raw = {"spoken": {"script": ["We were profitable on paper and broke in the bank. [pause] [add the year]"]}}
+    probs = " ".join(origin.raw_problems(raw, {"sentence": "Plants that run without the founder."}))
+    assert "profitable on paper" in probs and "[add the year]" in probs
+    assert not origin.raw_problems({"spoken": {"script": ["Profitable on paper, broke in the bank. [pause]"]}},
+                                   {"sentence": "Profitable on paper, broke in the bank."})     # their own words are theirs
+
+
+def test_the_check_speaks_to_the_consultant_not_about_them():
+    assert not any(" they " in f" {p} " or " them " in f" {p} " for p in origin.CHECK_POINTS)
+
+
+async def test_the_one_page_story_downloads_on_its_own_and_a_profile_change_makes_a_fresh_pdf(monkeypatch):
+    import app.services.pdf as pdfmod
+    pages = []
+
+    async def fake_render(page, *a, **k):
+        pages.append(page)
+        return b"%PDF-1.7 test"
+    monkeypatch.setattr(pdfmod, "render_document", fake_render)
+    c, ws = await _participant()
+    await _make(c, "origin_story")
+    r = await c.get("/api/event/doc/origin_story/pdf?part=page")
+    assert r.status_code == 200 and "One-page-story" in r.headers["content-disposition"]
+    assert 'class="doc sheet onepage"' in pages[-1] and "Your Origin Story Kit" not in pages[-1]
+    assert (await c.get("/api/event/doc/origin_story/pdf?part=nope")).status_code == 404
+    await c.get("/api/event/doc/origin_story/pdf")
+    n = len(pages)
+    await c.get("/api/event/doc/origin_story/pdf")
+    assert len(pages) == n                                          # kept
+    await act(c, "workspace.update", {"profile": {"email": "new@iyerops.in"}})
+    await c.get("/api/event/doc/origin_story/pdf")
+    assert len(pages) == n + 1 and "new@iyerops.in" in pages[-1]    # the new email is on it

@@ -22,7 +22,7 @@ FEATURES = [
     {"key": "origin_story", "n": 1, "day": 1, "by": "9:00 PM", "name": "Origin Story", "doc": "origin story kit",
      "purpose": "Your Origin Story Kit: your story as a 60-second version, a one-page version, a 20-second version and a one-liner, "
                 "with where and how to use each one.",
-     "reads": ["profile"], "own_gate": True,
+     "reads": ["profile"], "own_gate": True, "parts": {"page": "One-page story"},
      "fields": [
          {"key": "problem", "type": "text", "label": "The problem I saw again and again in my career was…", "need": True, "words": 8,
           "hint": "The problem you kept seeing, in the first person.", "example": "Every year in manufacturing, the order book was full, but we didn't have cash to pay salaries on the 28th.",
@@ -110,7 +110,8 @@ FEATURES = [
                                     "Makes the client the hero", "Ends with who they help and what changes for them",
                                     "Has one sentence a client would repeat to their boss", "Takes 30 to 60 seconds out loud",
                                     "Sounds like them talking, not like a brochure"]))
-                                + ". For a point not met: what is missing, and the one question that would fix it. For a point met, both empty."},
+                                + ". For a point not met: what is missing, and the one question that would fix it, both said to the consultant as \"you\". "
+                                  "For a point met, both empty."},
                        {"key": "practice", "title": "Your practice for today", "kind": "bullets", "code": True}]},
      ],
      "musts": []},
@@ -463,7 +464,7 @@ REMEMBER = "Change the scope, never the value."
 
 def public(f: dict) -> dict:
     """What the screens need to draw the form and the list."""
-    return {k: f.get(k) for k in ("key", "n", "day", "by", "name", "doc", "purpose", "reads", "research", "dream", "private", "levels")} | {
+    return {k: f.get(k) for k in ("key", "n", "day", "by", "name", "doc", "purpose", "reads", "research", "dream", "private", "levels", "parts")} | {
         "fields": f["fields"], "outputs": [{"key": o["key"], "title": o["title"], "layout": o["layout"], "speak": o.get("speak", False),
                                             "sections": [{x: sec.get(x) for x in ("key", "title", "speak", "hidden", "code") if sec.get(x) is not None}
                                                          for sec in o["sections"]]}

@@ -20,8 +20,8 @@ export function SectionEditor({ feature, version, onSaved }) {
       if (fixed.has(k)) continue;
       if (v === null || v === undefined || typeof v === "number" || typeof v === "boolean") continue;
       if (["levels", "fees", "remember", "form", "reach", "headline", "sentence", "number", "stages", "stage_names", "walkaway_point", "fee", "term",
-        "launch", "hours", "practice", "numbers", "monthly", "book"].includes(k) && o.key !== "page") continue;
-      if (o.key === "page" && ["sentence", "number"].includes(k)) continue;
+        "launch", "hours", "practice", "numbers", "monthly", "book", "left_out"].includes(k) && o.key !== "page") continue;
+      if (o.key === "page" && ["sentence", "number", "left_out"].includes(k)) continue;
       parts.push({ o, k, v });
     }
   }

@@ -78,13 +78,28 @@ async def known(ctx) -> dict:
     method = b.get("method") or {}
     who = b.get("who") or {}
     niche = (b.get("headline") or s.get("ideal_client") or "").strip()
-    return {"name": p.get("consultant_name") or "", "practice": p.get("practice_name") or ws.get("name") or "",
+    name = p.get("consultant_name") or ""
+    return {"name": name, "practice": real_practice(p.get("practice_name") or ws.get("name") or "", name),
             "email": p.get("email") or "", "phone": p.get("phone") or "", "website": p.get("website") or "",
+            "linkedin": p.get("linkedin") or "", "city": p.get("city") or "",
             "niche": niche, "positioning": b.get("positioning") or "", "ideal_client": s.get("ideal_client") or "",
             "buyers": who.get("buyers") or [], "problem": s.get("problem") or "", "tone": (s.get("tone") or "warm but professional").strip(),
             "framework": method.get("name") or "", "framework_stages": [st.get("name") for st in method.get("steps") or [] if st.get("name")],
             "levels": levels, "never_say": [x for x in b.get("stop_saying") or [] if x],
             "proof": [{"title": x.get("title"), "story": x.get("story"), "figures": x.get("figures")} for x in (b.get("proof") or [])[:3]]}
+
+
+def real_practice(practice: str, name: str) -> str:
+    """The practice name, or "" when it is only the stand-in made at sign-up ("Meera practice", "My practice"):
+    a document never prints a made-up practice name; the participant is asked for the real one."""
+    p = " ".join((practice or "").split())
+    m = re.fullmatch(r"(.*?)\s*practice", p, re.I)
+    if m:
+        who = m.group(1).strip().lower()
+        names = {x.lower() for x in (name, (name or "").split(" ")[0]) if x} | {"my", ""}
+        if who in names:
+            return ""
+    return p
 
 
 def level_fee_lines(k: dict) -> list:
@@ -381,6 +396,9 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
               + (f"<facts>{json.dumps([{'id': x['id'], 'text': x['text'], 'about': x['about']} for x in facts], ensure_ascii=False)}</facts>\n"
                  "Facts about the company or trends may come only from <facts>; cite each with its id in `source`.\n" if facts else "")
               + f"<participant_notes>{json.dumps(_notes(f, inputs, k, settings_doc), ensure_ascii=False)}</participant_notes>\n"
+              + (f"<example_of_the_standard>\n{origin.EXAMPLE}\n</example_of_the_standard>\nThis is someone else's 60-second story, "
+                 "showing the standard. Never copy its facts, numbers, phrases or industry into this participant's kit.\n"
+                 if f["key"] == "origin_story" and o["key"] == "spoken" else "")
               + f"Write these sections:\n{_section_spec(o)}\n"
               + ("needs_more: if the notes are too thin to write a good document from (vague, generic, or missing what a section needs), "
                  "up to 3 short, plain questions to ask the participant, and leave every section empty. Otherwise an empty list.\n" if first else "")
@@ -575,7 +593,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     hint = ""
     if not qs and f.get("own_gate") and not doc.get("versions") and not doc.get("gate_asked"):
         # One round only: the questions are asked together, and the next press writes the kit whatever the answers.
-        qs = origin.questions(await origin.gaps(inputs))
+        qs = origin.setup_questions(k, inputs) + origin.questions(await origin.gaps(inputs))
         if qs:
             hint = origin.HINT
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
@@ -745,6 +763,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed) -> list:
 def finish(f, raw: dict, inputs, k, facts, docs, allowed):
     """The final draft: numbers nobody gave become [confirm: …] in the AI's words, then code adds its parts.
     Returns (outputs, wrapped numbers, problems that stop it)."""
+    if f["key"] == "origin_story":
+        origin.clean_page(raw, allowed)       # the one-page story is sent as it is: never a gap on it
     raw, wrapped = check.fix_numbers(raw, allowed)
     outputs = assemble(f, raw, inputs, k, facts, docs)
     hard = [p for p in check.problems(f, outputs, inputs, allowed + "\n" + check.text_of(outputs), k.get("never_say")) if any(h in p for h in HARD)]
