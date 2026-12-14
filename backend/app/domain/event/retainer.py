@@ -62,10 +62,11 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     for key in ("email", "flow", "objections"):
         pb[key] = _clean(pb.get(key), [])                    # sent or said as it is: no blanks in it
     gaps = [f"Left out of the proposal until you can fill it: \"{g[:150]}\"" for g in gone]
-    pr["so_far"] = not docs.get("findings")
-    pr["achieved"] = [x for x in pr.get("achieved") or [] if isinstance(x, dict) and str(x.get("after") or "").strip()]
+    pr["so_far"] = True                                      # the work goes on: these are results so far, never a finished claim
+    said = str(inputs.get("results") or "").strip()
+    pr["achieved"] = [x for x in pr.get("achieved") or [] if isinstance(x, dict) and str(x.get("after") or "").strip()] if said else []
     if not pr["achieved"]:
-        gaps.append("No results yet: the proposal opens with what's at risk. Add the engagement's measures before and after when you have them.")
+        gaps.append("No results yet: the proposal opens with what's at risk. Add each measure, before and after, under \"What we have achieved so far\".")
     # the three options: Care, Grow, Partner, with the consultant's own fees
     fees = option_fees(inputs)
     rec = str(inputs.get("recommend") or "").strip().title()

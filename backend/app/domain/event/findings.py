@@ -160,6 +160,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     if not str(inputs.get("basis") or "").strip() and not any(x.get("source") for x in fs):
         before.append("No finding says where its numbers came from: add the data, the people and the period.")
     an = dk.get("answer") if isinstance(dk.get("answer"), dict) else {}
+    an["lines"] = [re.split(r"\s*\b(?:Recommendation|Decision)\s*:", re.sub(r"^\s*Finding \d\s*:\s*", "", str(x)))[0].strip() for x in an.get("lines") or []]
     if len(an.get("lines") or []) != len(fs):
         an["lines"] = [x["title"] for x in fs]
     dk["answer"] = an
@@ -183,6 +184,11 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     gd["run"] = [{"a": a, "t": m, "b": b} for a, m, b in (RUN if dk["cost"] else RUN_NO_COST)]
     for key in ("looked", "appendix"):
         dk[key] = _outside(dk.get(key))
+    if not str(inputs.get("basis") or "").strip():
+        # What was reviewed and who was spoken to are facts only the consultant knows: never written for them.
+        dk["looked"] = {}
+        before.append("The slide \"What we looked at\" is left out: write the data you reviewed, who you spoke to and the period under "
+                      "\"Where the numbers came from\", and write it again.")
     for key in ("qa", "pushback", "email", "notes"):
         left = []
         gd[key] = _clean(gd.get(key), left)                  # words to say or send as they are: no blanks in them
@@ -195,6 +201,8 @@ def raw_problems(raw: dict, inputs: dict, docs: dict) -> list:
     dk = raw.get("deck") or {}
     if check.BRACKET.search(check.text_of(dk)):
         out.append("Never a placeholder or a gap in the deck: write the finding without the number.")
+    if not str(inputs.get("basis") or "").strip() and re.search(r"\b(we|i) (spoke|talked) (to|with)\b|\binterview(s|ed)?\b|\bpeople we spoke", check.text_of([dk, raw.get("guide")]), re.I):
+        out.append("The consultant hasn't said who they spoke to or what they reviewed: never say anyone was interviewed or any data was seen.")
     if INSIDE.search(check.text_of(dk)):
         out.append("The deck never names our own papers (the Client Brief, \"the brief\"): the client has not seen them. Say what was reviewed, or leave it out.")
     if check.BRACKET.search(check.text_of(raw.get("guide") or {})):

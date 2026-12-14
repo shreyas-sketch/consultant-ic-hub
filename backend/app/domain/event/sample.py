@@ -87,6 +87,7 @@ INPUTS = {
                     "trades": ["One plant instead of three", "A longer timeline", "Fewer site visits", "Payment in two parts"],
                     "walkaway": "The plant diagnostic at its full fee", "next_best": "Shree Castings, second on my Client Brief list"},
     "retainer": {"monthly": ["Two working sessions with the plant heads", "A monthly decision-speed review", "Access by phone for urgent calls"],
+                 "results": "Days from request to approval: 19 days before, 3 days now.",
                  "option_fees": ["Care: ₹1,00,000", "Grow: ₹1,50,000", "Partner: ₹2,25,000"], "recommend": "Grow"},
     "findings": {"findings": [{"what": "Most approvals wait at the MD's desk, not in the plant.", "why": "No written limits, so everything goes up.",
                                "so_what": "Write limits for decisions under ₹5 lakh and approvals speed up at once."},

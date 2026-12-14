@@ -116,6 +116,9 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     pp, kt = outputs.setdefault("paper", {}), outputs.setdefault("kit", {})
     by = {x["id"]: x for x in facts if x.get("url")}
     notes, gone = [], []
+    for b in (pp.get("ready") or {}).get("bands") or [] if isinstance(pp.get("ready"), dict) else []:
+        if isinstance(b, dict):                          # the scores are worked out below: a range the writer put in the name goes
+            b["name"] = re.split(r"\s*[(:]|\s+\[|\s+\d", str(b.get("name") or ""))[0].strip()
     pp.update({key: _clean(v, gone) for key, v in pp.items()})
 
     def cited(rows, where):
@@ -190,11 +193,17 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     kt["messages"] = [{**x, "name": nm} for i, nm in enumerate(MESSAGES) for x in [ms.get(nm.lower()) or (lst[i] if i < len(lst) else {})] if x.get("body")]
     kt["posts"] = [{**x, "about": POSTS[i], "when": SCHEDULE[i]} for i, x in enumerate([x for x in kt.get("posts") or [] if isinstance(x, dict) and x.get("hook")][:6])]
     kt["plan"] = _in_plan(docs)
-    notes += [f"Left out until you can fill it: \"{g[:150]}\"" for g in gone + kgone]
-    old = [by[s] for s in {c.get("source") for t in trends for c in t["globally"] + t["india"]} if s in by and by[s].get("old")]
+    notes += [f"Left out until you can fill it: \"{g[:150]}\"" for g in gone + kgone if "personal line" not in g.lower()]
+    old = [by[s] for s in {c.get("source") for t in trends for c in t["globally"] + t["india"]} if s in by and _months_old(by[s].get("date")) > 24]
     notes += [f"An older source: {x.get('publisher') or x['url']} ({x.get('date')})." for x in old]
     kt["notes"] = notes + [x for x in kt.get("notes") or [] if str(x).strip()]
     return outputs
+
+
+def _months_old(when) -> int:
+    m = re.match(r"(\d{4})(?:-(\d{1,2}))?", str(when or ""))
+    t = date.today()
+    return (t.year - int(m.group(1))) * 12 + t.month - int(m.group(2) or 12) if m else 0
 
 
 def _in_plan(docs: dict) -> list:

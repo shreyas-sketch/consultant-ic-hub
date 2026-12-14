@@ -46,6 +46,14 @@ def _norm(s) -> str:
     return " ".join(re.findall(r"[a-z0-9₹%]+", str(s or "").lower()))
 
 
+def diagnostic_run(docs: dict) -> bool:
+    """The diagnostic has been run with the client: there is a findings deck, and it says where its numbers came from. A deck written
+    from the consultant's own view is not a diagnosis, so Level 1 is still the first step."""
+    from app.domain.event.engine import current
+    f = (docs or {}).get("findings")
+    return bool(f and current(f) and str(((current(f).get("inputs") or f.get("inputs") or {}).get("basis")) or "").strip())
+
+
 def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     from app.domain.event.engine import current
     deck = outputs.setdefault("deck", {})
@@ -81,7 +89,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     note["gaps"] = list(dict.fromkeys(gaps))
     # slide 9: the consultant's own levels and fees
     levels = [x for x in k.get("levels") or [] if x.get("name")]
-    findings_run = bool(current(docs.get("findings"))) if docs else False
+    findings_run = diagnostic_run(docs)
     shown = levels[1:] if findings_run and len(levels) > 1 else levels
     s9 = deck.setdefault("s9", {})
     long = {_norm(x.get("level")): x.get("how_long") for x in s9.get("how_long") or [] if isinstance(x, dict)}

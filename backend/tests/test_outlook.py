@@ -55,3 +55,24 @@ def test_blogs_never_count_and_the_writer_is_sent_back():
     p = " ".join(O.raw_problems(raw, INP, FACTS))
     for want in ("No doubts", "makes the paper's point", "its source doesn't state", "eight to ten", "Six messages", "Six LinkedIn posts"):
         assert want in p, want
+
+
+def test_the_first_live_paper_bands_keep_their_names_percent_reads_right_and_age_stays_in_the_kit():
+    from app.domain.event import visuals
+    out = {"paper": {"ready": {"questions": ["q"] * 9, "bands": [{"name": "Not yet (0 to 6)"}, {"name": "Part way: 7-12"}, {"name": "Ready to scale ([confirm: 13] to 18)"}]},
+                     "trends": [{"title": "t", "globally": [{"text": "Owners change.", "source": "S1"}, {"text": "Buyers change.", "source": "S2"}]}]},
+           "kit": {"messages": [{"name": O.MESSAGES[0], "body": "Hi,\n[add a personal line: something specific]\nI wrote PAPER_TITLE."}]}}
+    old = [dict(FACTS[0], date="2023-01"), dict(FACTS[1], date="2025-10", old=True)]
+    O.assemble(out, INP, {}, {}, old)
+    assert [(b["name"], b["from"], b["to"]) for b in out["paper"]["ready"]["bands"]] == [("Not yet", 0, 6), ("Part way", 7, 12), ("Ready to scale", 13, 18)]
+    assert out["kit"]["messages"][0]["body"].startswith("Hi,\nI wrote") and not any("personal line" in n for n in out["kit"]["notes"])
+    assert sum("older source" in n for n in out["kit"]["notes"]) == 1
+    svg = visuals.exhibit({"label": "x", "unit": "% of Indian respondents", "items": [{"label": "a", "value": 60}, {"label": "b", "value": 56}]}, visuals.palette("#22318C"))
+    assert ">60%<" in svg
+
+
+def test_with_no_email_the_invitation_uses_the_phone():
+    from app.domain.event import render, visuals
+    from app.domain.event.features import BY_KEY
+    d = render.Doc(BY_KEY["outlook"], {"outputs": {"paper": {"title": "x", "bio": ["y"]}, "kit": {}}}, INP, {"name": "Shreyas", "phone": "+91 1"}, visuals.palette("#22318C"), {}, {}, {})
+    assert "call or message me on +91 1. I set aside" in render.r_outlook(d)

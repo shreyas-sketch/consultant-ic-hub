@@ -64,3 +64,34 @@ async def test_an_email_is_signed_once_and_a_footer_never_starts_with_a_dot():
     d = render.Doc(BY_KEY["findings"], {"outputs": {}}, {}, {"name": "Shreyas"}, visuals.palette("#22318C"), {}, {"company": "Tata Steel"}, {})
     assert render.cmail(d, "Hello,\nRegards,\nShreyas").count("Shreyas") == 1 and render.cmail(d, "Hello,").count("Shreyas") == 1
     assert re.search(r'class="foot"><span>Shreyas · Tata Steel<', render.slide(d, "", "", 2, 3))
+
+
+# The second live run: someone was said to have been interviewed, and the proposal took a deck of opinions for a finished diagnostic.
+
+def test_nobody_is_ever_said_to_have_been_interviewed_unless_the_consultant_wrote_it():
+    raw = {"deck": {"looked": {"title": "We looked closely.", "people": "Finance operations and control", "data": "Public disclosures"},
+                    "findings": [{"title": "The close depends on spreadsheets."}],
+                    "answer": {"lines": ["Finding 1: The close depends on spreadsheets. Recommendation: map it. Decision: approve it."]}}}
+    assert any("never say anyone was interviewed" in p for p in findings.raw_problems({"deck": {"looked": {"title": "We spoke to finance."}}}, {}, {}))
+    findings.assemble(raw, {"findings": [{"what": "x"}]}, {}, {})
+    assert raw["deck"]["looked"] == {} and any("What we looked at" in x for x in raw["guide"]["before"])
+    assert raw["deck"]["answer"]["lines"] == ["The close depends on spreadsheets."]
+    kept = {"deck": {"looked": {"people": "The MD and six plant heads"}, "findings": []}}
+    findings.assemble(kept, INPUTS["findings"], {}, {})
+    assert kept["deck"]["looked"]["people"] == "The MD and six plant heads"
+
+
+def test_level_one_stays_until_a_diagnostic_with_evidence_has_been_run():
+    doc = lambda basis: {"findings": {"versions": [{"n": 1, "outputs": {"deck": {}}, "inputs": {"basis": basis}}], "current": 1}}
+    for basis, first, run in (("", "Diagnosis", False), ("Close calendar, April to September", "Build", True)):
+        out = {"deck": {}}
+        proposal.assemble(out, {}, K, doc(basis))
+        assert out["deck"]["s9"]["levels"][0]["name"] == first and out["deck"]["findings_run"] is run
+
+
+def test_a_target_is_never_shown_as_a_result():
+    from app.domain.event import retainer
+    raw = lambda: {"proposal": {"achieved": [{"measure": "Days to approve", "before": "19", "after": "3"}]}}
+    out = retainer.assemble(raw(), dict(INPUTS["retainer"], results=""), {}, {})
+    assert out["proposal"]["achieved"] == [] and any("No results yet" in x for x in out["playbook"]["before"])
+    assert retainer.assemble(raw(), INPUTS["retainer"], {}, {})["proposal"]["achieved"][0]["after"] == "3"

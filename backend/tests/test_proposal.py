@@ -51,7 +51,7 @@ def test_slide_nine_uses_the_consultants_levels_and_marks_the_recommended_one():
     assert [x["name"] for x in lv] == ["Plant Decisions Review", "Decision Rights Build", "We run it for you"]
     assert [x["recommended"] for x in lv] == [False, True, False] and lv[0]["how_long"] == "Two weeks" and lv[0]["fee"] == "₹3,00,000 plus GST"
     out = {"deck": {"s9": {"headline": "x"}}}
-    proposal.assemble(out, {}, K, {"findings": {"versions": [{"n": 1, "outputs": {}}], "current": 1}})
+    proposal.assemble(out, {}, K, {"findings": {"versions": [{"n": 1, "outputs": {}, "inputs": {"basis": "The approval log, July to September"}}], "current": 1}})
     assert [x["name"] for x in out["deck"]["s9"]["levels"]][0] in ("Decision Rights Build", "Plant Decisions Review")
 
 
