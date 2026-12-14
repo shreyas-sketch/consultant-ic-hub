@@ -322,6 +322,23 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .ng-a {{ margin: 3pt 0; }} .ng-t {{ font-size: 8.4pt; color: #454B66; }}
 .ng-ladder {{ padding-left: 16pt; }} .ng-ladder li {{ margin-bottom: 5pt; }} .ng-ladder li span {{ display: block; font-size: 9pt; color: #5A607A; }}
 .ng-ladder li.never {{ color: #B4462F; list-style: none; margin-left: -16pt; margin-top: 8pt; }}
+.rt-res {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(50mm, 1fr)); gap: 10pt; margin-bottom: 6pt; }}
+.rt-res .k {{ font-size: 8.5pt; font-weight: 700; color: #6A6F88; }}
+.rt-ba span {{ font-size: 12pt; color: #6A6F88; text-decoration: line-through; margin-right: 6pt; }}
+.rt-ba b {{ font-family: Newsreader, serif; font-weight: 500; font-size: 30pt; color: {deep}; }}
+.rt-cost {{ margin-top: 4pt; font-weight: 700; color: #B4462F; font-size: 9pt; }}
+.rt-opts {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; }}
+.rt-opt {{ border: 1pt solid {t40}; border-radius: 6pt; padding: 10pt; font-size: 9pt; page-break-inside: avoid; }}
+.rt-opt.rec {{ border: 1.8pt solid {a}; }}
+.rt-opt .nm {{ font-family: Newsreader, serif; font-size: 17pt; }} .rt-opt .ln {{ color: #454B66; margin-bottom: 4pt; }}
+.rt-opt .fee {{ font-weight: 700; font-size: 11pt; margin: 4pt 0; color: {deep}; }}
+.rt-year {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 4pt; }}
+.rt-year .m {{ border-top: 2pt solid {t40}; padding-top: 3pt; font-size: 7.6pt; }} .rt-year .m.q {{ border-top-color: {a}; }}
+.rt-year span {{ display: block; color: #5A607A; }} .rt-year .rv {{ color: {deep}; font-weight: 700; }} .rt-year .im {{ color: #1C2140; }}
+.rt-accept {{ border: 1pt solid {deep}; border-radius: 6pt; padding: 10pt 12pt; margin-top: 10pt; }}
+.rt-accept .k {{ font-size: 8pt; font-weight: 700; color: {deep}; text-transform: uppercase; margin-bottom: 8pt; }}
+.rt-path {{ display: flex; gap: 6pt; margin: 4pt 0 8pt; }} .rt-path span {{ border: 1pt solid {t40}; border-radius: 12pt; padding: 2pt 9pt; font-size: 9pt; }}
+.rt-path span.on {{ background: {deep}; color: #fff; border-color: {deep}; font-weight: 700; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -1351,19 +1368,92 @@ def r_negotiation(d: Doc) -> str:
 
 
 def r_retainer(d: Doc) -> str:
-    of = d.out.get("offer", {})
-    o = d.f["outputs"][0]
-    fee = (f'<div class="callout" style="display:flex;justify-content:space-between;align-items:baseline"><div><div class="tile k" style="background:none;padding:0">Monthly fee</div>'
-           f'<div class="serif" style="font-size:22pt;font-weight:600">{t(of.get("fee"))}</div></div>'
-           + (f'<div style="text-align:right"><div class="tile k" style="background:none;padding:0">Minimum term</div><div class="serif" style="font-size:15pt">{t(of.get("term"))}</div></div>' if of.get("term") else "")
-           + "</div>")
-    return (cover(d, "Retainer proposal", f"What comes next for {d.dream.get('company') or 'you'}")
-            + f'<section class="doc sheet">{head(d, "Retainer proposal", d.dream.get("company") or "")}'
-            + section(d, o, o["sections"][0]) + section(d, o, o["sections"][1])
-            + f'<div class="sec"><h2>What you get every month</h2>{bullets(of.get("monthly"), "clean check")}</div>'
-            + f'<div class="sec"><h2>What a typical month looks like</h2>{V.month_grid(d.pal, of.get("month") or [])}</div>'
-            + section(d, o, o["sections"][4]) + f'<div class="sec"><h2>Fee, term and how either side can end it</h2>{fee}{paras(of.get("terms"))}</div>'
-            + section(d, o, o["sections"][6]) + "</section>")
+    """The Retainer Proposal (client-facing, four pages after the cover, ready to sign) and the private Retainer Playbook, its own
+    file (instructions of 15 Dec 2026)."""
+    from app.domain.event import retainer as R
+    pr, pb = d.out.get("proposal", {}), d.out.get("playbook", {})
+    c = tclean
+    client = d.dream.get("company") or "you"
+    sub = lambda x: f'<h3 class="sub">{t(x)}</h3>'
+    me = " · ".join(x for x in (d.name, d.practice) if x)
+
+    def page(title, inner, private=False):
+        lab = "Private: for you only" if private else me
+        return (f'<section class="doc sheet"><div class="doc-head"><div class="for{" private" if private else ""}">{t(lab)}</div>'
+                f'<h1>{t(title)}</h1></div>{inner}</section>')
+
+    def table(cols, rows):
+        return ('<table class="t"><tr>' + "".join(f"<th>{t(x)}</th>" for x in cols) + "</tr>"
+                + "".join("<tr>" + "".join(f"<td>{x}</td>" for x in r) + "</tr>" for r in rows) + "</table>") if rows else ""
+
+    ach = pr.get("achieved") or []
+    p1 = ((sub("Results so far" if pr.get("so_far") else "What we achieved together")
+           + '<div class="rt-res">' + "".join(f'<div><div class="k">{c(x.get("measure"))}</div><div class="rt-ba"><span>{c(x.get("before"))}</span>'
+                                              f'<b>{c(x.get("after"))}</b></div></div>' for x in ach) + "</div>") if ach else "")
+    p1 += (sub("What's at risk without ongoing care") + '<div class="grid3">'
+           + "".join(f'<div class="tile">{c(x.get("risk"))}' + (f'<div class="rt-cost">{c(x["cost"])}</div>' if x.get("cost") else "") + "</div>"
+                     for x in pr.get("risks") or [] if isinstance(x, dict)) + "</div>")
+    p1 += (sub("What's next") + cbullets(pr.get("next"))) if pr.get("next") else ""
+    cards = "".join(f'<div class="rt-opt{" rec" if o["recommended"] else ""}">' + ('<div class="recb">Recommended</div>' if o["recommended"] else "")
+                    + f'<div class="nm">{t(o["name"])}</div><div class="ln">{t(o["line"])}</div>'
+                    + (f'<div class="fee">{t(o["fee"])}</div>' if o.get("fee") else "")
+                    + cbullets(o.get("includes"), "clean check") + (f'<div class="muted">Suits: {c(o["suits"])}</div>' if o.get("suits") else "") + "</div>"
+                    for o in pr.get("options") or [])
+    year = ('<div class="rt-year">' + "".join(f'<div class="m{" q" if m["review"] else ""}"><b>Month {m["month"]}</b><span>Working sessions</span>'
+                                              + ("<span class=rv>Quarterly review</span>" if m["review"] else "")
+                                              + (f'<span class="im">{c(m["improvement"])}</span>' if m.get("improvement") else "") + "</div>"
+                                              for m in pr.get("year") or []) + "</div>")
+    p2 = f'<div class="rt-opts">{cards}</div>' + sub("A year with us") + year
+    mo = pr.get("month") or {}
+    tm = pr.get("terms") or {}
+    p3 = (sub("Every month") + table(["", ""], [[f"<b>{lab}</b>", c(mo.get(k))] for lab, k in (("Working sessions", "sessions"), ("The monthly review report", "report"),
+                                                                                       ("Fixes and small changes", "fixes"), ("Urgent issues", "urgent")) if mo.get(k)])
+          + (sub("What's included every month") + cbullets(pr.get("monthly"), "clean check") if pr.get("monthly") else "")
+          + (sub("Every quarter") + f"<p>{c(pr['quarterly'])}</p>" if pr.get("quarterly") else "")
+          + sub("Service levels") + f"<p><b>Response:</b> {c(tm.get('response'))}." + (f" <b>Your contact:</b> {c(pr['contact'])}" if pr.get("contact") else "") + "</p>"
+          + (sub("What we need from you") + cbullets(pr.get("from_you")) if pr.get("from_you") else "")
+          + sub("What's not included") + cbullets(pr.get("not_included")))
+    fees = "; ".join(f'{o["name"]}: {o["fee"]}' for o in pr.get("options") or [] if o.get("fee"))
+    terms = table(["", ""], [[f"<b>{lab}</b>", v] for lab, v in (("Fee", t(fees)), ("Minimum term", c(tm.get("min_term"))), ("Notice", c(tm.get("notice"))),
+                                                               ("Invoicing and payment", c(tm.get("invoicing"))), ("Fee review", c(tm.get("fee_review"))),
+                                                               ("Confidentiality", c(pr.get("confidentiality"))), ("Who owns the work", c(pr.get("ownership")))) if v])
+    accept = ('<div class="rt-accept"><div class="k">Acceptance</div><div class="grid2">'
+              + "".join(f'<div><div class="lines"><div class="l"></div></div><div class="guide">{t(x)}</div></div>' for x in (
+                  "Option chosen", "Start date", f"Signed for {client}: name and role", "Date", f"Signed for {d.practice or d.name}", "Date")) + "</div></div>")
+    p4 = (terms + sub("How to start") + '<ol class="tight"><li>Confirm the option you would like.</li><li>Sign below.</li>'
+          '<li>We agree the date of the first working session.</li></ol>' + accept)
+    proposal = (cover(d, c(pr.get("title")) or f"A monthly partnership with {client}",
+                      "A monthly partnership proposal" + (f" for {pr['for_whom']}" if pr.get("for_whom") else ""))
+                + page("Where we are, and why it matters", p1) + page("The partnership", p2) + page("How it works", p3) + page("Terms and acceptance", p4))
+    jn = pb.get("journey") or {}
+    pb1 = (sub("Where this fits in your client journey")
+           + '<div class="rt-path">' + "".join(f'<span class="{"on" if x == "Retainer" else ""}">{x}</span>' for x in ("Diagnostic", "Engagement", "Retainer", "Renewal", "Referral")) + "</div>"
+           + "".join(f"<p>{t(x)}</p>" for x in (jn.get("year"), jn.get("dream")) if x)
+           + sub("When to use it") + f"<p><b>The right moment:</b> {t(pb.get('moment'))}</p>"
+           + (f"<p><b>Signals {t(client)} is ready:</b></p>" + cbullets(pb.get("signals")) if pb.get("signals") else "")
+           + f"<p><b>When not to use it:</b> {t(pb.get('not_now'))}</p>"
+           + sub("How to prepare") + (f"<p><b>Gather the proof</b></p>{cbullets(pb.get('proof'))}" if pb.get("proof") else "")
+           + (f"<p><b>The risks of slipping back</b></p>{cbullets(pb.get('slips'))}" if pb.get("slips") else "")
+           + (f"<p><b>Why this option:</b> {c(pb['why_option'])}</p>" if pb.get("why_option") else "")
+           + ("<p><b>Rehearse three sentences</b></p><ol class='tight'>" + "".join(f"<li><b>{c(x.get('label'))}.</b> {c(x.get('text'))}</li>" for x in pb.get("three") or [] if isinstance(x, dict)) + "</ol>" if pb.get("three") else "")
+           + f"<p><b>Your walk-away point:</b> {t(pb.get('walkaway'))}</p>")
+    em = pb.get("email") or {}
+    pb2 = (sub("How to present it") + "<p class=muted>In the results review or a dedicated 30-minute conversation. Never by email first.</p>"
+           + "".join(f'<p><b>{c(x.get("move"))}.</b> {c(x.get("words"))}</p>' for x in pb.get("flow") or [] if isinstance(x, dict))
+           + '<div class="copybox"><div class="ck">The follow-up email, ready to send with the proposal attached</div>'
+           + (f"<p><b>Subject:</b> {c(em.get('subject'))}</p>" if em.get("subject") else "") + cparas(em.get("body")) + f"<p>{t(d.name)}</p></div>"
+           + sub("Objections, and what to say") + table(["They say", "You say"], [[f"<b>“{c(x.get('a'))}”</b>", c(x.get("b"))] for x in pb.get("objections") or [] if isinstance(x, dict)]))
+    pb3 = (sub("Keeping and renewing it") + (f"<p><b>The monthly report:</b></p>{cbullets(pb.get('report'))}" if pb.get("report") else "")
+           + (f"<p><b>The quarterly review agenda:</b></p>{cbullets(pb.get('review'))}" if pb.get("review") else "")
+           + (f"<p><b>Renewal:</b> {c(pb['renewal'])}</p>" if pb.get("renewal") else "")
+           + (f"<p><b>Asking for a referral:</b> {c(pb['referral'])}</p>" if pb.get("referral") else "")
+           + sub("Before you send") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pb.get("before") or []) + "</ol>")
+    playbook = page("Retainer Playbook: when and how", pb1, True) + page("Retainer Playbook: presenting it", pb2, True) + page("Retainer Playbook: keeping it", pb3, True)
+    if d.part == "playbook":
+        return playbook
+    if getattr(d, "target", "screen") == "pdf":
+        return proposal                              # ready to send: the playbook is its own private file
+    return proposal + playbook
 
 
 def r_findings(d: Doc) -> str:

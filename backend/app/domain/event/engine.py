@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, diagnostic, engagement, fees, meeting, negotiation, origin, proposal
+from app.domain.event import brief, check, diagnostic, engagement, fees, meeting, negotiation, origin, proposal, retainer
 from app.domain.event import profile as profile_kit
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
@@ -129,6 +129,13 @@ KIND_SCHEMA = {
     "signals": _arr(_obj({"signal": S, "means": S, "do": S})),
     "phrases": _obj({"use": _arr(S), "avoid": _arr(S)}),
     "closing": _obj({"how": S, "email_subject": S, "email": S, "no_deal": S, "follow_up": S}),
+    # the Retainer Proposal
+    "baresults": _arr(_obj({"measure": S, "before": S, "after": S})),
+    "slips": _arr(_obj({"risk": S, "cost": S})),
+    "options3": _arr(_obj({"name": S, "includes": _arr(S), "suits": S})),
+    "quarters": _arr(_obj({"quarter": S, "improvement": S})),
+    "howmonth": _obj({"sessions": S, "report": S, "fixes": S, "urgent": S}),
+    "email2": _obj({"subject": S, "body": S}),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -197,6 +204,12 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "signals": "items {signal, means, do}",
          "phrases": "{use: eight strings, avoid: eight strings}",
          "closing": "{how, email_subject, email: the follow-up email body, no_deal: the graceful exit line, follow_up: when to follow up}",
+         "baresults": "items {measure, before, after}",
+         "slips": "three items {risk, cost: the cost of slipping back, or \"\"}",
+         "options3": "three items, Care, Grow, Partner {name, includes: strings, suits: who it suits}",
+         "quarters": "four items {quarter: Q1..Q4, improvement}",
+         "howmonth": "{sessions: the working sessions, number and length, report: the monthly review report and the measures tracked, fixes: fixes and small changes, urgent: access for urgent issues}",
+         "email2": "{subject, body}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -222,6 +235,7 @@ async def known(ctx) -> dict:
             "framework": method.get("name") or "", "framework_stages": [st.get("name") for st in method.get("steps") or [] if st.get("name")],
             "levels": levels, "never_say": [x for x in b.get("stop_saying") or [] if x],
             "dream_paise": int((ws.get("settings") or {}).get("revenue_goal_paise") or 0),
+            "terms": dict((ws.get("settings") or {}).get("retainer_terms") or {}),
             "proof": [{"title": x.get("title"), "story": x.get("story"), "figures": x.get("figures")} for x in (b.get("proof") or [])[:3]]}
 
 
@@ -250,7 +264,10 @@ def prefill(key: str, k: dict):
         return level_fee_lines(k)
     return {"method": k.get("framework"), "niche": k.get("niche") or k.get("ideal_client"), "practice": k.get("practice"),
             "monthly_fee": next((x["fee"] for x in reversed(lv) if x.get("monthly") and x.get("fee")), ""),
-            "dream_number": inr(k["dream_paise"]) if k.get("dream_paise") else ""}.get(key) or ""
+            "dream_number": inr(k["dream_paise"]) if k.get("dream_paise") else "",
+            "retainer_fees": [f"{o}: {fee}" if fee else f"{o}: " for o, fee in zip(("Care", "Grow", "Partner"), (
+                "", next((x["fee"] for x in reversed(lv) if x.get("monthly") and x.get("fee")), ""), ""))],
+            **{f"terms_{t}": (k.get("terms") or {}).get(t) or retainer.DEFAULT_TERMS[t] for t in retainer.DEFAULT_TERMS}}.get(key) or ""
 
 
 async def docs_by_key(ctx) -> dict:
@@ -300,7 +317,7 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict) -> list:
         v = inputs.get(fld["key"])
         if fld["type"] in ("list", "weeks", "choices"):
             vals = [x for x in (v or []) if str(x or "").strip()]
-            want = {"list": fld.get("n"), "choices": fld.get("n")}.get(fld["type"]) if fld["key"] in ("questions", "fears", "stories", "trends", "scenarios", "tactics") else 1
+            want = {"list": fld.get("n"), "choices": fld.get("n")}.get(fld["type"]) if fld["key"] in ("questions", "fears", "stories", "trends", "scenarios", "tactics", "option_fees") else 1
             ok = len(vals) >= (want or 1) and all(check.words(x) >= (fld.get("words") or 0) for x in vals)
         elif fld["type"] == "stages":
             ok = len([x for x in (v or []) if str(x or "").strip()]) >= 3
@@ -318,6 +335,8 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict) -> list:
             ok = bool(vals) and all(all(str((x or {}).get(p) or "").strip() for p in ("what", "why", "so_what")) for x in vals)
         else:
             ok = _filled(v) and check.words(str(v)) >= (fld.get("words") or 1)
+        if ok and fld["key"] == "option_fees":
+            ok = len([x for x in v or [] if re.search(r"\d", str(x or ""))]) >= 3
         if not ok:
             qs.append(fld.get("ask") or f"Please fill in \"{fld['label']}\".")
     typed_fees = [x for x in inputs.get("fees") or [] if str(x or "").strip()] if f["key"] == "fee_sheet" else []
@@ -662,6 +681,8 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
                 "pushback", "risks", "calendar"):
         from app.domain.event import engagement
         return engagement.fake(kind, inputs, short)
+    if kind in ("baresults", "slips", "options3", "quarters", "howmonth", "email2"):
+        return retainer.fake(kind, inputs, short)
     if kind in ("deal", "whoneg", "buying", "negq", "tradetbl", "ladder2", "moves2", "signals", "phrases", "closing"):
         from app.domain.event import negotiation
         return negotiation.fake(kind, inputs, short)
@@ -831,8 +852,6 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
                 got[s["key"]] = {"client": dream_client(docs).get("company") or "[client]"}
             elif kind == "contact":
                 got[s["key"]] = {x: k.get(x) for x in ("name", "practice", "email", "phone", "website") if k.get(x)}
-            elif f["key"] == "retainer" and s["key"] == "monthly":
-                got[s["key"]] = [str(x).strip() for x in inputs.get("monthly") or [] if str(x).strip()]
             elif kind == "facts":
                 got[s["key"]] = [{"text": x["text"], "source": x["source"], "url": by_id[x["source"]]["url"]}
                                  for x in got.get(s["key"]) or [] if (x or {}).get("source") in by_id]
@@ -874,11 +893,8 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
         fees.assemble(outputs, inputs, k)
     if f["key"] == "engagement_plan":
         engagement.assemble(outputs, inputs, k, docs)
-    if f["key"] == "negotiation":
-        outputs.setdefault("sheet", {})["walkaway_point"] = (inputs.get("walkaway") or "").strip()
     if f["key"] == "retainer":
-        outputs.setdefault("offer", {})["fee"] = (inputs.get("fee") or "").strip()
-        outputs["offer"]["term"] = (inputs.get("term") or "").strip()
+        retainer.assemble(outputs, inputs, k, docs)
     if f["key"] == "findings":
         outputs.setdefault("deck", {})["numbers"] = (inputs.get("numbers") or "").strip()
     if f["key"] == "ninety_days":
@@ -943,6 +959,10 @@ async def _generate(ctx, trace, f, run) -> dict:
         if fld.get("prefill") and not _filled(inputs.get(fld["key"])):
             inputs[fld["key"]] = prefill(fld["prefill"], k)
     qs = gate(f, inputs, k, docs)
+    if key == "retainer" and not qs:              # standard terms: set once, used every time
+        terms = {t: str(inputs.get(t) or "").strip() for t in retainer.DEFAULT_TERMS if str(inputs.get(t) or "").strip()}
+        if terms and terms != k.get("terms"):
+            await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"settings.retainer_terms": terms}})
     hint, missing = "", []
     if not qs and f.get("own_gate"):
         missing = await origin.gaps(inputs)       # what the notes still lack: asked once, then written around (never filled)
@@ -1134,6 +1154,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += profile_kit.raw_problems(raw, inputs)
     if f["key"] == "negotiation":
         probs += negotiation.raw_problems(raw, inputs)
+    if f["key"] == "retainer":
+        probs += retainer.raw_problems(raw, inputs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:
