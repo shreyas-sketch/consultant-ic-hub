@@ -178,3 +178,18 @@ async def test_a_failed_web_search_is_tried_again_and_never_asks_for_a_website(m
     await run_research()
     g = await act(c, "event.get", {"key": "client_brief"})
     assert g["status"] == "ready" and "web search didn't answer" in g["version"]["notes"][0]
+
+
+async def test_a_host_can_clear_their_own_practice_event_work_and_start_again():
+    c, ws = await _participant()
+    await _make(c, "origin_story")
+    await _make(c, "client_brief")
+    assert (await c.post("/api/event-room/clear-my-work")).status_code == 403          # a participant can't
+    await get_db().users.update_many({"phone": {"$exists": True}}, {"$set": {"is_admin": True}})
+    r = await c.post("/api/event-room/clear-my-work")
+    assert r.status_code == 200 and r.json()["cleared"] == ["client_brief", "origin_story"]
+    lst = await act(c, "event.list")
+    assert lst["ready"] == 0 and not lst["dream_client"] and all(f["status"] == "not_started" for f in lst["features"])
+    assert await get_db().event_docs.count_documents({"workspace_id": ws["_id"], "deleted_at": {"$ne": None}}) == 2   # kept, hidden
+    _, g = await _make(c, "origin_story")                                              # and it starts again cleanly
+    assert g["status"] == "ready" and [v["n"] for v in g["versions"]] == [1]
