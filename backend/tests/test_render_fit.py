@@ -13,6 +13,12 @@ def test_rules_are_scaled_for_the_section_only():
 def test_only_the_section_that_runs_over_shrinks_and_only_as_far_as_it_must():
     doc = CSS + '<section class="doc sheet onepage big">A</section><section class="doc sheet">B</section><section class="doc sheet fit">C</section></body></html>'
     out = fit_pages(doc, lambda h: 2 if ">A<" in h and "fit85" not in h else 1)
-    assert '<div class="fit85"><section class="doc sheet onepage big">A</section></div>' in out
-    assert '</div><section class="doc sheet">B</section><section class="doc sheet fit">C</section>' in out and "fit90" not in out
+    assert '<section class="doc sheet fit85 onepage big">A</section>' in out
+    assert '<section class="doc sheet">B</section><section class="doc sheet fit">C</section>' in out and "fit90" not in out
     assert fit_pages(doc, lambda h: 1) == doc
+    long = fit_pages(doc, lambda h: 2 if ">C<" in h else 1)
+    assert '<section class="doc sheet fit">C</section>' in long            # too long at a readable size: kept at its own size, running on
+
+
+def test_a_rule_that_starts_at_the_section_itself_still_applies():
+    assert ".onepage.fit90 p" in scaled_css(".onepage p { font-size: 10pt; }", 0.9, "fit90")

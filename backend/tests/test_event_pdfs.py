@@ -37,6 +37,8 @@ async def test_every_file_prints_in_one_page_size():
             assert want is None or len(pages) == want, (f["key"], part, len(pages))
             if part is None and f["key"] in ("proposal", "findings"):
                 assert len(" ".join((pages[0].extract_text() or "").split())) > 60, f["key"]          # the title slide says something
+            if (f["key"], part) == ("profile_pack", None):                       # each of its three pages starts a new sheet
+                assert "How I work" not in pages[0].extract_text() and "How I work" in pages[1].extract_text()
             if keep:
                 os.makedirs(keep, exist_ok=True)
                 open(f"{keep}/{f['key']}{'-' + part if part else ''}.pdf", "wb").write(r.content)

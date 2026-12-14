@@ -280,11 +280,12 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .ans {{ font-size: 8.3pt; }} .ans .aq {{ font-family: Newsreader, serif; font-size: 10.5pt; margin-bottom: 3pt; }}
 .ap {{ margin-bottom: 2pt; font-size: 8.3pt; }} .a10 {{ margin-top: 3pt; font-size: 8pt; color: #454B66; }}
 .phases {{ display: grid; gap: 8pt; }}
-.phases .ph {{ border-top: 2.4pt solid {a}; padding-top: 5pt; font-size: 9.6pt; }}
-.phases .ph .k {{ font-size: 8pt; font-weight: 700; color: #6A6F88; }} .phases .ms {{ margin-top: 3pt; font-size: 8.8pt; }}
+.phases .phase {{ border-top: 2.4pt solid {a}; padding-top: 5pt; font-size: 9.6pt; }}
+.phases .phase .k {{ font-size: 8pt; font-weight: 700; color: #6A6F88; }} .phases .ms {{ margin-top: 3pt; font-size: 8.8pt; }}
 .doc-head .for.private {{ color: #B4462F; }}
-ol.checks {{ list-style: none; padding-left: 0; }} ol.checks li {{ padding-left: 16pt; text-indent: -16pt; }}
-ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text-indent: 0; }}
+ol.checks {{ list-style: none; padding-left: 0; }} ol.checks li {{ position: relative; padding-left: 16pt; }}
+ol.checks li::before {{ content: ""; position: absolute; left: 0; top: 3pt; width: 7pt; height: 7pt; border: 1pt solid {deep}; border-radius: 1.5pt; }}
+h2, h3, h3.sub, .sub, .stagehead {{ break-after: avoid; }} table.t tr:first-child {{ break-after: avoid; }}
 .pf-hero {{ display: grid; grid-template-columns: 58mm 1fr; gap: 10mm; align-items: center; margin-bottom: 8mm; }}
 .pf-photo img, .pf-photo svg {{ width: 58mm; height: 58mm; object-fit: cover; border-radius: 4pt; display: block; }}
 .pf-photo.big img, .pf-photo.big svg {{ width: 80mm; height: 80mm; }}
@@ -1191,7 +1192,7 @@ def r_engagement(d: Doc) -> str:
 
     def page(part: str, title: str, inner: str, private=False) -> str:
         lab = ("For you: private, never shared" if private else "Client-facing" + (f" · {me}" if me else ""))
-        return (f'<section class="doc sheet"><div class="doc-head"><div class="for{" private" if private else ""}">{t(part)} · {t(lab)}</div>'
+        return (f'<section class="doc sheet fit"><div class="doc-head"><div class="for{" private" if private else ""}">{t(part)} · {t(lab)}</div>'
                 f'<h1>{t(title)}</h1></div>{inner}</section>')
 
     def table(cols, rows, widths=None) -> str:
@@ -1213,7 +1214,7 @@ def r_engagement(d: Doc) -> str:
            + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", c(r.get("name")) or c(r.get("role")), c(r.get("does"))]
                                                        for r in pl.get("roles") or [] if isinstance(r, dict)])
            + sub("The plan")
-           + '<div class="phases" style="grid-template-columns:repeat(' + str(max(1, min(len(pl.get("phases") or []), 4))) + ',1fr)">' + "".join(f'<div class="ph"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
+           + '<div class="phases" style="grid-template-columns:repeat(' + str(max(1, min(len(pl.get("phases") or []), 4))) + ',1fr)">' + "".join(f'<div class="phase"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
                                               + (f'<div class="ms">Milestone, signed off by the sponsor: {c(p["milestone"])}</div>' if p.get("milestone") else "")
                                               + "</div>" for p in pl.get("phases") or []) + "</div>")
     p1b = (sub("Week by week")
@@ -1388,7 +1389,7 @@ def r_negotiation(d: Doc) -> str:
     lst = lambda v: cbullets([x for x in v or [] if str(x).strip()]) if v else ""
 
     def page(title, inner):
-        return (f'<section class="doc sheet"><div class="doc-head"><div class="for private">Private: never goes to the client · {t(client)}</div>'
+        return (f'<section class="doc sheet fit"><div class="doc-head"><div class="for private">Private: never goes to the client · {t(client)}</div>'
                 f'<h1>{t(title)}</h1></div>{inner}</section>')
 
     def table(cols, rows):
@@ -1741,7 +1742,7 @@ def r_ninety(d: Doc) -> str:
     s_ = lambda v, one, many: f"{v} {one if v == 1 else many}"
 
     def page(title, inner):
-        return f'<section class="doc sheet"><div class="doc-head"><div class="for private">Private: my launch plan · {t(practice)}</div><h1>{t(title)}</h1></div>{inner}</section>'
+        return f'<section class="doc sheet fit"><div class="doc-head"><div class="for private">Private: my launch plan · {t(practice)}</div><h1>{t(title)}</h1></div>{inner}</section>'
 
     def table(cols, rows, cls=""):
         return (f'<table class="t {cls}">' + ("<tr>" + "".join(f"<th>{t(x)}</th>" for x in cols) + "</tr>" if cols else "")
