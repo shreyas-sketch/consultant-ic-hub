@@ -284,6 +284,34 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .doc-head .for.private {{ color: #B4462F; }}
 ol.checks {{ list-style: none; padding-left: 0; }} ol.checks li {{ padding-left: 16pt; text-indent: -16pt; }}
 ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text-indent: 0; }}
+.pf-hero {{ display: grid; grid-template-columns: 58mm 1fr; gap: 10mm; align-items: center; margin-bottom: 8mm; }}
+.pf-photo img, .pf-photo svg {{ width: 58mm; height: 58mm; object-fit: cover; border-radius: 4pt; display: block; }}
+.pf-photo.big img, .pf-photo.big svg {{ width: 80mm; height: 80mm; }}
+.pf-name {{ font-family: Newsreader, serif; font-size: 22pt; line-height: 1.1; }}
+.pf-practice {{ font-size: 10pt; font-weight: 600; color: #6A6F88; margin-top: 2pt; }}
+.pf-head {{ font-family: Newsreader, serif; font-weight: 500; font-size: 21pt; line-height: 1.2; margin: 8pt 0 6pt; border: 0; }}
+.pf-one {{ font-size: 11pt; color: #454B66; }}
+.pf-nums {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; border-top: 1pt solid {t40}; border-bottom: 1pt solid {t40}; padding: 8pt 0; margin-bottom: 8pt; }}
+.pf-nums .pn b {{ display: block; font-family: Newsreader, serif; font-weight: 500; font-size: 20pt; color: {deep}; }}
+.pf-nums .pn span {{ font-size: 8.8pt; color: #454B66; }}
+.pf-top {{ font-size: 8.5pt; font-weight: 600; color: #6A6F88; border-bottom: 0.8pt solid {t40}; padding-bottom: 4pt; margin-bottom: 6pt; }}
+.pf-stages {{ display: grid; gap: 8pt; font-size: 9pt; }} .pf-stages p {{ margin: 2pt 0 0; }}
+.pf-case {{ display: grid; grid-template-columns: 1fr 52mm; gap: 8mm; background: {t10}; border-left: 3pt solid {a}; padding: 10pt 12pt; margin: 12pt 0; page-break-inside: avoid; }}
+.pf-case .k {{ font-size: 8pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4pt; }}
+.pf-big b {{ display: block; font-family: Newsreader, serif; font-weight: 500; font-size: 28pt; line-height: 1.05; color: {deep}; }}
+.pf-big span {{ font-size: 9pt; }}
+.qby {{ font: 600 8.5pt Manrope; color: #6A6F88; font-style: normal; margin-top: 3pt; }}
+.pf-talks {{ display: grid; gap: 10pt; }}
+.pf-talk {{ border-top: 1.6pt solid {a}; padding-top: 6pt; page-break-inside: avoid; }}
+.pf-talk h3 {{ font-family: Newsreader, serif; font-weight: 500; font-size: 14pt; margin: 0 0 3pt; }}
+.pf-talk p {{ margin: 0 0 3pt; font-size: 9.6pt; }} .pf-formats {{ margin-top: 3pt; }} .pf-formats .chip {{ margin: 0 4pt 0 0; }}
+.pf-contact {{ margin-top: 14pt; background: {deep}; color: #fff; border-radius: 4pt; padding: 10pt 14pt; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6pt 12pt; font-size: 9pt; }}
+.pf-contact .pf-cname {{ grid-column: 1 / -1; font-family: Newsreader, serif; font-size: 15pt; }}
+.pf-contact .pf-cname span {{ font: 600 9pt Manrope; margin-left: 8pt; opacity: .8; }}
+.pf-contact div span {{ display: block; font-size: 7.5pt; opacity: .7; text-transform: uppercase; letter-spacing: .05em; }}
+.sl-me {{ display: grid; grid-template-columns: 82mm 1fr; gap: 14mm; align-items: center; height: 100%; }}
+.fill {{ display: inline-block; border-bottom: 1.2pt solid {a}; min-width: 40mm; padding: 0 4pt; color: {deep}; font-weight: 700; }}
+.fill i {{ display: block; font: italic 7pt Manrope; color: #B4462F; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -1136,29 +1164,87 @@ def r_engagement(d: Doc) -> str:
 
 
 def r_profile(d: Doc) -> str:
-    pr, sl, sc = d.out.get("profile", {}), d.out.get("slides", {}), d.out.get("script", {})
-    o = d.f["outputs"][0]
-    photo = f'<img src="{d.photo()}" alt="">' if d.photo() else V.monogram(d.name, d.pal, 76)
-    stages = ((d.docs.get("diagnostic") or {}).get("_stages")) or d.k.get("framework_stages") or []
-    res = pr.get("result")
-    testi = pr.get("testimonials") or []
-    profile = (f'<section class="doc sheet"><div class="byline" style="margin-bottom:14pt">{photo}<div><div class="who">{t(d.name)}</div>'
-               f'<div class="role">{t(d.practice)}</div></div></div><div class="pull" style="margin-top:0">{t(pr.get("headline"))}</div>'
-               + section(d, o, o["sections"][0])
-               + (f'<div class="sec"><h2>A result</h2><div class="callout">{paras(res)}</div></div>' if res else "")
-               + section(d, o, o["sections"][2])
-               + (f'<div class="sec"><h2>My framework</h2>' + (f'<div style="margin-bottom:8pt">{V.stage_flow(stages, d.pal)}</div>' if stages else "") + paras(pr.get("framework")) + "</div>" if pr.get("framework") else "")
-               + section(d, o, o["sections"][4])
-               + (('<div class="sec"><h2>What clients say</h2>' + "".join(f'<div class="quote" style="font-size:12.5pt">{t(x.get("a"))}<div style="font:600 8.5pt Manrope;color:#6A6F88;font-style:normal;margin-top:3pt">{t(x.get("b"))}</div></div>' for x in testi) + "</div>") if testi else "")
-               + (f'<div class="sec"><h2>My book</h2><div class="lede">{t(pr.get("book"))}</div></div>' if pr.get("book") else "")
-               + f'<div class="contact" style="margin-top:10pt">' + "".join(f"<span>{t(c)}</span>" for c in (d.k.get("email"), d.k.get("phone"), d.k.get("website")) if c) + "</div></section>")
-    reach = (sl.get("reach") or {})
-    reach_html = ('<h2>How to reach me</h2><div class="pts" style="font-size:17pt;line-height:1.8">'
-                  + "".join(f"<div>{t(reach.get(x))}</div>" for x in ("email", "phone", "website") if reach.get(x)) + "</div>")
-    slides = [("Who I am and who I help", slide_points(sl.get("who")), True), ("The problem I solve", slide_points(sl.get("problem")), True),
-              ("One result", slide_points(sl.get("result")), True), ("My three topics", slide_points(sl.get("topics"))), ("", reach_html, True)]
-    deck = _deck(d, d.name or "Introduction", sl.get("headline") or "", slides)
-    return profile + deck + script_page(d, "For the host: introducing " + (d.name or "the speaker"), sc.get("script"))
+    """The Profile Kit, five separate files (instructions of 15 Dec 2026): the profile (A4, three pages) is the main PDF; the intro
+    slides (16:9), the host's script, the bios and the private guide each download on their own. A4 and slides never share a file."""
+    from app.domain.event import profile as P
+    c = tclean
+    pr, sl, sc, bi, gd = (d.out.get(x, {}) for x in ("profile", "slides", "script", "bios", "guide"))
+    h = pr.get("headline") or ""
+    photo = (f'<img src="{d.photo()}" alt="{html.escape(d.name or "")}">' if d.photo() else V.monogram(d.name, d.pal, 200))
+    stages = [x for x in pr.get("framework") or [] if isinstance(x, dict) and x.get("stage")]
+    fw_visual = V.stage_flow([x["stage"] for x in stages], d.pal, w=640, h=84) if stages else ""
+    case = pr.get("case") or {}
+    contact = [(lab, d.k.get(key)) for lab, key in (("Email", "email"), ("Phone", "phone"), ("LinkedIn", "linkedin"), ("City", "city"), ("Web", "website")) if d.k.get(key)]
+    nums = "".join(f'<div class="pn"><b>{c(n.get("figure"))}</b><span>{c(n.get("label"))}</span></div>' for n in pr.get("numbers") or [])
+    page1 = (f'<section class="doc sheet pf"><div class="pf-hero"><div class="pf-photo">{photo}</div><div>'
+             f'<div class="pf-name">{t(d.name)}</div><div class="pf-practice">{t(d.practice)}</div>'
+             f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") else "") + "</div></div>"
+             + (f'<div class="pf-nums">{nums}</div>' if nums else "")
+             + (f'<h3 class="sub">About</h3>{paras([c(x) for x in pr.get("about") or []])}' if pr.get("about") else "") + "</section>")
+    case_html = ('<div class="pf-case"><div><div class="k">A client story</div>'
+                 + (f'<p><b>{c(case.get("client"))}.</b> {c(case.get("problem"))}</p>' if case.get("client") or case.get("problem") else "")
+                 + (f'<p>{c(case.get("did"))}</p>' if case.get("did") else "") + "</div>"
+                 + (f'<div class="pf-big"><b>{c(case["figure"])}</b><span>{c(case.get("figure_label"))}</span></div>' if case.get("figure") else "") + "</div>")
+    page2 = (f'<section class="doc sheet pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
+             + (f'<h3 class="sub">How I work</h3><div style="margin:4pt 0 6pt">{fw_visual}</div><div class="pf-stages" style="grid-template-columns:repeat({max(1, min(len(stages), 6))},1fr)">'
+                + "".join(f'<div><b>{c(x["stage"])}</b><p>{c(x.get("line"))}</p></div>' for x in stages) + "</div>" if stages else "")
+             + case_html
+             + (f'<h3 class="sub">What clients get</h3><ol class="tight">' + "".join(f'<li><b>{c(x.get("name"))}.</b> {c(x.get("line"))}</li>' for x in pr.get("offer") or [] if isinstance(x, dict)) + "</ol>"
+                if pr.get("offer") else "")
+             + ("<h3 class=\"sub\">What people say</h3>" + "".join(f'<div class="quote" style="font-size:12pt">“{c(x.get("a"))}”<div class="qby">{c(x.get("b"))}</div></div>'
+                                                              for x in pr.get("testimonials") or [] if isinstance(x, dict)) if pr.get("testimonials") else "")
+             + "</section>")
+    talks = "".join(f'<div class="pf-talk"><h3>{c(x.get("title"))}</h3><p>{c(x.get("abstract"))}</p>'
+                    + (f'<div class="muted">For {c(x["for_whom"]).rstrip(".")}</div>' if x.get("for_whom") else "")
+                    + '<div class="pf-formats">' + "".join(f'<span class="chip">{c(fm)}</span>' for fm in x.get("formats") or []) + "</div></div>"
+                    for x in pr.get("talks") or [] if isinstance(x, dict))
+    page3 = (f'<section class="doc sheet pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
+             f'<h3 class="sub">What I speak and write about</h3><div class="pf-talks">{talks}</div>'
+             + (f'<h3 class="sub">What I see coming</h3>{paras([c(x) for x in (pr.get("future") if isinstance(pr.get("future"), list) else [pr.get("future")])])}' if pr.get("future") else "")
+             + ('<div class="pf-contact"><div class="pf-cname">' + t(d.name) + (f"<span>{t(d.practice)}</span>" if d.practice else "") + "</div>"
+                + "".join(f'<div><span>{t(lab)}</span>{t(v)}</div>' for lab, v in contact) + "</div>" if contact else "")
+             + "</section>")
+    profile = page1 + page2 + page3
+    # the intro slides: six, for two minutes
+    ps = sl.get("problem") or {}
+    s1 = (f'<div class="sl-me"><div class="pf-photo big">{photo}</div><div><div class="pf-name" style="font-size:30pt">{t(d.name)}</div>'
+          f'<div class="pf-practice">{t(d.practice)}</div><h2 style="margin-top:8mm">{t(h)}</h2></div></div>')
+    s2 = (f'<h2>{c(ps.get("sentence"))}</h2>' + (f'<div class="bignum"><b>{c(ps["figure"])}</b><span>{c(ps.get("label"))}</span></div>' if ps.get("figure") else ""))
+    s3 = (f'<h2>How I work</h2><div style="margin:2mm 0 6mm">{V.stage_flow([x["stage"] for x in stages], d.pal, w=900, h=96)}</div>'
+          f'<div class="steps" style="grid-template-columns:repeat({max(1, min(len(stages), 6))},1fr)">'
+          + "".join(f'<div class="step"><h3>{c(x["stage"])}</h3><p>{c(x.get("line"))}</p></div>' for x in stages) + "</div>") if stages else "<h2>How I work</h2>"
+    s4 = ((f'<div class="bignum" style="margin-top:4mm"><b>{c(case["figure"])}</b><span>{c(case.get("figure_label"))}</span></div>' if case.get("figure") else "")
+          + f'<h2 style="font-size:26pt">{c(case.get("client"))}</h2><ul class="clean pts">' + "".join(f"<li>{c(case.get(k))}</li>" for k in ("problem", "did") if case.get(k)) + "</ul>")
+    s5 = "<h2>What I speak and write about</h2><ol class='clean pts'>" + "".join(f"<li><b>{c(x.get('title'))}</b></li>" for x in pr.get("talks") or [] if isinstance(x, dict)) + "</ol>"
+    s6 = (f'<div class="sl-me"><div class="pf-photo big">{photo}</div><div><div class="pf-name" style="font-size:28pt">{t(d.name)}</div>'
+          + (f'<h2 style="font-size:24pt;margin:5mm 0">{c(pr["oneliner"])}</h2>' if pr.get("oneliner") else "")
+          + '<div class="deck-contact">' + "<br>".join(t(v) for _, v in contact) + "</div></div></div>")
+    deck = "".join(slide(d, kick, inner, i + 1, 6, cls="pf-slide") for i, (kick, inner) in enumerate(
+        [("", s1), ("The problem I solve", s2), ("", s3), ("One result", s4), ("", s5), ("", s6)]))
+    # the host's script, with the organiser's two gaps marked for them
+    text = [c(x) for x in sc.get("script") or []]
+    fill = lambda s: s.replace(P.EVENT, '<span class="fill">event name<i>for the organiser</i></span>').replace(P.TALK, '<span class="fill">talk title<i>for the organiser</i></span>')
+    words = len(" ".join(text).replace(P.EVENT, "event").replace(P.TALK, "talk").split())
+    script = (f'<section class="doc sheet"><div class="doc-head"><div class="for">For the organiser to read aloud</div><h1>Introducing {t(d.name)}</h1></div>'
+              f'<div class="time">About {round(words / 2.4)} seconds, read aloud</div>'
+              + (f'<p class="muted"><b>How to say the name:</b> {t(sc["pronounce"])}</p>' if sc.get("pronounce") else "")
+              + '<div class="script" style="margin-top:10pt">' + "".join(f"<p>{fill(p)}</p>" for p in text) + "</div></section>")
+    bios = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Ready to copy into brochures, LinkedIn and websites</div><h1>{t(d.name)}: bios</h1></div>'
+            + "".join(f'<div class="copybox"><div class="ck">{lab}</div>{paras([c(x) for x in (bi.get(k) if isinstance(bi.get(k), list) else [bi.get(k)])])}</div>'
+                      for lab, k in (("50 words", "b50"), ("100 words", "b100"), ("200 words", "b200")) if bi.get(k)) + "</section>")
+    notes = sl.get("notes") or []
+    guide = ('<section class="doc sheet"><div class="doc-head"><div class="for private">Private: for you only</div><h1>How to use your Profile Kit</h1></div>'
+             '<table class="t"><tr><th>When you get</th><th>Send</th></tr>' + "".join(f"<tr><td><b>{t(x['a'])}</b></td><td>{t(x['b'])}</td></tr>" for x in gd.get("send") or []) + "</table>"
+             + f'<p style="margin-top:8pt"><b>When to update it:</b> {t(gd.get("update") or P.UPDATE)}</p>'
+             + (f'<h3 class="sub">Before you send</h3><ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "")
+             + ('<h3 class="sub">What to say on each slide: two minutes</h3><table class="t">' + "".join(f"<tr><td style='width:12%'><b>Slide {i + 1}</b></td><td>{c(x)}</td></tr>" for i, x in enumerate(notes[:6])) + "</table>" if notes else "")
+             + "</section>")
+    parts = {"slides": deck, "script": script, "bios": bios, "guide": guide}
+    if d.part in parts:
+        return parts[d.part]
+    if getattr(d, "target", "screen") == "pdf":
+        return profile                                  # the profile alone: every other file downloads on its own
+    return profile + deck + script + bios + guide
 
 
 def r_negotiation(d: Doc) -> str:
