@@ -132,8 +132,9 @@ def _count_ok(n: int, want) -> bool:
     return lo <= n <= hi
 
 
-def problems(f: dict, outputs: dict, inputs: dict, allowed_text: str, never_say=()) -> list:
-    """Plain problems with a draft; empty means it can be shown."""
+def problems(f: dict, outputs: dict, inputs: dict, allowed_text: str, never_say=(), left_out=()) -> list:
+    """Plain problems with a draft; empty means it can be shown. left_out: sections that were written but left out on purpose
+    (an unsourced number, a gap): they are listed for the consultant, so they don't stop the document."""
     out = []
     for o in f["outputs"]:
         got = outputs.get(o["key"]) or {}
@@ -142,7 +143,7 @@ def problems(f: dict, outputs: dict, inputs: dict, allowed_text: str, never_say=
                 continue
             v = got.get(s["key"])
             optional = isinstance(s.get("count"), list) and s["count"][0] == 0 or (s.get("words") and s["words"][0] == 0)
-            if v in (None, "", [], {}) and not optional:
+            if v in (None, "", [], {}) and not optional and not s.get("optional") and (o["key"], s["key"]) not in left_out:
                 out.append(f"The section \"{s['title'] or s['key']}\" in the {o['title'].lower()} is missing.")
                 continue
             if isinstance(v, list) and s.get("count") is not None and not _count_ok(len(v), s["count"]):

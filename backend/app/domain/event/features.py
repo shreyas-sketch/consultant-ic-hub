@@ -575,7 +575,7 @@ FEATURES = [
                        "decision); the mid-point review; the results review."},
               {"key": "rules", "title": "How we handle the hard moments", "kind": "lines", "count": 3,
                "note": "The consultant's three rules (scope creep, bad news, pushback), in their words, as commitments to the client."},
-              {"key": "payment", "title": "Payment by phase", "kind": "quote", "words": [6, 50], "note": "From the fee sheet."},
+              {"key": "payment", "title": "Payment by phase", "kind": "quote", "optional": True, "words": [6, 50], "note": "From the fee sheet."},
           ]},
          {"key": "kickoff", "title": "The kick-off pack", "layout": "a4",
           "sections": [
@@ -659,7 +659,7 @@ FEATURES = [
      "outputs": [
          {"key": "profile", "title": "Profile", "layout": "a4",
           "sections": [
-              {"key": "numbers", "title": "", "kind": "numbers3", "count": [1, 3],
+              {"key": "numbers", "title": "", "kind": "numbers3", "count": [1, 3], "optional": True,
                "note": "Three numbers in a row, real ones only: the outcome number from the Origin Story, plus years and a count only if they "
                        "were given and add something (e.g. \"₹21 crore released\", \"26 years in the CFO's chair\", \"3 sectors\")."},
               {"key": "about", "title": "About", "kind": "para", "words": [100, 135], "count": 1,
@@ -797,7 +797,7 @@ FEATURES = [
           "sections": [
               {"key": "title", "title": "", "kind": "quote", "words": [6, 18],
                "note": "A title that names the outcome, e.g. \"Keeping Tata Steel's month-end close at 6 days, and getting faster.\""},
-              {"key": "achieved", "title": "What we achieved together", "kind": "baresults", "count": [1, 4],
+              {"key": "achieved", "title": "What we achieved together", "kind": "baresults", "count": [1, 4], "optional": True,
                "note": "The engagement's measures, before and after (results so far if it's still running). Only real numbers from earlier work."},
               {"key": "risks", "title": "What's at risk without ongoing care", "kind": "slips", "count": 3,
                "note": "Three specific points for this client (systems change, people move, small faults bring back manual work), each with the cost "
@@ -839,23 +839,66 @@ FEATURES = [
      ],
      "musts": []},
     {"key": "findings", "n": 11, "day": 3, "by": "5:55 PM", "name": "Findings Deck", "doc": "findings deck",
-     "purpose": "The review a retained client receives: what, why, so what.",
-     "reads": ["profile", "dream_client", "diagnostic", "engagement_plan"],
+     "purpose": "A deck a busy senior executive can understand in five minutes, trust because every claim has evidence, and act on because it "
+                "ends with one decision; with a private guide to presenting it.",
+     "reads": ["profile", "dream_client", "client_brief", "meeting_brief", "diagnostic", "proposal", "fee_sheet", "engagement_plan"],
+     "max_tokens": 14000, "loose_schema": True,
+     "parts": {"guide": "Private presenter guide", "leave": "One-page summary"},
+     "voice": "The deck speaks to the client (\"you\", \"we\"). The guide speaks to the consultant as \"you\"; words to say aloud are in the first person.",
      "fields": [
          {"key": "findings", "type": "findings", "n": 3, "label": "My findings", "need": True,
-          "hint": "One to three findings: what I found, why it is happening, what it means and what to do.",
+          "hint": "One to three findings: what I found, why it is happening, what it means. Put a number from the client in each: days, hours, ₹, a count or a percentage.",
           "example": "", "ask": "Please write at least one finding: what you found, why it is happening, and so what."},
-         {"key": "numbers", "type": "text", "label": "Numbers I have", "hint": "Optional. Any figures that support it.", "example": ""},
+         {"key": "numbers", "type": "text", "label": "The numbers behind them", "hint": "Every figure you have from the client. Charts are drawn only from numbers written here or above.",
+          "example": "Close takes 10 days: 4 reconciling, 3 waiting for approvals, 3 posting"},
+         {"key": "basis", "type": "text", "label": "Where the numbers came from", "hint": "The data you reviewed, who you spoke to, and the period.",
+          "example": "Close calendar and ERP logs, April to September; five interviews"},
      ],
-     "rules": ["Each finding slide's headline states the \"so what\", so reading only the headlines tells the whole case.",
-               "Never invent data about the company: every figure is either supplied or a [placeholder]."],
+     "rules": [
+         "Every slide title is an action title: a full sentence stating the point, which the slide proves. The titles alone tell the whole story.",
+         "A finding's title states the finding, never a recommendation: \"Close takes 10 days; 4 of them are spent reconciling plant "
+         "spreadsheets\", not \"Connect the data sources\".",
+         "Never invent data. Every figure comes from what the consultant entered or earlier work. If a number isn't there, write the finding "
+         "without it. Never a placeholder, an instruction or a highlighted gap in the deck.",
+         "At most 30 words of body text on a slide, besides the exhibit.",
+         "No event labels and no workshop wording.",
+     ],
      "outputs": [
          {"key": "deck", "title": "Findings", "layout": "deck",
-          "sections": [{"key": "answer", "title": "The answer in one line", "kind": "slide"},
-                       {"key": "findings", "title": "Findings", "kind": "findings", "count": [1, 3]},
-                       {"key": "cost", "title": "What it is costing", "kind": "slide"},
-                       {"key": "recommend", "title": "What we recommend", "kind": "slide"},
-                       {"key": "decision", "title": "The decision we need from you", "kind": "slide"}]},
+          "sections": [
+              {"key": "title", "title": "", "kind": "quote", "words": [8, 30],
+               "note": "The answer, not \"What we found\": what can change, from what to what, by fixing what, starting when (only with numbers given)."},
+              {"key": "answer", "title": "The answer on one page", "kind": "fanswer",
+               "note": "The main message; one line for each finding with its number; the recommendation; the decision needed."},
+              {"key": "looked", "title": "What we looked at", "kind": "looked", "optional": True,
+               "note": "From where the numbers came from and the engagement plan. Leave a part empty when it isn't known."},
+              {"key": "findings", "title": "Findings", "kind": "finding4", "count": [1, 3],
+               "note": "One per finding entered, in order. what: the fact. why: the root cause. so_what: the cost in ₹ or days, or the risk. "
+                       "About ten words each. exhibit: one chart built only from the client's numbers (bars: a ranked list; waterfall: where "
+                       "time or money goes, parts that add to a total; before_after: two bars); highlight the key bar. With fewer than two "
+                       "numbers, give no items. source: where the data came from, and the period."},
+              {"key": "cost", "title": "What it is costing", "kind": "costsum", "estimate": True, "optional": True,
+               "note": "The findings added up into one number for a year. rows: each finding's cost with the working shown from the numbers "
+                       "entered. If the numbers don't support a cost, give no rows."},
+              {"key": "waiting", "title": "The cost of waiting", "kind": "fslide", "optional": True, "note": "What another quarter or year costs, and what gets harder."},
+              {"key": "recommend", "title": "What we recommend", "kind": "recs",
+               "note": "Three actions in order, each linked to the finding it fixes (fixes: its number), with benefit and effort from 1 to 5."},
+              {"key": "roadmap", "title": "The roadmap", "kind": "road90", "note": "30, 60 and 90 days: the milestone, and the measure that will show progress."},
+              {"key": "decision", "title": "The decision we need", "kind": "decide",
+               "note": "One decision, the owner on their side, and the date. Use defaults from the engagement plan."},
+              {"key": "appendix", "title": "Appendix", "kind": "bullets", "count": [0, 5], "note": "Optional: method and assumptions."},
+          ]},
+         {"key": "guide", "title": "Presenter guide", "layout": "a4",
+          "sections": [
+              {"key": "notes", "title": "What to say on each slide", "kind": "fnotes",
+               "note": "Two or three sentences for each slide: title, answer, looked, finding1 (finding2, finding3), cost, waiting, recommend, roadmap, decision."},
+              {"key": "qa", "title": "Likely CXO questions", "kind": "pairs", "count": [6, 9], "cols": ["They may ask", "You say"],
+               "note": "Where did this number come from? Is this true across all plants? Why didn't my team see this? What would you do first if "
+                       "you were me? What does it cost? What's the risk if we do nothing? Put them in this client's world; answer honestly from the evidence."},
+              {"key": "pushback", "title": "If they question the data", "kind": "quote", "words": [15, 70],
+               "note": "The exact words: acknowledge it, show the source, offer to check it together. Never argue."},
+              {"key": "email", "title": "The follow-up email", "kind": "email2", "note": "A summary, the decision agreed and the next step."},
+          ]},
      ],
      "musts": ["findings_count"]},
 

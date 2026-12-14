@@ -339,6 +339,19 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .rt-accept .k {{ font-size: 8pt; font-weight: 700; color: {deep}; text-transform: uppercase; margin-bottom: 8pt; }}
 .rt-path {{ display: flex; gap: 6pt; margin: 4pt 0 8pt; }} .rt-path span {{ border: 1pt solid {t40}; border-radius: 12pt; padding: 2pt 9pt; font-size: 9pt; }}
 .rt-path span.on {{ background: {deep}; color: #fff; border-color: {deep}; font-weight: 700; }}
+.slide.fd h2 {{ font-size: 32pt; margin-bottom: 9mm; max-width: 268mm; }}
+.slide.fd .cols p {{ font-size: 18pt; }} .slide.fd .cols {{ margin-top: 8mm; }} .slide.fd .cols .k {{ font-size: 13pt; }}
+.slide.fd .deck-t {{ font-size: 15pt; }} .slide.fd .pts li {{ font-size: 20pt; }} .slide.fd .cols p.deck-small {{ font-size: 14pt; }}
+.cols.two {{ grid-template-columns: repeat(2, 1fr); }}
+.fd-ex {{ max-width: 284mm; margin-bottom: 4mm; }} .fd-ex svg {{ max-height: 58mm; display: block; }}
+.slide.fd .fd-ex + .cols {{ margin-top: 5mm; }} .slide.fd .fd-ex + .cols p {{ font-size: 15pt; }}
+.fd-lab {{ font-size: 11pt; font-weight: 700; color: #454B66; margin-bottom: 2mm; }}
+.fd-src {{ font-size: 10pt; color: #6A6F88; margin-top: 2mm; }}
+.fd-lines {{ font-size: 21pt; line-height: 1.4; padding-left: 8mm; margin: 0 0 7mm; }} .fd-lines li {{ margin-bottom: 3mm; }}
+.fd-lines li span {{ display: block; font-size: 13pt; color: #6A6F88; }}
+.fd-rec {{ display: grid; grid-template-columns: 1fr 105mm; gap: 14mm; align-items: start; }}
+.fd-when {{ font-family: Newsreader, serif; font-size: 34pt; margin-bottom: 2mm; }}
+.fd-ask {{ font-size: 25pt; line-height: 1.4; border-left: 3pt solid {a}; padding-left: 8mm; margin: 0 0 9mm; max-width: 230mm; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -474,7 +487,7 @@ class Doc:
         c = self.dream.get("company")
         if self.f["key"] in ("client_brief", "meeting_brief"):
             return "Private: for your preparation only"      # never "Prepared for" the company: it is never sent to them
-        if self.f["key"] == "proposal":
+        if self.f["key"] in ("proposal", "findings"):
             return _prepared_for(self)
         if self.f["key"] == "engagement_plan":
             return "Client-facing documents, and your own"
@@ -1025,7 +1038,7 @@ def r_proposal(d: Doc) -> str:
     s10 = h2(sl(10)) + pts(sl(10)) + f'<div class="deck-contact">{html.escape(d.contact_line())}</div>'
     bodies = [None, s2, s3, s4, s5, s6, s7, s8, s9, s10]
     title = sl(1).get("headline") or f"A proposal for {d.dream.get('company') or 'you'}"
-    deck = title_slide(d, title, (sl(1).get("sub") and c(sl(1)["sub"])) or nice_date(str(d.v.get("made_at") or "")[:10]), 10)
+    deck = title_slide(d, title, c_raw(sl(1).get("sub")) or nice_date(str(d.v.get("made_at") or "")[:10]), 10)
     deck += "".join(slide(d, kick[i], bodies[i], i + 1, 10, cls="tension" if i + 1 in P.TENSION else "") for i in range(1, 10))
     hd = nt.get("headlines") or []
     note = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Private: for you only, never part of the deck</div>'
@@ -1422,7 +1435,7 @@ def r_retainer(d: Doc) -> str:
                   "Option chosen", "Start date", f"Signed for {client}: name and role", "Date", f"Signed for {d.practice or d.name}", "Date")) + "</div></div>")
     p4 = (terms + sub("How to start") + '<ol class="tight"><li>Confirm the option you would like.</li><li>Sign below.</li>'
           '<li>We agree the date of the first working session.</li></ol>' + accept)
-    proposal = (cover(d, c(pr.get("title")) or f"A monthly partnership with {client}",
+    proposal = (cover(d, c_raw(pr.get("title")) or f"A monthly partnership with {client}",
                       "A monthly partnership proposal" + (f" for {pr['for_whom']}" if pr.get("for_whom") else ""))
                 + page("Where we are, and why it matters", p1) + page("The partnership", p2) + page("How it works", p3) + page("Terms and acceptance", p4))
     jn = pb.get("journey") or {}
@@ -1457,18 +1470,86 @@ def r_retainer(d: Doc) -> str:
 
 
 def r_findings(d: Doc) -> str:
-    dk = d.out.get("deck", {})
-    fs = dk.get("findings") or []
-    answer = (dk.get("answer") or {})
-    ladder = (f'<h2>{t(answer.get("headline"))}</h2><ol class="ladder" style="padding-left:7mm;margin-top:4mm">'
-              + "".join(f"<li>{t(x.get('headline'))}</li>" for x in fs) + "</ol>")
-    slides = [("The answer in one line", ladder)]
+    """The Findings Deck (16:9, ten to twelve slides), its private presenter guide and the one-page leave-behind, three files
+    (instructions of 15 Dec 2026). A slide with nothing to say is left out, never shown with a gap."""
+    dk, gd = d.out.get("deck", {}), d.out.get("guide", {})
+    c = tclean
+    fs = [x for x in dk.get("findings") or [] if isinstance(x, dict)]
+    an, lk, co, wt, rc, rd, de = (dk.get(x) if isinstance(dk.get(x), dict) else {} for x in
+                                  ("answer", "looked", "cost", "waiting", "recommend", "roadmap", "decision"))
+    title = dk.get("title") or an.get("message") or "What we found"
+    h2 = lambda x: f"<h2>{c(x)}</h2>"
+    block = lambda lab, v: f'<div><div class="k">{lab}</div><p>{c(v)}</p></div>' if v else ""
+    S = [("title", None, "")]
+    S.append(("answer", "The answer", h2(an.get("message") or title) + '<ol class="fd-lines">' + "".join(f"<li>{c(x)}</li>" for x in an.get("lines") or []) + "</ol>"
+              + '<div class="cols two">' + block("We recommend", an.get("recommendation")) + block("The decision we need", an.get("decision")) + "</div>"))
+    look = "".join(block(lab, lk.get(k)) for lab, k in (("Scope", "scope"), ("Data reviewed", "data"), ("People we spoke to", "people"), ("Period", "period")))
+    if look:
+        S.append(("looked", "What we looked at", h2(lk.get("title") or "What this is based on") + f'<div class="cols two">{look}</div>'))
     for i, x in enumerate(fs):
-        slides.append((f"Finding {i + 1} of {len(fs)}", f'<h2>{t(x.get("headline"))}</h2><div class="cols"><div><div class="k">What we found</div><p>{t(x.get("what"))}</p></div>'
-                       f'<div><div class="k">Why it is happening</div><p>{t(x.get("why"))}</p></div><div><div class="k">The evidence</div><p>{t(x.get("evidence"))}</p></div></div>'))
-    slides += [("What it is costing", slide_points(dk.get("cost")), True), ("What we recommend", slide_points(dk.get("recommend")), True),
-               ("The decision we need from you", slide_points(dk.get("decision")), True)]
-    return _deck(d, "What we found", d.dream.get("company") or "", slides)
+        ex = x.get("exhibit") or {}
+        chart = V.exhibit(ex, d.pal) if ex.get("items") else ""
+        src = f'<div class="fd-src">Source: {c(x["source"])}</div>' if x.get("source") else ""
+        S.append((f"finding{i + 1}", f"Finding {i + 1} of {len(fs)}", h2(x.get("title"))
+                  + (f'<div class="fd-ex"><div class="fd-lab">{c(ex.get("label"))}</div>{chart}{src}</div>' if chart else "")
+                  + '<div class="cols">' + block("What", x.get("what")) + block("Why", x.get("why")) + block("So what", x.get("so_what")) + "</div>" + ("" if chart else src)))
+    if co.get("rows"):
+        S.append(("cost", "What it is costing", h2(co.get("title") or "What this costs in a year")
+                  + (f'<div class="bignum"><b>{c(co["total"])}</b><span>{c(co.get("total_label"))} (an estimate)</span></div>' if co.get("total") else "")
+                  + '<table class="t deck-t"><tr><th>Finding</th><th>How it is worked out</th><th>A year</th></tr>'
+                  + "".join(f'<tr><td>{c(r.get("item"))}</td><td>{c(r.get("working"))}</td><td><b>{c(r.get("amount"))}</b></td></tr>' for r in co["rows"]) + "</table>"))
+    if wt.get("title") or wt.get("points"):
+        S.append(("waiting", "The cost of waiting", h2(wt.get("title")) + (f'<div class="bignum"><b>{c(wt["big"])}</b><span>{c(wt.get("big_label"))}</span></div>' if wt.get("big") else "")
+                  + cbullets(wt.get("points"), "clean pts")))
+    if rc.get("items"):
+        S.append(("recommend", "What we recommend", h2(rc.get("title")) + '<div class="fd-rec"><ol class="fd-lines">'
+                  + "".join(f'<li>{c(x["action"])}<span>Fixes finding {x.get("fixes")}</span></li>' for x in rc["items"]) + f'</ol><div>{V.effort_grid(rc["items"], d.pal)}</div></div>'))
+    st = [x for x in rd.get("stages") or [] if isinstance(x, dict)]
+    if st:
+        S.append(("roadmap", "The roadmap", h2(rd.get("title")) + '<div class="cols">' + "".join(
+            f'<div><div class="fd-when">{c(x.get("when"))}</div><p><b>{c(x.get("milestone"))}</b></p><p class="deck-small">Measured by: {c(x.get("measure"))}</p></div>' for x in st[:3]) + "</div>"))
+    if de.get("decision"):
+        S.append(("decision", "The decision we need", h2(de.get("title")) + f'<div class="fd-ask">{c(de["decision"])}</div><div class="cols two">'
+                  + block("Who decides", de.get("owner")) + block("By when", de.get("date")) + "</div>"))
+    if dk.get("appendix"):
+        S.append(("appendix", "Appendix", h2("Method and assumptions") + cbullets(dk["appendix"], "clean pts")))
+    n = len(S)
+    deck = title_slide(d, c_raw(title), nice_date(str(d.v.get("made_at") or "")[:10]), n)
+    deck += "".join(slide(d, kick, inner, i + 2, n, cls="fd") for i, (_, kick, inner) in enumerate(S[1:]))
+    # the private guide
+    say = {str(x.get("slide") or "").strip().lower(): x.get("say") for x in gd.get("notes") or [] if isinstance(x, dict)}
+    head_p = lambda lab, ti, private: (f'<div class="doc-head"><div class="for{" private" if private else ""}">{t(lab)}</div><h1>{t(ti)}</h1></div>')
+    g1 = ('<section class="doc sheet">' + head_p("Private: for you only", "Presenting your findings: 20 minutes", True)
+          + '<table class="t"><tr><th>Show</th><th>Time</th><th>How</th></tr>' + "".join(f'<tr><td><b>{t(x["a"])}</b></td><td class="nowrap">{t(x["t"])}</td><td>{t(x["b"])}</td></tr>' for x in gd.get("run") or []) + "</table>"
+          + '<h3 class="sub">What to say on each slide</h3><table class="t">'
+          + "".join(f'<tr><td style="width:24%"><b>{i + 1}. {t(kick or "Title")}</b></td><td>{c(say[key])}</td></tr>' for i, (key, kick, _) in enumerate(S) if say.get(key)) + "</table></section>")
+    em = gd.get("email") if isinstance(gd.get("email"), dict) else {}
+    g2 = ('<section class="doc sheet">' + head_p("Private: for you only", "Questions, pushback and after", True)
+          + '<h3 class="sub">Likely questions</h3>' + "".join(f'<p><b>“{c(x.get("a"))}”</b> {c(x.get("b"))}</p>' for x in gd.get("qa") or [] if isinstance(x, dict))
+          + (f'<h3 class="sub">If they question the data</h3><p>{c(gd["pushback"])}</p>' if gd.get("pushback") else "")
+          + '<div class="copybox"><div class="ck">The follow-up email, ready to send</div>' + (f'<p><b>Subject:</b> {c(em["subject"])}</p>' if em.get("subject") else "")
+          + cparas(em.get("body")) + f"<p>{t(d.name)}</p></div>"
+          + ('<h3 class="sub">Before you present</h3><ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "") + "</section>")
+    # the leave-behind: slide 2, on one A4 page
+    lv = ('<section class="doc sheet">' + head_p(" · ".join(x for x in (d.name, d.practice) if x), c_raw(title), False)
+          + '<h3 class="sub">What we found</h3><ol class="tight">' + "".join(f"<li>{c(x)}</li>" for x in an.get("lines") or []) + "</ol>"
+          + (f'<p><b>What it costs:</b> about {c(co["total"])} {c(co.get("total_label"))} (an estimate).</p>' if co.get("rows") and co.get("total") else "")
+          + (f'<h3 class="sub">What we recommend</h3><p>{c(an["recommendation"])}</p>' if an.get("recommendation") else "")
+          + (f'<h3 class="sub">The decision we need</h3><p>{c(de.get("decision") or an.get("decision"))}' + (f' <b>Who:</b> {c(de["owner"])}.' if de.get("owner") else "")
+             + (f' <b>By:</b> {c(de["date"])}.' if de.get("date") else "") + "</p>" if de.get("decision") or an.get("decision") else "")
+          + f'<div class="contact-line">{html.escape(d.contact_line())}</div></section>')
+    if d.part == "guide":
+        return g1 + g2
+    if d.part == "leave":
+        return lv
+    if d.target == "pdf":
+        return deck                                  # slides only: the guide and the leave-behind are their own files
+    return deck + g1 + g2 + lv
+
+
+def c_raw(s) -> str:
+    """tclean for a helper that escapes by itself."""
+    return html.unescape(tclean(s))
 
 
 def r_outlook(d: Doc) -> str:

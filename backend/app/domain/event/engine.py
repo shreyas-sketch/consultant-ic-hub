@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, diagnostic, engagement, fees, meeting, negotiation, origin, proposal, retainer
+from app.domain.event import brief, check, diagnostic, engagement, fees, findings, meeting, negotiation, origin, proposal, retainer
 from app.domain.event import profile as profile_kit
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
@@ -136,6 +136,17 @@ KIND_SCHEMA = {
     "quarters": _arr(_obj({"quarter": S, "improvement": S})),
     "howmonth": _obj({"sessions": S, "report": S, "fixes": S, "urgent": S}),
     "email2": _obj({"subject": S, "body": S}),
+    # the Findings Deck
+    "fanswer": _obj({"message": S, "lines": _arr(S), "recommendation": S, "decision": S}),
+    "looked": _obj({"title": S, "scope": S, "data": S, "people": S, "period": S}),
+    "finding4": _arr(_obj({"title": S, "what": S, "why": S, "so_what": S, "source": S,
+                           "exhibit": _obj({"type": S, "label": S, "unit": S, "items": _arr(_obj({"label": S, "value": S, "highlight": B}))})})),
+    "costsum": _obj({"title": S, "total": S, "total_label": S, "rows": _arr(_obj({"item": S, "working": S, "amount": S}))}),
+    "fslide": _obj({"title": S, "points": _arr(S), "big": S, "big_label": S}),
+    "recs": _obj({"title": S, "items": _arr(_obj({"action": S, "fixes": I, "benefit": I, "effort": I}))}),
+    "road90": _obj({"title": S, "stages": _arr(_obj({"when": S, "milestone": S, "measure": S}))}),
+    "decide": _obj({"title": S, "decision": S, "owner": S, "date": S}),
+    "fnotes": _arr(_obj({"slide": S, "say": S})),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -210,6 +221,15 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "quarters": "four items {quarter: Q1..Q4, improvement}",
          "howmonth": "{sessions: the working sessions, number and length, report: the monthly review report and the measures tracked, fixes: fixes and small changes, urgent: access for urgent issues}",
          "email2": "{subject, body}",
+         "fanswer": "{message, lines: one per finding with its number, recommendation, decision}",
+         "looked": "{title: an action title, scope, data, people, period}",
+         "finding4": "items {title: the finding as a full sentence, what, why, so_what, source, exhibit: {type: bars | waterfall | before_after, label: what is measured, unit, items: {label, value: the number alone, highlight: true for the key bar}}}",
+         "costsum": "{title: an action title, total: in rupees, total_label, rows: items {item, working: the arithmetic, amount: in rupees}}",
+         "fslide": "{title: an action title, points: up to three, big: one figure or \"\", big_label}",
+         "recs": "{title: an action title, items: three items {action, fixes: the finding's number, benefit: 1 to 5, effort: 1 to 5}}",
+         "road90": "{title: an action title, stages: three items {when: 30 days | 60 days | 90 days, milestone, measure}}",
+         "decide": "{title: an action title, decision, owner, date}",
+         "fnotes": "one item per slide {slide: title | answer | looked | finding1 | finding2 | finding3 | cost | waiting | recommend | roadmap | decision, say}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -608,9 +628,8 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
                                                                                        if s["key"] == "stages" else [s["title"]])]
     if kind == "answers":
         return [{"q": q, "story": st, "short": " ".join(str(st).split()[:14])} for q, st in zip(inputs.get("fears") or [], inputs.get("stories") or [])]
-    if kind == "findings":
-        return [{"headline": x.get("so_what", ""), "what": x.get("what", ""), "why": x.get("why", ""), "evidence": "[add the figure]"}
-                for x in inputs.get("findings") or [] if (x or {}).get("what")]
+    if kind in ("fanswer", "looked", "finding4", "costsum", "fslide", "recs", "road90", "decide", "fnotes"):
+        return findings.fake(kind, inputs, short)
     if kind == "trends":
         return [{"trend": t, "what": short, "means": short, "facts": []} for t in inputs.get("trends") or [] if str(t).strip()]
     if kind == "scenarios":
@@ -896,7 +915,7 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
     if f["key"] == "retainer":
         retainer.assemble(outputs, inputs, k, docs)
     if f["key"] == "findings":
-        outputs.setdefault("deck", {})["numbers"] = (inputs.get("numbers") or "").strip()
+        findings.assemble(outputs, inputs, k, docs)
     if f["key"] == "ninety_days":
         outputs.setdefault("plan", {})["launch"] = str(inputs.get("launch") or "")[:10]
         outputs["plan"]["hours"] = inputs.get("hours")
@@ -972,9 +991,10 @@ async def _generate(ctx, trace, f, run) -> dict:
         if qs:
             hint = origin.HINT
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
-    if not qs and key in ("fee_sheet", "profile_pack") and not doc.get("versions") and not doc.get("gate_asked"):
+    if not qs and key in ("fee_sheet", "profile_pack", "findings") and not doc.get("versions") and not doc.get("gate_asked"):
         # Asked once (a story with no number, testimonials); the next press writes it and lists what is still missing.
-        qs = fees.story_questions(inputs) if key == "fee_sheet" else profile_kit.questions(inputs)
+        qs = (fees.story_questions(inputs) if key == "fee_sheet" else findings.questions(inputs, docs) if key == "findings"
+              else profile_kit.questions(inputs))
         if qs:
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
     await trace.end(sid)
@@ -1156,6 +1176,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += negotiation.raw_problems(raw, inputs)
     if f["key"] == "retainer":
         probs += retainer.raw_problems(raw, inputs)
+    if f["key"] == "findings":
+        probs += findings.raw_problems(raw, inputs, docs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:
@@ -1173,8 +1195,10 @@ def finish(f, raw: dict, inputs, k, facts, docs, allowed):
     raw, wrapped = check.fix_numbers(rest, allowed + "\n" + est_text + "\n" + (f.get("allow_numbers") or ""))
     for (ok, sk), v in est.items():
         raw.setdefault(ok, {})[sk] = v
+    left_out = set() if f["key"] in ("origin_story", "client_brief") else {
+        (o["key"], s["key"]) for o in f["outputs"] for s in o["sections"] if (raw.get(o["key"]) or {}).get(s["key"])}
     outputs = assemble(f, raw, inputs, k, facts, docs)
-    hard = [p for p in check.problems(f, outputs, inputs, allowed + "\n" + check.text_of(outputs), k.get("never_say")) if any(h in p for h in HARD)]
+    hard = [p for p in check.problems(f, outputs, inputs, allowed + "\n" + check.text_of(outputs), k.get("never_say"), left_out) if any(h in p for h in HARD)]
     return outputs, wrapped, hard
 
 
