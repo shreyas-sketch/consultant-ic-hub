@@ -1,0 +1,108 @@
+"""The Proposal (feature 5): what is particular to it (instructions of 15 Dec 2026).
+
+The deck is the client's: a sentence that still carries a placeholder or a number to confirm is left out of it, and listed
+as a gap in the private note instead. The headline test sets the ten headlines beside the storyboard's. Slide 9's levels,
+what each gives and the fees come from the consultant's own levels, never from the writer: all three while no diagnostic
+has been run with the client, Levels 2 and 3 once it has.
+"""
+import re
+
+from app.domain.event import check
+
+KICKERS = ["", "What you told us", "What it is costing", "What we found", "The cost of waiting", "The way forward", "What changes for you",
+           "How we'll work", "Ways forward", "One decision, and a date"]
+TENSION = {2, 3, 4, 5}                    # the problem slides look different from the resolution ones
+SENT = re.compile(r"(?<=[.!?])\s+")
+
+
+def strip(s):
+    """(the text without any sentence that carries a bracket, the sentences left out)."""
+    s = " ".join(str(s or "").split())
+    if not check.BRACKET.search(s):
+        return s, []
+    keep, gone = [], []
+    for part in SENT.split(s):
+        (gone if check.BRACKET.search(part) else keep).append(part)
+    return " ".join(keep), gone
+
+
+def _clean(v, gone: list):
+    if isinstance(v, str):
+        s, g = strip(v)
+        gone += g
+        return s
+    if isinstance(v, list):
+        out = [_clean(x, gone) for x in v]
+        return [x for x in out if x not in ("", {}, [])]
+    if isinstance(v, dict):
+        return {k: (_clean(x, gone) if k not in ("told",) else x) for k, x in v.items()}
+    return v
+
+
+def _norm(s) -> str:
+    return " ".join(re.findall(r"[a-z0-9₹%]+", str(s or "").lower()))
+
+
+def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
+    from app.domain.event.engine import current
+    deck = outputs.setdefault("deck", {})
+    note = outputs.setdefault("note", {})
+    gaps = list(note.get("gaps") or [])
+    for i in range(1, 11):
+        key = f"s{i}"
+        sl = deck.get(key) if isinstance(deck.get(key), dict) else {}
+        if check.BRACKET.search(str(sl.get("big") or "")):
+            gaps.append(f"Slide {i}: the large number ({sl['big']}) needs a source before it goes on the slide.")
+            sl["big"], sl["big_label"] = "", ""
+        gone = []
+        sl = _clean(sl, gone)
+        gaps += [f"Slide {i}: left out until you can fill it: \"{g[:160]}\"" for g in gone]
+        deck[key] = sl
+    # the headline test: theirs beside any that changed
+    board = [x if isinstance(x, dict) else {} for x in inputs.get("storyboard") or []]
+    rows = []
+    for i in range(10):
+        mine = str((board[i] if i < len(board) else {}).get("headline") or "").strip()
+        got = str((deck.get(f"s{i + 1}") or {}).get("headline") or "").strip() or mine
+        (deck.setdefault(f"s{i + 1}", {}))["headline"] = got
+        rows.append({"n": i + 1, "headline": got, "original": mine, "changed": bool(mine) and _norm(mine) != _norm(got)})
+    note["headlines"] = rows
+    if not (deck.get("s2") or {}).get("told"):
+        gaps.insert(0, "Slide 2 uses the problem from the Client Brief, framed as what we understand. Once the client has told you in their "
+                       "own words, put their words on the slide.")
+    note["gaps"] = list(dict.fromkeys(gaps))
+    # slide 9: the consultant's own levels and fees
+    levels = [x for x in k.get("levels") or [] if x.get("name")]
+    findings_run = bool(current(docs.get("findings"))) if docs else False
+    shown = levels[1:] if findings_run and len(levels) > 1 else levels
+    s9 = deck.setdefault("s9", {})
+    long = {_norm(x.get("level")): x.get("how_long") for x in s9.get("how_long") or [] if isinstance(x, dict)}
+    rec = _norm(s9.get("recommended"))
+    s9["levels"] = [{"name": x["name"], "gets": x.get("gets") or "", "fee": (f"{x['fee']} plus GST" if x.get("fee") else ""),
+                     "how_long": long.get(_norm(x["name"])) or "", "recommended": bool(rec) and _norm(x["name"]) == rec} for x in shown]
+    if s9["levels"] and not any(x["recommended"] for x in s9["levels"]):
+        s9["levels"][0]["recommended"] = True
+    deck["findings_run"] = findings_run
+    return outputs
+
+
+def raw_problems(raw: dict, inputs: dict) -> list:
+    out = []
+    deck = raw.get("deck") or {}
+    if check.BRACKET.search(check.text_of({"deck": deck})) or re.search(r"\bto confirm\b|\badd\b\s+(the|your)\b", check.text_of({"deck": deck}), re.I):
+        out.append("The deck is the client's: no square brackets, \"add…\", \"to confirm\" or instructions on it. Write around a missing "
+                   "number and list it in the private note's gaps.")
+    labels = [i for i in range(1, 11) if check.words(str((deck.get(f"s{i}") or {}).get("headline") or "")) < 5]
+    if labels:
+        out.append("Every headline is a full sentence that makes a point, never a label: rewrite slide " + ", ".join(map(str, labels)) + ".")
+    if re.search(r"\bwhy me\b|\bmy aim is that clients\b", check.text_of({"deck": deck}), re.I):
+        out.append("No \"Why me\" and no \"My aim is that clients say…\": the consultant appears in one first-person line on slide 8.")
+    if not str((deck.get("s8") or {}).get("me_line") or "").strip():
+        out.append("Slide 8 needs the consultant's one line: their origin one-liner plus their outcome number.")
+    s10 = check.text_of({"s": deck.get("s10") or {}})
+    if re.search(r"short (conversation|call|chat)", s10, re.I):
+        out.append("Slide 10 asks for one decision with a date, never \"a short conversation\".")
+    n = check.words(" ".join(check.strings((raw.get("note") or {}).get("email"))))
+    if n > 120:
+        out.append(f"The cover email is {n} words; keep it under 120.")
+    return out

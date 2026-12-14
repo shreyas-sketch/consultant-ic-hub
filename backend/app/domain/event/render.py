@@ -247,6 +247,24 @@ h3.sub {{ font-size: 10pt; font-weight: 700; color: {deep}; margin: 11pt 0 4pt; 
 .score {{ font-family: Newsreader, serif; font-size: 13pt; margin-left: 6pt; }}
 .score small {{ font-size: 8pt; color: #8A90A8; }}
 ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt; }}
+.slide.tension {{ background: {deep}; color: #fff; }}
+.slide.tension h2, .slide.tension .pts li {{ color: #fff; }}
+.slide.tension .kick {{ color: {t40}; }}
+.slide.tension .foot {{ color: rgba(255,255,255,.55); }}
+.slide.tension .rule {{ background: {t40}; }}
+.slide.tension .working {{ color: rgba(255,255,255,.7); }}
+.bignum {{ display: flex; align-items: baseline; gap: 6mm; margin: 2mm 0 6mm; }}
+.bignum b {{ font-family: Newsreader, serif; font-weight: 500; font-size: 60pt; line-height: 1; }}
+.bignum span {{ font-size: 14pt; max-width: 120mm; }}
+.said-big {{ font-family: Newsreader, serif; font-style: italic; font-size: 24pt; line-height: 1.3; margin: 0 0 8mm; max-width: 250mm; }}
+.working {{ font-size: 11pt; color: #5A607A; margin-top: 5mm; max-width: 250mm; }}
+.deck-t {{ font-size: 12pt; }} .deck-t td, .deck-t th {{ padding: 2.6mm 3mm; }}
+.deck-small {{ font-size: 12pt; margin: 3mm 0 0; }}
+.me-line {{ display: flex; align-items: center; gap: 5mm; margin-top: 6mm; font-size: 13pt; }}
+.me-line img {{ width: 18mm; height: 18mm; border-radius: 50%; object-fit: cover; }}
+.level.rec {{ border: 1.6pt solid {a}; position: relative; }}
+.recb {{ font-size: 9pt; font-weight: 700; color: #fff; background: {a}; display: inline-block; border-radius: 6pt; padding: 1pt 8pt; margin-bottom: 3mm; }}
+.deck-contact {{ margin-top: 12mm; font-size: 12pt; color: #454B66; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -321,6 +339,7 @@ class Doc:
     def __init__(self, f, version, inputs, k, pal, images, dream, docs, part=None):
         self.f, self.v, self.inputs, self.k, self.pal, self.img, self.dream, self.docs = f, version, inputs, k, pal, images, dream, docs
         self.part = part              # one shareable part on its own (the origin kit's one-page story), or the whole
+        self.target = "screen"        # "pdf" when printed: a PDF never mixes A4 pages and slides
         self.out = version.get("outputs") or {}
         self.src_order = []
         self.src = {s["id"]: s for s in version.get("sources") or []}
@@ -372,6 +391,8 @@ class Doc:
         c = self.dream.get("company")
         if self.f["key"] in ("client_brief", "meeting_brief"):
             return "Private: for your preparation only"      # never "Prepared for" the company: it is never sent to them
+        if self.f["key"] == "proposal":
+            return _prepared_for(self)
         if self.f.get("private"):
             return "Private: for your eyes only"
         if c and ("dream_client" in (self.f.get("reads") or []) or self.f.get("dream")):
@@ -859,25 +880,85 @@ def _deck(d: Doc, title: str, sub: str, slides: list) -> str:
     return "".join(out)
 
 
+def _prepared_for(d: Doc) -> str:
+    """"Prepared for [Name], [Role], [Company]": the person the Meeting Brief was written for, else the dream client's."""
+    mb = engine_current_outputs(d.docs.get("meeting_brief")).get("brief") or {}
+    sm = mb.get("summary") or {}
+    who = [x for x in (sm.get("name") or d.dream.get("person"), sm.get("role") or d.dream.get("role"), d.dream.get("company")) if x]
+    return "Prepared for " + ", ".join(who) if who else ""
+
+
+def engine_current_outputs(doc) -> dict:
+    from app.domain.event import engine
+    v = engine.current(doc) if doc else None
+    return (v or {}).get("outputs") or {}
+
+
 def r_proposal(d: Doc) -> str:
-    dk = d.out.get("deck", {})
-    stages = [x.get("title") for x in dk.get("approach") or []]
-    approach = (f'<h2>How we get there</h2><div style="margin:2mm 0 7mm">{V.stage_flow(stages, d.pal, w=760, h=96)}</div>'
-                f'<div class="steps" style="grid-template-columns:repeat({max(1, min(len(stages), 4))},1fr)">'
-                + "".join(f'<div class="step"><h3>{t(x.get("title"))}</h3><p>{t(x.get("text"))}</p></div>' for x in (dk.get("approach") or [])[:4]) + "</div>")
-    tl = dk.get("timeline") or []
-    timeline = (f'<h2>{t(d.inputs.get("timeline") or "Timeline")}</h2><div class="steps" style="grid-template-columns:repeat({max(1, min(len(tl), 5))},1fr)">'
-                + "".join(f'<div class="step" style="border-top:1.4mm solid {V.mix(d.pal["accent"], "#FFFFFF", 0.75 - 0.6 * i / max(1, len(tl) - 1))};padding-top:4mm">'
-                          f'<h3>{t(x.get("title"))}</h3><p>{t(x.get("text"))}</p></div>' for i, x in enumerate(tl[:5])) + "</div>")
-    why = dk.get("why") or {}
+    """The Proposal: ten slides for the client (problem, tension, resolution), and a private note for the consultant. The PDF is
+    the deck alone (never A4 pages among slides); the note downloads on its own; the screen shows both (instructions of 15 Dec 2026)."""
+    from app.domain.event import proposal as P
+    dk, nt = d.out.get("deck", {}), d.out.get("note", {})
+    c = tclean
+    sl = lambda i: dk.get(f"s{i}") or {}
+    pts = lambda v: ('<ul class="clean pts">' + "".join(f"<li>{c(p)}</li>" for p in v.get("points") or []) + "</ul>") if v.get("points") else ""
+    big = lambda v: (f'<div class="bignum"><b>{c(v["big"])}</b><span>{c(v.get("big_label"))}</span></div>' if v.get("big") else "")
+    h2 = lambda v: f'<h2>{c(v.get("headline"))}</h2>'
+    kick = list(P.KICKERS)
+    kick[1] = "What you told us" if sl(2).get("told") else "What we understand"
+    kick[3] = "What we found" if dk.get("findings_run") else "What we expect to find"
+    s2 = h2(sl(2)) + (f'<blockquote class="said-big">“{c(sl(2)["quote"])}”</blockquote>' if sl(2).get("quote") else "") + pts(sl(2))
+    s3 = h2(sl(3)) + big(sl(3)) + pts(sl(3)) + (f'<div class="working">How this is worked out: {c(sl(3)["working"])}</div>' if sl(3).get("working") else "")
+    s4 = h2(sl(4)) + pts(sl(4)) + ("" if dk.get("findings_run") else '<div class="working">The diagnostic will confirm it.</div>')
+    s5 = h2(sl(5)) + big(sl(5)) + pts(sl(5))
+    st = sl(6).get("stages") or []
+    s6 = (h2(sl(6)) + f'<div style="margin:0 0 6mm">{V.stage_flow([x.get("stage") for x in st], d.pal, w=760, h=80)}</div>'
+          + f'<div class="steps" style="grid-template-columns:repeat({max(1, min(len(st), 5))},1fr)">'
+          + "".join(f'<div class="step"><h3>{c(x.get("stage"))}</h3><p>{c(x.get("for_you"))}</p></div>' for x in st[:5]) + "</div>")
+    ba = sl(7)
+    s7 = (h2(ba) + '<table class="t deck-t"><tr><th>Measure</th><th>Today</th><th>After' + (f", by {c(ba['by'])}" if ba.get("by") else "") + "</th></tr>"
+          + "".join(f'<tr><td>{c(x.get("measure"))}</td><td>{c(x.get("before"))}</td><td><b>{c(x.get("after"))}</b></td></tr>' for x in ba.get("rows") or []) + "</table>")
+    hw = sl(8)
     photo = d.photo()
-    why_html = (f'<div style="display:flex;gap:14mm;align-items:flex-start"><div style="flex:1">{slide_points(why)}</div>'
-                + (f'<img src="{photo}" style="width:62mm;height:62mm;object-fit:cover;border-radius:3mm" alt="">' if photo else "") + "</div>")
-    slides = [("Where you are today", slide_points(dk.get("today")), True), ("What it is costing you", slide_points(dk.get("cost")), True),
-              ("What changes", slide_points(dk.get("change")), True), ("", approach),
-              ("Three ways to work together", f'<h2 style="font-size:28pt">Choose the level that fits</h2>{levels_html(dk.get("levels"))}'),
-              ("", timeline), ("Why me", why_html, not photo), ("The next step", slide_points(dk.get("next")), True)]
-    return _deck(d, f"A proposal for {d.dream.get('company') or 'you'}", f"From {d.practice}" if d.practice else "", slides)
+    s8 = (h2(hw) + '<table class="t deck-t"><tr><th>Phase</th><th>Weeks</th><th>We do</th><th>Your team does</th></tr>'
+          + "".join(f'<tr><td><b>{c(x.get("phase"))}</b></td><td>{c(x.get("weeks"))}</td><td>{c(x.get("we_do"))}</td><td>{c(x.get("your_team"))}</td></tr>'
+                    for x in hw.get("phases") or []) + "</table>"
+          + (f'<p class="deck-small"><b>How we meet:</b> {c(hw["rhythm"])}</p>' if hw.get("rhythm") else "")
+          + (f'<p class="deck-small"><b>Who owns what:</b> {"; ".join(c(x) for x in hw["owners"])}</p>' if hw.get("owners") else "")
+          + (f'<div class="me-line">' + (f'<img src="{photo}" alt="">' if photo else "") + f'<span>{c(hw["me_line"])}</span></div>' if hw.get("me_line") else ""))
+    lv = sl(9).get("levels") or []
+    s9 = (h2(sl(9)) + '<div class="levels">' + "".join(
+        f'<div class="level{" rec" if x.get("recommended") else ""}">' + ('<div class="recb">Recommended</div>' if x.get("recommended") else "")
+        + f'<div class="nm">{c(x["name"])}</div><div class="fee">{c(x.get("fee"))}</div>'
+        + (f'<div class="per">{c(x["how_long"])}</div>' if x.get("how_long") else "")
+        + (f'<div class="gets">{c(x["gets"])}</div>' if x.get("gets") else "") + "</div>" for x in lv) + "</div>")
+    s10 = h2(sl(10)) + pts(sl(10)) + f'<div class="deck-contact">{html.escape(d.contact_line())}</div>'
+    bodies = [None, s2, s3, s4, s5, s6, s7, s8, s9, s10]
+    title = sl(1).get("headline") or f"A proposal for {d.dream.get('company') or 'you'}"
+    deck = title_slide(d, title, (sl(1).get("sub") and c(sl(1)["sub"])) or nice_date(str(d.v.get("made_at") or "")[:10]), 10)
+    deck += "".join(slide(d, kick[i], bodies[i], i + 1, 10, cls="tension" if i + 1 in P.TENSION else "") for i in range(1, 10))
+    hd = nt.get("headlines") or []
+    note = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Private: for you only, never part of the deck</div>'
+            f'<h1>Before you send</h1></div>'
+            '<h3 class="sub">The headline test: read them alone, they should tell the whole story</h3><ol class="tight">'
+            + "".join(f'<li>{t(x["headline"])}' + (f'<div class="muted">Your original: {t(x["original"])}</div>' if x.get("changed") else "") + "</li>" for x in hd)
+            + "</ol>"
+            + (f'<h3 class="sub">Gaps to fill before presenting</h3>{bullets(nt.get("gaps"))}' if nt.get("gaps") else "")
+            + (f'<h3 class="sub">Checks on the fee and the scope</h3>{bullets(nt.get("fee_scope"))}' if nt.get("fee_scope") else "")
+            + (f'<h3 class="sub">Consistency with your earlier documents</h3>{bullets(nt.get("consistency"))}' if nt.get("consistency") else "")
+            + "</section>"
+            + '<section class="doc sheet"><h2>How to present it: ten minutes</h2>'
+            '<p class=muted>Present it in person or on a call. Never send it cold: a proposal sent cold gets read from the last page.</p>'
+            '<table class="t"><tr><th>Slide</th><th>What you do</th></tr>'
+            + "".join(f'<tr><td style="width:20%"><b>{t(x.get("a"))}</b></td><td>{t(x.get("b"))}</td></tr>' for x in nt.get("present") or []) + "</table>"
+            + '<h2 style="margin-top:14pt">Your cover email, to send after presenting</h2>'
+            + f'<div class="copybox"><div class="ck">Ready to copy</div>' + (f"<p><b>Subject:</b> {t(nt.get('email_subject'))}</p>" if nt.get("email_subject") else "")
+            + paras(nt.get("email")) + "</div></section>")
+    if d.part == "note":
+        return note
+    if getattr(d, "target", "screen") == "pdf":
+        return deck                                    # slides only: the note is its own download
+    return deck + note
 
 
 def r_fee(d: Doc) -> str:
@@ -1112,6 +1193,7 @@ async def build(ctx, key: str, target="screen", version_n=None, part=None) -> st
         out = dg.get("outputs") or {}
         docs.setdefault("diagnostic", {})["_stages"] = (out.get("guide") or out.get("diagnostic") or {}).get("stages")
     d = Doc(f, v, inputs, k, pal, imgs, dream, docs, part)
+    d.target = target
     title = (f.get("parts") or {}).get(part) or f["name"]
     if f["key"] == "diagnostic":                       # a client document: the product's name, never the event's "My Diagnostic"
         from app.domain.event.diagnostic import product_name
@@ -1154,6 +1236,7 @@ async def book(ctx, target="pdf") -> str:
             inputs, dream = written_from(v, doc, docs)
             imgs = await images(ctx, v, inputs, target)
             d = Doc(f, v, inputs, k, pal, imgs, dream, docs)
+            d.target = target
             first = first or d
             parts.append(f'<div id="f-{f["key"]}"></div>' + body(d))
             toc.append(f'<div class="row"><a href="#f-{f["key"]}">{html.escape(f["name"])}</a></div>')

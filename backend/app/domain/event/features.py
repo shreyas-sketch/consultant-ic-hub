@@ -380,34 +380,82 @@ FEATURES = [
      ],
      "musts": []},
     {"key": "proposal", "n": 5, "day": 2, "by": "3:55 PM", "name": "Proposal", "doc": "proposal",
-     "purpose": "A finished proposal deck for your dream client, built as problem, tension, resolution.",
-     "reads": ["profile", "levels", "dream_client", "diagnostic", "origin_story"], "levels": True,
+     "purpose": "Your storyboard as a proposal deck the client would want to say yes to: their story as problem, tension and resolution, "
+                "with you in one line near the end. Plus a private note on what to fix, how to present it and the email to send after.",
+     "reads": ["profile", "levels", "dream_client", "client_brief", "meeting_brief", "diagnostic", "origin_story"], "levels": True,
+     "max_tokens": 11000, "loose_schema": True, "parts": {"note": "Private note"},
+     "voice": "The deck is the consultant's own, written to the client: \"you\" is the client, \"we\" or \"I\" the consultant. The private "
+              "note speaks to the consultant as \"you\".",
      "fields": [
-         {"key": "problem", "type": "text", "label": "Problem", "need": True, "words": 8, "hint": "The client's problem, in the client's words.",
-          "example": "\"Every change waits for head office, so we're always a year late.\"", "ask": "What is the client's problem, in the words they would use?"},
-         {"key": "tension", "type": "text", "label": "Tension", "need": True, "words": 8, "hint": "What it costs them if nothing changes.",
-          "example": "Competitors with faster plants take the export orders.", "ask": "What does it cost them if nothing changes?"},
-         {"key": "resolution", "type": "text", "label": "Resolution", "need": True, "words": 8, "hint": "What will be different after the work.",
-          "example": "Plant heads decide within limits, and improvements land in weeks.", "ask": "What will be different for them after your work?"},
-         {"key": "how", "type": "text", "label": "How I will do it", "hint": "Optional. We use your framework's stages if empty.", "example": ""},
-         {"key": "timeline", "type": "line", "label": "Timeline", "hint": "Optional.", "example": "10 weeks"},
+         {"key": "storyboard", "type": "storyboard", "n": 10, "label": "My ten-slide storyboard", "need": True,
+          "hint": "For each slide, the headline (a full sentence that makes a point) and the one line under it.",
+          "slides": ["Title: the outcome, with a number and a time", "What you told us", "What it is costing", "What we found",
+                     "The cost of waiting", "The way forward", "What changes for you", "How we'll work", "Ways forward",
+                     "One decision, and a date"],
+          "example": "Closing month-end in 6 days instead of 10, starting with one business unit, by June.",
+          "ask": "Please write all ten headlines of your storyboard, a full sentence each, with the line under each."},
      ],
-     "rules": ["One idea per slide, with a headline that makes the point by itself.",
-               "Any number about the client that was not supplied is a [placeholder] in square brackets.",
-               "Never state a fee: the three levels slide is added for you with the exact fees."],
+     "rules": [
+         "A proposal is not a quotation: it is the client's story with a happy ending, problem, tension, resolution. The client is the hero; "
+         "the consultant appears in one line, near the end (slide 8).",
+         "Keep the consultant's headlines. Sharpen one only if it is a label (\"How we get there\", \"12 weeks\", \"Why me\") or breaks a rule. "
+         "Every headline is a full sentence that makes a point; read alone, the ten headlines tell the whole story.",
+         "Their words before yours: slide 2 quotes the client. If the consultant has not recorded what the client said, use the problem from "
+         "the Client Brief, framed as what we understand (told: false).",
+         "Every number has a source: the client, the diagnostic, or the Client Brief with its working shown. Never invent one, and never "
+         "present the consultant's assumptions as the client's facts.",
+         "The deck never shows square brackets, \"add…\", \"to confirm\" or instructions. If a number is missing, write the sentence so it "
+         "reads well without it, and list the gap in the private note.",
+         "Keep everything consistent with the earlier documents: the diagnostic's name, length and focus as the Meeting Brief promised; the "
+         "engagement length as in the level descriptions. If they conflict, use the latest and flag it in the private note.",
+         "Write only for this client's world: no words left over from other industries or examples.",
+         "Keep the scope believable: a one-person practice does not promise to fix every plant of a large group in twelve weeks. If the scope is "
+         "too big for one consultant or for the fee, write the deck around a believable first scope (one process, one unit or one plant) and "
+         "say why in the private note.",
+         "Never write the consultant in the third person. Never change the fees: they are added for you.",
+     ],
      "outputs": [
          {"key": "deck", "title": "Proposal", "layout": "deck",
-          "sections": [{"key": "today", "title": "Where you are today", "kind": "slide"},
-                       {"key": "cost", "title": "What it is costing you", "kind": "slide"},
-                       {"key": "change", "title": "What changes", "kind": "slide"},
-                       {"key": "approach", "title": "How we get there", "kind": "steps", "count": [3, 6], "note": "By framework stage."},
-                       {"key": "levels", "title": "Three ways to work together", "kind": "levels", "code": True},
-                       {"key": "timeline", "title": "Timeline", "kind": "steps", "count": [2, 6], "note": "Phases with their timing."},
-                       {"key": "why", "title": "Why me", "kind": "slide"},
-                       {"key": "next", "title": "The next step", "kind": "slide"}]},
+          "sections": [
+              {"key": "s1", "title": "Title", "kind": "pslide", "note": "The client's outcome, with a number and a time. sub: who it is for, in one line."},
+              {"key": "s2", "title": "What you told us", "kind": "pslide",
+               "note": "quote: the client's own words (told: true), or the problem from the Client Brief framed as what we understand (told: false)."},
+              {"key": "s3", "title": "What it is costing", "kind": "pslide",
+               "note": "In numbers the client can check; big and big_label: the one large number; working: how it is worked out, if it is an estimate."},
+              {"key": "s4", "title": "What we found", "kind": "pslide",
+               "note": "The insight from the diagnostic; as no diagnostic has been run with this client, say plainly the diagnostic will confirm it."},
+              {"key": "s5", "title": "The cost of waiting", "kind": "pslide", "note": "What another year like this costs."},
+              {"key": "s6", "title": "The way forward", "kind": "stagesfor",
+               "note": "Their Signature Framework applied to this client, stage by stage: what happens for this client at each stage."},
+              {"key": "s7", "title": "What changes for you", "kind": "beforeafter",
+               "note": "Before and after, measure by measure, with numbers and a date (by)."},
+              {"key": "s8", "title": "How we'll work", "kind": "howwework",
+               "note": "Phases with weeks, what we do and what your team does in each, the meeting rhythm, who owns what, and me_line: the "
+                       "consultant in one first-person line, their origin one-liner plus their outcome number."},
+              {"key": "s9", "title": "Ways forward", "kind": "waysforward",
+               "note": "headline; recommended: the name of the level you recommend; how_long: for each level shown, its name and how long it takes. "
+                       "The levels, what each gives and the fees are added for you."},
+              {"key": "s10", "title": "One decision, and a date", "kind": "pslide",
+               "note": "One decision with a date, e.g. \"A yes to the two-week diagnostic by 20 December, so we start on 6 January\". Never \"a short conversation\"."},
+          ]},
+         {"key": "note", "title": "Before you send", "layout": "a4",
+          "sections": [
+              {"key": "gaps", "title": "Gaps to fill before presenting", "kind": "bullets", "count": [0, 6],
+               "note": "e.g. \"Ask the CFO how many days close takes today. Slide 3 is stronger with it.\""},
+              {"key": "fee_scope", "title": "Checks on the fee and the scope", "kind": "bullets", "count": [1, 4],
+               "note": "If a fee is far below a tenth of the value, or below what a client this size sees as credible, or the scope is too big for "
+                       "the fee or for one person, say so plainly and suggest the change. Never change the fee."},
+              {"key": "consistency", "title": "Consistency with your earlier documents", "kind": "bullets", "count": [0, 4]},
+              {"key": "present", "title": "How to present it: ten minutes", "kind": "pairs", "count": 10, "cols": ["Slide", "What you do"],
+               "note": "Slide by slide. Linger on 2, 3 and 7; stop talking after 5; on 9 point to the recommended level, say its fee once, then stop; "
+                       "ask for the decision on 10."},
+              {"key": "email_subject", "title": "Subject", "kind": "quote", "words": [3, 12]},
+              {"key": "email", "title": "Your cover email, to send after presenting", "kind": "para", "words": [40, 120], "copy": True,
+               "note": "Under 120 words: thanks; one line in the client's words on why this matters; the recommended level and the decision date; "
+                       "the PDF attached. First person, with your name at the end."},
+          ]},
      ],
      "musts": ["levels_ready"]},
-
     {"key": "fee_sheet", "n": 6, "day": 2, "by": "5:10 PM", "name": "Fee and Answers Sheet", "doc": "fee and answers sheet", "private": True,
      "purpose": "A private sheet to keep in front of you when the fee conversation comes.",
      "reads": ["profile", "levels", "proposal", "origin_story"], "levels": True,

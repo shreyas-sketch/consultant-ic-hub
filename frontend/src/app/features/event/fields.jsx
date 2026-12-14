@@ -40,6 +40,7 @@ function Control({ id, f, value, set, all, tactics }) {
     case "findings": return <Findings id={id} value={value} set={set} />;
     case "photo": return <Photo id={id} value={value} set={set} />;
     case "dials": return <Dials id={id} dials={f.dials || []} value={value} set={set} />;
+    case "storyboard": return <Storyboard id={id} slides={f.slides || []} value={value} set={set} />;
     default: return <Input id={id} value={value || ""} onChange={(e) => set(e.target.value)} />;
   }
 }
@@ -106,6 +107,25 @@ function StagePick({ id, n, value, set, stages }) {
         ))}
       </ol>
     </div>
+  );
+}
+
+// The proposal storyboard: for each slide, its headline (a full sentence) and the one line under it.
+function Storyboard({ id, slides, value, set }) {
+  const a = slides.map((_, i) => ({ headline: "", line: "", ...((Array.isArray(value) && value[i]) || {}) }));
+  const upd = (i, k, v) => { const b = a.map((x) => ({ ...x })); b[i][k] = v; set(b); };
+  return (
+    <ol id={id} className="space-y-4">
+      {slides.map((label, i) => (
+        <li key={i} className="rounded-card border border-hairline bg-bg p-4">
+          <div className="mb-2 text-[13.5px] font-bold text-ivory-70">Slide {i + 1} · {label}</div>
+          <label className="block"><span className="sr-only">Slide {i + 1} headline</span>
+            <Input value={a[i].headline} onChange={(e) => upd(i, "headline", e.target.value)} placeholder="The headline, as a full sentence" /></label>
+          <label className="mt-2 block"><span className="sr-only">Slide {i + 1}: the line under it</span>
+            <Textarea rows={2} value={a[i].line} onChange={(e) => upd(i, "line", e.target.value)} placeholder="The line under it" className="min-h-[56px] text-[15px]" /></label>
+        </li>
+      ))}
+    </ol>
   );
 }
 

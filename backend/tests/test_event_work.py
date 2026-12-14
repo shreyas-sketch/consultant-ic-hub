@@ -153,8 +153,8 @@ async def test_fees_come_from_levels_exactly_and_no_levels_means_needs_more():
     c, ws = await _participant()
     await _make(c, "client_brief")
     _, g = await _make(c, "proposal")
-    lv = g["version"]["outputs"]["deck"]["levels"]
-    assert [x["fee"] for x in lv] == ["₹4,50,000", "₹18,00,000", "₹3,00,000"]
+    lv = g["version"]["outputs"]["deck"]["s9"]["levels"]        # slide 9: the consultant's own fees, plus GST
+    assert [x["fee"] for x in lv] == ["₹4,50,000 plus GST", "₹18,00,000 plus GST", "₹3,00,000 plus GST"]
     await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"levels": []}})
     _, g = await _make(c, "fee_sheet")
     assert g["status"] == "needs_more" and "levels" in g["questions"][0]

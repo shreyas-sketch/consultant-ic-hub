@@ -309,7 +309,7 @@ function Document({ data, refetch, onRewrite, busy }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf`; }}>Download PDF</Button>
         {Object.entries(f.parts || {}).map(([part, title]) => (
-          <Button key={part} icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf?part=${part}`; }}>{`Download the ${title.toLowerCase()} to send`}</Button>))}
+          <Button key={part} icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf?part=${part}`; }}>{title.startsWith("Private") ? `Download the ${title.toLowerCase()}` : `Download the ${title.toLowerCase()} to send`}</Button>))}
         <Button icon={PenLine} onClick={() => setEdit(true)}>Edit the text</Button>
         <Button icon={RotateCcw} onClick={() => setAgain(true)}>Write it again</Button>
         <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-medium text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>

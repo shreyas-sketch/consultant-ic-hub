@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, diagnostic, meeting, origin
+from app.domain.event import brief, check, diagnostic, meeting, origin, proposal
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
 
@@ -81,6 +81,13 @@ KIND_SCHEMA = {
     "rnums": _arr(_obj({"label": S, "value": S, "to_confirm": B})),
     "rfound": _arr(_obj({"stage": S, "score": I, "evidence": S, "to_confirm": B})),
     "rprio": _arr(_obj({"priority": S, "stage": S, "result": S})),
+    # the Proposal
+    "pslide": _obj({"headline": S, "sub": S, "quote": S, "told": B, "points": _arr(S), "big": S, "big_label": S, "working": S}),
+    "stagesfor": _obj({"headline": S, "stages": _arr(_obj({"stage": S, "for_you": S}))}),
+    "beforeafter": _obj({"headline": S, "rows": _arr(_obj({"measure": S, "before": S, "after": S})), "by": S}),
+    "howwework": _obj({"headline": S, "phases": _arr(_obj({"phase": S, "weeks": S, "we_do": S, "your_team": S})), "rhythm": S,
+                       "owners": _arr(S), "me_line": S}),
+    "waysforward": _obj({"headline": S, "recommended": S, "how_long": _arr(_obj({"level": S, "how_long": S}))}),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -109,6 +116,11 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "rnums": "items {label, value: the figure or empty, to_confirm: true or false}",
          "rfound": "one item per stage {stage, score: 0 to 5, evidence: one line, to_confirm: true or false}",
          "rprio": "three items {priority, stage, result}",
+         "pslide": "{headline: a full sentence, sub: one line, quote: the client's words or empty, told: true if quoted from the client, points: up to three short lines, big: one large number or empty, big_label, working: how a number is worked out, or empty}",
+         "stagesfor": "{headline, stages: items {stage: the framework stage's name, for_you: what happens for this client}}",
+         "beforeafter": "{headline, rows: items {measure, before, after}, by: the date}",
+         "howwework": "{headline, phases: items {phase, weeks, we_do, your_team}, rhythm: the meeting rhythm, owners: who owns what, me_line: one first-person line}",
+         "waysforward": "{headline, recommended: the level's name, how_long: items {level, how_long}}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -219,6 +231,8 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict) -> list:
             ok = len(vals) >= (fld.get("n") or 1) and all((x or {}).get("stage") for x in vals)
         elif fld["type"] == "dials":
             ok = len(dial_text(fld, v)) == len(fld.get("dials") or [])
+        elif fld["type"] == "storyboard":
+            ok = len([x for x in (v or []) if isinstance(x, dict) and str(x.get("headline") or "").strip()]) >= (fld.get("n") or 1)
         elif fld["type"] == "findings":
             vals = [x for x in (v or []) if (x or {}).get("what")]
             ok = bool(vals) and all(all(str((x or {}).get(p) or "").strip() for p in ("what", "why", "so_what")) for x in vals)
@@ -530,6 +544,17 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
         return [{"stage": st, "score": 0, "evidence": short, "to_confirm": True} for st in inputs.get("stages") or []]
     if kind == "rprio":
         return [{"priority": short, "stage": (inputs.get("stages") or [""])[0], "result": short}] * 3
+    if kind == "pslide":
+        return {"headline": short, "sub": "", "quote": "", "told": False, "points": [short], "big": "", "big_label": "", "working": ""}
+    if kind == "stagesfor":
+        return {"headline": short, "stages": [{"stage": st, "for_you": short} for st in (k.get("framework_stages") or ["Understand", "Design", "Deliver"])]}
+    if kind == "beforeafter":
+        return {"headline": short, "rows": [{"measure": short, "before": "today", "after": "better"}], "by": ""}
+    if kind == "howwework":
+        return {"headline": short, "phases": [{"phase": short, "weeks": "", "we_do": short, "your_team": short}], "rhythm": short, "owners": [short], "me_line": short}
+    if kind == "waysforward":
+        lv = [x for x in k.get("levels") or [] if x.get("name")]
+        return {"headline": short, "recommended": lv[0]["name"] if lv else "", "how_long": []}
     if kind == "alternatives":
         return [{"company": x["text"][:40], "why": short, "source": x["id"]} for x in facts if x.get("about") == "alternative"][:3]
     return short
@@ -721,6 +746,8 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
             outputs["profile"]["book"] = inputs["book"].strip()
     if f["key"] == "diagnostic":
         diagnostic.assemble(outputs, inputs, k)
+    if f["key"] == "proposal":
+        proposal.assemble(outputs, inputs, k, docs)
     if f["key"] == "negotiation":
         outputs.setdefault("sheet", {})["walkaway_point"] = (inputs.get("walkaway") or "").strip()
     if f["key"] == "retainer":
@@ -964,6 +991,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += meeting.raw_problems(raw, inputs)
     if f["key"] == "diagnostic":
         probs += diagnostic.raw_problems(raw, inputs, k)
+    if f["key"] == "proposal":
+        probs += proposal.raw_problems(raw, inputs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:
