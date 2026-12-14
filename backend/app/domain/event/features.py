@@ -119,7 +119,7 @@ FEATURES = [
     {"key": "client_brief", "n": 2, "day": 2, "by": "10:20 AM", "name": "Client Brief", "doc": "client brief",
      "purpose": "Whether this dream client is worth pursuing, who to approach, why now, what it could be worth to them, and exactly "
                 "what to say and send. Private: it is never sent to the company.",
-     "reads": ["profile", "levels", "origin_story"], "research": True, "dream": True, "max_tokens": 14000,
+     "reads": ["profile", "levels", "origin_story"], "research": True, "dream": True, "max_tokens": 14000, "loose_schema": True,
      "audience": "This is a private preparation document for the consultant. It is never sent to the company.",
      "voice": "Speak to the consultant as \"you\" in all guidance. Write the openings, messages and letter in the consultant's own first-person voice.",
      "fields": [

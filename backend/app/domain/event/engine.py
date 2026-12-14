@@ -508,12 +508,48 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
     fake = {s["key"]: _fake_section(s, inputs, k, facts, f["key"]) for s in o["sections"] if not s.get("code")}
     if first:
         fake = {"needs_more": []} | fake
+    schema = schema_for(o, first)
+    # A document of many sections (the Client Brief) is too large a schema for the API to enforce ("compiled grammar is too
+    # large"): it is asked for by the shapes in the prompt instead, and put into the same shape here.
     data, res = await llm.complete_json("large", system_prompt(k, f), prompt, fake, max_tokens=f.get("max_tokens") or 7000, strict=True,
-                                        schema=schema_for(o, first), effort="medium", timeout=300 if f.get("max_tokens") else 240)
+                                        schema=None if f.get("loose_schema") else schema, effort="medium",
+                                        timeout=300 if f.get("max_tokens") else 240)
     await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
-    if not data:
+    if not data or not isinstance(data, dict):
         raise AppError("ai_failed", "The writing didn't come back. Please try again.", 502)
-    return data
+    return conform(data, schema)
+
+
+def conform(v, schema: dict):
+    """Put an answer into the schema's shape: the keys it names (each present), the types it gives, an enum's own values."""
+    t = schema.get("type")
+    if t == "object":
+        props = schema.get("properties") or {}
+        if isinstance(v, str) and "text" in props:
+            v = {"text": v}                           # a fact given as a bare sentence
+        v = v if isinstance(v, dict) else {}
+        return {key: conform(v.get(key), sub) for key, sub in props.items()}
+    if t == "array":
+        if v is None or v == "":
+            return []
+        items = v if isinstance(v, list) else [v]
+        sub = schema.get("items") or {}
+        out = [conform(x, sub) for x in items if x is not None and (sub.get("type") != "string" or str(x).strip())]
+        return [x for x in out if not isinstance(x, dict) or any(y not in ("", [], False, 0) for y in x.values())]
+    if t == "boolean":
+        return v if isinstance(v, bool) else str(v).strip().lower() in ("true", "yes", "1")
+    if t == "integer":
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return 0
+    if isinstance(v, list):
+        v = " ".join(str(x) for x in v if x is not None)
+    v = "" if v is None or isinstance(v, (dict, bool)) else str(v)
+    if schema.get("enum"):
+        low = v.strip().lower()
+        return low if low in schema["enum"] else ""
+    return v
 
 
 RETRY_CODES = ("ai_failed", "busy", "ai_error", "timeout")
