@@ -22,7 +22,7 @@ FEATURES = [
     {"key": "origin_story", "n": 1, "day": 1, "by": "9:00 PM", "name": "Origin Story", "doc": "origin story kit",
      "purpose": "Your Origin Story Kit: your story as a 60-second version, a one-page version, a 20-second version and a one-liner, "
                 "with where and how to use each one.",
-     "reads": ["profile"], "own_gate": True, "parts": {"page": "One-page story"},
+     "reads": ["profile"], "own_gate": True, "no_cover": True, "parts": {"page": "One-page story"},
      "fields": [
          {"key": "problem", "type": "text", "label": "The problem I saw again and again in my career was…", "need": True, "words": 8,
           "hint": "The problem you kept seeing, in the first person.", "example": "Every year in manufacturing, the order book was full, but we didn't have cash to pay salaries on the 28th.",
@@ -52,7 +52,8 @@ FEATURES = [
          "The client is the hero. The consultant is the one who has seen this before.",
          "One villain, and make it specific: \"the 28th of the month\" is a villain; \"working capital challenges\" is not.",
          "Keep their own words for the moment, the number and the underlined sentence. Sharpen everything else.",
-         "Weave the underlined sentence in as a natural line of the story, ideally straight after the moment. Never write \"My aim is that clients say…\", never put it in quotation marks, never put their name in the third person.",
+         "Weave the underlined sentence in as a natural line of the story, ideally straight after the moment. Never write \"My aim is that clients say…\", never write \"I want to hear…\" or anything like it, never put it in quotation marks, never put their name in the third person. "
+         "In the one-page story it is already the headline, so the paragraphs don't repeat it.",
          "Credentials get one clause at most (\"In fifteen years and 150 business owners, I've seen…\"). They never replace the outcome number. Never open with \"I have X years of experience\".",
          "Say each point once.",
          "Short sentences that are easy to say out loud. Warm, direct Indian English.",
@@ -99,7 +100,7 @@ FEATURES = [
                                 "(one-page, sent to the host in advance; the host reads the one-liner and the first paragraph; none; begin with the problem, not the CV); "
                                 "LinkedIn (one-liner as the headline, one-page text as the About section; n/a; n/a; n/a); an email or letter to someone new "
                                 "(the problem and the repeatable sentence, in two sentences; the first two lines of the email; then the reason for writing; a clear next step); "
-                                "a proposal (one line on the \"How we'll work\" slide; one line; n/a; n/a). Each row has exactly five cells."},
+                                "a proposal (one line on the \"How we'll work\" slide; one line; n/a; n/a). Each row has exactly five cells; no header row."},
                        {"key": "not_when", "title": "When not to use it", "kind": "bullets", "code": True},
                        {"key": "say", "title": "How to say it", "kind": "bullets", "code": True},
                        {"key": "checks", "title": "The check", "kind": "checks", "count": 9, "hidden": True,

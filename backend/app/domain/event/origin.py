@@ -62,6 +62,8 @@ LEAKS = ("profitable on paper", "broke in the bank", "twenty-eighth", "28th of t
 HINT = "Add your answers to your notes below, then press the button again. Anything you can't share, leave it: the kit is written on your next press."
 
 BANNED = re.compile(r"\b(passionate|value[- ]addition|result[- ]oriented|seasoned professional|synergy|dynamic|leverag\w*|solutions?|best practices)\b", re.I)
+AIM = re.compile(r"\b(?:i want(?:ed)? (?:to hear|them to say|clients? to say|a client to say)|(?:that is|that's) what i want to hear|"
+                 r"my aim is|i(?:'d| would) love (?:to hear|them to say|clients? to say)|one line from a client)\b", re.I)
 YEARS_OPENING = re.compile(r"^\W*I have (?:\w+[\s-]){0,3}years? of experience", re.I)
 
 
@@ -190,7 +192,22 @@ def seconds(n: int) -> int:
     return round(n * 60 / WPM)
 
 
-def raw_problems(raw: dict, inputs: dict) -> list:
+def writer_notes(missing: list) -> str:
+    """What the writer must know about the gaps the participant couldn't fill: write around them, never fill them."""
+    out = []
+    if "number" in missing:
+        out.append("The participant gave no outcome number: what is in their number box is years, clients or sites. It may appear once as a "
+                   "credential clause, but never as the figure set apart and never called a result. For the figure, set apart a plain outcome in words.")
+    if "moment" in missing:
+        out.append("The participant gave no single moment: tell the tension from what they did give; never invent a day, a place or a person.")
+    if "cost" in missing:
+        out.append("The participant gave no cost: don't invent one.")
+    if "who" in missing:
+        out.append("The participant didn't say exactly who they help: use what they wrote; don't narrow it yourself.")
+    return "\n".join(out)
+
+
+def raw_problems(raw: dict, inputs: dict, missing: list = ()) -> list:
     """What to ask the writer to fix in its own draft (code would otherwise patch it). None of these stop the kit."""
     out = []
     sp = raw.get("spoken") or {}
@@ -211,6 +228,12 @@ def raw_problems(raw: dict, inputs: dict) -> list:
     brackets = [m.group(0) for m in check.BRACKET.finditer(check.text_of(raw)) if m.group(0).lower() != PAUSE]
     if brackets:
         out.append("No square brackets except [pause]: write around what is missing instead (" + ", ".join(brackets[:3]) + ").")
+    aims = sorted({m.group(0) for m in AIM.finditer(check.text_of(raw))})
+    if aims:
+        out.append("Don't present the sentence as something they want to hear (\"" + aims[0] + "\"). Weave it in as a line of the story itself.")
+    fig = str((raw.get("page") or {}).get("figure") or "")
+    if "number" in missing and re.search(r"\d", fig) and set(re.findall(r"\d+", fig)) <= set(re.findall(r"\d+", str(inputs.get("number") or ""))):
+        out.append("The figure set apart on the one-page story is years or counts, not an outcome: set apart a plain outcome in words instead.")
     words = sorted({m.group(0).lower() for m in BANNED.finditer(check.text_of(raw))})
     if words:
         out.append("Don't use these words: " + ", ".join(words) + ".")
@@ -259,6 +282,11 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     cue = str(sp.get("moment_cue") or "").strip().rstrip(".")
     number = page["number"] or str(page.get("figure") or "").strip()
     use = outputs.setdefault("use", {})
+    cols = ["situation", "which version", "how long", "how to lead in", "how to hand over"]
+    rows = [r for r in use.get("where") or [] if isinstance(r, list)]
+    if rows and [check._norm(str(c)) for c in rows[0][:5]] == cols:     # a header row the table already has
+        rows = rows[1:]
+    use["where"] = rows
     use["not_when"] = list(NOT_WHEN)
     use["practice"] = list(PRACTICE)
     three = [x for x in ((f"the moment ({cue})" if cue else "the moment"), (f"the number ({number})" if number else "the number"),

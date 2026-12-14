@@ -376,7 +376,7 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
     return short
 
 
-async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, instruction="", problems=(), keep=None):
+async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, instruction="", problems=(), keep=None, gaps_note=""):
     first = first and not f.get("own_gate")          # a feature with its own gate has asked its questions already
     earlier = []
     reads = [x for x in f.get("reads") or [] if x not in ("profile", "levels", "dream_client")]
@@ -396,6 +396,7 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
               + (f"<facts>{json.dumps([{'id': x['id'], 'text': x['text'], 'about': x['about']} for x in facts], ensure_ascii=False)}</facts>\n"
                  "Facts about the company or trends may come only from <facts>; cite each with its id in `source`.\n" if facts else "")
               + f"<participant_notes>{json.dumps(_notes(f, inputs, k, settings_doc), ensure_ascii=False)}</participant_notes>\n"
+              + (gaps_note + "\n" if gaps_note else "")
               + (f"<example_of_the_standard>\n{origin.EXAMPLE}\n</example_of_the_standard>\nThis is someone else's 60-second story, "
                  "showing the standard. Never copy its facts, numbers, phrases or industry into this participant's kit.\n"
                  if f["key"] == "origin_story" and o["key"] == "spoken" else "")
@@ -590,10 +591,12 @@ async def _generate(ctx, trace, f, run) -> dict:
         if fld.get("prefill") and not _filled(inputs.get(fld["key"])):
             inputs[fld["key"]] = prefill(fld["prefill"], k)
     qs = gate(f, inputs, k, docs)
-    hint = ""
+    hint, missing = "", []
+    if not qs and f.get("own_gate"):
+        missing = await origin.gaps(inputs)       # what the notes still lack: asked once, then written around (never filled)
     if not qs and f.get("own_gate") and not doc.get("versions") and not doc.get("gate_asked"):
         # One round only: the questions are asked together, and the next press writes the kit whatever the answers.
-        qs = origin.setup_questions(k, inputs) + origin.questions(await origin.gaps(inputs))
+        qs = origin.setup_questions(k, inputs) + origin.questions(missing)
         if qs:
             hint = origin.HINT
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
@@ -631,7 +634,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     prev = current(doc)
     want_new_picture = bool(re.search(r"\b(picture|image|cover|photo)\b", run.get("instruction") or "", re.I))
     cover = None if want_new_picture else prev.get("cover")
-    if not cover and any(o["layout"] in ("a4", "deck") for o in f["outputs"]) and not f.get("private"):
+    if not cover and any(o["layout"] in ("a4", "deck") for o in f["outputs"]) and not f.get("private") and not f.get("no_cover"):
         cover_task = asyncio.create_task(_cover(ctx, trace, f, inputs, k, docs))
     sid = await trace.step("think", "Writing your " + f["doc"])
     instruction = run.get("instruction") or ""
@@ -646,7 +649,7 @@ async def _generate(ctx, trace, f, run) -> dict:
             if v:
                 edited.setdefault(ok, {})[sk] = v
     results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction,
-                                                           keep=edited.get(o["key"]))
+                                                           keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing))
                                      for i, o in enumerate(outs)])
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
@@ -661,13 +664,13 @@ async def _generate(ctx, trace, f, run) -> dict:
     await trace.end(sid)
     sid = await trace.step("think", "Checking every number and section")
     allowed += "\n" + fixed_text(f, inputs)
-    probs = review(f, outputs, inputs, k, facts, docs, allowed)
+    probs = review(f, outputs, inputs, k, facts, docs, allowed, missing)
     if probs:
         await trace.end(sid, chips=probs[:3])
         sid = await trace.step("think", "Tightening the draft")
         try:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs,
-                                                                keep=edited.get(o["key"]))
+                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing))
                                           for o in outs])
             outputs = {o["key"]: r for o, r in zip(outs, redo)}
         except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
@@ -681,7 +684,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         sid = await trace.step("think", "Fixing the last details")
         try:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard,
-                                                                keep=edited.get(o["key"]))
+                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing))
                                           for o in outs])
             built, wrapped, hard = finish(f, {o["key"]: r for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
         except Exception as e:  # noqa: BLE001
@@ -745,14 +748,14 @@ def fixed_text(f: dict, inputs: dict) -> str:
     return "\n".join(parts)
 
 
-def review(f, raw: dict, inputs, k, facts, docs, allowed) -> list:
+def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
     """Problems with an AI draft. Numbers are checked in what the AI wrote only (never in the dates, fees and names code
     adds); the shape is checked on the assembled document."""
     import copy
     built = assemble(f, copy.deepcopy(raw), inputs, k, facts, docs)
     probs = [p for p in check.problems(f, built, inputs, allowed, k.get("never_say")) if not p.startswith("These numbers")]
     if f["key"] == "origin_story":
-        probs += origin.raw_problems(raw, inputs)
+        probs += origin.raw_problems(raw, inputs, missing)
     bad = check.unknown_numbers(raw, allowed)
     if bad:
         probs.append("These numbers weren't given by the participant: " + ", ".join(bad[:6])
