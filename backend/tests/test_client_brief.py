@@ -98,3 +98,17 @@ async def test_sources_list_publisher_title_date_and_mark_old_and_wiki_ones():
     src = html[html.index('<div class="sources">'):]
     assert "Example News" in src and "“New plant”" in src and "2 October 2026" in src
     assert "<li>. <a" not in src and "<li></li>" not in src                  # no empty entries
+
+
+def test_the_brief_is_not_sent_as_a_strict_schema_and_its_answer_is_put_into_shape():
+    # the API refuses the brief's 20-section schema ("compiled grammar is too large"), so it is shaped in code instead
+    assert F.get("loose_schema")
+    schema = engine.schema_for(F["outputs"][0], True)
+    got = engine.conform({"summary": {"fit": "Stretch", "extra": 1}, "glance": "One fact", "dials": [{"dial": "Trust", "differs": "yes"}],
+                          "opening": ["Para one", "Para two"], "find_out": ["Q1", "", None], "stray": "x"}, schema)
+    assert got["summary"]["fit"] == "stretch" and "extra" not in got["summary"] and got["summary"]["why_now"] == ""
+    assert got["dials"][0] == {"dial": "Trust", "setting": "", "reason": "", "differs": True}
+    assert got["find_out"] == ["Q1"] and got["needs_more"] == [] and "stray" not in got and got["letter"]["discuss"] == []
+    assert got["glance"] == [{"text": "One fact", "source": ""}] and got["opening"] == ["Para one", "Para two"]
+    assert engine.conform({"people": [{}, {"role": "Plant head"}]}, {"type": "object", "properties": {"people": engine.KIND_SCHEMA["people"]}})["people"] \
+        == [{"role": "Plant head", "name": "", "why": "", "source": ""}]
