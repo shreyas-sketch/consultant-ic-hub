@@ -95,7 +95,9 @@ async def test_the_programme_describing_an_earlier_document_is_not_flagged_but_a
     assert wrapped == ["47"] and not hard
     assert "[confirm" not in out["plan"]["intro"][0] and "[confirm: 47]" in out["plan"]["targets"][0]["text"]
     # A document that does not read the Origin Story gets no such allowance.
-    assert "60-second" not in engine.fixed_text(BY_KEY["diagnostic"], INPUTS.get("diagnostic") or {})
+    other = next(x for x in BY_KEY.values() if "origin_story" not in (x.get("reads") or []) and "all" not in (x.get("reads") or [])
+                 and x["key"] != "origin_story")
+    assert "60-second" not in engine.fixed_text(other, INPUTS.get(other["key"]) or {}), other["key"]
 
 
 async def test_pdf_and_book_download_through_the_app():

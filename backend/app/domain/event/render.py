@@ -232,6 +232,21 @@ h3.sub {{ font-size: 10pt; font-weight: 700; color: {deep}; margin: 11pt 0 4pt; 
 .copybox .ck {{ font-size: 8.5pt; font-weight: 700; color: {deep}; margin-bottom: 4pt; }}
 .rung {{ font-size: 8.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; margin: 10pt 0 2pt; }}
 .muted {{ color: #5A607A; font-size: 9.6pt; }}
+.inv {{ display: flex; align-items: baseline; gap: 10pt; border-top: 1pt solid {a}; margin-top: 12pt; padding-top: 8pt; }}
+.inv span:first-child {{ font-size: 8.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; }}
+.inv b {{ font-family: Newsreader, serif; font-size: 15pt; font-weight: 500; }}
+.inv .blank {{ display: inline-block; width: 46mm; border-bottom: 0.8pt solid #9AA0B8; height: 12pt; }}
+.contact-line {{ margin-top: 10pt; font-size: 8.5pt; color: #5A607A; }}
+.chip {{ font-size: 7.5pt; font-weight: 700; color: {deep}; border: 0.8pt solid {t40}; border-radius: 6pt; padding: 0 5pt; margin-left: 3pt; }}
+.gap {{ display: inline-block; background: #EEF0F6; color: #8A90A8; font-size: 8.5pt; font-weight: 500; border-radius: 3pt; padding: 0 6pt; }}
+.tbc {{ background: #F4F0E2; border-radius: 3pt; padding: 0 3pt; }}
+.tbc-l {{ font-size: 7.5pt; font-weight: 700; color: #9A7B2F; text-transform: uppercase; letter-spacing: .04em; }}
+.report1 .r-q {{ font-size: 10.5pt; margin-bottom: 8pt; }}
+.rnum {{ display: flex; justify-content: space-between; gap: 8pt; padding: 4pt 0; border-bottom: 0.6pt solid #DCDFEC; font-size: 9.6pt; }}
+.rfound {{ display: grid; grid-template-columns: 38mm 1fr; gap: 8pt; padding: 4pt 0; border-bottom: 0.6pt solid #DCDFEC; font-size: 9.6pt; }}
+.score {{ font-family: Newsreader, serif; font-size: 13pt; margin-left: 6pt; }}
+.score small {{ font-size: 8pt; color: #8A90A8; }}
+ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -739,49 +754,89 @@ def r_meeting(d: Doc) -> str:
                                   + f'<section class="doc sheet"><div class="sec">{p6}</div><div class="sec">{p7}</div><div class="sec">{p8}</div></section>'
                                   + f'<section class="doc sheet"><div class="sec">{p9}</div></section>')
 
+CONFIRM = re.compile(r"\[confirm:\s*([^\]]{1,60})\]", re.I)
+
+
+def tclean(s) -> str:
+    """Text for a client-facing page: a number to confirm shows as the number, any other placeholder is left out."""
+    s = CONFIRM.sub(lambda m: m.group(1).strip(), str(s or ""))
+    return html.escape(re.sub(r"\s+([.,;:!?])", r"\1", " ".join(BRACKET.sub("", s).split())))
+
+
+def treport(s) -> str:
+    """Text for the pre-filled report: a figure to confirm is shown greyed and marked; any other gap reads "from the diagnostic"."""
+    e = html.escape(str(s or ""))
+    e = re.sub(r"\[confirm:\s*([^\]]{1,60})\]", lambda m: f'<span class="tbc">{m.group(1).strip()}</span>', e, flags=re.I)
+    return BRACKET.sub('<span class="gap">from the diagnostic</span>', e)
+
+
 def r_diagnostic(d: Doc) -> str:
-    dg, rp = d.out.get("diagnostic", {}), d.out.get("report", {})
-    stages = dg.get("stages") or []
-    title = dg.get("title") or "My diagnostic"
-    qs = dg.get("questions") or []
-    blocks = []
-    n = 0
-    for st in stages or sorted({q.get("stage") for q in qs}):
-        group = [q for q in qs if q.get("stage") == st]
-        if not group:
-            continue
-        blocks.append(f'<div class="stagehead">{t(st)}</div>')
-        for q in group:
-            n += 1
-            if q.get("type") == "scale":
-                ans = V.scale_boxes(q.get("low"), q.get("high"), d.pal)
-            elif q.get("type") == "yes_no":
-                ans = '<div class="yn"><span>Yes</span><span>No</span></div>'
-            else:
-                ans = '<div class="lines"><div class="l"></div><div class="l"></div></div>'
-            blocks.append(f'<div class="dq"><div class="q">{n}. {t(q.get("q"))}</div><div class="why">{t(q.get("why"))}</div>{ans}</div>')
-    names = dg.get("names") or []
-    diag = (cover(d, title, f"A diagnostic built on {d.inputs.get('framework') or 'my framework'}")
-            + f'<section class="doc sheet">{head(d, title, ("Built on " + d.inputs["framework"]) if d.inputs.get("framework") and d.inputs["framework"].lower() not in title.lower() else "")}'
-            + f'<div style="margin-bottom:12pt">{V.stage_flow(stages, d.pal)}</div>' + paras(dg.get("intro"))
-            + (f'<div class="notes">Name ideas: {" · ".join(t(x) for x in names)}</div>' if names else "")
-            + "".join(blocks) + (f'<div class="sec" style="margin-top:14pt"><h2>What happens next</h2>{paras(dg.get("next"))}</div>' if dg.get("next") else "")
-            + "</section>")
-    guide = lambda key: rp.get(key) or []
-    rep = [f'<section class="doc sheet">{head(d, "Report: " + title, "A template to fill in after you run the diagnostic")}']
-    for s in d.f["outputs"][1]["sections"]:
-        g = guide(s["key"])
-        rep.append(f'<div class="sec"><h2>{t(s["title"])}</h2>')
-        if s["key"] == "stages":
-            rep.append(V.score_rows(rp.get("stage_names") or [x.get("title") for x in g], d.pal))
-            for x in g:
-                rep.append(f'<div style="margin-top:8pt"><b>{t(x.get("title"))}</b><div class="guide">{t(x.get("instruction"))}</div><div class="lines"><div class="l"></div><div class="l"></div></div></div>')
-        else:
-            for x in g:
-                rep.append(f'<div class="guide">{t(x.get("instruction"))}</div><div class="lines"><div class="l"></div><div class="l"></div><div class="l"></div></div>')
-        rep.append("</div>")
-    rep.append("</section>")
-    return diag + "".join(rep)
+    """My Diagnostic as a product: the product sheet (for clients), the guide (for you), the one-page report pre-filled for the
+    dream client, and the pre-read. No event labels anywhere (instructions of 15 Dec 2026)."""
+    pr, gd, rp = d.out.get("product", {}), d.out.get("guide", {}), d.out.get("report", {})
+    name = pr.get("name") or d.inputs.get("framework") or "Diagnostic"
+    by = " · ".join(x for x in (d.name, d.practice) if x)
+    stages = gd.get("stages") or [str(x) for x in d.inputs.get("stages") or [] if str(x).strip()]
+    cl = lambda v: "".join(f"<li>{tclean(x)}</li>" for x in v or [] if str(x or "").strip())
+    inv = (f'<div class="inv"><span>The investment</span><b>{tclean(pr["investment"])}</b></div>' if pr.get("investment")
+           else '<div class="inv"><span>The investment</span><span class="blank"></span><span class=muted>plus GST</span></div>')
+    sheet = (f'<section class="doc sheet onepage"><div class="doc-head"><div class="for">{tclean(by)}</div><h1>{tclean(name)}</h1></div>'
+             f'<div style="margin:4pt 0 12pt">{V.stage_flow(stages, d.pal)}</div>'
+             f'<div class="lede">{tclean(pr.get("question"))}</div>'
+             + (f'<div class="bb-r"><div class="bb-k">How long it takes</div><div><b>{tclean(pr.get("length"))}</b></div></div>' if pr.get("length") else "")
+             + '<h3 class="sub">What happens, week by week</h3><table class="t">'
+             + "".join(f'<tr><td style="width:22%"><b>{tclean(x.get("a"))}</b></td><td>{tclean(x.get("b"))}</td></tr>' for x in pr.get("weeks") or []) + "</table>"
+             + f'<div class="grid2"><div><h3 class="sub">What you get</h3><ul class="clean">{cl(pr.get("gets"))}</ul></div>'
+             f'<div><h3 class="sub">What we need from you</h3><ul class="clean">{cl(pr.get("needs"))}</ul></div></div>'
+             + inv + f'<div class="contact-line">{html.escape(d.contact_line())}</div></section>')
+    if d.part == "sheet":
+        return sheet
+    rows = gd.get("questions") or []
+    kinds = {"number": "a number", "process": "a process", "story": "a story", "yes_no": "a yes or no", "rating": "a rating"}
+    g, last = [], None
+    for i, r in enumerate(rows):
+        if r.get("stage") != last:
+            g.append(f'<div class="stagehead">{t(r.get("stage"))}</div>')
+            last = r.get("stage")
+        g.append(f'<div class="hyp"><b>{i + 1}. {t(r.get("q"))}</b> <span class="chip">{kinds.get(r.get("type"), "")}</span>'
+                 + ("" if r.get("own") else ' <span class="flag">suggested</span>')
+                 + (f'<div class="sign"><b>A stronger version ({kinds.get(r.get("stronger_type"), "")}):</b> {t(r["stronger"])} '
+                    '<span class=muted>Yours collects an opinion; this collects evidence. You choose.</span></div>' if r.get("stronger") else "")
+                 + "".join(f'<div class="sign"><b>{k}:</b> {t(r.get(f))}</div>' for k, f in
+                           (("Why you ask it", "why"), ("Listen for", "listen"), ("Your follow-up", "follow_up"), ("Feeds", "feeds")) if r.get(f))
+                 + "</div>")
+    chk = ('<h3 class="sub">The check</h3><table class="t">'
+           + "".join(f'<tr><td>{"✓" if c["met"] else "✗"}</td><td>{t(c["check"])}</td><td class=muted>{t(c.get("detail"))}</td></tr>' for c in gd.get("checks") or [])
+           + "</table>")
+    data = ('<h3 class="sub">The data request: ask for these on day one</h3><table class="t"><tr><th>Ask for</th><th>Stage</th></tr>'
+            + "".join(f'<tr><td>{t(x.get("a"))}</td><td style="width:26%">{t(x.get("b"))}</td></tr>' for x in gd.get("data") or []) + "</table>")
+    guide = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Private: your guide to running it</div>'
+             f'<h1>Your guide to {t(name if name.lower().startswith("the ") else "the " + name)}</h1></div>' + "".join(g) + chk + data + "</section>")
+    client = d.dream.get("company") or "your client"
+    sc = lambda x: (f'<span class="score">{x["score"]}<small>/5</small></span>' if x.get("score") else '<span class="gap">from the diagnostic</span>')
+    tbc = lambda x: ' <span class="tbc-l">to confirm</span>' if x.get("to_confirm") else ""
+    report = (f'<section class="doc sheet onepage report1"><div class="doc-head"><div class="for">{tclean(name)} · {tclean(by)}</div>'
+              f'<h1>Report for {tclean(client)}</h1></div>'
+              f'<div class="r-q"><b>The question.</b> {treport(rp.get("question"))}</div>'
+              '<div class="grid2"><div><h3 class="sub">Where you are</h3>'
+              + "".join(f'<div class="rnum"><span>{treport(x.get("label"))}</span><b>{treport(x["value"]) if x.get("value") else "<span class=gap>from the diagnostic</span>"}</b>{tbc(x)}</div>'
+                        for x in rp.get("today") or [])
+              + f'</div><div><h3 class="sub">Where you could be</h3><p>{treport(rp.get("target"))}</p></div></div>'
+              + '<h3 class="sub">What we found</h3>' + "".join(f'<div class="rfound"><div><b>{t(x.get("stage"))}</b> {sc(x)}</div>'
+                                                                 f'<div>{treport(x.get("evidence"))}{tbc(x)}</div></div>' for x in rp.get("found") or [])
+              + f'<h3 class="sub">What it is costing</h3><p>{treport(rp["costing"]) if rp.get("costing") else "<span class=gap>from the diagnostic</span>"}</p>'
+              + '<h3 class="sub">The three priorities, in order of value</h3><ol class="tight">'
+              + "".join(f'<li><b>{treport(x.get("priority"))}</b> <span class=muted>({t(x.get("stage"))})</span> {treport(x.get("result"))}</li>' for x in rp.get("priorities") or [])
+              + '</ol><div class="grid2"><div><h3 class="sub">Who owns what</h3><ul class="clean">'
+              + "".join(f'<li><b>{treport(x.get("a"))}:</b> {treport(x.get("b"))}</li>' for x in rp.get("owners") or [])
+              + f'</ul></div><div><h3 class="sub">How we\'ll know: three numbers</h3><ul class="clean">{"".join(f"<li>{treport(x)}</li>" for x in rp.get("watch") or [])}</ul></div></div>'
+              + f'<div class="callout"><b>The recommended next step.</b> {treport(rp.get("next"))}</div></section>')
+    pre = pr.get("preread") or []
+    preread = (f'<section class="doc sheet"><div class="doc-head"><div class="for">{tclean(name)} · {tclean(by)}</div><h1>Before we meet</h1></div>'
+               f'<p>Part of the {tclean(name)}. Please answer these before our first conversation, so we can use the time on what matters. '
+               'Short answers and rough numbers are fine.</p><ol class="tight">'
+               + "".join(f'<li>{tclean(x)}<div class="lines"><div class="l"></div><div class="l"></div></div></li>' for x in pre) + "</ol></section>") if pre else ""
+    return cover(d, name, f"By {by}" if by else "") + sheet + guide + report + preread
 
 
 STRIPS = [12, 50, 88, 30, 70]
@@ -1054,9 +1109,14 @@ async def build(ctx, key: str, target="screen", version_n=None, part=None) -> st
     imgs = await images(ctx, v, inputs, target)
     dg = engine.current(docs.get("diagnostic"))
     if dg:
-        docs.setdefault("diagnostic", {})["_stages"] = ((dg.get("outputs") or {}).get("diagnostic") or {}).get("stages")
+        out = dg.get("outputs") or {}
+        docs.setdefault("diagnostic", {})["_stages"] = (out.get("guide") or out.get("diagnostic") or {}).get("stages")
     d = Doc(f, v, inputs, k, pal, imgs, dream, docs, part)
-    return page(d, body(d), target, (f.get("parts") or {}).get(part) or f["name"])
+    title = (f.get("parts") or {}).get(part) or f["name"]
+    if f["key"] == "diagnostic":                       # a client document: the product's name, never the event's "My Diagnostic"
+        from app.domain.event.diagnostic import product_name
+        title = (f.get("parts") or {}).get(part) or product_name(inputs)
+    return page(d, body(d), target, title)
 
 
 def written_from(v: dict, doc: dict, docs: dict):
@@ -1080,7 +1140,8 @@ async def book(ctx, target="pdf") -> str:
         return ""
     dg = engine.current(docs.get("diagnostic"))
     if dg:
-        docs["diagnostic"]["_stages"] = ((dg.get("outputs") or {}).get("diagnostic") or {}).get("stages")
+        out = dg.get("outputs") or {}
+        docs["diagnostic"]["_stages"] = (out.get("guide") or out.get("diagnostic") or {}).get("stages")
     parts, toc = [], []
     first = None
     for day in sorted({f["day"] for f in ready}):

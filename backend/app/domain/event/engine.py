@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, meeting, origin
+from app.domain.event import brief, check, diagnostic, meeting, origin
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
 
@@ -74,6 +74,13 @@ KIND_SCHEMA = {
                          "q": S, "own": B, "why": S, "listen": S, "follow_up": S})),
     "short15": _obj({"first_line": S, "insight": S, "questions": _arr(S), "next_step": S}),
     "email": _obj({"subject": S, "thanks": S, "heard": _arr(S), "next_step": S, "others": S, "close": S}),
+    # My Diagnostic
+    "dguide": _arr(_obj({"stage": S, "q": S, "own": B, "type": {"type": "string", "enum": ["number", "process", "story", "yes_no", "rating"]},
+                         "stronger": S, "stronger_type": {"type": "string", "enum": ["", "number", "process", "story"]}, "after": B,
+                         "why": S, "listen": S, "follow_up": S, "feeds": S})),
+    "rnums": _arr(_obj({"label": S, "value": S, "to_confirm": B})),
+    "rfound": _arr(_obj({"stage": S, "score": I, "evidence": S, "to_confirm": B})),
+    "rprio": _arr(_obj({"priority": S, "stage": S, "result": S})),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -98,6 +105,10 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "ladder": "items {rung: context | priority | problem | cost | tried | people | success, q: the question, own: true if it is one of theirs, why, listen: what to listen for, follow_up: If they say X, ask Y}",
          "short15": "{first_line, insight, questions: three, next_step}",
          "email": "{subject, thanks, heard: three bullets, next_step, others, close}",
+         "dguide": "items {stage, q, own: true for theirs, type: number | process | story | yes_no | rating, stronger: the stronger version or empty, stronger_type: number | process | story or empty, after: true for the after question, why, listen, follow_up: If they say X, ask Y, feeds: the report part it feeds}",
+         "rnums": "items {label, value: the figure or empty, to_confirm: true or false}",
+         "rfound": "one item per stage {stage, score: 0 to 5, evidence: one line, to_confirm: true or false}",
+         "rprio": "three items {priority, stage, result}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -508,6 +519,17 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
         return {"first_line": inputs.get("first_line") or short, "insight": short, "questions": [short] * 3, "next_step": inputs.get("next_step") or short}
     if kind == "email":
         return {"subject": "Thank you for today", "thanks": short, "heard": ["[their words]"] * 3, "next_step": short, "others": short, "close": "Warm regards"}
+    if kind == "dguide":
+        rows = [{"stage": str(q.get("stage") or ""), "q": str(q.get("q") or ""), "own": True, "type": "number", "stronger": "", "stronger_type": "",
+                 "after": False, "why": short, "listen": short, "follow_up": short, "feeds": "What we found"}
+                for q in inputs.get("questions") or [] if isinstance(q, dict) and str(q.get("q") or "").strip()]
+        return rows
+    if kind == "rnums":
+        return [{"label": short, "value": "", "to_confirm": True}] * 2
+    if kind == "rfound":
+        return [{"stage": st, "score": 0, "evidence": short, "to_confirm": True} for st in inputs.get("stages") or []]
+    if kind == "rprio":
+        return [{"priority": short, "stage": (inputs.get("stages") or [""])[0], "result": short}] * 3
     if kind == "alternatives":
         return [{"company": x["text"][:40], "why": short, "source": x["id"]} for x in facts if x.get("about") == "alternative"][:3]
     return short
@@ -698,16 +720,7 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
         if _filled(inputs.get("book")):
             outputs["profile"]["book"] = inputs["book"].strip()
     if f["key"] == "diagnostic":
-        stages = [str(x).strip() for x in inputs.get("stages") or [] if str(x).strip()]
-        rows = outputs.get("diagnostic", {}).get("questions") or []
-        for r in rows:
-            if r.get("stage") not in stages and stages:
-                r["stage"] = min(stages, key=lambda s: 0 if s.lower() in str(r.get("stage", "")).lower() else 1)
-        outputs.setdefault("diagnostic", {})["stages"] = stages
-        if (inputs.get("name") or "").strip():
-            outputs["diagnostic"]["title"] = inputs["name"].strip()
-            outputs["diagnostic"]["names"] = []
-        outputs.setdefault("report", {})["stage_names"] = stages
+        diagnostic.assemble(outputs, inputs, k)
     if f["key"] == "negotiation":
         outputs.setdefault("sheet", {})["walkaway_point"] = (inputs.get("walkaway") or "").strip()
     if f["key"] == "retainer":
@@ -949,6 +962,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += brief.raw_problems(raw, inputs, facts)
     if f["key"] == "meeting_brief":
         probs += meeting.raw_problems(raw, inputs)
+    if f["key"] == "diagnostic":
+        probs += diagnostic.raw_problems(raw, inputs, k)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:
