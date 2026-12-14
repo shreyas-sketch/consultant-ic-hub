@@ -85,7 +85,7 @@ INPUTS = {
                      "years": "22 years running plants", "future": "", "pronounce": "", "photo": "sample-photo"},
     "negotiation": {"tactics": ["Anchor with the top level first", "Offer a smaller first stage, not a lower price", "Silence after stating the fee"],
                     "trades": ["One plant instead of three", "A longer timeline", "Fewer site visits", "Payment in two parts"],
-                    "walkaway": "The plant diagnostic at its full fee"},
+                    "walkaway": "The plant diagnostic at its full fee", "next_best": "Shree Castings, second on my Client Brief list"},
     "retainer": {"monthly": ["Two working sessions with the plant heads", "A monthly decision-speed review", "Access by phone for urgent calls"],
                  "fee": "₹3,00,000", "term": "Six months", "excluded": ""},
     "findings": {"findings": [{"what": "Most approvals wait at the MD's desk, not in the plant.", "why": "No written limits, so everything goes up.",

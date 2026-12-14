@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, diagnostic, engagement, fees, meeting, origin, proposal
+from app.domain.event import brief, check, diagnostic, engagement, fees, meeting, negotiation, origin, proposal
 from app.domain.event import profile as profile_kit
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
@@ -118,6 +118,17 @@ KIND_SCHEMA = {
     "talks": _arr(_obj({"title": S, "abstract": S, "for_whom": S, "formats": _arr(S)})),
     "probslide": _obj({"sentence": S, "figure": S, "label": S}),
     "notes6": _arr(S),
+    # the Negotiation Prep Pack
+    "deal": _obj({"level": S, "scope": S, "walkaway_sentence": S, "alternative": S, "protect": _arr(S)}),
+    "whoneg": _obj({"decider": S, "dials": S, "style": S, "others": _arr(_obj({"who": S, "cares": S, "pushes": S}))}),
+    "buying": _arr(_obj({"topic": S, "point": S, "source": S, "inferred": B})),
+    "negq": _arr(_obj({"group": S, "q": S, "why": S, "answer": S, "trade": S})),
+    "tradetbl": _arr(_obj({"ask": S, "offer": S, "get": S, "never": S})),
+    "ladder2": _arr(_obj({"give": S, "get": S})),
+    "moves2": _arr(_obj({"move": S, "words": S})),
+    "signals": _arr(_obj({"signal": S, "means": S, "do": S})),
+    "phrases": _obj({"use": _arr(S), "avoid": _arr(S)}),
+    "closing": _obj({"how": S, "email_subject": S, "email": S, "no_deal": S, "follow_up": S}),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -176,6 +187,16 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "talks": "three items {title, abstract: two lines, for_whom, formats: e.g. [\"Keynote\", \"Boardroom session\"]}",
          "probslide": "{sentence, figure: one striking number or \"\", label}",
          "notes6": "six strings, one per slide",
+         "deal": "{level, scope, walkaway_sentence, alternative, protect: three strings}",
+         "whoneg": "{decider: who decides, dials: the four dials in one line, style: what that means for how to negotiate, others: items {who, cares, pushes}}",
+         "buying": "items {topic: signoff | procurement | budget | pressure | alternatives, point, source: a fact id or \"\", inferred: true when it is typical for companies like this rather than sourced}",
+         "negq": "items {group: Price | Value and risk | Scope | Terms | Comparison | Stalling | This client, q, why, answer: word for word, trade}",
+         "tradetbl": "items {ask: if they ask for, offer: I can offer, get: in return for, never: what must not move}",
+         "ladder2": "items in order {give, get}",
+         "moves2": "five items {move, words: the guidance with exact words}",
+         "signals": "items {signal, means, do}",
+         "phrases": "{use: eight strings, avoid: eight strings}",
+         "closing": "{how, email_subject, email: the follow-up email body, no_deal: the graceful exit line, follow_up: when to follow up}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -337,7 +358,7 @@ def _norm_url(u: str) -> str:
     return (u or "").strip().rstrip("/").replace("http://", "https://")
 
 
-async def research(ctx, trace, f: dict, inputs: dict, k: dict) -> dict:
+async def research(ctx, trace, f: dict, inputs: dict, k: dict, docs: dict | None = None) -> dict:
     """{"facts": [{id, text, url, about}], "found": bool}. Only facts whose link a real search returned are kept."""
     from app.domain.authority.research_runs import favicon
     searches = 5
@@ -374,6 +395,29 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict) -> dict:
             {"text": f"{company} announced a new plant (test data).", "url": "https://example.com/news", "about": "recent", "date": "2026-10-02", "publisher": "Example News", "title": "New plant"},
             {"text": "A smaller company in the same sector (test data).", "url": "https://example.com/other", "about": "alternative", "date": "2025-01", "publisher": "Example", "title": "Other"}],
             "conflicts": []}
+    elif f["key"] == "negotiation":
+        cb = dream_client(docs or {})
+        company = (cb.get("company") or "").strip()
+        label = f"Researching how {company or 'the client'} buys"
+        searches = 8
+        prompt = (f"Research how this Indian company is likely to buy consulting services, from public sources only: \"{company}\""
+                  + (f" ({cb.get('website')})" if cb.get("website") else "") + f". Today is {date.today().isoformat()}.\n"
+                  "Prefer its annual report and stock exchange filings, its own pages, and reputable business press.\nFind:\n"
+                  "- signoff: its size and ownership (promoter-led, listed, part of a group, a subsidiary), its board and finance leadership, "
+                  "anything published about how it approves spend;\n"
+                  "- procurement: published vendor or supplier policies, vendor registration portals, payment terms, MSME disclosures (for "
+                  "example payables to MSME suppliers in its filings);\n"
+                  "- budget: its financial year and the timing of its results and budget;\n"
+                  "- pressure: cost-cutting, debt, results, leadership changes or deals in the last 12 months, each with its date;\n"
+                  "- alternatives: its group IT company or in-house teams, consulting firms or software vendors it is known to use.\n"
+                  "Answer with JSON only: {\"found\": true or false, \"facts\": [{\"text\": one short factual sentence, \"url\": the exact page, "
+                  "\"about\": one of signoff | procurement | budget | pressure | alternatives, \"date\": YYYY-MM-DD, YYYY-MM or YYYY (empty if none), "
+                  "\"publisher\", \"title\"}]}. Up to 16 facts. Every fact must come from a page you actually found. Never guess.")
+        fake = {"found": True, "facts": [
+            {"text": f"{company} is a listed company with a board-approved procurement policy (test data).", "url": "https://example.com/policy",
+             "about": "procurement", "date": "2026-05", "publisher": "Example", "title": "Policy"},
+            {"text": f"{company} announced a cost-reduction programme (test data).", "url": "https://example.com/costs", "about": "pressure",
+             "date": "2026-09-12", "publisher": "Example News", "title": "Costs"}]}
     else:
         trends = [t for t in inputs.get("trends") or [] if str(t).strip()]
         label = f"Finding sources for your three trends in {inputs.get('industry') or k.get('niche') or 'your industry'}"
@@ -618,6 +662,9 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
                 "pushback", "risks", "calendar"):
         from app.domain.event import engagement
         return engagement.fake(kind, inputs, short)
+    if kind in ("deal", "whoneg", "buying", "negq", "tradetbl", "ladder2", "moves2", "signals", "phrases", "closing"):
+        from app.domain.event import negotiation
+        return negotiation.fake(kind, inputs, short)
     if kind in ("numbers3", "fwstages", "casebox", "lvlines", "talks", "probslide", "notes6"):
         topics = [str(x) for x in inputs.get("topics") or [] if str(x).strip()] or ["My work"]
         return {"numbers3": [{"figure": "19 to 3 days", "label": "approval time for plant changes"}],
@@ -815,6 +862,8 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
         meeting.assemble(outputs, inputs, facts)
     if f["key"] == "profile_pack":
         profile_kit.assemble(outputs, inputs, k, docs)
+    if f["key"] == "negotiation":
+        negotiation.assemble(outputs, inputs, k, docs, facts)
         if _filled(inputs.get("book")):
             outputs["profile"]["book"] = inputs["book"].strip()
     if f["key"] == "diagnostic":
@@ -918,10 +967,10 @@ async def _generate(ctx, trace, f, run) -> dict:
     facts, notes, found = [], [], True
     cover_task = None
     if f.get("research"):
-        r = await research(ctx, trace, f, inputs, k)
+        r = await research(ctx, trace, f, inputs, k, docs)
         if r.get("failed"):                          # the search itself errored: once more before writing without it
             await asyncio.sleep(WRITE_RETRY_SECONDS)
-            r = await research(ctx, trace, f, inputs, k)
+            r = await research(ctx, trace, f, inputs, k, docs)
         facts, found = r["facts"], r["found"]
         company = (inputs.get("company") or "").strip()
         if not found and not r.get("failed") and key == "client_brief" and not (inputs.get("website") or "").strip() and company \
@@ -938,7 +987,9 @@ async def _generate(ctx, trace, f, run) -> dict:
                          "Press \"Write it again\" in a few minutes to add researched facts with their sources.")
         elif not found:
             notes.append("No public information was found about this company, so this brief is written from your notes only."
-                         if key == "client_brief" else "No published sources were found for these trends, so they are shown as your view.")
+                         if key == "client_brief" else
+                         "No public sources were found on how this client buys, so that part is marked as typical for companies like this."
+                         if key == "negotiation" else "No published sources were found for these trends, so they are shown as your view.")
     if f.get("facts_from") and not facts:
         facts = earlier_facts(docs.get(f["facts_from"]))      # the Client Brief's researched facts, with their sources and ids
     prev = current(doc)
@@ -1081,6 +1132,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += engagement.raw_problems(raw, inputs)
     if f["key"] == "profile_pack":
         probs += profile_kit.raw_problems(raw, inputs)
+    if f["key"] == "negotiation":
+        probs += negotiation.raw_problems(raw, inputs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:
@@ -1095,7 +1148,7 @@ def finish(f, raw: dict, inputs, k, facts, docs, allowed):
     if f["key"] == "origin_story":
         origin.clean_page(raw, allowed, (inputs.get("sentence") or "").strip())       # the one-page story is sent as it is: never a gap on it
     rest, est, est_text = _estimates(f, raw)
-    raw, wrapped = check.fix_numbers(rest, allowed + "\n" + est_text)
+    raw, wrapped = check.fix_numbers(rest, allowed + "\n" + est_text + "\n" + (f.get("allow_numbers") or ""))
     for (ok, sk), v in est.items():
         raw.setdefault(ok, {})[sk] = v
     outputs = assemble(f, raw, inputs, k, facts, docs)

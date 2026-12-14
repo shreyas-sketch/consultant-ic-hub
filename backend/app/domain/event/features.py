@@ -695,9 +695,13 @@ FEATURES = [
                         "note": "Third person, problem-first, with the outcome number."}]},
      ],
      "musts": ["headline_same"]},
-    {"key": "negotiation", "n": 9, "day": 3, "by": "3:20 PM", "name": "Negotiation Sheet", "doc": "negotiation sheet", "private": True,
-     "purpose": "Ready for \"can you do it for less?\": trade scope, never value.",
-     "reads": ["profile", "levels", "proposal", "fee_sheet"], "levels": True,
+    {"key": "negotiation", "n": 9, "day": 3, "by": "3:20 PM", "name": "Negotiation Prep Pack", "doc": "negotiation prep pack", "private": True,
+     "purpose": "A private, thorough preparation for the fee conversation with this client: every likely question already heard, what you "
+                "will trade and what you won't, and what to say at each moment. Trade scope, never value.",
+     "reads": ["profile", "levels", "dream_client", "client_brief", "meeting_brief", "diagnostic", "proposal", "fee_sheet", "engagement_plan"],
+     "levels": True, "research": True, "max_tokens": 16000, "loose_schema": True,
+     "allow_numbers": "15% 10% 20% 5% 30 45 60 90 days 50% one third two thirds",
+     "voice": "Speak to the consultant as \"you\"; every line they will say aloud is in the first person, word for word.",
      "fields": [
          {"key": "tactics", "type": "choices", "n": 3, "label": "The three tactics I will use", "need": True, "hint": "From the tactics taught in the session.",
           "example": "", "ask": "Which three tactics will you use?"},
@@ -706,21 +710,57 @@ FEATURES = [
           "ask": "What could you add or remove in return for a change: timeline, sessions, a deliverable, payment terms?"},
          {"key": "walkaway", "type": "line", "label": "My walk-away point", "need": True, "hint": "The lowest fee or smallest scope you will accept.",
           "example": "₹6 lakh for the diagnostic alone", "ask": "What is the lowest fee or smallest scope you will accept?"},
+         {"key": "next_best", "type": "line", "label": "If there's no deal, my next best route", "hint": "Optional: the next client or route, so you never negotiate from need.",
+          "example": "The second company on my Client Brief list"},
      ],
-     "rules": ["No reply offers the same scope at a lower fee. Every reply changes scope, terms or timing.",
-               "Never state a fee: the levels are added for you."],
+     "rules": [
+         "Never suggest lowering the fee for the same scope. Every concession changes scope, terms or timing, and every give has a get.",
+         "Never invent a client policy. Procurement practices are labelled as typical for companies like this one (inferred: true) unless a "
+         "fact confirms them; cite a fact by its id (source).",
+         "Never leave a placeholder. Where a value depends on the client (a date, a split), suggest a default and list it in the checklist.",
+         "Fees are the consultant's own, plus GST; they are added for you.",
+     ],
      "outputs": [
-         {"key": "sheet", "title": "Negotiation sheet", "layout": "a4",
-          "sections": [{"key": "fees", "title": "My proposal in three lines", "kind": "levels", "code": True},
-                       {"key": "asks", "title": "What they are likely to ask, and what I say", "kind": "pairs", "count": [4, 5], "cols": ["They ask", "I say"]},
-                       {"key": "trades", "title": "My trade table", "kind": "rows", "cols": ["If they ask for this", "I can offer this", "In return for this"]},
-                       {"key": "tactics", "title": "My three tactics", "kind": "lines", "count": 3},
-                       {"key": "walkaway", "title": "My walk-away point", "kind": "lines", "count": 1,
-                        "note": "label: the walk-away point as entered; text: one calm sentence to say."},
-                       {"key": "never", "title": "Three things I will not say", "kind": "bullets", "count": 3}]},
+         {"key": "pack", "title": "Negotiation Prep Pack", "layout": "a4",
+          "sections": [
+              {"key": "fees", "title": "My levels", "kind": "levels", "code": True, "hidden": True},
+              {"key": "deal", "title": "The deal on one page", "kind": "deal",
+               "note": "level and scope from the proposal; walkaway_sentence: the words to say, word for word; alternative: the best route if "
+                       "there's no deal (from their next-best route or the Client Brief's alternatives); protect: the three things that must not "
+                       "move (e.g. the fee per stage, the outcome, payment before work starts)."},
+              {"key": "who", "title": "Who you're negotiating with", "kind": "whoneg",
+               "note": "The decision-maker and the four dials, and what that means for how to negotiate; who else may join (procurement, legal, "
+                       "finance, a sponsor), what each cares about and how they usually push."},
+              {"key": "buying", "title": "How they are likely to buy", "kind": "buying", "count": [5, 12], "estimate": True,
+               "note": "Short points under: signoff (who signs off), procurement (vendor registration, POs, comparison quotes, payment terms of 45 "
+                       "to 90 days, MSME rules, TDS, liability, confidentiality and IP clauses: say which apply), budget (where today falls in "
+                       "their April-March year, and what it means), pressure (cost-cutting, debt, results, leaders, deals, and how each may show "
+                       "up), alternatives (own team, group IT company, Big 4, software vendors, with rough costs labelled as estimates)."},
+              {"key": "questions", "title": "The likely questions and pushbacks", "kind": "negq", "count": [15, 24],
+               "note": "At least 15, grouped: Price, Value and risk, Scope, Terms, Comparison, Stalling, and This client (any others their data "
+                       "suggests). Each: the question, why they're likely to ask it (tied to the research or their data), the answer word for "
+                       "word, and what you trade, if anything (\"Nothing\" is fine)."},
+              {"key": "trades", "title": "Your trade table", "kind": "tradetbl", "count": [4, 8],
+               "note": "From their tradeables and the likely questions. Every row has a get. never: what must not move."},
+              {"key": "ladder", "title": "The concession ladder", "kind": "ladder2", "count": [3, 6],
+               "note": "In order, from the cheapest to give and most valuable to the client to the most costly (e.g. a longer timeline, remote "
+                       "days, a payment split, a smaller first stage, a reduced scope). Never a lower fee for the same scope."},
+              {"key": "moves", "title": "Moves in the room", "kind": "moves2", "count": 5,
+               "note": "Opening, Anchoring, Silence, Labelling the worry, Conditional language: short guidance with exact words."},
+              {"key": "signals", "title": "Signals to read", "kind": "signals", "count": [4, 6],
+               "note": "From the Reading the Room session: leaning in, checking a phone, crossed arms, a sudden question about timelines (a buying signal)."},
+              {"key": "tough", "title": "When it turns", "kind": "pairs", "count": 3, "cols": ["If", "Do this"],
+               "note": "When they go quiet; when they get angry; when procurement is brought in mid-meeting."},
+              {"key": "phrases", "title": "Phrases to use, and phrases to avoid", "kind": "phrases",
+               "note": "Eight each. Use: \"Let's look at what you'd like to change in the scope.\" Avoid: \"Let me see what I can do on the price.\""},
+              {"key": "close", "title": "Closing and after", "kind": "closing",
+               "note": "how: summarise what's agreed, confirm the start date, the first payment and the signatory; the follow-up email, ready to "
+                       "send, with the agreed scope, fee, payment terms and start date; if there's no deal: the graceful exit line, and when to follow up."},
+              {"key": "checklist", "title": "Before you go in", "kind": "bullets", "count": [0, 10],
+               "note": "Any defaults you suggested (dates, splits) for the consultant to confirm, and any gaps."},
+          ]},
      ],
-     "musts": ["levels_ready", "no_discount"]},
-
+     "musts": ["levels_ready"]},
     {"key": "retainer", "n": 10, "day": 3, "by": "4:55 PM", "name": "Retainer Offer", "doc": "retainer offer",
      "purpose": "Move a client to a monthly arrangement, so you need fewer new clients.",
      "reads": ["profile", "levels", "dream_client", "proposal", "engagement_plan"],

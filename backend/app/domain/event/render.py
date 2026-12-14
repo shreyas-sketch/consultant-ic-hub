@@ -312,6 +312,16 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .sl-me {{ display: grid; grid-template-columns: 82mm 1fr; gap: 14mm; align-items: center; height: 100%; }}
 .fill {{ display: inline-block; border-bottom: 1.2pt solid {a}; min-width: 40mm; padding: 0 4pt; color: {deep}; font-weight: 700; }}
 .fill i {{ display: block; font: italic 7pt Manrope; color: #B4462F; }}
+.ng-deal {{ display: grid; grid-template-columns: 40mm 1fr; gap: 7pt 12pt; border: 1.2pt solid {deep}; border-radius: 6pt; padding: 12pt 14pt; margin-bottom: 8pt; }}
+.ng-k {{ font-size: 8pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .05em; }}
+.ng-fee {{ font-family: Newsreader, serif; font-size: 18pt; font-weight: 500; }}
+.ng-say {{ font-family: Newsreader, serif; font-style: italic; font-size: 12pt; margin-top: 3pt; }}
+.ng-qs {{ display: grid; grid-template-columns: 1fr 1fr; gap: 7pt; }}
+.ng-q {{ border: 0.8pt solid {t40}; border-radius: 5pt; padding: 7pt 9pt; font-size: 8.8pt; page-break-inside: avoid; }}
+.ng-qq {{ font-family: Newsreader, serif; font-size: 11pt; margin-bottom: 3pt; }} .ng-qq .rnum {{ margin-right: 5pt; }}
+.ng-a {{ margin: 3pt 0; }} .ng-t {{ font-size: 8.4pt; color: #454B66; }}
+.ng-ladder {{ padding-left: 16pt; }} .ng-ladder li {{ margin-bottom: 5pt; }} .ng-ladder li span {{ display: block; font-size: 9pt; color: #5A607A; }}
+.ng-ladder li.never {{ color: #B4462F; list-style: none; margin-left: -16pt; margin-top: 8pt; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -345,6 +355,15 @@ def t(s) -> str:
 
 def paras(v) -> str:
     return "".join(f"<p>{t(p)}</p>" for p in (v if isinstance(v, list) else [v]) if str(p or "").strip())
+
+
+def cparas(v) -> str:
+    """Paragraphs for a page that never shows a gap: cleaned and escaped once (tclean)."""
+    return "".join(f"<p>{tclean(p)}</p>" for p in (v if isinstance(v, list) else [v]) if str(p or "").strip())
+
+
+def cbullets(v, cls="clean") -> str:
+    return f'<ul class="{cls}">' + "".join(f"<li>{tclean(i)}</li>" for i in v or [] if str(i or "").strip()) + "</ul>" if v else ""
 
 
 def bullets(v, cls="clean") -> str:
@@ -1072,7 +1091,7 @@ def r_engagement(d: Doc) -> str:
 
     sub = lambda x: f'<h3 class="sub">{t(x)}</h3>'
     txt = lambda x: (x.get("text") or x.get("line") or "") if isinstance(x, dict) else x      # "lines" come as {label, text}
-    lst = lambda v: bullets([c(txt(x)) for x in v or [] if str(txt(x)).strip()]) if v else ""
+    lst = lambda v: cbullets([txt(x) for x in v or [] if str(txt(x)).strip()]) if v else ""
     pl, ko, rn, hd, ho, gl = (d.out.get(x, {}) for x in ("plan", "kickoff", "running", "hard", "handover", "glance"))
     ms = pl.get("measures") or []
     # Part 1: the engagement plan
@@ -1180,7 +1199,7 @@ def r_profile(d: Doc) -> str:
              f'<div class="pf-name">{t(d.name)}</div><div class="pf-practice">{t(d.practice)}</div>'
              f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") else "") + "</div></div>"
              + (f'<div class="pf-nums">{nums}</div>' if nums else "")
-             + (f'<h3 class="sub">About</h3>{paras([c(x) for x in pr.get("about") or []])}' if pr.get("about") else "") + "</section>")
+             + (f'<h3 class="sub">About</h3>{cparas(pr.get("about") or [])}' if pr.get("about") else "") + "</section>")
     case_html = ('<div class="pf-case"><div><div class="k">A client story</div>'
                  + (f'<p><b>{c(case.get("client"))}.</b> {c(case.get("problem"))}</p>' if case.get("client") or case.get("problem") else "")
                  + (f'<p>{c(case.get("did"))}</p>' if case.get("did") else "") + "</div>"
@@ -1200,7 +1219,7 @@ def r_profile(d: Doc) -> str:
                     for x in pr.get("talks") or [] if isinstance(x, dict))
     page3 = (f'<section class="doc sheet pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
              f'<h3 class="sub">What I speak and write about</h3><div class="pf-talks">{talks}</div>'
-             + (f'<h3 class="sub">What I see coming</h3>{paras([c(x) for x in (pr.get("future") if isinstance(pr.get("future"), list) else [pr.get("future")])])}' if pr.get("future") else "")
+             + (f'<h3 class="sub">What I see coming</h3>{cparas(pr.get("future"))}' if pr.get("future") else "")
              + ('<div class="pf-contact"><div class="pf-cname">' + t(d.name) + (f"<span>{t(d.practice)}</span>" if d.practice else "") + "</div>"
                 + "".join(f'<div><span>{t(lab)}</span>{t(v)}</div>' for lab, v in contact) + "</div>" if contact else "")
              + "</section>")
@@ -1230,7 +1249,7 @@ def r_profile(d: Doc) -> str:
               + (f'<p class="muted"><b>How to say the name:</b> {t(sc["pronounce"])}</p>' if sc.get("pronounce") else "")
               + '<div class="script" style="margin-top:10pt">' + "".join(f"<p>{fill(p)}</p>" for p in text) + "</div></section>")
     bios = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Ready to copy into brochures, LinkedIn and websites</div><h1>{t(d.name)}: bios</h1></div>'
-            + "".join(f'<div class="copybox"><div class="ck">{lab}</div>{paras([c(x) for x in (bi.get(k) if isinstance(bi.get(k), list) else [bi.get(k)])])}</div>'
+            + "".join(f'<div class="copybox"><div class="ck">{lab}</div>{cparas(bi.get(k))}</div>'
                       for lab, k in (("50 words", "b50"), ("100 words", "b100"), ("200 words", "b200")) if bi.get(k)) + "</section>")
     notes = sl.get("notes") or []
     guide = ('<section class="doc sheet"><div class="doc-head"><div class="for private">Private: for you only</div><h1>How to use your Profile Kit</h1></div>'
@@ -1248,20 +1267,87 @@ def r_profile(d: Doc) -> str:
 
 
 def r_negotiation(d: Doc) -> str:
-    sh = d.out.get("sheet", {})
-    o = d.f["outputs"][0]
-    ar = V.arrow(d.pal)
-    trades = sh.get("trades") or []
-    tr = ('<div class="sec"><h2>My trade table</h2><div class="trade"><div class="h">If they ask for this</div><div></div><div class="h">I can offer this</div><div></div><div class="h">In return for this</div></div>'
-          + "".join(f'<div class="trade"><div>{t((r + ["", "", ""])[0])}</div><div>{ar}</div><div>{t((r + ["", "", ""])[1])}</div><div>{ar}</div><div>{t((r + ["", "", ""])[2])}</div></div>' for r in trades)
-          + "</div>") if trades else ""
-    walk = (sh.get("walkaway") or [{}])[0] if sh.get("walkaway") else {}
-    return (f'<section class="doc sheet">{head(d, "Negotiation sheet", "Private: trade scope, never value")}'
-            f'<div class="sec"><h2>My proposal in three lines</h2>{levels_html(sh.get("fees"))}</div>'
-            + section(d, o, o["sections"][1]) + tr + section(d, o, o["sections"][3])
-            + f'<div class="sec"><h2>My walk-away point</h2><div class="callout"><div class="tile k" style="background:none;padding:0">{t(sh.get("walkaway_point"))}</div>'
-            f'<div class="lede" style="font-size:12pt">{t(walk.get("text"))}</div></div></div>'
-            + (f'<div class="sec"><h2>Three things I will not say</h2>{bullets(sh.get("never"))}</div>' if sh.get("never") else "") + "</section>")
+    """The Negotiation Prep Pack: private, the deal on one page first, then the sections; the questions as cards easy to scan in the
+    room (instructions of 15 Dec 2026)."""
+    from app.domain.event import negotiation as N
+    pk = d.out.get("pack", {})
+    c = tclean
+    client = d.dream.get("company") or "the client"
+    sub = lambda x: f'<h3 class="sub">{t(x)}</h3>'
+    lst = lambda v: cbullets([x for x in v or [] if str(x).strip()]) if v else ""
+
+    def page(title, inner):
+        return (f'<section class="doc sheet"><div class="doc-head"><div class="for private">Private: never goes to the client · {t(client)}</div>'
+                f'<h1>{t(title)}</h1></div>{inner}</section>')
+
+    def table(cols, rows):
+        return ('<table class="t"><tr>' + "".join(f"<th>{t(x)}</th>" for x in cols) + "</tr>"
+                + "".join("<tr>" + "".join(f"<td>{x}</td>" for x in r) + "</tr>" for r in rows) + "</table>") if rows else ""
+
+    dl = pk.get("deal") or {}
+    deal = ('<div class="ng-deal">'
+            + "".join(f'<div class="ng-k">{t(lab)}</div><div>{v}</div>' for lab, v in (
+                ("What I'm proposing", "<b>" + c(dl.get("level")) + "</b>" + (f". {c(dl['scope'])}" if dl.get("scope") else "")),
+                ("The fee", f'<b class="ng-fee">{c(dl.get("fee"))}</b>' + (f' · {c(dl["share"])} of the first-year value' if dl.get("share") else "")),
+                ("The value to them", c(dl.get("value"))),
+                ("My walk-away point", f"<b>{c(dl.get('walkaway'))}</b>" + (f'<div class="ng-say">“{c(dl["walkaway_sentence"])}”</div>' if dl.get("walkaway_sentence") else "")),
+                ("If there's no deal", c(dl.get("alternative")))) if v and v != "<b></b>")
+            + "</div>" + sub("Three things I protect") + '<div class="grid3">'
+            + "".join(f'<div class="tile"><b>{c(x)}</b></div>' for x in dl.get("protect") or []) + "</div>"
+            + sub("Before you go in") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pk.get("take") or []) + "</ol>")
+    wn = pk.get("who") or {}
+    who = ((f"<p><b>Who decides:</b> {c(wn.get('decider'))}</p>" if wn.get("decider") else "")
+           + (f"<p><b>The four dials:</b> {c(wn.get('dials'))}</p>" if wn.get("dials") else "")
+           + (f"<p><b>What that means for you:</b> {c(wn.get('style'))}</p>" if wn.get("style") else "")
+           + table(["Who else may join", "What they care about", "How they usually push"],
+                   [[f"<b>{c(x.get('who'))}</b>", c(x.get("cares")), c(x.get("pushes"))] for x in wn.get("others") or [] if isinstance(x, dict)]))
+    by = {}
+    for b in pk.get("buying") or []:
+        if isinstance(b, dict) and b.get("point"):
+            by.setdefault(str(b.get("topic") or "").lower(), []).append(b)
+    buying = "".join(sub(N.TOPICS[tp]) + "<ul class='clean'>" + "".join(
+        f'<li>{c(b["point"])}' + (f' <span class="chip">{N.TYPICAL}</span>' if b.get("inferred") else _src(d, b)) + "</li>" for b in by[tp]) + "</ul>"
+        for tp in N.TOPICS if tp in by)
+    groups = {}
+    for q in pk.get("questions") or []:
+        groups.setdefault(q["group"], []).append(q)
+    n = 0
+    qcards = ""
+    for g in N.GROUPS:
+        if g not in groups:
+            continue
+        cards = ""
+        for q in groups[g]:
+            n += 1
+            cards += (f'<div class="ng-q"><div class="ng-qq"><span class="rnum">{n}</span>“{c(q.get("q"))}”</div>'
+                      + (f'<div class="muted">Why: {c(q["why"])}</div>' if q.get("why") else "")
+                      + f'<div class="ng-a">{c(q.get("answer"))}</div>'
+                      + (f'<div class="ng-t"><b>Trade:</b> {c(q["trade"])}</div>' if q.get("trade") else "") + "</div>")
+        qcards += sub(g) + f'<div class="ng-qs">{cards}</div>'
+    trades = table(["If they ask for", "I can offer", "In return for", "Never"],
+                   [[c(r.get("ask")), f"<b>{c(r.get('offer'))}</b>", c(r.get("get")), f'<span class="muted">{c(r.get("never"))}</span>'] for r in pk.get("trades") or []])
+    ladder = ('<ol class="ng-ladder">' + "".join(f'<li><b>{c(x.get("give"))}</b><span>in return for {c(x.get("get"))}</span></li>' for x in pk.get("ladder") or [])
+              + '<li class="never"><b>Never: a lower fee for the same scope.</b></li></ol>')
+    moves = "".join(f'<p><b>{t(m["move"])}.</b> {c(m["words"])}</p>' for m in pk.get("moves") or [])
+    sig = table(["Signal", "What it usually means", "What to do"], [[f"<b>{c(x.get('signal'))}</b>", c(x.get("means")), c(x.get("do"))]
+                                                                   for x in pk.get("signals") or [] if isinstance(x, dict)])
+    tough = table(["If", "Do this"], [[f"<b>{c(x.get('a'))}</b>", c(x.get("b"))] for x in pk.get("tough") or [] if isinstance(x, dict)])
+    ph = pk.get("phrases") or {}
+    phrases = (f'<div class="grid2"><div><div class="ng-k">Use</div>{lst(ph.get("use"))}</div>'
+               f'<div><div class="ng-k" style="color:#B4462F">Avoid</div>{lst(ph.get("avoid"))}</div></div>')
+    cl = pk.get("close") or {}
+    close = ((f"<p><b>How to close:</b> {c(cl.get('how'))}</p>" if cl.get("how") else "")
+             + '<div class="copybox"><div class="ck">The follow-up email, ready to send</div>'
+             + (f"<p><b>Subject:</b> {c(cl.get('email_subject'))}</p>" if cl.get("email_subject") else "")
+             + cparas(cl.get("email")) + f"<p>{t(d.name)}</p></div>"
+             + (f"<p><b>If there's no deal:</b> “{c(cl.get('no_deal'))}”" + (f" Follow up: {c(cl['follow_up'])}." if cl.get("follow_up") else "") + "</p>" if cl.get("no_deal") else ""))
+    check_html = (sub("Defaults to confirm, and gaps") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pk["checklist"]) + "</ol>") if pk.get("checklist") else ""
+    return (page("The deal on one page", deal)
+            + page("Who you're negotiating with", who + buying)
+            + page("The likely questions and pushbacks", qcards)
+            + page("What you'll trade, and what you won't", sub("Your trade table") + trades + sub("The concession ladder") + ladder)
+            + page("In the room", sub("Moves") + moves + sub("Signals to read") + sig + sub("When it turns") + tough)
+            + page("Words, and the close", sub("Phrases to use, and phrases to avoid") + phrases + sub("Closing and after") + close + check_html))
 
 
 def r_retainer(d: Doc) -> str:
