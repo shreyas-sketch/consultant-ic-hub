@@ -27,7 +27,24 @@ def _digits(tok: str) -> str:
 
 def number_tokens(text: str) -> list:
     """Each number in the text outside [placeholders], as written."""
-    return [m.group(0) for m in NUM.finditer(BRACKET.sub(" ", text or ""))]
+    return [m.group(0) for m in NUM.finditer(FUTURE.sub(_ahead, BRACKET.sub(" ", text or "")))]
+
+
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+FUTURE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (20\d\d)\b", re.I)
+
+
+def _is_ahead(m) -> bool:
+    """A date still to come is a plan (the plan's weeks worked out from its start), not a fact about anyone."""
+    from datetime import date
+    try:
+        return date(int(m.group(3)), MONTHS.index(m.group(2).lower()) + 1, int(m.group(1))) >= date.today()
+    except ValueError:
+        return False
+
+
+def _ahead(m) -> str:
+    return " " if _is_ahead(m) else m.group(0)
 
 
 def allowed_numbers(text: str) -> set:
@@ -94,6 +111,8 @@ def fix_numbers(outputs, allowed_text: str):
         parts, last = [], 0
         for m in NUM.finditer(s):
             if any(m.start() >= b.start() and m.end() <= b.end() for b in BRACKET.finditer(s)):
+                continue
+            if any(m.start() >= b.start() and m.end() <= b.end() and _is_ahead(b) for b in FUTURE.finditer(s)):
                 continue
             if m.group(0).strip() in bad:
                 parts.append(s[last:m.start()] + f"[confirm: {m.group(0).strip()}]")

@@ -88,7 +88,7 @@ KIND_SCHEMA = {
     "beforeafter": _obj({"headline": S, "rows": _arr(_obj({"measure": S, "before": S, "after": S})), "by": S}),
     "howwework": _obj({"headline": S, "phases": _arr(_obj({"phase": S, "weeks": S, "we_do": S, "your_team": S})), "rhythm": S,
                        "owners": _arr(S), "me_line": S}),
-    "waysforward": _obj({"headline": S, "recommended": S, "how_long": _arr(_obj({"level": S, "how_long": S}))}),
+    "waysforward": _obj({"headline": S, "recommended": S, "how_long": _arr(_obj({"level": S, "how_long": S, "gets": S}))}),
     # the Fee and Answers Sheet
     "worth": _obj({"figure": S, "working": S, "estimate": B}),
     "lvrows": _arr(_obj({"gets": S, "how_long": S})),
@@ -194,7 +194,7 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "stagesfor": "{headline, stages: items {stage: the framework stage's name, for_you: what happens for this client}}",
          "beforeafter": "{headline, rows: items {measure, before, after}, by: the date}",
          "howwework": "{headline, phases: items {phase, weeks, we_do, your_team}, rhythm: the meeting rhythm, owners: who owns what, me_line: one first-person line}",
-         "waysforward": "{headline, recommended: the level's name, how_long: items {level, how_long}}",
+         "waysforward": "{headline, recommended: the level's name, how_long: items {level, how_long, gets}}",
          "worth": "{figure: the first-year value in rupees, working: one line with where each figure came from, estimate: true or false}",
          "lvrows": "three items, in level order {gets: what this client gets, how_long}",
          "sayit": "three items {level: the level's name, words: the exact words to say}",
@@ -765,7 +765,7 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
 
 
 async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, instruction="", problems=(), keep=None, gaps_note=""):
-    first = first and not f.get("own_gate")          # a feature with its own gate has asked its questions already
+    first = first and not f.get("own_gate") and not (docs.get(f["key"]) or {}).get("gate_asked")     # questions are asked in one round only
     earlier = []
     reads = [x for x in f.get("reads") or [] if x not in ("profile", "levels", "dream_client")]
     if "all" in reads:
@@ -1071,7 +1071,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         if cover_task:
             cover_task.cancel()
         qs = [str(q).strip() for q in first["needs_more"] if str(q).strip()][:3]
-        await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": qs, "run_id": run["_id"], "error": ""})
+        await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": qs, "run_id": run["_id"], "error": "", "gate_asked": True})
         await trace.step("think", "A few answers are needed before writing", status="done", chips=qs)
         return {"summary": "Needs a little more from you", "needs_more": True}
     outputs = {o["key"]: {s: v for s, v in r.items() if s != "needs_more"} for o, r in zip(outs, results)}

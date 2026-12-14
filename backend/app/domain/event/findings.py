@@ -17,8 +17,20 @@ RUN = [("Slide 2, the answer", "2 min", "Show it first, then pause and ask: \"Do
        ("What it is costing", "6 min", "Spend time here. Walk through the working; let them correct a figure."),
        ("Recommendation and roadmap", "2 min", "Three actions, in order. No detail unless they ask."),
        ("The decision", "5 min", "Spend time here. Ask for it, then stop talking.")]
+RUN_NO_COST = [RUN[0], ("The findings", "7 min", "Only now. One slide each. Ask for the number behind each one: you don't have it yet."),
+               ("The cost of waiting", "3 min", "Ask what another quarter of this costs them, and write the answer down."), RUN[3], RUN[4]]
+INSIDE = re.compile(r"\b(client brief|meeting brief|fee sheet|engagement kit|the brief|my brief|brief only|participant|the office)\b", re.I)      # our own papers, never a client's source
 ADVICE = re.compile(r"^(we should|you should|connect|give|write|fix|set|create|build|introduce|implement|move|reduce|improve|start|stop|add|"
                     r"automate|hire|standardi[sz]e|adopt)\b", re.I)
+
+
+def _outside(v):
+    """A client-facing part without any sentence about our own papers."""
+    if isinstance(v, str):
+        return " ".join(p for p in re.split(r"(?<=[.!?])\s+", v) if not INSIDE.search(p))
+    if isinstance(v, list):
+        return [y for y in (_outside(x) for x in v) if y]
+    return {a: _outside(b) for a, b in v.items()} if isinstance(v, dict) else v
 
 
 def entered(inputs: dict, docs: dict) -> str:
@@ -139,7 +151,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         src = own[i] if i < len(own) else {}
         x["title"] = x.get("title") or src.get("what") or ""
         x["what"] = x.get("what") or src.get("what") or ""
-        if not x.get("source"):
+        x["source"] = str(x.get("source") or "").strip()
+        if not str(inputs.get("basis") or "").strip() or INSIDE.search(x["source"]):      # a source is what the consultant says it is
             x["source"] = str(inputs.get("basis") or "").strip()
         if not has_number(x["title"] + " " + x["what"]):
             before.append(f"Finding {i + 1} has no number yet. A CXO will ask for one.")
@@ -167,7 +180,12 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         if not de.get(part):
             before.append(f"The decision slide needs {label}.")
     dk["decision"] = de
-    gd["run"] = [{"a": a, "t": m, "b": b} for a, m, b in RUN]
+    gd["run"] = [{"a": a, "t": m, "b": b} for a, m, b in (RUN if dk["cost"] else RUN_NO_COST)]
+    for key in ("looked", "appendix"):
+        dk[key] = _outside(dk.get(key))
+    for key in ("qa", "pushback", "email", "notes"):
+        left = []
+        gd[key] = _clean(gd.get(key), left)                  # words to say or send as they are: no blanks in them
     gd["before"] = before
     return outputs
 
@@ -177,6 +195,10 @@ def raw_problems(raw: dict, inputs: dict, docs: dict) -> list:
     dk = raw.get("deck") or {}
     if check.BRACKET.search(check.text_of(dk)):
         out.append("Never a placeholder or a gap in the deck: write the finding without the number.")
+    if INSIDE.search(check.text_of(dk)):
+        out.append("The deck never names our own papers (the Client Brief, \"the brief\"): the client has not seen them. Say what was reviewed, or leave it out.")
+    if check.BRACKET.search(check.text_of(raw.get("guide") or {})):
+        out.append("The follow-up email and the words to say have no blanks: use the decision, owner and date on the decision slide, and open with \"Hello,\".")
     ok = check.allowed_numbers(entered(inputs, docs)) | COMMON
     for i, x in enumerate(dk.get("findings") or []):
         if not isinstance(x, dict):

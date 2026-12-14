@@ -59,6 +59,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     gone = []
     for key in list(pr):
         pr[key] = _clean(pr[key], gone)
+    for key in ("email", "flow", "objections"):
+        pb[key] = _clean(pb.get(key), [])                    # sent or said as it is: no blanks in it
     gaps = [f"Left out of the proposal until you can fill it: \"{g[:150]}\"" for g in gone]
     pr["so_far"] = not docs.get("findings")
     pr["achieved"] = [x for x in pr.get("achieved") or [] if isinstance(x, dict) and str(x.get("after") or "").strip()]

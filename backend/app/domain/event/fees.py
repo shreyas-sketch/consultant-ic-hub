@@ -39,6 +39,7 @@ def lakh(r: int) -> str:
 
 
 def has_number(story) -> bool:
+    story = re.sub(r"\b(one at a time|one by one|no one|one of|one another|at once|this one|each one|the one)\b", " ", str(story or ""), flags=re.I)
     return bool(re.search(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|thirty|forty|fifty|hundred|half|double|"
                           r"twice|lakh|crore)\b", str(story or ""), re.I))
 
