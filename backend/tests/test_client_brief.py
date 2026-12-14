@@ -112,3 +112,39 @@ def test_the_brief_is_not_sent_as_a_strict_schema_and_its_answer_is_put_into_sha
     assert got["glance"] == [{"text": "One fact", "source": ""}] and got["opening"] == ["Para one", "Para two"]
     assert engine.conform({"people": [{}, {"role": "Plant head"}]}, {"type": "object", "properties": {"people": engine.KIND_SCHEMA["people"]}})["people"] \
         == [{"role": "Plant head", "name": "", "why": "", "source": ""}]
+
+
+def test_events_run_newest_first():
+    facts = FACTS + [{"id": "S5", "text": "Results.", "url": "https://bs.example/q2", "about": "recent", "date": "2026-11-07"}]
+    out = {"brief": {"changed": [{"text": "a", "source": "S2", "date": "2026-10-03"}, {"text": "b", "source": "S5", "date": ""}]}}
+    brief.assemble(out, {}, facts)
+    assert [e["text"] for e in out["brief"]["changed"]] == ["b", "a"]
+
+
+def test_an_estimate_with_blanks_and_a_stretch_without_alternatives_are_sent_back():
+    raw = {"brief": {"summary": {"fit": "stretch", "worth": "Estimate only: [your %]"}, "value": {"working": ["x"]}, "alternatives": []}}
+    p = " ".join(brief.raw_problems(raw, {"way_in": "A"}, FACTS))
+    assert "rough rupee figure" in p and "S3" in p
+    raw["brief"]["summary"] = {"fit": "strong", "worth": "About ₹2 crore, an estimate"}
+    p = " ".join(brief.raw_problems(raw, {"way_in": "A"}, FACTS))
+    assert "rough rupee figure" not in p and "better-fit" not in p
+
+
+def test_fact_ids_in_running_text_become_footnotes():
+    from app.domain.event import render
+    class D:                                       # just what _inline_cites needs
+        src = {"S4": {"url": "https://a.example"}, "S10": {"url": "https://b.example"}}
+        src_order = []
+        sup = render.Doc.sup
+    d = D()
+    out = render._inline_cites(d, "<p>He is CFO (S4, 6 August 2026). Mention NINL (15 November 2026, S10). See S10. Galaxy S23 (S99).</p>")
+    assert "S4" not in out and "S10" not in out and "(6 August 2026)" in out and "(15 November 2026)" in out
+    assert out.count('<sup class="src">2</sup>') == 2 and "Galaxy S23" in out and "S99" not in out
+
+
+def test_the_cover_date_is_the_date_in_india():
+    from datetime import datetime
+    from app.domain.event import render
+    class D:
+        v = {"made_at": datetime(2026, 12, 14, 19, 52)}      # 01:22 on the 15th in India
+    assert render.made(D()) == "15 December 2026"

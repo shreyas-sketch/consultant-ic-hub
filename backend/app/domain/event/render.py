@@ -9,7 +9,8 @@ import base64
 import html
 import os
 import re
-from datetime import date
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from functools import lru_cache
 
 from app.core.util import now
@@ -426,6 +427,8 @@ def cover(d: Doc, title: str, sub: str) -> str:
 
 def made(d: Doc) -> str:
     m = d.v.get("made_at") or now()
+    if isinstance(m, datetime):              # stored in UTC; the participants are in India
+        m = (m if m.tzinfo else m.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Asia/Kolkata"))
     return nice_date(m.isoformat() if hasattr(m, "isoformat") else str(m))
 
 
@@ -633,13 +636,34 @@ def r_client_brief(d: Doc) -> str:
     alts = b.get("alternatives") or []
     p10 = (h(10, "If this isn't the right first client") + '<ul class="clean">'
            + "".join(f'<li><b>{t(x.get("company"))}</b>{_src(d, x)}: {t(x.get("why"))}</li>' for x in alts) + "</ul>") if alts else ""
+    if not alts and fit and fit != "Strong":
+        p10 = (h(10, "If this isn't the right first client") + "<p>No better-fit companies with a public source were found this time. "
+               "Add your niche in Your brief and make the brief again, and the research will look for companies closer to it.</p>")
     cov = cover(d, f"Client Brief: {company}", f"Prepared by the Consultant's Office for {d.name or 'you'}")
-    return (cov + f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(B.PRIVATE)}</div><h1>Client Brief: {t(company)}</h1></div>'
+    return cov + _inline_cites(d, f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(B.PRIVATE)}</div><h1>Client Brief: {t(company)}</h1></div>'
             + summary + notes + f'<div class="sec">{p2}</div><div class="sec">{p3}</div></section>'
             + f'<section class="doc sheet"><div class="sec">{p4}</div><div class="sec">{p5}</div></section>'
             + f'<section class="doc sheet"><div class="sec">{p6}</div><div class="sec">{p7}</div></section>'
             + f'<section class="doc sheet"><div class="sec">{letter}</div><div class="sec">{p9}</div>'
             + (f'<div class="sec">{p10}</div>' if p10 else "") + "</section>")
+
+
+CITE_GROUP = re.compile(r"\s?\(([^()<>]*\bS\d+\b[^()<>]*)\)")
+CITE_ID = re.compile(r"\bS(\d+)\b")
+
+
+def _inline_cites(d: Doc, body: str) -> str:
+    """Fact ids the writer put into running text, "(S4, 6 August 2026)" or "S10", become the page's footnote numbers;
+    an id that isn't a sourced fact is dropped, never shown."""
+    def group(m):
+        parts = [p.strip() for p in m.group(1).split(",")]
+        ids = [p for p in parts if CITE_ID.fullmatch(p)]
+        rest = [p for p in parts if not CITE_ID.fullmatch(p)]
+        if not ids or any(CITE_ID.search(p) for p in rest):
+            return CITE_ID.sub(lambda x: d.sup(x.group(0)) if x.group(0) in d.src else x.group(0), m.group(0))
+        return (f" ({', '.join(rest)})" if rest else "") + "".join(dict.fromkeys(d.sup(i) for i in ids))
+    body = CITE_GROUP.sub(group, body)
+    return CITE_ID.sub(lambda x: d.sup(x.group(0)) if x.group(0) in d.src else x.group(0), body)
 
 
 def B_date(x: dict) -> str:

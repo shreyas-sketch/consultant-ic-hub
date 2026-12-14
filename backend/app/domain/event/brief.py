@@ -40,6 +40,7 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
             e["date"] = str(e.get("date") or fact.get("date") or "").strip()
             e["old"] = bool(fact.get("old"))
             events.append(e)
+    events.sort(key=lambda e: e["date"], reverse=True)          # newest first (YYYY-MM-DD, YYYY-MM and YYYY all sort as text)
     b["changed"] = events[:5]
     for p in b.get("others") or []:
         if not _cite(p, by_id):
@@ -62,7 +63,7 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
     return outputs
 
 
-def raw_problems(raw: dict, inputs: dict) -> list:
+def raw_problems(raw: dict, inputs: dict, facts=()) -> list:
     """What to send back to the writer. None of these stop the brief."""
     out = []
     b = raw.get("brief") or {}
@@ -83,4 +84,13 @@ def raw_problems(raw: dict, inputs: dict) -> list:
         out.append(f"The approach letter is {n} words; keep it under 250.")
     if not (b.get("value") or {}).get("working"):
         out.append("The value hypothesis needs its working shown, with each assumption marked.")
+    worth = " ".join(check.strings([b.get("value"), (b.get("summary") or {}).get("worth")]))
+    if "[" in worth:
+        out.append("The value hypothesis must reach a rough rupee figure: where a number isn't public, choose a modest assumption (a range is "
+                   "fine), say it is your assumption, and carry it through the working. Never leave a blank in square brackets there.")
+    fit = str((b.get("summary") or {}).get("fit") or "").strip().lower()
+    alts = [x for x in facts if x.get("about") == "alternative" and x.get("url")]
+    if fit and fit != "strong" and alts and not b.get("alternatives"):
+        out.append("The fit isn't strong: name the better-fit companies from the facts marked alternative ("
+                   + ", ".join(x["id"] for x in alts[:4]) + "), each with its source.")
     return out

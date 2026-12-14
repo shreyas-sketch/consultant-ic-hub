@@ -192,7 +192,9 @@ FEATURES = [
                "note": "Three hypotheses to test (never findings) about where the consultant's problem lives in this company, each with the public sign behind it."},
               {"key": "value", "title": "What it could be worth to them", "kind": "value", "estimate": True,
                "note": "The value hypothesis: a rough estimate, in the company's own numbers from <facts> (cite them in the working), of what solving it could "
-                       "be worth. figure: the estimate, said as an estimate; working: the steps, each with its numbers; assumptions: every assumption, marked."},
+                       "be worth. figure: the estimate, said as an estimate, as a rupee figure or range; working: the steps, each with its numbers; assumptions: "
+                       "every assumption, marked. Where a number isn't public, choose a modest, conservative assumption yourself (a range is fine), "
+                       "label it as an assumption and carry it through: the figure is always reached, never a blank."},
               {"key": "opening", "title": "A 60-second opening for this person", "kind": "para", "words": [110, 170], "speak": True,
                "note": "Built from the consultant's origin story and set to the four dials, first person, said aloud. Keep their own first line first if it is good."},
               {"key": "first_lines", "title": "Three other first lines", "kind": "firstlines", "count": 3,
