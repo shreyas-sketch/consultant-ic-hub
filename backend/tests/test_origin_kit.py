@@ -164,7 +164,7 @@ async def test_missing_profile_details_are_asked_in_the_same_single_round(monkey
     inputs = {k: v for k, v in INPUTS["origin_story"].items() if k != "photo"}
     _, g = await _make(c, "origin_story", inputs)
     qs = " ".join(g["questions"])
-    assert g["status"] == "needs_more" and "practice called" in qs and "photo" in qs and "LinkedIn URL and city" in qs
+    assert g["status"] == "needs_more" and "what your practice is called" in qs and "photo" in qs and "LinkedIn URL and city" in qs
     assert origin.QUESTIONS["number"] in g["questions"]
     _, g = await _make(c, "origin_story", inputs)                  # asked once: the next press writes the kit
     assert g["status"] == "ready"
@@ -271,3 +271,31 @@ async def test_the_writer_is_told_what_is_missing_and_no_cover_picture_is_drawn(
     await _make(c, "origin_story")                     # the question round
     _, g = await _make(c, "origin_story")              # written
     assert g["status"] == "ready" and seen and all("no outcome number" in (x or "") for x in seen) and not covers
+
+
+# ---------------- the second live run (14 Dec 2026) ----------------
+
+def test_a_client_voice_sentence_is_said_plainly_as_a_clients_line():
+    assert origin.client_voice("He found where our work was waiting and made it stop.")
+    assert origin.client_voice("She made our plant run without my father in every meeting.")
+    assert not origin.client_voice("Profitable on paper, broke in the bank.")
+    note = origin.writer_notes([], "He found where our work was waiting and made it stop.")
+    assert "client's voice" in note and "never invent" in note
+    assert "client's voice" not in origin.writer_notes([], "Profitable on paper, broke in the bank.")
+    line = "That's what an operations head tells their boss: he found where our work was waiting and made it stop."
+    assert origin.woven_span("One Monday a truck waited. [pause] " + line, "He found where our work was waiting and made it stop.") == line
+
+
+def test_the_one_page_paragraphs_never_repeat_the_headline_sentence():
+    s = "He found where our work was waiting and made it stop."
+    raw = {"page": {"moment": [f"One Monday a truck waited six hours. {s} That day I knew."], "problem": ["Work waited."], "why_now": ["Now I help."]}}
+    assert any("repeat the sentence" in p for p in origin.raw_problems(raw, {"sentence": s}))
+    origin.clean_page(raw, "six", s)
+    assert raw["page"]["moment"] == ["One Monday a truck waited six hours. That day I knew."]
+
+
+def test_a_first_name_alone_is_asked_for_in_full():
+    qs = " ".join(origin.setup_questions({"name": "Shreyas", "practice": "Abhyankar Advisory", "email": "a", "phone": "b", "linkedin": "c", "city": "d"},
+                                         {"photo": "x"}))
+    assert "your full name" in qs and "practice" not in qs
+    assert any("full name" in x for x in origin.before_send({"name": "Shreyas", "practice": "P"}, True, {}, {"number": "1"}))

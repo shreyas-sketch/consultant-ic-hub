@@ -94,9 +94,10 @@ async def gaps(inputs: dict) -> list:
 def setup_questions(k: dict, inputs: dict) -> list:
     """What the one-page story needs from the profile, asked in the same single round (standards, section 1)."""
     out = []
-    if not k.get("practice") or not k.get("name"):
-        out.append("What is your " + ("name and your practice called" if not k.get("name") else "practice called")
-                   + "? Add it in Settings › Profile. The Office never makes one up.")
+    full = len((k.get("name") or "").split()) >= 2
+    if not k.get("practice") or not full:
+        what = [x for x, ok in (("your full name", full), ("what your practice is called", bool(k.get("practice")))) if not ok]
+        out.append(f"What is {_and(what)}? Add it in Settings › Profile. The Office never makes one up.")
     if not inputs.get("photo"):
         out.append("Add a professional photo in \"Your photo\" below. It goes on your one-page story.")
     missing = [lab for key, lab in (("email", "email"), ("phone", "phone"), ("linkedin", "LinkedIn URL"), ("city", "city")) if not k.get(key)]
@@ -114,6 +115,8 @@ def before_send(d_k: dict, has_photo: bool, page: dict, inputs: dict) -> list:
     out = []
     if not has_photo:
         out.append("Add your photo (\"Your photo\" in your notes). The page has no picture until you do.")
+    if len((d_k.get("name") or "").split()) < 2:
+        out.append("Add your full name in Settings › Profile. The page shows only what is there now.")
     if not d_k.get("practice"):
         out.append("Add your practice name in Settings › Profile. The page shows only your name until you do.")
     missing = [lab for key, lab in (("email", "email"), ("phone", "phone"), ("linkedin", "LinkedIn URL"), ("city", "city")) if not d_k.get(key)]
@@ -126,7 +129,7 @@ def before_send(d_k: dict, has_photo: bool, page: dict, inputs: dict) -> list:
     return out
 
 
-def clean_page(raw: dict, allowed: str) -> None:
+def clean_page(raw: dict, allowed: str, sentence: str = "") -> None:
     """The one-page story can be sent as it is, so it never carries a gap: a sentence with a number nobody gave, or
     anything in square brackets, is left out and listed privately instead (standards, section 3)."""
     pg = raw.get("page") or {}
@@ -139,6 +142,8 @@ def clean_page(raw: dict, allowed: str) -> None:
         for para in pg.get(key) or []:
             kept = []
             for sent in re.split(r"(?<=[.!?])\s+", str(para)):
+                if sentence and sent.strip() and woven_span(sent, sentence):
+                    continue                  # it is the page's headline already: never said twice on one page
                 if sent.strip() and bad(sent):
                     left.append(f"A sentence was left out of your one-page story because it had a number or detail you didn't give: \"{sent.strip()}\"")
                 elif sent.strip():
@@ -179,7 +184,7 @@ def woven_span(text: str, sentence: str):
     for part in re.split(r"(?<=[.!?])\s+|\n+", text.replace(PAUSE, "\n")):
         got = _toks(part)
         it = iter(got)
-        if all(w in it for w in want) and len(got) <= len(want) + 8:
+        if all(w in it for w in want) and len(got) <= len(want) + 12:
             return part.strip()
     return None
 
@@ -192,9 +197,22 @@ def seconds(n: int) -> int:
     return round(n * 60 / WPM)
 
 
-def writer_notes(missing: list) -> str:
+CLIENT_VOICE = re.compile(r"^\W*(?:he|she|they)\b|\b(?:him|his|her)\b", re.I)
+
+
+def client_voice(sentence: str) -> bool:
+    """A sentence in a client's voice, about the consultant ("He found where our work was waiting…")."""
+    return bool(CLIENT_VOICE.search(sentence or ""))
+
+
+def writer_notes(missing: list, sentence: str = "") -> str:
     """What the writer must know about the gaps the participant couldn't fill: write around them, never fill them."""
     out = []
+    if client_voice(sentence):
+        out.append("The underlined sentence is in a client's voice, about the consultant. Keep its exact words, introduced plainly as what a "
+                   "client says (for example \"That's what an operations head tells their boss: he found where our work was waiting and made "
+                   "it stop.\"), so no listener thinks someone else in the story said or did it. No quotation marks, and never invent a "
+                   "particular client, day or event to say it.")
     if "number" in missing:
         out.append("The participant gave no outcome number: what is in their number box is years, clients or sites. It may appear once as a "
                    "credential clause, but never as the figure set apart and never called a result. For the figure, set apart a plain outcome in words.")
@@ -231,6 +249,9 @@ def raw_problems(raw: dict, inputs: dict, missing: list = ()) -> list:
     aims = sorted({m.group(0) for m in AIM.finditer(check.text_of(raw))})
     if aims:
         out.append("Don't present the sentence as something they want to hear (\"" + aims[0] + "\"). Weave it in as a line of the story itself.")
+    page_text = " ".join(str(p) for key in ("problem", "moment", "why_now") for p in (raw.get("page") or {}).get(key) or [])
+    if sent and woven_span(page_text, sent):
+        out.append("The one-page story's paragraphs repeat the sentence; it is already the page's headline, so leave it out of them.")
     fig = str((raw.get("page") or {}).get("figure") or "")
     if "number" in missing and re.search(r"\d", fig) and set(re.findall(r"\d+", fig)) <= set(re.findall(r"\d+", str(inputs.get("number") or ""))):
         out.append("The figure set apart on the one-page story is years or counts, not an outcome: set apart a plain outcome in words instead.")
