@@ -283,8 +283,8 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .phases .phase {{ border-top: 2.4pt solid {a}; padding-top: 5pt; font-size: 9.6pt; }}
 .phases .phase .k {{ font-size: 8pt; font-weight: 700; color: #6A6F88; }} .phases .ms {{ margin-top: 3pt; font-size: 8.8pt; }}
 .doc-head .for.private {{ color: #B4462F; }}
-ol.checks {{ list-style: none; padding-left: 0; }} ol.checks li {{ position: relative; padding-left: 16pt; }}
-ol.checks li::before {{ content: ""; position: absolute; left: 0; top: 3pt; width: 7pt; height: 7pt; border: 1pt solid {deep}; border-radius: 1.5pt; }}
+ol.todo {{ list-style: none; padding-left: 0; }} ol.todo li {{ position: relative; padding-left: 16pt; }}
+ol.todo li::before {{ content: ""; position: absolute; left: 0; top: 3pt; width: 7pt; height: 7pt; border: 1pt solid {deep}; border-radius: 1.5pt; }}
 h2, h3, h3.sub, .sub, .stagehead {{ break-after: avoid; }} table.t tr:first-child {{ break-after: avoid; }}
 .pf-hero {{ display: grid; grid-template-columns: 58mm 1fr; gap: 10mm; align-items: center; margin-bottom: 8mm; }}
 .pf-photo img, .pf-photo svg {{ width: 58mm; height: 58mm; object-fit: cover; border-radius: 4pt; display: block; }}
@@ -1237,7 +1237,7 @@ def r_engagement(d: Doc) -> str:
           + sub("The data and access we need")
           + table(["What", "Who on your side", "Needed by"], [[c(x.get("item")), c(x.get("owner")), c(x.get("by"))] for x in ko.get("data") or [] if isinstance(x, dict)]))
     part2 = (page("Part 2", "The kick-off pack", p2)
-             + page("Part 2", "Your week 1 checklist", '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in ko.get("checklist") or []) + "</ol>", private=True))
+             + page("Part 2", "Your week 1 checklist", '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in ko.get("checklist") or []) + "</ol>", private=True))
     # Part 3: running it
     wk = rn.get("weekly") or {}
     mail = ('<div class="copybox"><div class="ck">Ready to copy: week 1 as an example</div>'
@@ -1288,7 +1288,7 @@ def r_engagement(d: Doc) -> str:
                                                                    for x in gl.get("calendar") or []])
     pays = table(["Payment milestone", "Invoice date"], [[c(x.get("a")), c(x.get("b"))] for x in gl.get("payments") or [] if isinstance(x, dict)])
     part6 = page("Part 6", "Your engagement at a glance", cal + pays
-                 + (sub("Before kick-off") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in gl.get("before") or []) + "</ol>" if gl.get("before") else "")
+                 + (sub("Before kick-off") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in gl.get("before") or []) + "</ol>" if gl.get("before") else "")
                  + (sub("After the handover") + f"<p>{t(gl['next_step'])}</p>" if gl.get("next_step") else ""), private=True)
     cov = cover(d, f"Engagement Kit: {client}", f"Prepared by the Consultant's Office for {d.name or 'you'}")
     return cov + part1 + part2 + part3 + part4 + part5 + part6
@@ -1367,7 +1367,7 @@ def r_profile(d: Doc) -> str:
     guide = ('<section class="doc sheet"><div class="doc-head"><div class="for private">Private: for you only</div><h1>How to use your Profile Kit</h1></div>'
              '<table class="t"><tr><th>When you get</th><th>Send</th></tr>' + "".join(f"<tr><td><b>{t(x['a'])}</b></td><td>{t(x['b'])}</td></tr>" for x in gd.get("send") or []) + "</table>"
              + f'<p style="margin-top:8pt"><b>When to update it:</b> {t(gd.get("update") or P.UPDATE)}</p>'
-             + (f'<h3 class="sub">Before you send</h3><ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "")
+             + (f'<h3 class="sub">Before you send</h3><ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "")
              + ('<h3 class="sub">What to say on each slide: two minutes</h3><table class="t">' + "".join(f"<tr><td style='width:12%'><b>Slide {i + 1}</b></td><td>{c(x)}</td></tr>" for i, x in enumerate(notes[:6])) + "</table>" if notes else "")
              + "</section>")
     parts = {"slides": deck, "script": script, "bios": bios, "guide": guide}
@@ -1406,7 +1406,7 @@ def r_negotiation(d: Doc) -> str:
                 ("If there's no deal", c(dl.get("alternative")))) if v and v != "<b></b>")
             + "</div>" + sub("Three things I protect") + '<div class="grid3">'
             + "".join(f'<div class="tile"><b>{c(x)}</b></div>' for x in dl.get("protect") or []) + "</div>"
-            + sub("Before you go in") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pk.get("take") or []) + "</ol>")
+            + sub("Before you go in") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in pk.get("take") or []) + "</ol>")
     wn = pk.get("who") or {}
     who = ((f"<p><b>Who decides:</b> {c(wn.get('decider'))}</p>" if wn.get("decider") else "")
            + (f"<p><b>The four dials:</b> {c(wn.get('dials'))}</p>" if wn.get("dials") else "")
@@ -1453,7 +1453,7 @@ def r_negotiation(d: Doc) -> str:
              + (f"<p><b>Subject:</b> {c(cl.get('email_subject'))}</p>" if cl.get("email_subject") else "")
              + cparas(cl.get("email")) + f"<p>{t(d.name)}</p></div>"
              + (f"<p><b>If there's no deal:</b> “{c(cl.get('no_deal'))}”" + (f" Follow up: {c(cl['follow_up'])}." if cl.get("follow_up") else "") + "</p>" if cl.get("no_deal") else ""))
-    check_html = (sub("Defaults to confirm, and gaps") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pk["checklist"]) + "</ol>") if pk.get("checklist") else ""
+    check_html = (sub("Defaults to confirm, and gaps") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in pk["checklist"]) + "</ol>") if pk.get("checklist") else ""
     return (page("The deal on one page", deal)
             + page("Who you're negotiating with", who + buying)
             + page("The likely questions and pushbacks", qcards)
@@ -1543,7 +1543,7 @@ def r_retainer(d: Doc) -> str:
            + (f"<p><b>The quarterly review agenda:</b></p>{cbullets(pb.get('review'))}" if pb.get("review") else "")
            + (f"<p><b>Renewal:</b> {c(pb['renewal'])}</p>" if pb.get("renewal") else "")
            + (f"<p><b>Asking for a referral:</b> {c(pb['referral'])}</p>" if pb.get("referral") else "")
-           + sub("Before you send") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pb.get("before") or []) + "</ol>")
+           + sub("Before you send") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in pb.get("before") or []) + "</ol>")
     playbook = page("Retainer Playbook: when and how", pb1, True) + page("Retainer Playbook: presenting it", pb2, True) + page("Retainer Playbook: keeping it", pb3, True)
     if d.part == "playbook":
         return playbook
@@ -1612,7 +1612,7 @@ def r_findings(d: Doc) -> str:
           + (f'<h3 class="sub">If they question the data</h3><p>{c(gd["pushback"])}</p>' if gd.get("pushback") else "")
           + '<div class="copybox"><div class="ck">The follow-up email, ready to send</div>' + (f'<p><b>Subject:</b> {c(em["subject"])}</p>' if em.get("subject") else "")
           + cparas(em.get("body")) + f"<p>{t(d.name)}</p></div>"
-          + ('<h3 class="sub">Before you present</h3><ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "") + "</section>")
+          + ('<h3 class="sub">Before you present</h3><ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "") + "</section>")
     # the leave-behind: slide 2, on one A4 page
     lv = ('<section class="doc sheet fit">' + head_p(" · ".join(x for x in (d.name, d.practice) if x), c_raw(title), False)
           + '<h3 class="sub">What we found</h3><ol class="tight">' + "".join(f"<li>{c(x)}</li>" for x in an.get("lines") or []) + "</ol>"
@@ -1777,7 +1777,7 @@ def r_ninety(d: Doc) -> str:
               + sub("Two versions") + versions
               + (f"<p>My network covers {min(m['network'], m['contacts'])} of the {m['contacts']}." + (f" The other {m['elsewhere']} come from LinkedIn, introductions and events, which is why they start in week 1." if m.get("elsewhere") else "") + "</p>" if m.get("network") else "")
               + (sub("What this adds up to") + f"<p>These 90 days bring {t(m['money'])}, which is {m['share']}% of my dream number of {t(m['dream'])} a year.</p>" if m.get("share") else "")
-              + (sub("To add") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pl["gaps"]) + "</ol>" if pl.get("gaps") else ""))
+              + (sub("To add") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in pl["gaps"]) + "</ol>" if pl.get("gaps") else ""))
     p3 = page("Before launch", table(["", "To finish", "By"], [['<span class="box"></span>', f"<b>{t(x['task'])}</b>" + (f'<div class="muted">{t(x["from"])}</div>' if x.get("from") else ""), short_date(x.get("by"))]
                                                                for x in pl.get("before") or []]))
     bl = pl.get("blocks") or []
