@@ -457,31 +457,68 @@ FEATURES = [
      ],
      "musts": ["levels_ready"]},
     {"key": "fee_sheet", "n": 6, "day": 2, "by": "5:10 PM", "name": "Fee and Answers Sheet", "doc": "fee and answers sheet", "private": True,
-     "purpose": "A private sheet to keep in front of you when the fee conversation comes.",
-     "reads": ["profile", "levels", "proposal", "origin_story"], "levels": True,
+     "purpose": "The one page you keep in front of you in every fee conversation: what the work is worth to this client, your fees as a "
+                "small share of it, the exact words to say them, and calm, honest answers to the questions you dread.",
+     "reads": ["profile", "levels", "dream_client", "client_brief", "meeting_brief", "diagnostic", "proposal", "origin_story"], "levels": True,
+     "max_tokens": 8000, "loose_schema": True,
+     "voice": "The card is the consultant's own, in the first person (\"I\", \"my\"). The private flags speak to them as \"you\".",
      "fields": [
-         {"key": "fees", "type": "list", "n": 3, "label": "My fee", "prefill": "level_fees",
-          "hint": "Your three levels and fees, from Settings › Levels. Change them here if you like; this sheet uses what you write.",
+         {"key": "fees", "type": "list", "n": 3, "label": "My fee for each level", "prefill": "level_fees",
+          "hint": "From Settings › Levels. Change them here if you like; this sheet uses what you write, exactly.",
           "example": "Diagnostic: ₹3,00,000", "ask": "Please write your fee for each level, such as \"Diagnostic: ₹3,00,000\"."},
+         {"key": "value_line", "type": "text", "label": "What my work is worth to my dream client", "need": True, "words": 6,
+          "hint": "In rupees, in the first year, and how you got there.", "example": "Closing four days faster frees about ₹2 crore of working capital a year.",
+          "ask": "What is your work worth to your dream client in the first year, in rupees, and how do you get there?"},
+         {"key": "fee_sentence", "type": "text", "label": "The sentence I will use to say my fee", "need": True, "words": 6,
+          "example": "The review is two weeks. The fee is ₹3 lakh plus GST.", "ask": "What is the sentence you will use to say your fee?"},
          {"key": "fears", "type": "list", "n": 3, "label": "The three questions I fear most", "need": True, "hint": "For example \"Why are you so expensive?\"",
           "example": "Why are you so expensive?", "ask": "Please write the three questions you fear most."},
-         {"key": "stories", "type": "list", "n": 3, "label": "A story from my career for each", "need": True, "words": 12,
-          "hint": "What happened, what I did, the result.", "example": "A ₹400 crore auto-parts maker…",
-          "ask": "Please write a real story from your career for each question: what happened, what you did, and the result."},
+         {"key": "stories", "type": "list", "n": 3, "label": "A story from my career for each", "need": True, "words": 8,
+          "hint": "A real situation, what happened, and one number.", "example": "A ₹400 crore auto-parts maker…",
+          "ask": "Please write a real story from your career for each question: the situation, what happened, and one number."},
+         {"key": "dream", "type": "line", "label": "My dream number: the yearly income I want", "need": True, "prefill": "dream_number",
+          "hint": "From your settings, if saved.", "example": "₹1,50,00,000", "ask": "What is your dream number: the yearly income you want from your practice?"},
      ],
-     "rules": ["Stories come only from what was entered. Never make one up.",
-               "Each answer: the situation, what the participant did, the result, and one closing line that ties back to the question.",
-               "Each story answer is 60 to 90 words; the one-line answer is a single sentence.",
-               "State the fee plainly, then silence, no apology. Change the scope, never the value."],
+     "rules": [
+         "The page makes one thing obvious: the fee is a small share of what the work is worth to this client.",
+         "Each answer uses the consultant's real story: the situation, what happened and the number. Never write a story for them, and never "
+         "invent a client, an event, a result, a time period or a number. Where they gave no story, write an honest answer without one "
+         "(has_story: false).",
+         "Use the fees exactly as set (they are added for you). Describe what the client gets in this client's world. Make the lengths match "
+         "the diagnostic and the proposal; if they conflict, use the latest and flag it.",
+         "Leave out negotiation tactics, trading scope and walk-away points: they come in the Negotiation Sheet later.",
+         "No event labels, no workshop wording, and no square-bracket placeholder on the front: gaps go in the private flags.",
+         "Never write the consultant in the third person.",
+     ],
      "outputs": [
-         {"key": "sheet", "title": "Fee and answers sheet", "layout": "onepage",
-          "sections": [{"key": "fees", "title": "My fee, by level", "kind": "levels", "code": True},
-                       {"key": "say", "title": "How I say it", "kind": "quote", "words": [8, 45]},
-                       {"key": "answers", "title": "Three questions", "kind": "answers", "count": 3},
-                       {"key": "remember", "title": "", "kind": "quote", "code": True}]},
+         {"key": "sheet", "title": "Fee and Answers Sheet", "layout": "a4",
+          "sections": [
+              {"key": "fees", "title": "My fee, by level", "kind": "levels", "code": True, "hidden": True},
+              {"key": "worth", "title": "What it's worth", "kind": "worth",
+               "note": "figure: the value to this client in the first year, in rupees (a range is fine), from their value line, the diagnostic or "
+                       "the Client Brief's value estimate; working: one line, saying where each figure came from; estimate: true if any figure is one."},
+              {"key": "levels_rows", "title": "My three levels", "kind": "lvrows", "count": 3,
+               "note": "For each level, in order: gets (what this client gets, in their world) and how_long (matching the diagnostic and proposal)."},
+              {"key": "payment", "title": "How payment works", "kind": "quote", "words": [8, 45],
+               "note": "One line, split by phase, e.g. \"Level 1: half at the start, half on the report. Level 2: a third at the start, then a third at each milestone.\""},
+              {"key": "say", "title": "How I say it", "kind": "sayit", "count": 3,
+               "note": "For each level, the exact words to say aloud: \"[Name] is [length]. The fee is ₹X lakh, plus GST. For that, you get [the result in "
+                       "the client's terms].\" Use the real name, length and fee; no hedge words (only, just, approximately, roughly, we can discuss, "
+                       "I'm flexible, since you're one of my first clients, I know it sounds like a lot)."},
+              {"key": "answers", "title": "My three answers", "kind": "answers4", "count": 3,
+               "note": "For each feared question, in order: acknowledge (\"Fair question.\" never arguing), story (their real story, sharpened, with "
+                       "the situation, what happened and the number), bridge (to this client's business today), check (\"Does that answer it?\"), "
+                       "short: the ten-second version; has_story: false if they gave no story or it has no number."},
+              {"key": "more", "title": "Two more you may hear", "kind": "pairs", "count": 2, "cols": ["They may ask", "My answer"],
+               "note": "Two questions likely from this client, from the Meeting Brief, each with a short honest first-person answer. If it needs a "
+                       "story they haven't given, say so in the flags instead of inventing one."},
+              {"key": "flags", "title": "Private flags", "kind": "bullets", "count": [0, 6],
+               "note": "Short and plain, to the consultant: fee against client size (if so low it may look like a small vendor, say so and suggest "
+                       "what to look at; never change it), scope against fee (more than one person can deliver), consistency with the diagnostic, "
+                       "proposal and Meeting Brief."},
+          ]},
      ],
-     "musts": ["levels_ready", "story_words"]},
-
+     "musts": ["levels_ready"]},
     {"key": "engagement_plan", "n": 7, "day": 2, "by": "8:15 PM", "name": "Engagement Plan", "doc": "engagement plan",
      "purpose": "A plan for the first engagement, with clear rules for scope creep, bad news and pushback.",
      "reads": ["profile", "dream_client", "proposal", "diagnostic"],

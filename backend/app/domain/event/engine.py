@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, diagnostic, meeting, origin, proposal
+from app.domain.event import brief, check, diagnostic, fees, meeting, origin, proposal
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
 
@@ -88,6 +88,11 @@ KIND_SCHEMA = {
     "howwework": _obj({"headline": S, "phases": _arr(_obj({"phase": S, "weeks": S, "we_do": S, "your_team": S})), "rhythm": S,
                        "owners": _arr(S), "me_line": S}),
     "waysforward": _obj({"headline": S, "recommended": S, "how_long": _arr(_obj({"level": S, "how_long": S}))}),
+    # the Fee and Answers Sheet
+    "worth": _obj({"figure": S, "working": S, "estimate": B}),
+    "lvrows": _arr(_obj({"gets": S, "how_long": S})),
+    "sayit": _arr(_obj({"level": S, "words": S})),
+    "answers4": _arr(_obj({"q": S, "acknowledge": S, "story": S, "bridge": S, "check": S, "short": S, "has_story": B})),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -121,6 +126,10 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "beforeafter": "{headline, rows: items {measure, before, after}, by: the date}",
          "howwework": "{headline, phases: items {phase, weeks, we_do, your_team}, rhythm: the meeting rhythm, owners: who owns what, me_line: one first-person line}",
          "waysforward": "{headline, recommended: the level's name, how_long: items {level, how_long}}",
+         "worth": "{figure: the first-year value in rupees, working: one line with where each figure came from, estimate: true or false}",
+         "lvrows": "three items, in level order {gets: what this client gets, how_long}",
+         "sayit": "three items {level: the level's name, words: the exact words to say}",
+         "answers4": "three items, in the order of the questions {q, acknowledge, story, bridge, check, short: the ten-second version, has_story: true or false}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -145,6 +154,7 @@ async def known(ctx) -> dict:
             "buyers": who.get("buyers") or [], "problem": s.get("problem") or "", "tone": (s.get("tone") or "warm but professional").strip(),
             "framework": method.get("name") or "", "framework_stages": [st.get("name") for st in method.get("steps") or [] if st.get("name")],
             "levels": levels, "never_say": [x for x in b.get("stop_saying") or [] if x],
+            "dream_paise": int((ws.get("settings") or {}).get("revenue_goal_paise") or 0),
             "proof": [{"title": x.get("title"), "story": x.get("story"), "figures": x.get("figures")} for x in (b.get("proof") or [])[:3]]}
 
 
@@ -172,7 +182,8 @@ def prefill(key: str, k: dict):
     if key == "level_fees":
         return level_fee_lines(k)
     return {"method": k.get("framework"), "niche": k.get("niche") or k.get("ideal_client"), "practice": k.get("practice"),
-            "monthly_fee": next((x["fee"] for x in reversed(lv) if x.get("monthly") and x.get("fee")), "")}.get(key) or ""
+            "monthly_fee": next((x["fee"] for x in reversed(lv) if x.get("monthly") and x.get("fee")), ""),
+            "dream_number": inr(k["dream_paise"]) if k.get("dream_paise") else ""}.get(key) or ""
 
 
 async def docs_by_key(ctx) -> dict:
@@ -555,6 +566,19 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
     if kind == "waysforward":
         lv = [x for x in k.get("levels") or [] if x.get("name")]
         return {"headline": short, "recommended": lv[0]["name"] if lv else "", "how_long": []}
+    if kind == "worth":
+        return {"figure": "", "working": short, "estimate": True}
+    if kind == "lvrows":
+        return [{"gets": short, "how_long": ""} for _ in range(3)]
+    if kind == "sayit":
+        names = [x.get("name") or "" for x in (k.get("levels") or [])[:3]] or [
+            str(x).rpartition(":")[0].strip() or f"Level {i + 1}" for i, x in enumerate(inputs.get("fees") or []) if str(x or "").strip()]
+        return [{"level": n, "words": short} for n in names or ["Level 1"]]
+    if kind == "answers4":
+        fears = [str(x) for x in inputs.get("fears") or []]
+        stories = [str(x) for x in inputs.get("stories") or []]
+        return [{"q": q, "acknowledge": "Fair question.", "story": stories[i] if i < len(stories) else "", "bridge": short,
+                 "check": "Does that answer it?", "short": short, "has_story": True} for i, q in enumerate(fears)]
     if kind == "alternatives":
         return [{"company": x["text"][:40], "why": short, "source": x["id"]} for x in facts if x.get("about") == "alternative"][:3]
     return short
@@ -748,6 +772,8 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
         diagnostic.assemble(outputs, inputs, k)
     if f["key"] == "proposal":
         proposal.assemble(outputs, inputs, k, docs)
+    if f["key"] == "fee_sheet":
+        fees.assemble(outputs, inputs, k)
     if f["key"] == "negotiation":
         outputs.setdefault("sheet", {})["walkaway_point"] = (inputs.get("walkaway") or "").strip()
     if f["key"] == "retainer":
@@ -825,6 +851,11 @@ async def _generate(ctx, trace, f, run) -> dict:
         qs = origin.setup_questions(k, inputs) + origin.questions(missing)
         if qs:
             hint = origin.HINT
+            await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
+    if not qs and key == "fee_sheet" and not doc.get("versions") and not doc.get("gate_asked"):
+        # A story with no number is asked for once; the next press writes the sheet and flags what is still missing.
+        qs = fees.story_questions(inputs)
+        if qs:
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
     await trace.end(sid)
     if qs:
@@ -993,6 +1024,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += diagnostic.raw_problems(raw, inputs, k)
     if f["key"] == "proposal":
         probs += proposal.raw_problems(raw, inputs)
+    if f["key"] == "fee_sheet":
+        probs += fees.raw_problems(raw, inputs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:

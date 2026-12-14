@@ -265,6 +265,19 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .level.rec {{ border: 1.6pt solid {a}; position: relative; }}
 .recb {{ font-size: 9pt; font-weight: 700; color: #fff; background: {a}; display: inline-block; border-radius: 6pt; padding: 1pt 8pt; margin-bottom: 3mm; }}
 .deck-contact {{ margin-top: 12mm; font-size: 12pt; color: #454B66; }}
+.worth {{ text-align: center; margin: 2pt 0 8pt; }}
+.worth .wk {{ font-size: 8.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; }}
+.worth .wf {{ font-family: Newsreader, serif; font-size: 30pt; line-height: 1.1; margin: 2pt 0; }}
+.worth .ww {{ font-size: 8.6pt; color: #5A607A; max-width: 150mm; margin: 0 auto; }}
+.fee-t {{ font-size: 8.6pt; }} .fee-t td, .fee-t th {{ padding: 3pt 4pt; }} .nowrap {{ white-space: nowrap; }}
+.pay {{ font-size: 8.6pt; margin-top: 3pt; }}
+.say {{ font-size: 9pt; margin-bottom: 4pt; }} .say.first {{ font-size: 10.5pt; font-weight: 700; }}
+.say .sl {{ display: block; font-size: 7.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; }}
+.stop {{ font-size: 7.8pt; font-weight: 700; color: #B4462F; margin: 3pt 0; }}
+.maths {{ font-size: 9pt; }} .maths div {{ margin-bottom: 3pt; }}
+.answers3 {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8pt; }}
+.ans {{ font-size: 8.3pt; }} .ans .aq {{ font-family: Newsreader, serif; font-size: 10.5pt; margin-bottom: 3pt; }}
+.ap {{ margin-bottom: 2pt; font-size: 8.3pt; }} .a10 {{ margin-top: 3pt; font-size: 8pt; color: #454B66; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -926,7 +939,12 @@ def r_proposal(d: Doc) -> str:
           + (f'<p class="deck-small"><b>How we meet:</b> {c(hw["rhythm"])}</p>' if hw.get("rhythm") else "")
           + (f'<p class="deck-small"><b>Who owns what:</b> {"; ".join(c(x) for x in hw["owners"])}</p>' if hw.get("owners") else "")
           + (f'<div class="me-line">' + (f'<img src="{photo}" alt="">' if photo else "") + f'<span>{c(hw["me_line"])}</span></div>' if hw.get("me_line") else ""))
-    lv = sl(9).get("levels") or []
+    lv = [dict(x) for x in sl(9).get("levels") or []]
+    feerows = (engine_current_outputs(d.docs.get("fee_sheet")).get("sheet") or {}).get("table") or []
+    for x in lv:                                   # the Fee and Answers Sheet's fees, plus GST, once it is made
+        hit = next((r for r in feerows if str(r.get("name") or "").strip().lower() == str(x.get("name") or "").strip().lower()), None)
+        if hit and hit.get("fee"):
+            x["fee"] = hit["fee"]
     s9 = (h2(sl(9)) + '<div class="levels">' + "".join(
         f'<div class="level{" rec" if x.get("recommended") else ""}">' + ('<div class="recb">Recommended</div>' if x.get("recommended") else "")
         + f'<div class="nm">{c(x["name"])}</div><div class="fee">{c(x.get("fee"))}</div>'
@@ -962,15 +980,39 @@ def r_proposal(d: Doc) -> str:
 
 
 def r_fee(d: Doc) -> str:
+    """The Fee and Answers Sheet: one card at the front (value largest, the levels, how I say it, my answers), the private flags on
+    the back. Never sent to a client (instructions of 15 Dec 2026)."""
     sh = d.out.get("sheet", {})
-    ans = "".join(f'<div class="card"><h3>{t(a.get("q"))}</h3><p>{t(a.get("story"))}</p><div class="short">If there\'s no time: {t(a.get("short"))}</div></div>'
-                  for a in sh.get("answers") or [])
-    return (f'<section class="doc sheet onepage"><div class="op-head"><div><div class="private">Private: keep this in front of you</div>'
-            f'<div class="who" style="margin-top:4pt">Fee and answers</div></div><div class="contact">{t(d.name)}</div></div>'
-            f'<div class="sec"><h2>My fee, by level</h2>{levels_html(sh.get("fees"))}</div>'
-            + (f'<div class="sec"><h2>How I say it</h2><div class="quote">{t(sh.get("say"))}</div></div>' if sh.get("say") else "")
-            + f'<div class="sec answers"><h2>Three questions</h2>{ans}</div>'
-            f'<div class="pull" style="font-size:15pt;text-align:center">{t(sh.get("remember"))}</div></section>')
+    c = tclean
+    client = d.dream.get("company") or "this client"
+    w = sh.get("worth") or {}
+    worth = (f'<div class="worth"><div class="wk">What it\'s worth to {c(client)}, in the first year' + (" (an estimate)" if w.get("estimate") else "") + "</div>"
+             + (f'<div class="wf">{c(w.get("figure"))}</div>' if w.get("figure") else "") +
+             f'<div class="ww">{c(w.get("working"))}</div></div>')
+    table = ('<table class="t fee-t"><tr><th>Level</th><th>Name</th><th>What ' + c(client) + ' gets</th><th>How long</th><th>Fee</th><th>Share of value</th></tr>'
+             + "".join(f'<tr><td>{r["n"]}</td><td><b>{c(r["name"])}</b></td><td>{c(r["gets"])}</td><td>{c(r["how_long"])}</td>'
+                       f'<td class="nowrap"><b>{c(r["fee"])}</b></td><td>{c(r["share"])}</td></tr>' for r in sh.get("table") or []) + "</table>"
+             + (f'<div class="pay"><b>How payment works.</b> {c(sh.get("payment"))}</div>' if sh.get("payment") else ""))
+    say = sh.get("say") or []
+    say_html = ("".join(f'<div class="say{" first" if i == 0 else ""}"><span class="sl">{c(x.get("level"))}</span>“{c(x.get("words"))}”</div>' for i, x in enumerate(say))
+                + '<div class="stop">Stop. Count to five. Let them speak first.</div>'
+                + (f'<div class="muted">Removed from your sentence: {", ".join(html.escape(h) for h in sh["hedges"])}.</div>' if sh.get("hedges") else ""))
+    ans = "".join(f'<div class="ans"><div class="aq">“{c(a.get("q"))}”</div>'
+                  + "".join(f'<div class="ap"><b>{lab}</b> {c(a.get(k))}</div>' for lab, k in (("Acknowledge.", "acknowledge"), ("Story.", "story"),
+                                                                                         ("Bridge.", "bridge"), ("Check.", "check")) if a.get(k))
+                  + (f'<div class="a10"><b>In ten seconds:</b> {c(a.get("short"))}</div>' if a.get("short") else "") + "</div>" for a in sh.get("answers") or [])
+    more = "".join(f'<div class="ap"><b>“{c(x.get("a"))}”</b> {c(x.get("b"))}</div>' for x in sh.get("more") or [])
+    m = sh.get("maths") or {}
+    maths = "".join(f"<div>{c(x)}</div>" for x in (m.get("one_client"), m.get("dream")) if x)
+    front = (f'<section class="doc sheet onepage fee-card"><div class="op-head"><div><div class="private">Private: keep this in front of you</div>'
+             f'<div class="who" style="margin-top:2pt">Fees and answers · {c(client)}</div></div><div class="contact">{t(d.name)}</div></div>'
+             + worth + f'<h3 class="sub">My three levels</h3>{table}'
+             + f'<div class="grid2"><div><h3 class="sub">How I say it</h3>{say_html}</div><div><h3 class="sub">What this means for me</h3>'
+             f'<div class="maths">{maths}</div>' + (f'<h3 class="sub">Two more you may hear from {c(client)}</h3>{more}' if more else "") + "</div></div>"
+             + f'<h3 class="sub">My three answers</h3><div class="answers3">{ans}</div></section>')
+    back = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Private flags: never shown to a client</div><h1>Before the fee conversation</h1></div>'
+            + bullets(sh.get("flags")) + "</section>") if sh.get("flags") else ""
+    return front + back
 
 
 def r_engagement(d: Doc) -> str:
