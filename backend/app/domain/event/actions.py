@@ -100,7 +100,7 @@ async def event_get(ctx, p: KeyIn):
     knows = _knows(f, k, docs)
     v = engine.current(d)
     return {"feature": public(f), "inputs": inputs, "status": _row(f, d, await _open_day(f))["status"], "questions": (d or {}).get("questions") or [],
-            "error": (d or {}).get("error") or "", "run_id": (d or {}).get("run_id"), "knows": knows,
+            "questions_hint": (d or {}).get("questions_hint") or "", "error": (d or {}).get("error") or "", "run_id": (d or {}).get("run_id"), "knows": knows,
             "tactics": cfg.get("tactics") or DEFAULT_TACTICS, "open": await _open_day(f),
             "version": _version_out(v) if v else None, "versions": [{"n": x["n"], "made_at": x.get("made_at"), "instruction": x.get("instruction")}
                                                                     for x in (d or {}).get("versions") or []],
@@ -245,7 +245,9 @@ async def event_edit(ctx, p: EditIn):
     # Change only this section of this version, on the server: a PDF being made, a new version landing, or an edit to
     # another section at the same moment can't undo it (nor this undo them).
     at = {"_id": d["_id"], "versions.n": v["n"]}
+    edited = list(dict.fromkeys([*(v.get("edited") or []), f"{p.output}.{p.section}"]))      # what a rewrite keeps as theirs
     await ctx.data.event_docs.update(at, {f"versions.$.outputs.{p.output}.{p.section}": p.value, "versions.$.edited_at": now()})
+    await ctx.data.event_docs.update(at, {"versions.$.edited": edited})
     await ctx.data.event_docs.update(at, {}, raw={"$inc": {"versions.$.rev": 1}})      # separate: mongomock misplaces a combined $inc
     d = await ctx.data.event_docs.find_one({"_id": d["_id"]})
     v = next((x for x in d.get("versions") or [] if x["n"] == v["n"]), None)

@@ -191,9 +191,9 @@ async def test_regenerate_keeps_three_versions_and_restore_goes_back():
     assert [v["n"] for v in g["versions"]] == [2, 3, 4] and g["version"]["instruction"] == "make it shorter"
     await act(c, "event.restore", {"key": "origin_story", "n": 2})
     assert (await act(c, "event.get", {"key": "origin_story"}))["version"]["n"] == 2
-    await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "headline", "value": "A new headline [add year]"})
+    await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "help_line", "value": "A new headline [add year]"})
     g = await act(c, "event.get", {"key": "origin_story"})
-    assert g["version"]["outputs"]["page"]["headline"].startswith("A new") and "[add year]" in g["version"]["placeholders"]
+    assert g["version"]["outputs"]["page"]["help_line"].startswith("A new") and "[add year]" in g["version"]["placeholders"]
 
 
 async def test_nothing_leaves_a_locked_event_office():

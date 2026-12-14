@@ -16,7 +16,7 @@ INPUTS = {
     "origin_story": {"problem": "In 22 years across four manufacturing companies I watched talented plant heads wait days for the founder to approve changes worth less than a lakh.",
                      "tension": "It cost them their best people and a year on every improvement. The moment I knew was when a plant head I had trained resigned, saying he was tired of asking permission.",
                      "resolution": "That is why today I help second-generation owners build plants that run without them in every meeting.",
-                     "number": "22 years and 40 plants", "sentence": "She made our plant run without my father in every meeting."},
+                     "number": "Approval time for plant changes: 9 days down to 2", "sentence": "She made our plant run without my father in every meeting."},
     "client_brief": {"company": "Kaveri Auto Components", "website": "", "place": "Pune, India", "role": "Managing Director", "person": "",
                      "problem": "Plant heads can't take decisions without the MD, so every improvement takes a year and the best engineers leave."},
     "meeting_brief": {"insight": "Most delays aren't in the plant; they sit in the approval chain above it, and nobody measures that time.",
