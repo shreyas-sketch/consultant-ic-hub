@@ -110,7 +110,7 @@ def fix_numbers(outputs, allowed_text: str):
 
 def placeholders(outputs) -> list:
     """The [square-bracket] gaps the participant should fill, in order, once each."""
-    return list(dict.fromkeys(m.group(0) for m in BRACKET.finditer(text_of(outputs))))
+    return list(dict.fromkeys(m.group(0) for m in BRACKET.finditer(text_of(outputs)) if m.group(0).lower() != "[pause]"))
 
 
 def _norm(s: str) -> str:
@@ -175,10 +175,6 @@ def offers_discount(text: str) -> bool:
 
 
 def _must(m, f, outputs, inputs) -> list:
-    if m == "sentence_verbatim":
-        s = (inputs.get("sentence") or "").strip()
-        script = " ".join(strings((outputs.get("spoken") or {}).get("script")))
-        return [] if not s or contains(script, s) else [f"The spoken version must include this sentence word for word: \"{s}\"."]
     if m == "seven_questions":
         n = len([q for q in inputs.get("questions") or [] if str(q).strip()])
         got = len(((outputs.get("brief") or {}).get("questions")) or [])

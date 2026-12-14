@@ -24,12 +24,12 @@ async def test_an_edit_made_while_the_pdf_is_being_made_is_kept(monkeypatch):
     monkeypatch.setattr(pdfmod, "render_document", slow_render)
     download = asyncio.create_task(c.get("/api/event/doc/origin_story/pdf"))
     await started.wait()                                   # the PDF is being made from revision 0 ...
-    await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "headline", "value": "Edited while the PDF was made"})
+    await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "help_line", "value": "Edited while the PDF was made"})
     release.set()
     r = await download
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
     v = (await act(c, "event.get", {"key": "origin_story"}))["version"]
-    assert v["outputs"]["page"]["headline"] == "Edited while the PDF was made"     # ... and the edit survives it
+    assert v["outputs"]["page"]["help_line"] == "Edited while the PDF was made"     # ... and the edit survives it
     d = await get_db().event_docs.find_one({"workspace_id": ws["_id"], "feature": "origin_story"})
     cur = next(x for x in d["versions"] if x["n"] == d["current"])
     assert cur["rev"] == 1 and (cur.get("pdf") or {}).get("tag") != "1.0"          # the old render isn't kept as the new one's
@@ -39,23 +39,23 @@ async def test_a_new_version_landing_keeps_an_edit_made_to_the_old_one_meanwhile
     c, ws = await _participant()
     await _make(c, "origin_story")
     await act(c, "event.regenerate", {"key": "origin_story", "instruction": "make it shorter"})     # queued, not yet written
-    await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "headline", "value": "My edit to version one"})
+    await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "help_line", "value": "My edit to version one"})
     await run_research()                                                                           # version 2 lands
     g = await act(c, "event.get", {"key": "origin_story"})
     assert [x["n"] for x in g["versions"]] == [1, 2] and g["version"]["n"] == 2
     await act(c, "event.restore", {"key": "origin_story", "n": 1})
     g = await act(c, "event.get", {"key": "origin_story"})
-    assert g["version"]["outputs"]["page"]["headline"] == "My edit to version one"
+    assert g["version"]["outputs"]["page"]["help_line"] == "My edit to version one"
 
 
 async def test_two_quick_edits_to_different_sections_both_stay():
     c, ws = await _participant()
     await _make(c, "origin_story")
     await asyncio.gather(
-        act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "headline", "value": "Headline edit"}),
+        act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "help_line", "value": "Headline edit"}),
         act(c, "event.edit_section", {"key": "origin_story", "output": "spoken", "section": "script", "value": ["Script edit."]}))
     v = (await act(c, "event.get", {"key": "origin_story"}))["version"]
-    assert v["outputs"]["page"]["headline"] == "Headline edit" and v["outputs"]["spoken"]["script"] == ["Script edit."]
+    assert v["outputs"]["page"]["help_line"] == "Headline edit" and v["outputs"]["spoken"]["script"] == ["Script edit."]
 
 
 async def test_one_failed_ai_call_is_tried_again_before_the_document_fails(monkeypatch):
@@ -226,7 +226,7 @@ async def test_the_practice_book_is_made_in_the_background_once_all_thirteen_are
     assert r.status_code == 200 and r.content == b"%PDF-1.7 book" and made["book"] == 1      # Download finds it made
     # an edit (or a new version, or a restore) makes it again; a run of them makes one
     for i in range(3):
-        await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "headline", "value": f"Edit {i}"})
+        await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "help_line", "value": f"Edit {i}"})
     monkeypatch.setattr(pdfs, "BOOK_DELAY_SECONDS", 0)
     await _settle()
     assert made["book"] == 2

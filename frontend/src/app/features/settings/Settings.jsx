@@ -79,7 +79,7 @@ function Profile({ w }) {
   return (
     <Card className="space-y-3">
       <div className="grid gap-3 md:grid-cols-2">
-        {[["practice_name", "Practice name"], ["consultant_name", "Your name"], ["email", "Email"], ["phone", "Phone"], ["website", "Website"], ["address", "Address"]].map(([k, l]) => (
+        {[["practice_name", "Practice name"], ["consultant_name", "Your name"], ["email", "Email"], ["phone", "Phone"], ["website", "Website"], ["linkedin", "LinkedIn URL"], ["city", "City"], ["address", "Address"]].map(([k, l]) => (
           <Field key={k} label={l}><Input value={p[k] || ""} onChange={(e) => setP({ ...p, [k]: e.target.value })} /></Field>))}
         <Field label="State (for GST place of supply)"><Input value={p.state || ""} onChange={(e) => setP({ ...p, state: e.target.value })} /></Field>
         <Field label="Your yearly number (income goal)" hint="The dashboard shows progress to it."><MoneyInput paise={goal} onChange={(v) => setGoal(v || 0)} /></Field>

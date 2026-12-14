@@ -53,14 +53,17 @@ async def _preview(ctx, key, n=None):
     return HTMLResponse(page, headers={"Content-Security-Policy": CSP, "Cache-Control": "no-store"})
 
 
-async def _pdf(ctx, key, n=None, inline=False):
-    """The PDF of the current (or given) version, made once per edit and kept (domain/event/pdfs.py)."""
+async def _pdf(ctx, key, n=None, inline=False, part=None):
+    """The PDF of the current (or given) version, made once per edit and kept (domain/event/pdfs.py); or one shareable
+    part of it on its own (the origin kit's one-page story)."""
     from app.domain.event import pdfs
-    _feature(key)
-    data, v = await pdfs.pdf_bytes(ctx, key, n)
+    f = _feature(key)
+    if part and part not in (f.get("parts") or {}):
+        raise AppError("not_found", "Not found.", 404)
+    data, v = await pdfs.pdf_bytes(ctx, key, n, part)
     if not v:
         raise AppError("not_found", "There's no document yet.", 404)
-    name = pdfs.filename(await engine.known(ctx), key)
+    name = pdfs.filename(await engine.known(ctx), key, part)
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": content_disposition("inline" if inline else "attachment", name), "Cache-Control": "no-store"})
 
@@ -82,8 +85,8 @@ async def doc_preview(key: str, n: Optional[int] = None, ctx=Depends(get_ctx)):
 
 
 @router.get("/api/event/doc/{key}/pdf")
-async def doc_pdf(key: str, n: Optional[int] = None, inline: bool = False, ctx=Depends(get_ctx)):
-    return await _pdf(ctx, key, n, inline)
+async def doc_pdf(key: str, n: Optional[int] = None, inline: bool = False, part: Optional[str] = None, ctx=Depends(get_ctx)):
+    return await _pdf(ctx, key, n, inline, part)
 
 
 @router.get("/api/event/book")

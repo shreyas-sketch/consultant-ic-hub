@@ -18,19 +18,29 @@ _inflight = {}
 _sem = None
 
 
-def _tag(v: dict) -> str:
-    return f"{v['n']}.{v.get('rev') or 0}"
+def _tag(v: dict, prof: str = "") -> str:
+    return f"{v['n']}.{v.get('rev') or 0}" + (f".{prof}" if prof else "")
 
 
-async def _remember(ctx, doc_id, v: dict, skey: str):
+async def _profile_tag(ctx) -> str:
+    """The profile details and photo a document prints: a kept PDF is made again when one of them changes."""
+    import hashlib
+    k = await engine.known(ctx)
+    o = await ctx.data.event_docs.find_one({"feature": "origin_story"})
+    bits = [k.get(x) or "" for x in ("name", "practice", "email", "phone", "linkedin", "city", "website")] + [str(((o or {}).get("inputs") or {}).get("photo") or "")]
+    return hashlib.sha1("|".join(bits).encode()).hexdigest()[:8]
+
+
+async def _remember(ctx, doc_id, v: dict, skey: str, tag: str):
     rev = v.get("rev") or 0
     same_rev = rev if rev else {"$in": [0, None]}
     await ctx.data.event_docs.update({"_id": doc_id, "versions": {"$elemMatch": {"n": v["n"], "rev": same_rev}}},
-                                     {"versions.$.pdf": {"tag": _tag(v), "key": skey}})
+                                     {"versions.$.pdf": {"tag": tag, "key": skey}})
 
 
-async def pdf_bytes(ctx, key: str, n=None):
-    """(bytes, version) of the current version (or version n), from the kept copy when it still matches; None if no document."""
+async def pdf_bytes(ctx, key: str, n=None, part=None):
+    """(bytes, version) of the current version (or version n), from the kept copy when it still matches; None if no document.
+    With `part`, just that shareable part (the origin kit's one-page story), made fresh each time: it is one page."""
     from app.integrations import vendors
     d = await ctx.data.event_docs.find_one({"feature": key})
     v = engine.current(d)
@@ -38,37 +48,51 @@ async def pdf_bytes(ctx, key: str, n=None):
         v = next((x for x in (d or {}).get("versions") or [] if x["n"] == n), v)
     if not v:
         return None, None
+    tag = _tag(v, await _profile_tag(ctx))
+    if part:
+        job = (ctx.ws_id, key, tag, part)
+        fut = _inflight.get(job)
+        if fut is None:
+            fut = asyncio.get_running_loop().create_task(_render(ctx, key, v, part))
+            _inflight[job] = fut
+            fut.add_done_callback(lambda _f: _inflight.pop(job, None))
+        return await asyncio.shield(fut), v
     cached = v.get("pdf") or {}
-    if cached.get("tag") == _tag(v) and cached.get("key"):
+    if cached.get("tag") == tag and cached.get("key"):
         try:
             return await vendors.storage_get(cached["key"]), v
         except Exception:  # noqa: BLE001  gone from storage: make it again
             pass
     # One render per version and edit: a Download pressed while the background copy is being made waits for that one.
-    job = (ctx.ws_id, key, _tag(v))
+    job = (ctx.ws_id, key, tag)
     fut = _inflight.get(job)
     if fut is None:
-        fut = asyncio.get_running_loop().create_task(_make(ctx, key, d["_id"], v))
+        fut = asyncio.get_running_loop().create_task(_make(ctx, key, d["_id"], v, tag))
         _inflight[job] = fut
         fut.add_done_callback(lambda _f: _inflight.pop(job, None))
     return await asyncio.shield(fut), v
 
 
-async def _make(ctx, key, doc_id, v):
-    from app.integrations import vendors
+async def _render(ctx, key, v, part=None):
     from app.services.pdf import render_document
-    page = await render.build(ctx, key, "pdf", v["n"])
-    data = await render_document(page, render.onepage_probe(page), render.TIGHT)
+    page = await render.build(ctx, key, "pdf", v["n"], part)
+    return await render_document(page, render.onepage_probe(page), render.TIGHT)
+
+
+async def _make(ctx, key, doc_id, v, tag):
+    from app.integrations import vendors
+    data = await _render(ctx, key, v)
     try:
-        skey = await vendors.storage_put(ctx.ws_id, f"event-{key}-{_tag(v)}.pdf", data, "application/pdf", count=False)
-        await _remember(ctx, doc_id, v, skey)
+        skey = await vendors.storage_put(ctx.ws_id, f"event-{key}-{tag}.pdf", data, "application/pdf", count=False)
+        await _remember(ctx, doc_id, v, skey, tag)
     except Exception:  # noqa: BLE001  the PDF still downloads; it's just made again next time
         log.warning("event pdf not kept", extra={"fields": {"feature": key}})
     return data
 
 
-def filename(k: dict, key: str) -> str:
-    return f"{render.slug(k.get('name') or k.get('practice'))}-{render.slug(BY_KEY[key]['name'])}.pdf"
+def filename(k: dict, key: str, part=None) -> str:
+    title = (BY_KEY[key].get("parts") or {}).get(part) or BY_KEY[key]["name"]
+    return f"{render.slug(k.get('name') or k.get('practice'))}-{render.slug(title)}.pdf"
 
 
 async def _prerender(ctx, key, n):

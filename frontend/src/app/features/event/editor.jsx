@@ -15,11 +15,13 @@ export function SectionEditor({ feature, version, onSaved }) {
   const parts = [];
   for (const o of feature.outputs) {
     const got = version.outputs[o.key] || {};
+    const fixed = new Set((o.sections || []).filter((x) => x.hidden || x.code).map((x) => x.key));
     for (const [k, v] of Object.entries(got)) {
+      if (fixed.has(k)) continue;
       if (v === null || v === undefined || typeof v === "number" || typeof v === "boolean") continue;
       if (["levels", "fees", "remember", "form", "reach", "headline", "sentence", "number", "stages", "stage_names", "walkaway_point", "fee", "term",
-        "launch", "hours", "practice", "numbers", "monthly", "book"].includes(k) && o.key !== "page") continue;
-      if (o.key === "page" && ["sentence", "number"].includes(k)) continue;
+        "launch", "hours", "practice", "numbers", "monthly", "book", "left_out"].includes(k) && o.key !== "page") continue;
+      if (o.key === "page" && ["sentence", "number", "left_out"].includes(k)) continue;
       parts.push({ o, k, v });
     }
   }

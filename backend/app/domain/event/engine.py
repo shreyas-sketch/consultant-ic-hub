@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import check
+from app.domain.event import check, origin
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
 
@@ -30,6 +30,7 @@ log = logging.getLogger("app.event")
 KEEP_VERSIONS = 3
 S = {"type": "string"}
 I = {"type": "integer"}
+B = {"type": "boolean"}
 
 
 def _obj(props: dict) -> dict:
@@ -52,6 +53,7 @@ KIND_SCHEMA = {
     "trends": _arr(_obj({"trend": S, "what": S, "means": S, "facts": _arr(FACT)})),
     "scenarios": _arr(_obj({"name": S, "story": S, "must_be_true": S, "do_now": S})),
     "weeks": _arr(_obj({"week": I, "action": S})),
+    "checks": _arr(_obj({"n": I, "met": B, "missing": S, "question": S})),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -59,7 +61,8 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "lines": "items {label, text}", "dq": "items {stage, q, type: scale | yes_no | short, low: what 1 means (scale only), high: what 5 means (scale only), why: one line on why we ask}",
          "guide": "items {title, instruction: a short grey instruction on what to write there}", "answers": "items {q: the feared question, story: the story answer, short: the one-line answer}",
          "findings": "one item per finding {headline: the so-what as a headline, what, why, evidence}", "trends": "one item per trend {trend: as entered, what: what is happening, means: what it means for a company, facts: supporting facts with their ids, or empty}",
-         "scenarios": "two items {name, story, must_be_true, do_now}", "weeks": "13 items {week: 1 to 13, action: what to do that week}"}
+         "scenarios": "two items {name, story, must_be_true, do_now}", "weeks": "13 items {week: 1 to 13, action: what to do that week}",
+         "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
 # ---------------- what the Office already knows ----------------
@@ -75,13 +78,28 @@ async def known(ctx) -> dict:
     method = b.get("method") or {}
     who = b.get("who") or {}
     niche = (b.get("headline") or s.get("ideal_client") or "").strip()
-    return {"name": p.get("consultant_name") or "", "practice": p.get("practice_name") or ws.get("name") or "",
+    name = p.get("consultant_name") or ""
+    return {"name": name, "practice": real_practice(p.get("practice_name") or ws.get("name") or "", name),
             "email": p.get("email") or "", "phone": p.get("phone") or "", "website": p.get("website") or "",
+            "linkedin": p.get("linkedin") or "", "city": p.get("city") or "",
             "niche": niche, "positioning": b.get("positioning") or "", "ideal_client": s.get("ideal_client") or "",
             "buyers": who.get("buyers") or [], "problem": s.get("problem") or "", "tone": (s.get("tone") or "warm but professional").strip(),
             "framework": method.get("name") or "", "framework_stages": [st.get("name") for st in method.get("steps") or [] if st.get("name")],
             "levels": levels, "never_say": [x for x in b.get("stop_saying") or [] if x],
             "proof": [{"title": x.get("title"), "story": x.get("story"), "figures": x.get("figures")} for x in (b.get("proof") or [])[:3]]}
+
+
+def real_practice(practice: str, name: str) -> str:
+    """The practice name, or "" when it is only the stand-in made at sign-up ("Meera practice", "My practice"):
+    a document never prints a made-up practice name; the participant is asked for the real one."""
+    p = " ".join((practice or "").split())
+    m = re.fullmatch(r"(.*?)\s*practice", p, re.I)
+    if m:
+        who = m.group(1).strip().lower()
+        names = {x.lower() for x in (name, (name or "").split(" ")[0]) if x} | {"my", ""}
+        if who in names:
+            return ""
+    return p
 
 
 def level_fee_lines(k: dict) -> list:
@@ -238,9 +256,11 @@ def system_prompt(k: dict, f: dict) -> str:
             "an independent consultant in India, at a live workshop run by Akshat Dani. They have written their notes by hand; you turn them "
             "into a document in their name that is good enough to hand to a senior client.\n"
             "Writing rules:\n- Use the participant's own words and examples wherever possible. Improve the wording; never replace the content.\n"
-            "- Never invent a fact, a number, a client name, a testimonial or a result. If something is needed and missing, write a clear "
-            "placeholder in square brackets, such as [add the client's revenue].\n"
-            "- Plain, confident business English, the way a senior Indian consultant writes. No jargon, no hype, no emojis, no exclamation marks.\n"
+            + ("- Never invent a fact, a number, a client, a result or a moment. If something is missing, write around it in plain words; "
+               "never a placeholder in square brackets.\n" if f.get("own_gate") else
+               "- Never invent a fact, a number, a client name, a testimonial or a result. If something is needed and missing, write a clear "
+               "placeholder in square brackets, such as [add the client's revenue].\n")
+            + "- Plain, confident business English, the way a senior Indian consultant writes. No jargon, no hype, no emojis, no exclamation marks.\n"
             "- Indian formats: ₹, lakh and crore.\n"
             "- When a person's name or pronouns aren't given, refer to them by their role (\"the founder\", \"the COO\") or as "
             "\"they\". Never assume he or she.\n"
@@ -297,12 +317,17 @@ def _notes(f: dict, inputs: dict, k: dict, settings_doc: dict) -> dict:
     return notes
 
 
-def _fake_section(s: dict, inputs: dict, k: dict, facts: list):
+def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
     """Test-mode text built from the participant's own notes (no AI)."""
     words = " ".join(str(x) for x in check.strings(inputs) if str(x).strip()) or "Your notes go here."
     short = " ".join(words.split()[:24])
     kind, n = s["kind"], s.get("count")
     n = (n if isinstance(n, int) else (n[1] if n else 3))
+    if s["key"] == "help_line" and f_key == "origin_story":
+        return "I help " + " ".join(str(inputs.get("resolution") or "my clients").split()[:14])
+    if s["key"] == "script" and f_key == "origin_story":       # a test story that has the moment, a pause and the sentence
+        return [" ".join(str(inputs.get(x) or "") for x in ("problem", "tension")), "[pause] " + str(inputs.get("sentence") or ""),
+                " ".join(str(inputs.get(x) or "") for x in ("resolution", "number"))]
     if kind == "para":
         return [short] * min(3, (s.get("count") or 1) if isinstance(s.get("count"), int) else 1)
     if kind == "bullets":
@@ -346,10 +371,13 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list):
         return [{"name": f"Scenario {i + 1}", "story": str(sc), "must_be_true": short, "do_now": short} for i, sc in enumerate(inputs.get("scenarios") or [])]
     if kind == "weeks":
         return [{"week": i + 1, "action": short} for i in range(13)]
+    if kind == "checks":
+        return [{"n": i + 1, "met": True, "missing": "", "question": ""} for i in range(9)]
     return short
 
 
-async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, instruction="", problems=()):
+async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, instruction="", problems=(), keep=None):
+    first = first and not f.get("own_gate")          # a feature with its own gate has asked its questions already
     earlier = []
     reads = [x for x in f.get("reads") or [] if x not in ("profile", "levels", "dream_client")]
     if "all" in reads:
@@ -368,12 +396,17 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
               + (f"<facts>{json.dumps([{'id': x['id'], 'text': x['text'], 'about': x['about']} for x in facts], ensure_ascii=False)}</facts>\n"
                  "Facts about the company or trends may come only from <facts>; cite each with its id in `source`.\n" if facts else "")
               + f"<participant_notes>{json.dumps(_notes(f, inputs, k, settings_doc), ensure_ascii=False)}</participant_notes>\n"
+              + (f"<example_of_the_standard>\n{origin.EXAMPLE}\n</example_of_the_standard>\nThis is someone else's 60-second story, "
+                 "showing the standard. Never copy its facts, numbers, phrases or industry into this participant's kit.\n"
+                 if f["key"] == "origin_story" and o["key"] == "spoken" else "")
               + f"Write these sections:\n{_section_spec(o)}\n"
               + ("needs_more: if the notes are too thin to write a good document from (vague, generic, or missing what a section needs), "
                  "up to 3 short, plain questions to ask the participant, and leave every section empty. Otherwise an empty list.\n" if first else "")
               + (f"The participant asks for this change: \"{instruction[:400]}\"\n" if instruction else "")
+              + ("The participant changed these parts themselves. Keep their wording exactly:\n"
+                 + "\n".join(f"- {sk}: {json.dumps(v, ensure_ascii=False)}" for sk, v in (keep or {}).items()) + "\n" if keep else "")
               + ("Your last draft had these problems; fix them:\n- " + "\n- ".join(problems) + "\n" if problems else ""))
-    fake = {s["key"]: _fake_section(s, inputs, k, facts) for s in o["sections"] if not s.get("code")}
+    fake = {s["key"]: _fake_section(s, inputs, k, facts, f["key"]) for s in o["sections"] if not s.get("code")}
     if first:
         fake = {"needs_more": []} | fake
     data, res = await llm.complete_json("large", system_prompt(k, f), prompt, fake, max_tokens=7000, strict=True,
@@ -472,15 +505,7 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
                         r["date"] = dates[i]
                 got[s["key"]] = rows
     if f["key"] == "origin_story":
-        got = outputs.setdefault("page", {})
-        got["sentence"] = (inputs.get("sentence") or "").strip()
-        got["number"] = (inputs.get("number") or "").strip()
-        sp = outputs.setdefault("spoken", {})
-        sent = (inputs.get("sentence") or "").strip()
-        script = sp.get("script") or []
-        if sent and not check.contains(" ".join(script), sent):
-            script.append(sent)
-        sp["script"] = script
+        origin.assemble(outputs, inputs, k)
     if f["key"] == "profile_pack":
         for o in ("profile", "slides", "script"):
             outputs.setdefault(o, {})["headline"] = (inputs.get("headline") or "").strip()
@@ -565,9 +590,17 @@ async def _generate(ctx, trace, f, run) -> dict:
         if fld.get("prefill") and not _filled(inputs.get(fld["key"])):
             inputs[fld["key"]] = prefill(fld["prefill"], k)
     qs = gate(f, inputs, k, docs)
+    hint = ""
+    if not qs and f.get("own_gate") and not doc.get("versions") and not doc.get("gate_asked"):
+        # One round only: the questions are asked together, and the next press writes the kit whatever the answers.
+        qs = origin.setup_questions(k, inputs) + origin.questions(await origin.gaps(inputs))
+        if qs:
+            hint = origin.HINT
+            await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
     await trace.end(sid)
     if qs:
-        await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": qs, "run_id": run["_id"], "error": ""})
+        await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": qs, "questions_hint": hint,
+                                                            "run_id": run["_id"], "error": ""})
         await trace.step("think", "A few answers are needed before writing", status="done", chips=qs)
         return {"summary": "Needs a little more from you", "needs_more": True}
     settings_doc = await get_db().admin_settings.find_one({"_id": "event"}) or {}
@@ -604,7 +637,16 @@ async def _generate(ctx, trace, f, run) -> dict:
     instruction = run.get("instruction") or ""
     allowed = allowed_text(inputs, k, docs, facts)
     outs = list(f["outputs"])
-    results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction)
+    # Lines the participant changed themselves are theirs: a rewrite keeps them (origin story, spec 6).
+    edited = {}
+    if f.get("own_gate") and prev:
+        for path in prev.get("edited") or []:
+            ok, _, sk = path.partition(".")
+            v = ((prev.get("outputs") or {}).get(ok) or {}).get(sk)
+            if v:
+                edited.setdefault(ok, {})[sk] = v
+    results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction,
+                                                           keep=edited.get(o["key"]))
                                      for i, o in enumerate(outs)])
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
@@ -624,7 +666,8 @@ async def _generate(ctx, trace, f, run) -> dict:
         await trace.end(sid, chips=probs[:3])
         sid = await trace.step("think", "Tightening the draft")
         try:
-            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs)
+            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs,
+                                                                keep=edited.get(o["key"]))
                                           for o in outs])
             outputs = {o["key"]: r for o, r in zip(outs, redo)}
         except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
@@ -637,7 +680,8 @@ async def _generate(ctx, trace, f, run) -> dict:
         await trace.end(sid, chips=hard[:3])
         sid = await trace.step("think", "Fixing the last details")
         try:
-            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard)
+            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard,
+                                                                keep=edited.get(o["key"]))
                                           for o in outs])
             built, wrapped, hard = finish(f, {o["key"]: r for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
         except Exception as e:  # noqa: BLE001
@@ -684,7 +728,8 @@ HARD = ("is missing", "exactly", "one row", "word for word", "lower fee")
 def fixed_text(f: dict, inputs: dict) -> str:
     """Words and numbers that are the feature's own, never a claim: its rules, titles and notes, the day blocks, and the
     week numbers of the plan entered."""
-    parts = [f["purpose"], *(f.get("rules") or []), "Days 1 to 30, Days 31 to 60, Days 61 to 90, three to five years"]
+    own = bool(f.get("own_gate"))       # the kit's rules and notes carry example numbers (₹40 crore, 92 to 54): never allowed in a story
+    parts = [f["purpose"], *([] if own else f.get("rules") or []), "Days 1 to 30, Days 31 to 60, Days 61 to 90, three to five years"]
     # The programme's own description of each earlier document this one draws on ("a 60-second spoken version") is
     # the programme's words, not a claim: a reference to it must not become [confirm: 60].
     reads = f.get("reads") or []
@@ -692,7 +737,9 @@ def fixed_text(f: dict, inputs: dict) -> str:
         if g["key"] != f["key"] and ("all" in reads or g["key"] in reads):
             parts += [g["name"], g["purpose"]]
     for o in f["outputs"]:
-        parts += [o["title"]] + [f"{s['title']} {s.get('note', '')}" for s in o["sections"]]
+        parts += [o["title"]] + [f"{s['title']} {'' if own else s.get('note', '')}" for s in o["sections"]]
+    if own:
+        parts.append("60-second, 20-second, one minute, 20 seconds")
     n = 13 if f["key"] == "ninety_days" else len([w for w in inputs.get("weeks") or [] if str(w).strip()])
     parts.append(" ".join(str(i) for i in range(1, n + 1)))
     return "\n".join(parts)
@@ -704,6 +751,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed) -> list:
     import copy
     built = assemble(f, copy.deepcopy(raw), inputs, k, facts, docs)
     probs = [p for p in check.problems(f, built, inputs, allowed, k.get("never_say")) if not p.startswith("These numbers")]
+    if f["key"] == "origin_story":
+        probs += origin.raw_problems(raw, inputs)
     bad = check.unknown_numbers(raw, allowed)
     if bad:
         probs.append("These numbers weren't given by the participant: " + ", ".join(bad[:6])
@@ -714,6 +763,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed) -> list:
 def finish(f, raw: dict, inputs, k, facts, docs, allowed):
     """The final draft: numbers nobody gave become [confirm: …] in the AI's words, then code adds its parts.
     Returns (outputs, wrapped numbers, problems that stop it)."""
+    if f["key"] == "origin_story":
+        origin.clean_page(raw, allowed)       # the one-page story is sent as it is: never a gap on it
     raw, wrapped = check.fix_numbers(raw, allowed)
     outputs = assemble(f, raw, inputs, k, facts, docs)
     hard = [p for p in check.problems(f, outputs, inputs, allowed + "\n" + check.text_of(outputs), k.get("never_say")) if any(h in p for h in HARD)]

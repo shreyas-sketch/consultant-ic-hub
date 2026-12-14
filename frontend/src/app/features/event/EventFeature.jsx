@@ -115,7 +115,7 @@ function Feature({ data, refetch }) {
           <motion.div key="notes" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: 0.2 }}
             className="mt-8 grid gap-6 lg:grid-cols-[1fr_340px]">
             <div className="min-w-0">
-              {data.status === "needs_more" && data.questions.length > 0 && <NeedsMore questions={data.questions} />}
+              {data.status === "needs_more" && data.questions.length > 0 && <NeedsMore questions={data.questions} hint={data.questions_hint} />}
               {data.status === "failed" && <Failed error={data.error} onRetry={() => create()} busy={busy} />}
               {!data.open && <p className="mb-4 rounded-card border border-hairline bg-panel px-5 py-4 text-[15px] text-ivory-70">This opens on Day {f.day}. You can write your notes now; the button works once it opens.</p>}
               <div className="space-y-4">
@@ -177,11 +177,11 @@ function Knows({ items, onEdit }) {
   );
 }
 
-function NeedsMore({ questions }) {
+function NeedsMore({ questions, hint }) {
   return (
     <div className="mb-5 rounded-frame border border-gold/35 bg-gold/[0.06] px-5 py-4" role="status">
       <p className="flex items-center gap-2 text-[16px] font-semibold text-gold"><Lightbulb size={18} aria-hidden />A little more, please</p>
-      <p className="mt-1 text-[14.5px] text-ivory-70">To write it well, the Office needs these. Add them to your notes below, then press the button again.</p>
+      <p className="mt-1 text-[14.5px] text-ivory-70">{hint || "To write it well, the Office needs these. Add them to your notes below, then press the button again."}</p>
       <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-[15.5px]">{questions.map((q) => <li key={q}>{q}</li>)}</ol>
     </div>
   );
@@ -293,13 +293,22 @@ function Document({ data, refetch, onRewrite, busy }) {
   const [ins, setIns] = useState("");
   const reduce = useReducedMotion();
   const src = `/api/event/doc/${f.key}/preview?v=${v.n}.${v.rev || 0}.${frameKey}`;
-  const spoken = f.outputs.filter((o) => o.speak).map((o) => ({ o, text: ((v.outputs[o.key] || {}).script || []).join("\n\n") })).filter((x) => x.text);
+  // Each part written to be said aloud: a section marked speak (the origin kit's 60- and 20-second versions), or a spoken output's script.
+  const spoken = f.outputs.filter((o) => o.speak).flatMap((o) => {
+    const got = v.outputs[o.key] || {};
+    const secs = (o.sections || []).filter((s) => s.speak);
+    const parts = secs.length ? secs.map((s) => ({ key: `${o.key}.${s.key}`, title: s.title || o.title, value: got[s.key] }))
+      : [{ key: o.key, title: o.title, value: got.script }];
+    return parts.map((x) => ({ ...x, text: (Array.isArray(x.value) ? x.value : [x.value]).filter(Boolean).join("\n\n"), line: secs.length ? got.line : "" }));
+  }).filter((x) => x.text);
   const gaps = [...new Set([...(v.placeholders || [])])];
   const when = (d) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   return (
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf`; }}>Download PDF</Button>
+        {Object.entries(f.parts || {}).map(([part, title]) => (
+          <Button key={part} icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf?part=${part}`; }}>{`Download the ${title.toLowerCase()} to send`}</Button>))}
         <Button icon={PenLine} onClick={() => setEdit(true)}>Edit the text</Button>
         <Button icon={RotateCcw} onClick={() => setAgain(true)}>Write it again</Button>
         <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-medium text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>
@@ -308,7 +317,7 @@ function Document({ data, refetch, onRewrite, busy }) {
       <div className="mt-6 grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-5">
           {(v.notes || []).map((n) => <p key={n} className="rounded-frame border border-gold/30 bg-gold/[0.06] px-5 py-3.5 text-[14.5px] text-gold">{n}</p>)}
-          {spoken.map(({ o, text }) => <Spoken key={o.key} title={o.title} text={text} />)}
+          {spoken.map((x) => <Spoken key={x.key} title={x.title} text={x.text} line={x.line} />)}
           <motion.div initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE }}>
             <div className="lamp"><div className="relative"><PageStage key={frameKey} src={src} title={`${f.name} preview`} /></div></div>
           </motion.div>
@@ -364,15 +373,27 @@ function Document({ data, refetch, onRewrite, busy }) {
   );
 }
 
-function Spoken({ title, text }) {
-  const secs = speakSeconds(text);
+// A paragraph to say aloud: [pause] as a small mark, and their sentence in bold.
+function SpokenLine({ text, line }) {
+  const out = [];
+  String(text).split(/(\[pause\])/i).forEach((part, i) => {
+    if (/^\[pause\]$/i.test(part)) { out.push(<span key={i} className="mx-1 rounded-full border border-gold/40 px-2 align-middle text-[11px] font-bold uppercase tracking-wider text-gold">pause</span>); return; }
+    const at = line ? part.indexOf(line) : -1;
+    if (at < 0) { out.push(<span key={i}>{part}</span>); return; }
+    out.push(<span key={i}>{part.slice(0, at)}<b className="font-semibold">{line}</b>{part.slice(at + line.length)}</span>);
+  });
+  return out;
+}
+
+function Spoken({ title, text, line }) {
+  const secs = speakSeconds(text.replace(/\[pause\]/gi, " "));
   return (
     <section className="rounded-frame border border-hairline bg-panel px-5 py-5 sm:px-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="display text-[19px] leading-tight">{title}</h2><p className="mt-0.5 text-[13.5px] text-ivory-70">About {secs} seconds, read aloud</p></div>
         <Button size="sm" icon={Copy} onClick={async () => { await navigator.clipboard.writeText(text); toast("Copied"); }}>Copy text</Button>
       </div>
-      <div className="mt-4 max-w-[64ch] space-y-3 text-[18px] leading-[1.7] text-ivory">{text.split("\n\n").map((p, i) => <p key={i}>{p}</p>)}</div>
+      <div className="mt-4 max-w-[64ch] space-y-3 text-[18px] leading-[1.7] text-ivory">{text.split("\n\n").map((p, i) => <p key={i}><SpokenLine text={p} line={line} /></p>)}</div>
     </section>
   );
 }

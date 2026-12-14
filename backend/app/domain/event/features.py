@@ -19,40 +19,102 @@ DAYS = {1: "Day 1 · Wednesday 16 December", 2: "Day 2 · Thursday 17 December",
         4: "Day 4 · Saturday 19 December"}
 
 FEATURES = [
-    {"key": "origin_story", "n": 1, "day": 1, "by": "9:00 PM", "name": "Origin Story", "doc": "origin story",
-     "purpose": "Your story of why you do this work, as a 60-second spoken version and a one-page written version.",
-     "reads": ["profile"],
+    {"key": "origin_story", "n": 1, "day": 1, "by": "9:00 PM", "name": "Origin Story", "doc": "origin story kit",
+     "purpose": "Your Origin Story Kit: your story as a 60-second version, a one-page version, a 20-second version and a one-liner, "
+                "with where and how to use each one.",
+     "reads": ["profile"], "own_gate": True, "parts": {"page": "One-page story"},
      "fields": [
          {"key": "problem", "type": "text", "label": "The problem I saw again and again in my career was…", "need": True, "words": 8,
-          "hint": "The pattern you kept seeing, in plain words.", "example": "Family businesses growing past ₹50 crore with no one but the founder able to say no to a customer.",
-          "ask": "What did you see happen, again and again, and who did it happen to?"},
+          "hint": "The problem you kept seeing, in the first person.", "example": "Every year in manufacturing, the order book was full, but we didn't have cash to pay salaries on the 28th.",
+          "ask": "What problem did you see again and again in your career, and who did it happen to?"},
          {"key": "tension", "type": "text", "label": "It cost them… and the moment I knew something had to change was…", "need": True, "words": 10,
-          "hint": "What it cost, and the one moment that made you act.", "example": "It cost them their best people. The moment was when a plant head I trained resigned in tears.",
-          "ask": "What did this problem cost the people it happened to, and what was the moment you decided to act?"},
+          "hint": "What it cost (money, time, people or reputation), and one moment you can see: a day, a meeting, a phone call.",
+          "example": "One March, ₹40 crore was stuck with customers and I was on the phone with the bank for an extension to pay 600 people.",
+          "ask": "Tell me the one day you saw this most clearly. Where were you, and what happened?"},
          {"key": "resolution", "type": "text", "label": "That is why today I help… to…", "need": True, "words": 6,
-          "hint": "Who you help, and what changes for them.", "example": "That is why today I help second-generation owners build a team that runs without them.",
-          "ask": "Who exactly do you help today, and what changes for them?"},
-         {"key": "number", "type": "line", "label": "One number that proves it", "need": True,
-          "hint": "Years, crores, people or a percentage.", "example": "22 years, 40 plants", "ask": "What one number proves you know this problem?"},
-         {"key": "sentence", "type": "line", "label": "The one sentence I want a client to repeat to their boss", "need": True, "words": 5,
-          "hint": "We use it word for word.", "example": "She makes the business run without the founder in every meeting.",
-          "ask": "What is the one sentence you want a client to repeat about you?"},
+          "hint": "Who exactly you help (what kind of company, and which person in it), and what changes for them.",
+          "example": "Now I help growing manufacturers get paid on time.",
+          "ask": "Who exactly do you help: what kind of company, and which person in it?"},
+         {"key": "number", "type": "line", "label": "One number that proves it",
+          "hint": "A result you got when you fixed this: days saved, money released, people kept. Not your years or how many clients.",
+          "example": "Money stuck with customers: 92 days down to 54",
+          "ask": "What is one result you got when you fixed this? Days saved, money released, people kept?"},
+         {"key": "sentence", "type": "line", "label": "The one sentence I want a client to repeat to their boss", "need": True, "words": 4,
+          "hint": "We weave it into your story in your own words.", "example": "Profitable on paper, broke in the bank.",
+          "ask": "What is the one sentence you want a client to repeat to their boss about you?"},
          {"key": "photo", "type": "photo", "label": "Your photo", "hint": "A clear, recent photo. Square works best.", "example": ""},
      ],
-     "rules": ["The client is the hero and the consultant is the guide.", "The tension is specific.", "It ends with who they help.",
-               "Order: problem, then tension, then resolution.", "The number appears once in each version.",
-               "The chosen sentence appears word for word in both versions."],
-     "outputs": [
-         {"key": "spoken", "title": "The 60-second spoken version", "layout": "text", "speak": True,
-          "sections": [{"key": "script", "title": "", "kind": "para", "words": [120, 150],
-                        "note": "Written to be said aloud: short sentences, no brackets, no bullet points, first person."}]},
-         {"key": "page", "title": "My origin story", "layout": "onepage",
-          "sections": [{"key": "headline", "title": "", "kind": "quote", "words": [6, 16], "note": "A one-line headline under the name."},
-                       {"key": "story", "title": "", "kind": "para", "words": [240, 320], "count": 3,
-                        "note": "Exactly three short paragraphs: problem, tension, resolution."}]},
+     "rules": [
+         "Order every version: the problem, then the tension, then the resolution.",
+         "The problem is told in the first person (\"For twenty years I sat in…\", \"I kept seeing…\"), never as a description of a category (\"Business owners struggle with…\").",
+         "The tension is what it cost, then the one moment, told so the listener is in the room. It is the heart of the story and gets the most words.",
+         "The resolution says why they do this work now, who they help, what changes for that client, and the one number.",
+         "The client is the hero. The consultant is the one who has seen this before.",
+         "One villain, and make it specific: \"the 28th of the month\" is a villain; \"working capital challenges\" is not.",
+         "Keep their own words for the moment, the number and the underlined sentence. Sharpen everything else.",
+         "Weave the underlined sentence in as a natural line of the story, ideally straight after the moment. Never write \"My aim is that clients say…\", never put it in quotation marks, never put their name in the third person.",
+         "Credentials get one clause at most (\"In fifteen years and 150 business owners, I've seen…\"). They never replace the outcome number. Never open with \"I have X years of experience\".",
+         "Say each point once.",
+         "Short sentences that are easy to say out loud. Warm, direct Indian English.",
+         "End on what changes for the client, in plain words: not \"a strong foundation for AI\", but \"so their team actually uses what they paid for\".",
+         "Cut every sentence any consultant in India could say.",
+         "Never use these words: passionate, value addition, result-oriented, seasoned professional, synergy, dynamic, leverage, solutions, best practices. Never a list of skills.",
+         "Never invent a fact, number, client, result or moment. Never use years, client counts or industries in place of an outcome number. If there is no outcome number, use a plain outcome in words. Never write placeholders in square brackets.",
+         "The profile is only to understand them: never add a claim from it that is not in their notes.",
+         "If they are still in a job, keep the employer's name out and round the numbers.",
+         "If the notes are in Hindi or a mix of languages, write in English but keep any phrase of theirs that carries the feeling.",
+         "If they tell several stories, use the problem people called them about most often, not the most impressive one.",
+         "Write in the first person, as them talking. Never about them in the third person.",
      ],
-     "musts": ["sentence_verbatim"]},
-
+     "outputs": [
+         {"key": "spoken", "title": "Your 60-second story", "layout": "text", "speak": True,
+          "sections": [{"key": "script", "title": "", "kind": "para", "words": [120, 160], "speak": True,
+                        "note": "120 to 160 words, in short paragraphs that follow the breath, first person, no bullet points. "
+                                "Write [pause] exactly once, right after the moment. Weave the underlined sentence in straight after it."},
+                       {"key": "line", "title": "", "kind": "quote", "hidden": True,
+                        "note": "The one sentence of the script that carries the underlined sentence, copied character for character from the script."},
+                       {"key": "short", "title": "Your 20-second version", "kind": "para", "words": [40, 55], "speak": True,
+                        "note": "40 to 55 words, one paragraph: the problem, the underlined sentence, and who they help. For rooms where everyone introduces themselves."},
+                       {"key": "oneliner", "title": "Your one-liner", "kind": "quote", "words": [5, 20],
+                        "note": "20 words or fewer, for a LinkedIn headline, a WhatsApp introduction or an email signature."},
+                       {"key": "moment_cue", "title": "", "kind": "quote", "words": [3, 14], "hidden": True,
+                        "note": "The moment, in a few of their own words, as a memory cue (e.g. \"One March, ₹40 crore stuck with customers\")."}]},
+         {"key": "page", "title": "Your one-page story", "layout": "onepage",
+          "sections": [{"key": "help_line", "title": "", "kind": "quote", "words": [6, 25],
+                        "note": "One line: \"I help [who] to [what changes].\" It starts with \"I help\"."},
+                       {"key": "problem", "title": "The problem I kept seeing", "kind": "para", "words": [40, 80], "count": 1},
+                       {"key": "moment", "title": "The moment it became clear", "kind": "para", "words": [50, 100], "count": 1},
+                       {"key": "why_now", "title": "Why I do this now", "kind": "para", "words": [40, 90], "count": 1},
+                       {"key": "figure", "title": "", "kind": "quote", "words": [1, 8],
+                        "note": "Their number as a short figure to set apart (e.g. \"92 to 54\"). With no number, a plain outcome in at most eight words."},
+                       {"key": "caption", "title": "", "kind": "quote", "words": [3, 22],
+                        "note": "One line under the figure saying what it is (e.g. \"days of money stuck with customers, brought down in my last company\")."}]},
+         {"key": "use", "title": "Where to use it, and how", "layout": "a4",
+          "sections": [{"key": "where", "title": "Where to use it, and how", "kind": "rows", "count": [6, 9],
+                        "cols": ["Situation", "Which version", "How long", "How to lead in", "How to hand over"],
+                        "note": "At least these rows, in this order, written for this consultant and their kind of client: a first client meeting, after "
+                                "the greetings and before any insight or questions (60-second; one minute; \"Before we start, let me tell you why I do this work.\"; "
+                                "\"Does any of that sound familiar here?\"); someone asks \"So what do you do?\" at an event, a dinner or a family function "
+                                "(20-second; 20 seconds; no lead-in needed; a question back: \"What about you?\"); being introduced as a speaker or on a panel "
+                                "(one-page, sent to the host in advance; the host reads the one-liner and the first paragraph; none; begin with the problem, not the CV); "
+                                "LinkedIn (one-liner as the headline, one-page text as the About section; n/a; n/a; n/a); an email or letter to someone new "
+                                "(the problem and the repeatable sentence, in two sentences; the first two lines of the email; then the reason for writing; a clear next step); "
+                                "a proposal (one line on the \"How we'll work\" slide; one line; n/a; n/a). Each row has exactly five cells."},
+                       {"key": "not_when", "title": "When not to use it", "kind": "bullets", "code": True},
+                       {"key": "say", "title": "How to say it", "kind": "bullets", "code": True},
+                       {"key": "checks", "title": "The check", "kind": "checks", "count": 9, "hidden": True,
+                        "note": "One item for each of the nine points, in order (n 1 to 9), judged honestly against their notes: "
+                                + "; ".join(f"{i + 1}. {p}" for i, p in enumerate([
+                                    "Starts with the problem, not the designation", "Has one moment you can see",
+                                    "Has a cost: money, time, people or reputation", "Has one outcome number (not years or client counts)",
+                                    "Makes the client the hero", "Ends with who they help and what changes for them",
+                                    "Has one sentence a client would repeat to their boss", "Takes 30 to 60 seconds out loud",
+                                    "Sounds like them talking, not like a brochure"]))
+                                + ". For a point not met: what is missing, and the one question that would fix it, both said to the consultant as \"you\". "
+                                  "For a point met, both empty."},
+                       {"key": "practice", "title": "Your practice for today", "kind": "bullets", "code": True}]},
+     ],
+     "musts": []},
     {"key": "client_brief", "n": 2, "day": 2, "by": "10:20 AM", "name": "Client Brief", "doc": "client brief",
      "purpose": "Know your dream client before you approach them, and three ways to open the conversation.",
      "reads": ["profile", "origin_story"], "research": True, "dream": True,
@@ -402,6 +464,8 @@ REMEMBER = "Change the scope, never the value."
 
 def public(f: dict) -> dict:
     """What the screens need to draw the form and the list."""
-    return {k: f.get(k) for k in ("key", "n", "day", "by", "name", "doc", "purpose", "reads", "research", "dream", "private", "levels")} | {
-        "fields": f["fields"], "outputs": [{"key": o["key"], "title": o["title"], "layout": o["layout"], "speak": o.get("speak", False)}
+    return {k: f.get(k) for k in ("key", "n", "day", "by", "name", "doc", "purpose", "reads", "research", "dream", "private", "levels", "parts")} | {
+        "fields": f["fields"], "outputs": [{"key": o["key"], "title": o["title"], "layout": o["layout"], "speak": o.get("speak", False),
+                                            "sections": [{x: sec.get(x) for x in ("key", "title", "speak", "hidden", "code") if sec.get(x) is not None}
+                                                         for sec in o["sections"]]}
                                            for o in f["outputs"]]}
