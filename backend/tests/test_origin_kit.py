@@ -53,7 +53,7 @@ async def test_all_the_questions_come_at_once_and_only_once(monkeypatch):
     assert g["status"] == "needs_more" and g["questions"] == [origin.QUESTIONS["moment"], origin.QUESTIONS["number"]]
     assert g["questions_hint"] == origin.HINT and g["version"] is None
     _, g = await _make(c, "origin_story")              # pressed again, with or without answers: the kit is written
-    assert g["status"] == "ready" and len(calls) == 1 and g["questions"] == []
+    assert g["status"] == "ready" and g["questions"] == []            # never asked again (the check still informs the writer)
 
 
 async def test_four_gaps_are_still_at_most_three_questions():
@@ -226,3 +226,48 @@ async def test_the_one_page_story_downloads_on_its_own_and_a_profile_change_make
     await act(c, "workspace.update", {"profile": {"email": "new@iyerops.in"}})
     await c.get("/api/event/doc/origin_story/pdf")
     assert len(pages) == n + 1 and "new@iyerops.in" in pages[-1]    # the new email is on it
+
+
+# ---------------- found in the first live run (14 Dec 2026) ----------------
+
+def test_a_header_row_in_the_where_table_is_dropped():
+    out = {"spoken": {"script": ["x [pause] y"]}, "use": {"where": [["Situation", "Which version", "How long", "How to lead in", "How to hand over"],
+                                                                      ["A first client meeting", "60-second", "One minute", "a", "b"]]}}
+    origin.assemble(out, {"sentence": ""}, {})
+    assert out["use"]["where"] == [["A first client meeting", "60-second", "One minute", "a", "b"]]
+
+
+def test_the_sentence_presented_as_what_they_want_to_hear_goes_back_to_the_writer():
+    for line in ("I wanted to hear one line from a client afterwards: he made it stop.", "He made it stop: that is what I want to hear.",
+                 "My aim is that clients say he made it stop."):
+        probs = " ".join(origin.raw_problems({"spoken": {"script": [line + " [pause]"]}}, {"sentence": "he made it stop"}))
+        assert "something they want to hear" in probs, line
+
+
+def test_years_and_counts_are_never_set_apart_as_the_result():
+    raw = {"spoken": {"script": ["x [pause]"]}, "page": {"figure": "14 years, 60 warehouses"}}
+    inputs = {"number": "14 years, 60 warehouses", "sentence": ""}
+    assert any("not an outcome" in p for p in origin.raw_problems(raw, inputs, ["number"]))
+    assert not any("not an outcome" in p for p in origin.raw_problems(raw, inputs, []))
+    assert "never as the figure set apart" in origin.writer_notes(["number"]) and "never invent a day" in origin.writer_notes(["moment"])
+
+
+async def test_the_writer_is_told_what_is_missing_and_no_cover_picture_is_drawn(monkeypatch):
+    async def gaps(inputs):
+        return ["number"]
+    monkeypatch.setattr(origin, "gaps", gaps)
+    seen, covers = [], []
+    orig = engine.write_output
+
+    async def spy(*a, **kw):
+        seen.append(kw.get("gaps_note"))
+        return await orig(*a, **kw)
+
+    async def cover(*a, **kw):
+        covers.append(1)
+    monkeypatch.setattr(engine, "write_output", spy)
+    monkeypatch.setattr(engine, "_cover", cover)
+    c, ws = await _participant()
+    await _make(c, "origin_story")                     # the question round
+    _, g = await _make(c, "origin_story")              # written
+    assert g["status"] == "ready" and seen and all("no outcome number" in (x or "") for x in seen) and not covers
