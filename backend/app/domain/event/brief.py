@@ -1,0 +1,86 @@
+"""The Client Brief (feature 2): what is particular to it.
+
+Every fact in it is a researched fact with its source and date: an event, a quote, a name or another company that no
+fact backs is left out, never shown unsourced. The way in follows the participant's Box 5 (an introduction request when
+they named someone, two routes when they didn't). A strong fit has no "if this isn't the right first client" part. The
+approach letter's next step is fixed, with the date left for the consultant: nothing here is ever sent or scheduled.
+"""
+import re
+
+from app.domain.event import check
+
+NEXT_STEP = "I will call your office on [date] to find a time that suits you."
+LETTER_LABEL = "Draft: you decide whether and when to send it."
+PRIVATE = "Private: for your preparation only"
+PERSONAL = re.compile(r"\b(wife|husband|daughter|son|children|kids|family|married|divorc\w*|health|illness|hospital\w*|religio\w*|caste|"
+                      r"political|politics|party member|home address|lives in|residence)\b", re.I)
+
+
+def _cite(item: dict, by_id: dict) -> bool:
+    """Link an item to its fact; an id that isn't a researched fact is dropped. True when it is sourced."""
+    sid = (item or {}).get("source")
+    if sid and sid in by_id:
+        item["url"] = by_id[sid]["url"]
+        return True
+    if item is not None:
+        item["source"] = ""
+        item.pop("url", None)
+    return False
+
+
+def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
+    by_id = {x["id"]: x for x in facts if x.get("url")}
+    b = outputs.setdefault("brief", {})
+    if isinstance(b.get("summary"), dict):
+        _cite(b["summary"], by_id)
+    events = []
+    for e in b.get("changed") or []:
+        if _cite(e, by_id):                          # a dated event is a researched one, or it isn't shown
+            fact = by_id[e["source"]]
+            e["date"] = str(e.get("date") or fact.get("date") or "").strip()
+            e["old"] = bool(fact.get("old"))
+            events.append(e)
+    b["changed"] = events[:5]
+    for p in b.get("others") or []:
+        if not _cite(p, by_id):
+            p["name"] = ""                           # a name nobody published is never shown
+    for h in b.get("hypotheses") or []:
+        _cite(h, by_id)
+    for x in b.get("first_lines") or []:
+        _cite(x, by_id)
+    letter = b.get("letter")
+    if isinstance(letter, dict):
+        _cite(letter, by_id)
+        letter["next_step"] = NEXT_STEP
+    b["alternatives"] = [a for a in b.get("alternatives") or [] if _cite(a, by_id)][:3]
+    if str((b.get("summary") or {}).get("fit") or "").strip().lower() == "strong":
+        b["alternatives"] = []                       # the instructions: skip that part when the fit is strong
+    if str(inputs.get("way_in") or "").strip():
+        b["routes"] = []
+    else:
+        b["connect"], b["intro"] = "", ""
+    return outputs
+
+
+def raw_problems(raw: dict, inputs: dict) -> list:
+    """What to send back to the writer. None of these stop the brief."""
+    out = []
+    b = raw.get("brief") or {}
+    text = check.text_of(raw)
+    if re.search(r"\bprepared for\b", text, re.I):
+        out.append("Never write \"prepared for\" the company: the brief is the consultant's private preparation.")
+    said = " ".join(check.strings([b.get("person"), b.get("said"), b.get("measured"), b.get("dials")]))
+    hits = sorted({m.group(0).lower() for m in PERSONAL.finditer(said)})
+    if hits:
+        out.append("Nothing personal about the decision-maker (" + ", ".join(hits) + "): only their role, career and what they said publicly.")
+    if str(inputs.get("way_in") or "").strip() and not str(b.get("intro") or "").strip():
+        out.append(f"Write the introduction request to the person in their way in ({inputs['way_in'][:80]}).")
+    if not str(inputs.get("way_in") or "").strip() and len(b.get("routes") or []) < 2:
+        out.append("They named no one: give two realistic routes in.")
+    letter = b.get("letter") or {}
+    n = check.words(" ".join(check.strings(letter))) + check.words(NEXT_STEP)
+    if n > 250:
+        out.append(f"The approach letter is {n} words; keep it under 250.")
+    if not (b.get("value") or {}).get("working"):
+        out.append("The value hypothesis needs its working shown, with each assumption marked.")
+    return out

@@ -152,7 +152,8 @@ async def test_a_document_keeps_its_own_cover_when_the_notes_change_later():
     ctx = system_ctx(ws["_id"])
     for key in ("client_brief", "meeting_brief"):
         page = await render.build(ctx, key, "screen")
-        assert f"Prepared for {company}" in page and "Another Company Ltd" not in page, key
+        shown = f"Client Brief: {company}" if key == "client_brief" else f"Prepared for {company}"     # the brief is never "for" the company
+        assert shown in page and "Another Company Ltd" not in page, key
 
 
 async def test_a_failed_web_search_is_tried_again_and_never_asks_for_a_website(monkeypatch):

@@ -293,13 +293,14 @@ function Document({ data, refetch, onRewrite, busy }) {
   const [ins, setIns] = useState("");
   const reduce = useReducedMotion();
   const src = `/api/event/doc/${f.key}/preview?v=${v.n}.${v.rev || 0}.${frameKey}`;
-  // Each part written to be said aloud: a section marked speak (the origin kit's 60- and 20-second versions), or a spoken output's script.
-  const spoken = f.outputs.filter((o) => o.speak).flatMap((o) => {
+  // Each part written to be said aloud (a section marked speak, or a spoken output's script), and each part to copy and send
+  // yourself (marked copy: the Client Brief's introduction request and approach letter), each with its Copy button.
+  const spoken = f.outputs.flatMap((o) => {
     const got = v.outputs[o.key] || {};
-    const secs = (o.sections || []).filter((s) => s.speak);
-    const parts = secs.length ? secs.map((s) => ({ key: `${o.key}.${s.key}`, title: s.title || o.title, value: got[s.key] }))
-      : [{ key: o.key, title: o.title, value: got.script }];
-    return parts.map((x) => ({ ...x, text: (Array.isArray(x.value) ? x.value : [x.value]).filter(Boolean).join("\n\n"), line: secs.length ? got.line : "" }));
+    const secs = (o.sections || []).filter((s) => s.speak || s.copy);
+    const parts = secs.length ? secs.map((s) => ({ key: `${o.key}.${s.key}`, title: s.title || o.title, value: got[s.key], copy: !s.speak }))
+      : o.speak ? [{ key: o.key, title: o.title, value: got.script }] : [];
+    return parts.map((x) => ({ ...x, text: copyText(x.value), line: o.speak ? got.line : "" }));
   }).filter((x) => x.text);
   const gaps = [...new Set([...(v.placeholders || [])])];
   const when = (d) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -317,7 +318,7 @@ function Document({ data, refetch, onRewrite, busy }) {
       <div className="mt-6 grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-5">
           {(v.notes || []).map((n) => <p key={n} className="rounded-frame border border-gold/30 bg-gold/[0.06] px-5 py-3.5 text-[14.5px] text-gold">{n}</p>)}
-          {spoken.map((x) => <Spoken key={x.key} title={x.title} text={x.text} line={x.line} />)}
+          {spoken.map((x) => <Spoken key={x.key} title={x.title} text={x.text} line={x.line} copy={x.copy} />)}
           <motion.div initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE }}>
             <div className="lamp"><div className="relative"><PageStage key={frameKey} src={src} title={`${f.name} preview`} /></div></div>
           </motion.div>
@@ -373,6 +374,16 @@ function Document({ data, refetch, onRewrite, busy }) {
   );
 }
 
+// A section as plain text to copy: paragraphs, or a letter's parts in order.
+function copyText(v) {
+  if (!v) return "";
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.filter(Boolean).join("\n\n");
+  const discuss = (v.discuss || []).filter(Boolean);
+  return [v.greeting, v.why_company, v.why_you, discuss.length ? "I would like to discuss:\n" + discuss.map((d) => `- ${d}`).join("\n") : "", v.next_step, v.close]
+    .filter(Boolean).join("\n\n");
+}
+
 // A paragraph to say aloud: [pause] as a small mark, and their sentence in bold.
 function SpokenLine({ text, line }) {
   const out = [];
@@ -385,12 +396,12 @@ function SpokenLine({ text, line }) {
   return out;
 }
 
-function Spoken({ title, text, line }) {
+function Spoken({ title, text, line, copy }) {
   const secs = speakSeconds(text.replace(/\[pause\]/gi, " "));
   return (
     <section className="rounded-frame border border-hairline bg-panel px-5 py-5 sm:px-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="display text-[19px] leading-tight">{title}</h2><p className="mt-0.5 text-[13.5px] text-ivory-70">About {secs} seconds, read aloud</p></div>
+        <div><h2 className="display text-[19px] leading-tight">{title}</h2><p className="mt-0.5 text-[13.5px] text-ivory-70">{copy ? "Ready to copy. Nothing is sent from here." : `About ${secs} seconds, read aloud`}</p></div>
         <Button size="sm" icon={Copy} onClick={async () => { await navigator.clipboard.writeText(text); toast("Copied"); }}>Copy text</Button>
       </div>
       <div className="mt-4 max-w-[64ch] space-y-3 text-[18px] leading-[1.7] text-ivory">{text.split("\n\n").map((p, i) => <p key={i}><SpokenLine text={p} line={line} /></p>)}</div>
