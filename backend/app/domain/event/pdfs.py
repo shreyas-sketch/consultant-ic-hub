@@ -87,3 +87,88 @@ def prerender(ctx, key: str, n: int):
     t = asyncio.get_running_loop().create_task(_prerender(ctx, key, n))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
+
+
+# ---------------- My Practice Book ----------------
+
+BOOK_DELAY_SECONDS = 15          # after the last change: a run of edits makes one book, not one each
+_book_timers = {}
+
+
+async def _book_tag(ctx) -> str:
+    import hashlib
+    docs = await ctx.data.event_docs.find({}, projection={"feature": 1, "current": 1, "versions.n": 1, "versions.rev": 1})
+    return hashlib.sha1(repr(sorted((d["feature"], d.get("current"), [(v.get("n"), v.get("rev")) for v in d.get("versions") or []])
+                                    for d in docs)).encode()).hexdigest()[:16]
+
+
+async def book_bytes(ctx):
+    """My Practice Book as bytes, or None if there's no document yet. Made once for each set of document versions and
+    kept until one of them changes; a download pressed while it's being made waits for that one."""
+    from app.db import get_db
+    from app.integrations import vendors
+    tag = await _book_tag(ctx)
+    ws = await get_db().workspaces.find_one({"_id": ctx.ws_id}, {"event_book": 1}) or {}
+    cached = ws.get("event_book") or {}
+    if cached.get("tag") == tag and cached.get("key"):
+        try:
+            return await vendors.storage_get(cached["key"])
+        except Exception:  # noqa: BLE001  gone from storage: make it again
+            pass
+    job = (ctx.ws_id, "book", tag)
+    fut = _inflight.get(job)
+    if fut is None:
+        fut = asyncio.get_running_loop().create_task(_make_book(ctx, tag))
+        _inflight[job] = fut
+        fut.add_done_callback(lambda _f: _inflight.pop(job, None))
+    return await asyncio.shield(fut)
+
+
+async def _make_book(ctx, tag):
+    from app.db import get_db
+    from app.integrations import vendors
+    from app.services.pdf import render_document
+    page = await render.book(ctx, "pdf")
+    if not page:
+        return None
+    data = await render_document(page)
+    try:
+        key = await vendors.storage_put(ctx.ws_id, f"practice-book-{tag}.pdf", data, "application/pdf", count=False)
+        if await _book_tag(ctx) == tag:          # nothing changed while it was made: keep it as the current book
+            await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"event_book": {"tag": tag, "key": key}}})
+    except Exception:  # noqa: BLE001  the book still downloads; it's just made again next time
+        log.warning("practice book not kept")
+    return data
+
+
+async def _all_ready(ctx) -> bool:
+    from app.domain.event.features import FEATURES
+    docs = await ctx.data.event_docs.find({"current": {"$ne": None}}, projection={"feature": 1})
+    return {f["key"] for f in FEATURES} <= {d["feature"] for d in docs}
+
+
+async def _book_later(ctx, delay):
+    global _sem
+    await asyncio.sleep(delay)
+    try:
+        if not await _all_ready(ctx):
+            return
+        if _sem is None:
+            _sem = asyncio.Semaphore(max(1, int(os.getenv("PDF_WORKERS", "3"))))
+        async with _sem:
+            await book_bytes(ctx)
+    except Exception:  # noqa: BLE001  a convenience: the download makes it if this didn't
+        log.warning("practice book prerender failed", exc_info=True)
+
+
+def prerender_book(ws_id: str, delay: float = None):
+    """Once all 13 documents are ready, make the practice book in the background, so Day 4's Download finds it made.
+    Called after every new version, edit and restore; only the last call in BOOK_DELAY_SECONDS makes one."""
+    from app.core.context import system_ctx
+    old = _book_timers.pop(ws_id, None)
+    if old and not old.done():
+        old.cancel()
+    t = asyncio.get_running_loop().create_task(_book_later(system_ctx(ws_id), BOOK_DELAY_SECONDS if delay is None else delay))
+    _book_timers[ws_id] = t
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)

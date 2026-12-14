@@ -66,31 +66,11 @@ async def _pdf(ctx, key, n=None, inline=False):
 
 
 async def _book(ctx, inline=False):
-    """My Practice Book, made once for each set of document versions and kept until one of them changes."""
-    import hashlib
-    from app.integrations import vendors
-    from app.services.pdf import render_document
-    docs = await ctx.data.event_docs.find({}, projection={"feature": 1, "current": 1, "versions.n": 1, "versions.rev": 1})
-    tag = hashlib.sha1(repr(sorted((d["feature"], d.get("current"), [(v.get("n"), v.get("rev")) for v in d.get("versions") or []])
-                                   for d in docs)).encode()).hexdigest()[:16]
-    ws = await ctx.ws()
-    data = None
-    cached = ws.get("event_book") or {}
-    if cached.get("tag") == tag:
-        try:
-            data = await vendors.storage_get(cached["key"])
-        except Exception:
-            data = None
+    """My Practice Book, made once for each set of document versions and kept (domain/event/pdfs.py)."""
+    from app.domain.event import pdfs
+    data = await pdfs.book_bytes(ctx)
     if not data:
-        page = await render.book(ctx, "pdf")
-        if not page:
-            raise AppError("not_found", "Make your first document, then your book is ready.", 404)
-        data = await render_document(page)
-        try:
-            key = await vendors.storage_put(ctx.ws_id, f"practice-book-{tag}.pdf", data, "application/pdf", count=False)
-            await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"event_book": {"tag": tag, "key": key}}})
-        except Exception:
-            pass
+        raise AppError("not_found", "Make your first document, then your book is ready.", 404)
     k = await engine.known(ctx)
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": content_disposition("inline" if inline else "attachment", f"{render.slug(k.get('name'))}-practice-book.pdf")})

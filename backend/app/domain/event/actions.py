@@ -252,7 +252,15 @@ async def event_edit(ctx, p: EditIn):
     if v is None:            # the version was dropped meanwhile (three newer ones landed)
         raise AppError("not_found", "That version isn't kept any more.", 404)
     await ctx.data.event_docs.update(at, {"versions.$.placeholders": check.placeholders(v.get("outputs") or {})})
+    _book_changed(ctx)
     return {"ok": True, "rev": v.get("rev") or 0}
+
+
+def _book_changed(ctx):
+    from app.core import settings as app_settings
+    if app_settings.EVENT_PDF_PRERENDER:
+        from app.domain.event.pdfs import prerender_book
+        prerender_book(ctx.ws_id)
 
 
 class RestoreIn(P):
@@ -267,6 +275,7 @@ async def event_restore(ctx, p: RestoreIn):
     if not d or not any(x["n"] == p.n for x in d.get("versions") or []):
         raise AppError("not_found", "That version isn't kept any more.", 404)
     await ctx.data.event_docs.update({"_id": d["_id"]}, {"current": p.n, "status": "ready"})
+    _book_changed(ctx)
     return {"ok": True}
 
 
