@@ -80,7 +80,7 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "hypotheses": "items {where: where the problem likely lives, sign: the public sign behind it, source: the fact's id, or empty}",
          "value": "{figure: the rough estimate, working: the steps with their numbers (cite fact ids like S3 inline), assumptions: each assumption}",
          "firstlines": "three items {kind: question | observation | experience, line, source: the fact's id for an observation, else empty}",
-         "letter": "{greeting: e.g. Dear Ms Rao, why_company, source: the fact's id for its number, why_you, discuss: three short points, close: the sign-off with the consultant's name}",
+         "letter": "{greeting: e.g. Dear Ms Rao, why_company, source: the fact's id for its number, why_you, discuss: three short points, close: only the sign-off and the consultant's name, e.g. Warm regards, Meera Iyer (nothing after the next step)}",
          "alternatives": "items {company, why: one line, source: the fact's id}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
@@ -245,7 +245,7 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict) -> dict:
         who = " ".join(x for x in (inputs.get("person"), f"({inputs.get('role')})" if inputs.get("role") else "") if x)
         niche = k.get("niche") or k.get("ideal_client") or ""
         label = f"Looking up {company} on the public web"
-        searches = 8
+        searches = 10
         prompt = (f"Research this company from public sources only: \"{company}\"" + (f" ({where})" if where else "") + f". Today is {date.today().isoformat()}.\n"
                   "Prefer, in this order: the company's annual report and stock exchange filings; its own press releases and leadership pages; reputable "
                   "business press (Economic Times, Mint, Business Standard, Business Today, Reuters, Bloomberg). Use Wikipedia or wiki sites only when "
@@ -261,6 +261,7 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict) -> dict:
                   + (f"- alternative: two or three real companies in India that fit this consultant's niche better or are easier to reach: \"{niche}\".\n" if niche else
                      "- alternative: two or three real, much smaller companies in India (in the same or a nearby industry, a size one independent "
                      f"consultant can serve) that likely have this same problem: \"{inputs.get('problem', '')}\".\n") +
+                  "Spend at least one search on the alternatives: they are a part of the brief, not an extra.\n"
                   "Answer with JSON only: {\"found\": true or false (false if you could not find this company), \"facts\": [{\"text\": one short factual "
                   "sentence, \"url\": the exact page it came from, \"about\": one of glance | recent | person | said | numbers | contact | alternative, "
                   "\"date\": the page's date or the date the fact refers to, as YYYY-MM-DD, YYYY-MM or YYYY (empty if none is shown), \"publisher\": "
@@ -301,6 +302,9 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict) -> dict:
             facts.append({"id": f"S{len(facts) + 1}", "text": t[:300], "url": u, "about": str(x.get("about") or "")[:20], "date": when,
                           "old": is_old(when), "publisher": " ".join(str(x.get("publisher") or "").split())[:80],
                           "title": " ".join(str(x.get("title") or "").split())[:160], "wiki": "wiki" in _host(u)})
+    if f["key"] == "client_brief":                   # what the research brought back, by kind (the brief's parts depend on each)
+        log.info("brief research", extra={"fields": {k_: sum(1 for x in facts if x["about"] == k_) for k_ in
+                                                     ("glance", "recent", "person", "said", "numbers", "contact", "alternative")}})
     for c in (data.get("conflicts") or [])[:5]:
         c = " ".join(str(c or "").split())
         if c:

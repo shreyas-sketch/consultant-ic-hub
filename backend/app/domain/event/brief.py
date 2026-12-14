@@ -6,6 +6,7 @@ they named someone, two routes when they didn't). A strong fit has no "if this i
 approach letter's next step is fixed, with the date left for the consultant: nothing here is ever sent or scheduled.
 """
 import re
+from datetime import datetime
 
 from app.domain.event import check
 
@@ -40,7 +41,7 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
             e["date"] = str(e.get("date") or fact.get("date") or "").strip()
             e["old"] = bool(fact.get("old"))
             events.append(e)
-    events.sort(key=lambda e: e["date"], reverse=True)          # newest first (YYYY-MM-DD, YYYY-MM and YYYY all sort as text)
+    events.sort(key=lambda e: sort_date(by_id[e["source"]].get("date")) or sort_date(e["date"]), reverse=True)     # newest first
     b["changed"] = events[:5]
     for p in b.get("others") or []:
         if not _cite(p, by_id):
@@ -53,6 +54,10 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
     if isinstance(letter, dict):
         _cite(letter, by_id)
         letter["next_step"] = NEXT_STEP
+        close = " ".join(str(letter.get("close") or "").split())
+        if re.search(r"[.!?]\s+\S", close):          # a sentence before the sign-off: the call line is the last thing said
+            close = re.split(r"(?<=[.!?])\s+", close)[-1]
+        letter["close"] = close
     b["alternatives"] = [a for a in b.get("alternatives") or [] if _cite(a, by_id)][:3]
     if str((b.get("summary") or {}).get("fit") or "").strip().lower() == "strong":
         b["alternatives"] = []                       # the instructions: skip that part when the fit is strong
@@ -61,6 +66,21 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
     else:
         b["connect"], b["intro"] = "", ""
     return outputs
+
+
+def sort_date(when) -> str:
+    """A date as YYYY-MM-DD for sorting, from the fact's ISO date or the writer's "15 November 2026"; "" if neither."""
+    w = " ".join(str(when or "").replace(",", " ").split())
+    if re.fullmatch(r"\d{4}(-\d{1,2}){0,2}", w):
+        parts = (w.split("-") + ["12", "28"])[:3]
+        return "-".join([parts[0], parts[1].zfill(2), parts[2].zfill(2)])
+    for fmt in ("%d %B %Y", "%B %d %Y", "%d %b %Y", "%B %Y", "%b %Y"):
+        try:
+            d = datetime.strptime(w, fmt)
+            return d.strftime("%Y-%m-%d" if "%d" in fmt else "%Y-%m-28")
+        except ValueError:
+            pass
+    return ""
 
 
 def raw_problems(raw: dict, inputs: dict, facts=()) -> list:
