@@ -15,7 +15,8 @@ SECURITY_HEADERS = [
     (b"x-content-type-options", b"nosniff"),
     (b"referrer-policy", b"strict-origin-when-cross-origin"),
     (b"x-frame-options", b"SAMEORIGIN"),
-    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+    # microphone=(self): the event forms' dictation needs the mic on our own pages; embeds still get none.
+    (b"permissions-policy", b"camera=(), microphone=(self), geolocation=()"),
 ]
 HSTS = (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
 

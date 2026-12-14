@@ -229,6 +229,16 @@ function Cropper({ src, onDone, onCancel, busy }) {
 // Dictation: speak instead of typing (Chrome and Edge, Indian English). Shown only where the browser can do it.
 const Recognition = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 
+// What each recognition error means for the participant. A silent failure looks like a dead button.
+const DICTATION_ERRORS = {
+  "not-allowed": "Allow the microphone for this site in your browser, then press the mic again.",
+  "service-not-allowed": "Allow the microphone for this site in your browser, then press the mic again.",
+  "audio-capture": "No microphone found. Check one is connected and not in use.",
+  network: "Dictation needs an internet connection. Type it for now.",
+  "no-speech": "Didn't hear anything. Press the mic and try again.",
+  "language-not-supported": "Dictation isn't available in this browser. Type it instead.",
+};
+
 function Speakable({ value, set, children }) {
   const [on, setOn] = useState(false);
   const rec = useRef(null);
@@ -247,9 +257,18 @@ function Speakable({ value, set, children }) {
       set((base.current + done + live).replace(/\s+/g, " ").trimStart());
     };
     r.onend = () => setOn(false);
-    r.onerror = () => setOn(false);
+    r.onerror = (e) => {
+      setOn(false);
+      // "aborted" is our own stop or unmount, not something to report.
+      if (e.error !== "aborted") toast(DICTATION_ERRORS[e.error] || "Dictation stopped. Press the mic to try again.", "error");
+    };
     rec.current = r;
-    r.start();
+    try {
+      r.start();
+    } catch {
+      toast("Dictation couldn't start. Press the mic to try again.", "error");
+      return;
+    }
     setOn(true);
   }
   return (
