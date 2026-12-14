@@ -138,3 +138,43 @@ async def test_a_download_pressed_while_the_pdf_is_being_made_shares_that_render
     assert all(r.status_code == 200 and r.content == b"%PDF-1.7 shared" for r in rs) and renders["n"] == 1
     r = await c.get("/api/event/doc/origin_story/pdf")                 # kept: not made again
     assert r.status_code == 200 and renders["n"] == 1
+
+
+async def test_a_document_keeps_its_own_cover_when_the_notes_change_later():
+    from app.core.context import system_ctx
+    from app.domain.event import render
+    c, ws = await _participant()
+    await _make(c, "client_brief")
+    await _make(c, "meeting_brief")
+    company = INPUTS["client_brief"]["company"]
+    await act(c, "event.save_inputs", {"key": "client_brief", "inputs": dict(INPUTS["client_brief"], company="Another Company Ltd"),
+                                        "at": "2099-01-01T00:00:00+00:00"})
+    ctx = system_ctx(ws["_id"])
+    for key in ("client_brief", "meeting_brief"):
+        page = await render.build(ctx, key, "screen")
+        assert f"Prepared for {company}" in page and "Another Company Ltd" not in page, key
+
+
+async def test_a_failed_web_search_is_tried_again_and_never_asks_for_a_website(monkeypatch):
+    from app.integrations import llm
+    calls = {"n": 0}
+    real = llm.web_research
+
+    async def flaky(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise AppError("ai_failed", "The AI could not answer right now.", 502)
+        return await real(*a, **k)
+    monkeypatch.setattr(llm, "web_research", flaky)
+    monkeypatch.setattr(engine, "WRITE_RETRY_SECONDS", 0)
+    c, ws = await _participant()
+    _, g = await _make(c, "client_brief", dict(INPUTS["client_brief"], website=""))
+    assert g["status"] == "ready" and calls["n"] == 2 and g["version"]["sources"]
+
+    async def down(*a, **k):
+        raise AppError("ai_failed", "The AI could not answer right now.", 502)
+    monkeypatch.setattr(llm, "web_research", down)
+    await act(c, "event.regenerate", {"key": "client_brief", "instruction": "make it shorter"})
+    await run_research()
+    g = await act(c, "event.get", {"key": "client_brief"})
+    assert g["status"] == "ready" and "web search didn't answer" in g["version"]["notes"][0]
