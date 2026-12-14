@@ -649,7 +649,7 @@ async def _generate(ctx, trace, f, run) -> dict:
             if v:
                 edited.setdefault(ok, {})[sk] = v
     results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction,
-                                                           keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing))
+                                                           keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
                                      for i, o in enumerate(outs)])
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
@@ -670,7 +670,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         sid = await trace.step("think", "Tightening the draft")
         try:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs,
-                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing))
+                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
                                           for o in outs])
             outputs = {o["key"]: r for o, r in zip(outs, redo)}
         except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
@@ -684,7 +684,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         sid = await trace.step("think", "Fixing the last details")
         try:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard,
-                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing))
+                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
                                           for o in outs])
             built, wrapped, hard = finish(f, {o["key"]: r for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
         except Exception as e:  # noqa: BLE001
@@ -767,7 +767,7 @@ def finish(f, raw: dict, inputs, k, facts, docs, allowed):
     """The final draft: numbers nobody gave become [confirm: …] in the AI's words, then code adds its parts.
     Returns (outputs, wrapped numbers, problems that stop it)."""
     if f["key"] == "origin_story":
-        origin.clean_page(raw, allowed)       # the one-page story is sent as it is: never a gap on it
+        origin.clean_page(raw, allowed, (inputs.get("sentence") or "").strip())       # the one-page story is sent as it is: never a gap on it
     raw, wrapped = check.fix_numbers(raw, allowed)
     outputs = assemble(f, raw, inputs, k, facts, docs)
     hard = [p for p in check.problems(f, outputs, inputs, allowed + "\n" + check.text_of(outputs), k.get("never_say")) if any(h in p for h in HARD)]
