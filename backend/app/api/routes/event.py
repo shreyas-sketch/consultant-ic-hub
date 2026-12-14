@@ -301,6 +301,19 @@ async def room_participant(ws_id: str, body: ParticipantIn, who=Depends(host)):
     return {"ok": True}
 
 
+@router.post("/api/event-room/clear-my-work")
+async def room_clear_mine(who=Depends(host), ctx=Depends(get_ctx)):
+    """A host's own practice: clear the event documents made while trying it out, so it starts the event at 0 of 13.
+    Only the signed-in host's own workspace. Kept in the database (renamed and marked deleted), never shown again."""
+    stamp = now().strftime("%Y%m%d%H%M%S")
+    docs = await ctx.data.event_docs.find({}, projection={"feature": 1})
+    for d in docs:
+        await ctx.data.event_docs.update({"_id": d["_id"]}, {"feature": f"{d['feature']}#cleared-{stamp}", "cleared_feature": d["feature"],
+                                                            "deleted_at": now()})
+    await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$unset": {"event_book": ""}})
+    return {"ok": True, "cleared": sorted(d["feature"] for d in docs)}
+
+
 @router.post("/api/event-room/rerun/{ws_id}/{key}")
 async def room_rerun(ws_id: str, key: str, who=Depends(host)):
     """Write a participant's document again (after a failure), as if they had pressed Try again."""
