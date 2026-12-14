@@ -770,12 +770,21 @@ async def build(ctx, key: str, target="screen", version_n=None) -> str:
     k = await engine.known(ctx)
     ws = await ctx.ws()
     pal = palette((ws.get("theme") or {}).get("primary"))
-    imgs = await images(ctx, v, doc.get("inputs") or {}, target)
+    inputs, dream = written_from(v, doc, docs)
+    imgs = await images(ctx, v, inputs, target)
     dg = engine.current(docs.get("diagnostic"))
     if dg:
         docs.setdefault("diagnostic", {})["_stages"] = ((dg.get("outputs") or {}).get("diagnostic") or {}).get("stages")
-    d = Doc(f, v, doc.get("inputs") or {}, k, pal, imgs, engine.dream_client(docs), docs)
+    d = Doc(f, v, inputs, k, pal, imgs, dream, docs)
     return page(d, body(d), target, f["name"])
+
+
+def written_from(v: dict, doc: dict, docs: dict):
+    """The notes and dream client a version was written from: a document keeps its own cover and details when the
+    notes change later (a new company typed in, say). Versions saved before these were kept use the notes as they are."""
+    from app.domain.event import engine
+    return (v.get("inputs") if v.get("inputs") is not None else (doc.get("inputs") or {}),
+            v.get("dream") if v.get("dream") is not None else engine.dream_client(docs))
 
 
 async def book(ctx, target="pdf") -> str:
@@ -801,8 +810,9 @@ async def book(ctx, target="pdf") -> str:
         for f in [x for x in ready if x["day"] == day]:
             doc = docs[f["key"]]
             v = engine.current(doc)
-            imgs = await images(ctx, v, doc.get("inputs") or {}, target)
-            d = Doc(f, v, doc.get("inputs") or {}, k, pal, imgs, engine.dream_client(docs), docs)
+            inputs, dream = written_from(v, doc, docs)
+            imgs = await images(ctx, v, inputs, target)
+            d = Doc(f, v, inputs, k, pal, imgs, dream, docs)
             first = first or d
             parts.append(f'<div id="f-{f["key"]}"></div>' + body(d))
             toc.append(f'<div class="row"><a href="#f-{f["key"]}">{html.escape(f["name"])}</a></div>')

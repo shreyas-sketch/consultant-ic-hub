@@ -575,18 +575,24 @@ async def _generate(ctx, trace, f, run) -> dict:
     cover_task = None
     if f.get("research"):
         r = await research(ctx, trace, f, inputs, k)
+        if r.get("failed"):                          # the search itself errored: once more before writing without it
+            await asyncio.sleep(WRITE_RETRY_SECONDS)
+            r = await research(ctx, trace, f, inputs, k)
         facts, found = r["facts"], r["found"]
         company = (inputs.get("company") or "").strip()
-        if not found and key == "client_brief" and not (inputs.get("website") or "").strip() and company \
+        if not found and not r.get("failed") and key == "client_brief" and not (inputs.get("website") or "").strip() and company \
                 and (doc.get("asked_site_for") or "").lower() != company.lower():
             # Spec 2.8: say so and ask for its website first; pressed again without one, the brief is written from the notes.
-            q = (f"I couldn't find {company} online. What is its website? Add it above and press the button again. "
+            q = (f"I couldn't find {company} online. What is its website? Add it in \"Company website\" below and press the button again. "
                  "If it has no website, just press the button again and I'll write the brief from your notes.")
             await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": [q], "run_id": run["_id"], "error": "",
                                                                 "asked_site_for": company})
             await trace.step("think", "Couldn't find the company online", status="done", chips=[q])
             return {"summary": "Needs the company's website", "needs_more": True}
-        if not found:
+        if r.get("failed"):
+            notes.append("The web search didn't answer just now, so this is written from your notes only. "
+                         "Press \"Write it again\" in a few minutes to add researched facts with their sources.")
+        elif not found:
             notes.append("No public information was found about this company, so this brief is written from your notes only."
                          if key == "client_brief" else "No published sources were found for these trends, so they are shown as your view.")
     prev = current(doc)
@@ -656,7 +662,9 @@ async def _generate(ctx, trace, f, run) -> dict:
     n = max([v.get("n", 0) for v in fresh.get("versions") or []] + [0]) + 1
     version = {"n": n, "outputs": outputs, "sources": sources, "placeholders": check.placeholders(outputs), "confirm": wrapped,
                "notes": notes, "instruction": instruction[:400], "made_at": now(), "rev": 0, "cover": cover,
-               "by": "ai" if llm.live() else "test"}
+               "by": "ai" if llm.live() else "test",
+               # what it was written from, so its cover and details don't change when the notes do (render.written_from)
+               "inputs": inputs, "dream": dict(inputs) if key == "client_brief" else dream_client(docs)}
     # Add it on the server: edits and PDFs made to earlier versions while this one was being written are kept.
     await ctx.data.event_docs.update({"feature": key}, {"status": "ready", "current": n, "questions": [], "run_id": run["_id"], "error": "",
                                                         "ready_at": now()},
