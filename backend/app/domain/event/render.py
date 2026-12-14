@@ -157,7 +157,7 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .slide.title .art {{ position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }}
 .slide.title .art img {{ width: 100%; height: 100%; object-fit: cover; }}
 .slide.title .fade {{ position: absolute; left: 0; top: 0; bottom: 0; width: 210mm; background: linear-gradient(90deg, #fff 0%, #fff 52%, rgba(255,255,255,0.86) 72%, rgba(255,255,255,0) 100%); }}
-.slide.title .tx {{ position: absolute; left: 26mm; top: 30mm; width: 160mm; }}
+.slide.title .tx {{ position: absolute; left: 26mm; top: 30mm; width: 138mm; }}
 .slide.title h1.l1 {{ font-size: 34pt; }} .slide.title h1.l2 {{ font-size: 27pt; line-height: 1.12; }}
 .slide.long h2 {{ font-size: 28pt; max-width: 270mm; margin-bottom: 7mm; }}
 .slide.title .band {{ position: absolute; left: 26mm; bottom: 20mm; width: 30mm; height: 1.6mm; background: {a}; }}
@@ -440,6 +440,12 @@ def cparas(v) -> str:
     return "".join(f"<p>{tclean(x)}</p>" for p in (v if isinstance(v, list) else [v]) for x in str(p or "").splitlines() if x.strip())
 
 
+def cmail(d, v) -> str:
+    """An email's body, signed once: the writer often signs it already."""
+    text = " ".join(str(x or "") for x in (v if isinstance(v, list) else [v]))
+    return cparas(v) + (f"<p>{t(d.name)}</p>" if d.name and d.name.lower() not in text[-60:].lower() else "")
+
+
 def cbullets(v, cls="clean") -> str:
     return f'<ul class="{cls}">' + "".join(f"<li>{tclean(i)}</li>" for i in v or [] if str(i or "").strip()) + "</ul>" if v else ""
 
@@ -634,7 +640,7 @@ def slide(d: Doc, kick: str, inner: str, n: int, total: int, cls="", strip=None)
     if m and len(re.sub(r"<[^>]+>", "", m.group(1))) > 85 and "dense" not in cls:      # a long headline takes a smaller size, so the rest fits
         cls = (cls + " long").strip()
     return (f'<section class="slide {cls}">{side}<div class="rule"></div>' + (f'<div class="kick">{t(kick)}</div>' if kick else "") + inner
-            + f'<div class="foot"><span>{t(d.practice)}{" · " + t(d.dream.get("company")) if d.dream.get("company") and d.f["key"] != "profile_pack" else ""}</span><span>{n} of {total}</span></div></section>')
+            + f'<div class="foot"><span>{t(" · ".join(x for x in (d.practice or d.name, d.dream.get("company") if d.f["key"] != "profile_pack" else "") if x))}</span><span>{n} of {total}</span></div></section>')
 
 
 def slide_points(v: dict) -> str:
@@ -1087,7 +1093,7 @@ def r_proposal(d: Doc) -> str:
     kick = list(P.KICKERS)
     kick[1] = "What you told us" if sl(2).get("told") else "What we understand"
     kick[3] = "What we found" if dk.get("findings_run") else "What we expect to find"
-    s2 = h2(sl(2)) + (f'<blockquote class="said-big">“{c(sl(2)["quote"])}”</blockquote>' if sl(2).get("quote") else "") + pts(sl(2))
+    s2 = h2(sl(2)) + (f'<blockquote class="said-big">“{c(sl(2)["quote"])}”</blockquote>' if sl(2).get("quote") and sl(2).get("told") else "") + pts(sl(2))
     s3 = h2(sl(3)) + big(sl(3)) + pts(sl(3)) + (f'<div class="working">How this is worked out: {c(sl(3)["working"])}</div>' if sl(3).get("working") else "")
     s4 = h2(sl(4)) + pts(sl(4)) + ("" if dk.get("findings_run") else '<div class="working">The diagnostic will confirm it.</div>')
     s5 = h2(sl(5)) + big(sl(5)) + pts(sl(5))
@@ -1120,7 +1126,7 @@ def r_proposal(d: Doc) -> str:
     s10 = h2(sl(10)) + pts(sl(10)) + f'<div class="deck-contact">{html.escape(d.contact_line())}</div>'
     bodies = [None, s2, s3, s4, s5, s6, s7, s8, s9, s10]
     title = sl(1).get("headline") or f"A proposal for {d.dream.get('company') or 'you'}"
-    deck = title_slide(d, title, c_raw(sl(1).get("sub")) or nice_date(str(d.v.get("made_at") or "")[:10]), 10)
+    deck = title_slide(d, title, " · ".join(x for x in (c_raw(sl(1).get("sub")).rstrip("."), made(d)) if x), 10)
     deck += "".join(slide(d, kick[i], bodies[i], i + 1, 10, cls="tension" if i + 1 in P.TENSION else "dense" if i + 1 == 8 else "") for i in range(1, 10))
     hd = nt.get("headlines") or []
     note = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Private: for you only, never part of the deck</div>'
@@ -1451,7 +1457,7 @@ def r_negotiation(d: Doc) -> str:
     close = ((f"<p><b>How to close:</b> {c(cl.get('how'))}</p>" if cl.get("how") else "")
              + '<div class="copybox"><div class="ck">The follow-up email, ready to send</div>'
              + (f"<p><b>Subject:</b> {c(cl.get('email_subject'))}</p>" if cl.get("email_subject") else "")
-             + cparas(cl.get("email")) + f"<p>{t(d.name)}</p></div>"
+             + cmail(d, cl.get("email")) + "</div>"
              + (f"<p><b>If there's no deal:</b> “{c(cl.get('no_deal'))}”" + (f" Follow up: {c(cl['follow_up'])}." if cl.get("follow_up") else "") + "</p>" if cl.get("no_deal") else ""))
     check_html = (sub("Defaults to confirm, and gaps") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in pk["checklist"]) + "</ol>") if pk.get("checklist") else ""
     return (page("The deal on one page", deal)
@@ -1537,7 +1543,7 @@ def r_retainer(d: Doc) -> str:
     pb2 = (sub("How to present it") + "<p class=muted>In the results review or a dedicated 30-minute conversation. Never by email first.</p>"
            + "".join(f'<p><b>{c(x.get("move"))}.</b> {c(x.get("words"))}</p>' for x in pb.get("flow") or [] if isinstance(x, dict))
            + '<div class="copybox"><div class="ck">The follow-up email, ready to send with the proposal attached</div>'
-           + (f"<p><b>Subject:</b> {c(em.get('subject'))}</p>" if em.get("subject") else "") + cparas(em.get("body")) + f"<p>{t(d.name)}</p></div>"
+           + (f"<p><b>Subject:</b> {c(em.get('subject'))}</p>" if em.get("subject") else "") + cmail(d, em.get("body")) + "</div>"
            + sub("Objections, and what to say") + table(["They say", "You say"], [[f"<b>“{c(x.get('a'))}”</b>", c(x.get("b"))] for x in pb.get("objections") or [] if isinstance(x, dict)]))
     pb3 = (sub("Keeping and renewing it") + (f"<p><b>The monthly report:</b></p>{cbullets(pb.get('report'))}" if pb.get("report") else "")
            + (f"<p><b>The quarterly review agenda:</b></p>{cbullets(pb.get('review'))}" if pb.get("review") else "")
@@ -1597,7 +1603,7 @@ def r_findings(d: Doc) -> str:
     if dk.get("appendix"):
         S.append(("appendix", "Appendix", h2("Method and assumptions") + cbullets(dk["appendix"], "clean pts small")))
     n = len(S)
-    deck = title_slide(d, c_raw(title), nice_date(str(d.v.get("made_at") or "")[:10]), n)
+    deck = title_slide(d, c_raw(title), made(d), n)
     deck += "".join(slide(d, kick, inner, i + 2, n, cls="fd") for i, (_, kick, inner) in enumerate(S[1:]))
     # the private guide
     say = {str(x.get("slide") or "").strip().lower(): x.get("say") for x in gd.get("notes") or [] if isinstance(x, dict)}
@@ -1611,7 +1617,7 @@ def r_findings(d: Doc) -> str:
           + '<h3 class="sub">Likely questions</h3>' + "".join(f'<p><b>“{c(x.get("a"))}”</b> {c(x.get("b"))}</p>' for x in gd.get("qa") or [] if isinstance(x, dict))
           + (f'<h3 class="sub">If they question the data</h3><p>{c(gd["pushback"])}</p>' if gd.get("pushback") else "")
           + '<div class="copybox"><div class="ck">The follow-up email, ready to send</div>' + (f'<p><b>Subject:</b> {c(em["subject"])}</p>' if em.get("subject") else "")
-          + cparas(em.get("body")) + f"<p>{t(d.name)}</p></div>"
+          + cmail(d, em.get("body")) + "</div>"
           + ('<h3 class="sub">Before you present</h3><ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "") + "</section>")
     # the leave-behind: slide 2, on one A4 page
     lv = ('<section class="doc sheet fit">' + head_p(" · ".join(x for x in (d.name, d.practice) if x), c_raw(title), False)

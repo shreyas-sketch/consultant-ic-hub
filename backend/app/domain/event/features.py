@@ -433,8 +433,9 @@ FEATURES = [
                "note": "Phases with weeks, what we do and what your team does in each, the meeting rhythm, who owns what, and me_line: the "
                        "consultant in one first-person line, their origin one-liner plus their outcome number."},
               {"key": "s9", "title": "Ways forward", "kind": "waysforward",
-               "note": "headline; recommended: the name of the level you recommend; how_long: for each level shown, its name and how long it takes. "
-                       "The levels, what each gives and the fees are added for you."},
+               "note": "headline; recommended: the name of the level you recommend; how_long: for each level, its exact name, how long it takes, and "
+                       "gets: what this client gets from it in one or two lines, the same promise in their world (the consultant's own wording may come "
+                       "from another industry: no trucks, sites or shop floors unless this client has them). The names and fees are added for you."},
               {"key": "s10", "title": "One decision, and a date", "kind": "pslide",
                "note": "One decision with a date, e.g. \"A yes to the two-week diagnostic by 20 December, so we start on 6 January\". Never \"a short conversation\"."},
           ]},
@@ -451,7 +452,8 @@ FEATURES = [
                        "ask for the decision on 10."},
               {"key": "email_subject", "title": "Subject", "kind": "quote", "words": [3, 12]},
               {"key": "email", "title": "Your cover email, to send after presenting", "kind": "para", "words": [40, 120], "copy": True,
-               "note": "Under 120 words: thanks; one line in the client's words on why this matters; the recommended level and the decision date; "
+               "note": "Under 120 words, with no blanks (open with \"Hello,\" when no name is known): thanks; one line on why this matters, in the client's words "
+                       "only if they said them (never \"you said\" otherwise); the recommended level and the decision date; "
                        "the PDF attached. First person, with your name at the end."},
           ]},
      ],
@@ -931,6 +933,8 @@ FEATURES = [
          "No doubts about sources in the paper. If a source is weak, drop the claim; put the doubt in the kit's notes.",
          "Use the author's own examples as given. With none, use a public example from a fact, with its source. Never invent an example or a quote.",
          "It earns trust by being useful: never a sales brochure. No event labels, no placeholder.",
+         "With no Origin Story, write the bio from the niche and the problem in the profile. With no framework, build the readiness check on the "
+         "three trends. Write around anything else that is missing.",
          "In the kit, write PAPER_TITLE wherever the paper's title goes.",
      ],
      "outputs": [

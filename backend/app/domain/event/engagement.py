@@ -153,6 +153,9 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     ko["checklist"] = [x for x in ko.get("checklist") or [] if str(x).strip()] + [c for c in checklist_add if c.lower()[:40] not in have]
     # the scope-change note: the request they named, and always the same three options
     hd = outputs.setdefault("hard", {})
+    left = []
+    hd["scope"] = _clean(hd.get("scope"), left)              # the scope-change note is sent as it is
+    before += [f"Scope-change note: fill in \"{g[:120]}\"" for g in left]
     sc = hd.get("scope") if isinstance(hd.get("scope"), dict) else {}
     sc["asked"] = str(sc.get("asked") or "").strip() or str(inputs.get("scope_request") or "").strip()
     got = [x for x in sc.get("options") or [] if isinstance(x, dict)]

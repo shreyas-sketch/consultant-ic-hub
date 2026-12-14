@@ -71,6 +71,11 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         rows.append({"n": i + 1, "headline": got, "original": mine, "changed": bool(mine) and _norm(mine) != _norm(got)})
     note["headlines"] = rows
     if not (deck.get("s2") or {}).get("told"):
+        (deck.setdefault("s2", {}))["quote"] = ""            # nobody at the client has said it yet: never in quotation marks
+    mail = []
+    note["email"] = _clean(note.get("email"), mail)          # it is sent as it is: no "[name]"
+    gaps += [f"Cover email: left out \"{g[:120]}\"" for g in mail if check.words(check.BRACKET.sub("", g)) > 2]
+    if not (deck.get("s2") or {}).get("told"):
         gaps.insert(0, "Slide 2 uses the problem from the Client Brief, framed as what we understand. Once the client has told you in their "
                        "own words, put their words on the slide.")
     note["gaps"] = list(dict.fromkeys(gaps))
@@ -80,8 +85,9 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     shown = levels[1:] if findings_run and len(levels) > 1 else levels
     s9 = deck.setdefault("s9", {})
     long = {_norm(x.get("level")): x.get("how_long") for x in s9.get("how_long") or [] if isinstance(x, dict)}
+    gets = {_norm(x.get("level")): x.get("gets") for x in s9.get("how_long") or [] if isinstance(x, dict)}
     rec = _norm(s9.get("recommended"))
-    s9["levels"] = [{"name": x["name"], "gets": x.get("gets") or "", "fee": (f"{x['fee']} plus GST" if x.get("fee") else ""),
+    s9["levels"] = [{"name": x["name"], "gets": gets.get(_norm(x["name"])) or x.get("gets") or "", "fee": (f"{x['fee']} plus GST" if x.get("fee") else ""),
                      "how_long": long.get(_norm(x["name"])) or "", "recommended": bool(rec) and _norm(x["name"]) == rec} for x in shown]
     if s9["levels"] and not any(x["recommended"] for x in s9["levels"]):
         s9["levels"][0]["recommended"] = True

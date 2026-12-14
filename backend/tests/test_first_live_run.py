@@ -1,0 +1,66 @@
+"""What the first live runs showed (15 Dec 2026): nothing is put in the client's mouth, no internal paper is a source, no email has a
+blank, and questions are asked in one round."""
+import re
+from datetime import date, timedelta
+
+from app.domain.event import check, fees, findings, proposal
+from app.domain.event.sample import INPUTS
+from tests.test_event_work import _make, _participant
+
+K = {"levels": [{"name": "Diagnosis", "fee": "₹3,00,000", "gets": "I map where trucks wait."}, {"name": "Build", "fee": "₹7,00,000", "gets": "Automations"}]}
+
+
+def test_the_clients_words_are_quoted_only_when_they_said_them_and_a_level_is_described_in_their_world():
+    out = {"deck": {"s2": {"headline": "Every change waits.", "quote": "Every change waits for the MD.", "told": False},
+                    "s9": {"how_long": [{"level": "diagnosis", "how_long": "Three weeks", "gets": "I map where the close waits."}]}},
+           "note": {"email": ["Dear [name],", "Thank you for your time today."]}}
+    proposal.assemble(out, INPUTS["proposal"], K, {})
+    assert out["deck"]["s2"]["quote"] == "" and out["note"]["email"] == ["Thank you for your time today."]
+    assert [x["gets"] for x in out["deck"]["s9"]["levels"]] == ["I map where the close waits.", "Automations"]
+
+
+def test_one_at_a_time_is_not_a_number():
+    assert not fees.has_number("Tools are bought one at a time.") and fees.has_number("It took one week.") and fees.has_number("3 days")
+
+
+def test_a_future_date_is_a_plan_and_a_past_one_is_still_checked():
+    ahead, past = date.today() + timedelta(days=130), date.today() - timedelta(days=400)
+    f = lambda d: f"{27 if d.day < 13 else d.day} {d.strftime('%B %Y')}"
+    assert check.fix_numbers({"a": {"b": f"We finish on {f(ahead)}."}}, "")[1] == []
+    assert check.fix_numbers({"a": {"b": f"They closed it on {f(past)}."}}, "")[1] != []
+
+
+def test_our_own_papers_are_never_a_source_and_the_guide_skips_a_cost_slide_that_is_not_there():
+    raw = {"deck": {"findings": [{"title": "The close depends on spreadsheets.", "source": "Client Brief, public company information, 2026"}],
+                    "appendix": ["This deck uses public information and the brief only.", "One unit comes first."], "decision": {"decision": "Approve it."}},
+           "guide": {"email": {"subject": "Next step", "body": "Hello,\nThank you for today.\nDecision agreed: [decision]."}}}
+    assert any("own papers" in p for p in findings.raw_problems(raw, {}, {})) and any("have no blanks" in p for p in findings.raw_problems(raw, {}, {}))
+    findings.assemble(raw, {"findings": [{"what": "x"}]}, {}, {})
+    assert raw["deck"]["findings"][0]["source"] == "" and raw["deck"]["appendix"] == ["One unit comes first."]
+    assert raw["guide"]["email"]["body"] == "Hello,\nThank you for today."
+    assert not any("costing" in r["a"] for r in raw["guide"]["run"])
+
+
+async def test_the_writer_asks_in_one_round_only(monkeypatch):
+    from app.domain.event import engine
+    c, ws = await _participant()
+    seen = []
+    real = engine.write_output
+
+    async def ask(ctx, f, o, first, *a, **kw):
+        got = await real(ctx, f, o, first, *a, **kw)
+        seen.append("needs_more" in got)
+        return {**got, "needs_more": ["What is your framework?"]} if "needs_more" in got else got
+    monkeypatch.setattr(engine, "write_output", ask)
+    _, g = await _make(c, "outlook")
+    assert g["status"] == "needs_more" and g["questions"] == ["What is your framework?"]
+    _, g = await _make(c, "outlook")
+    assert g["status"] == "ready" and True in seen and not any(seen[-2:])
+
+
+async def test_an_email_is_signed_once_and_a_footer_never_starts_with_a_dot():
+    from app.domain.event import render, visuals
+    from app.domain.event.features import BY_KEY
+    d = render.Doc(BY_KEY["findings"], {"outputs": {}}, {}, {"name": "Shreyas"}, visuals.palette("#22318C"), {}, {"company": "Tata Steel"}, {})
+    assert render.cmail(d, "Hello,\nRegards,\nShreyas").count("Shreyas") == 1 and render.cmail(d, "Hello,").count("Shreyas") == 1
+    assert re.search(r'class="foot"><span>Shreyas · Tata Steel<', render.slide(d, "", "", 2, 3))
