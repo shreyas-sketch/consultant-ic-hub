@@ -148,3 +148,24 @@ def test_the_cover_date_is_the_date_in_india():
     class D:
         v = {"made_at": datetime(2026, 12, 14, 19, 52)}      # 01:22 on the 15th in India
     assert render.made(D()) == "15 December 2026"
+
+
+def test_events_sort_by_their_real_date_whatever_way_the_writer_wrote_it():
+    facts = [{"id": "S1", "text": "a", "url": "https://x.example/1", "about": "recent", "date": "2026-11-07"},
+             {"id": "S2", "text": "b", "url": "https://x.example/2", "about": "recent", "date": "2026-06-03"},
+             {"id": "S3", "text": "c", "url": "https://x.example/3", "about": "recent", "date": ""},
+             {"id": "S4", "text": "d", "url": "https://x.example/4", "about": "recent", "date": "2026-12-01"}]
+    out = {"brief": {"changed": [{"text": "a", "source": "S1", "date": "7 November 2026"}, {"text": "b", "source": "S2", "date": "3 June 2026"},
+                                 {"text": "c", "source": "S3", "date": "15 November 2026"}, {"text": "d", "source": "S4", "date": "1 December 2026"}]}}
+    brief.assemble(out, {}, facts)
+    assert [e["text"] for e in out["brief"]["changed"]] == ["d", "c", "a", "b"]
+    assert brief.sort_date("July 2026") == "2026-07-28" and brief.sort_date("2026") == "2026-12-28" and brief.sort_date("soon") == ""
+
+
+def test_the_letter_ends_on_the_call_line_then_only_the_sign_off():
+    out = {"brief": {"letter": {"close": "I would be glad to share a one-page outline. Warm regards, Shreyas"}}}
+    brief.assemble(out, {}, FACTS)
+    assert out["brief"]["letter"]["close"] == "Warm regards, Shreyas"
+    out = {"brief": {"letter": {"close": "With regards, Shreyas"}}}
+    brief.assemble(out, {}, FACTS)
+    assert out["brief"]["letter"]["close"] == "With regards, Shreyas"
