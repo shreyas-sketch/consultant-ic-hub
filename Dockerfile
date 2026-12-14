@@ -14,11 +14,13 @@ RUN npm run build
 
 # ---- 2. Server ----
 FROM python:3.12-slim-bookworm
-# WeasyPrint (contract, invoice and receipt PDFs) needs Pango.
+# WeasyPrint (contract, invoice and receipt PDFs) needs Pango. The font cache is built here, once, so each PDF
+# process reads it instead of scanning every font at start ("Fontconfig error: No writable cache directories").
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libffi8 fonts-dejavu-core \
+      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libffi8 fonts-dejavu-core fontconfig \
+    && fc-cache -f \
     && rm -rf /var/lib/apt/lists/*
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 XDG_CACHE_HOME=/app/.cache \
     RUN_JOBS=false PORT=8000 WEB_CONCURRENCY=2 \
     FRONTEND_DIST=/app/frontend/dist UPLOAD_DIR=/data/uploads
 WORKDIR /app/backend
@@ -26,7 +28,7 @@ COPY backend/requirements.txt ./
 RUN pip install -r requirements.txt
 COPY backend/app ./app
 COPY --from=screens /app/frontend/dist /app/frontend/dist
-RUN useradd --system --uid 10001 --home /app app && mkdir -p /data/uploads && chown -R app /data
+RUN useradd --system --uid 10001 --home /app app && mkdir -p /data/uploads /app/.cache/fontconfig && chown -R app /data /app/.cache
 USER app
 EXPOSE 8000
 # Railway sends SIGTERM on redeploy; uvicorn drains in-flight requests.
