@@ -164,7 +164,7 @@ async def test_missing_profile_details_are_asked_in_the_same_single_round(monkey
     inputs = {k: v for k, v in INPUTS["origin_story"].items() if k != "photo"}
     _, g = await _make(c, "origin_story", inputs)
     qs = " ".join(g["questions"])
-    assert g["status"] == "needs_more" and "what your practice is called" in qs and "photo" in qs and "LinkedIn URL and city" in qs
+    assert g["status"] == "needs_more" and "What is your practice called?" in qs and "photo" in qs and "LinkedIn URL and city" in qs
     assert origin.QUESTIONS["number"] in g["questions"]
     _, g = await _make(c, "origin_story", inputs)                  # asked once: the next press writes the kit
     assert g["status"] == "ready"
@@ -299,3 +299,19 @@ def test_a_first_name_alone_is_asked_for_in_full():
                                          {"photo": "x"}))
     assert "your full name" in qs and "practice" not in qs
     assert any("full name" in x for x in origin.before_send({"name": "Shreyas", "practice": "P"}, True, {}, {"number": "1"}))
+
+
+def test_a_long_lead_in_still_counts_as_repeating_the_sentence_on_the_one_page():
+    s = "He found where our work was waiting and made it stop."
+    para = ("The work was simply stuck. That is what an operations head tells their boss after we work together: "
+            "he found where our work was waiting and made it stop.")
+    raw = {"page": {"moment": [para], "problem": ["Work waited."], "why_now": ["Now I help."]}}
+    assert any("repeat the sentence" in p for p in origin.raw_problems(raw, {"sentence": s}))
+    origin.clean_page(raw, "", s)
+    assert raw["page"]["moment"] == ["The work was simply stuck."]
+
+
+def test_the_name_and_practice_question_reads_well():
+    k = {"email": "a", "phone": "b", "linkedin": "c", "city": "d"}
+    assert origin.setup_questions(k | {"name": "Shreyas"}, {"photo": "x"})[0].startswith("What is your full name, and what is your practice called?")
+    assert origin.setup_questions(k | {"name": "Shreyas Abhyankar"}, {"photo": "x"})[0].startswith("What is your practice called?")

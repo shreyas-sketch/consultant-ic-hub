@@ -96,8 +96,9 @@ def setup_questions(k: dict, inputs: dict) -> list:
     out = []
     full = len((k.get("name") or "").split()) >= 2
     if not k.get("practice") or not full:
-        what = [x for x, ok in (("your full name", full), ("what your practice is called", bool(k.get("practice")))) if not ok]
-        out.append(f"What is {_and(what)}? Add it in Settings › Profile. The Office never makes one up.")
+        q = ("What is your full name, and what is your practice called?" if not full and not k.get("practice")
+             else "What is your full name?" if not full else "What is your practice called?")
+        out.append(f"{q} Add it in Settings › Profile. The Office never makes one up.")
     if not inputs.get("photo"):
         out.append("Add a professional photo in \"Your photo\" below. It goes on your one-page story.")
     missing = [lab for key, lab in (("email", "email"), ("phone", "phone"), ("linkedin", "LinkedIn URL"), ("city", "city")) if not k.get(key)]
@@ -142,7 +143,7 @@ def clean_page(raw: dict, allowed: str, sentence: str = "") -> None:
         for para in pg.get(key) or []:
             kept = []
             for sent in re.split(r"(?<=[.!?])\s+", str(para)):
-                if sentence and sent.strip() and woven_span(sent, sentence):
+                if sentence and sent.strip() and carries(sent, sentence):
                     continue                  # it is the page's headline already: never said twice on one page
                 if sent.strip() and bad(sent):
                     left.append(f"A sentence was left out of your one-page story because it had a number or detail you didn't give: \"{sent.strip()}\"")
@@ -187,6 +188,11 @@ def woven_span(text: str, sentence: str):
         if all(w in it for w in want) and len(got) <= len(want) + 12:
             return part.strip()
     return None
+
+
+def carries(text: str, sentence: str) -> bool:
+    """The text says the participant's sentence: woven in, or word for word after a lead-in of any length."""
+    return bool(woven_span(text, sentence) or check.contains(text, sentence))
 
 
 def spoken_words(script) -> int:
@@ -250,7 +256,7 @@ def raw_problems(raw: dict, inputs: dict, missing: list = ()) -> list:
     if aims:
         out.append("Don't present the sentence as something they want to hear (\"" + aims[0] + "\"). Weave it in as a line of the story itself.")
     page_text = " ".join(str(p) for key in ("problem", "moment", "why_now") for p in (raw.get("page") or {}).get(key) or [])
-    if sent and woven_span(page_text, sent):
+    if sent and carries(page_text, sent):
         out.append("The one-page story's paragraphs repeat the sentence; it is already the page's headline, so leave it out of them.")
     fig = str((raw.get("page") or {}).get("figure") or "")
     if "number" in missing and re.search(r"\d", fig) and set(re.findall(r"\d+", fig)) <= set(re.findall(r"\d+", str(inputs.get("number") or ""))):
