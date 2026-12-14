@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, diagnostic, engagement, fees, findings, meeting, negotiation, origin, proposal, retainer
+from app.domain.event import brief, check, diagnostic, engagement, fees, findings, meeting, negotiation, ninety, origin, proposal, retainer
 from app.domain.event import profile as profile_kit
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
@@ -147,6 +147,10 @@ KIND_SCHEMA = {
     "road90": _obj({"title": S, "stages": _arr(_obj({"when": S, "milestone": S, "measure": S}))}),
     "decide": _obj({"title": S, "decision": S, "owner": S, "date": S}),
     "fnotes": _arr(_obj({"slide": S, "say": S})),
+    # First 90 Days
+    "blocks3": _arr(_obj({"goal": S, "done": S, "assets": _arr(S)})),
+    "launchweeks": _arr(_obj({"focus": S, "outreach": S, "conversations": S, "selling": S, "visibility": S, "asset": S})),
+    "msgs": _arr(_obj({"name": S, "subject": S, "body": S})),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -229,6 +233,9 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "recs": "{title: an action title, items: three items {action, fixes: the finding's number, benefit: 1 to 5, effort: 1 to 5}}",
          "road90": "{title: an action title, stages: three items {when: 30 days | 60 days | 90 days, milestone, measure}}",
          "decide": "{title: an action title, decision, owner, date}",
+         "blocks3": "three items, in order {goal, done, assets: the main documents used}",
+         "launchweeks": "13 items, in order {focus, outreach, conversations, selling: selling or delivery, visibility, asset}",
+         "msgs": "items {name: which message, subject: \"\" for a chat message, body}",
          "fnotes": "one item per slide {slide: title | answer | looked | finding1 | finding2 | finding3 | cost | waiting | recommend | roadmap | decision, say}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
@@ -364,6 +371,8 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict) -> list:
         qs.insert(0, ("Write your fee for each level in \"My fee\" above, or add your three levels in Settings › Levels."
                       if f["key"] == "fee_sheet" else
                       "Add your three levels and their fees (Settings › Levels). The fees are used exactly as you set them."))
+    if f["key"] == "ninety_days":
+        qs = ninety.name_question(inputs, k) + qs
     if f["key"] == "profile_pack" and not profile_kit.photo_of(inputs, docs):
         qs.insert(0, profile_kit.PHOTO_ASK)
     if f.get("reads") and "dream_client" in f["reads"] and not dream_client(docs).get("company"):
@@ -628,6 +637,8 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
                                                                                        if s["key"] == "stages" else [s["title"]])]
     if kind == "answers":
         return [{"q": q, "story": st, "short": " ".join(str(st).split()[:14])} for q, st in zip(inputs.get("fears") or [], inputs.get("stories") or [])]
+    if kind in ("blocks3", "launchweeks", "msgs"):
+        return ninety.fake(kind, inputs, short)
     if kind in ("fanswer", "looked", "finding4", "costsum", "fslide", "recs", "road90", "decide", "fnotes"):
         return findings.fake(kind, inputs, short)
     if kind == "trends":
@@ -884,14 +895,6 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
                                             for x in rows[i].get("facts") or [] if (x or {}).get("source") in by_id]
                         rows[i]["view"] = not rows[i]["facts"]
                 got[s["key"]] = rows[:len(own)] if own else rows
-            elif kind == "weeks":
-                dates = _launch_weeks(inputs.get("launch"))
-                rows = sorted(got.get(s["key"]) or [], key=lambda r: r.get("week") or 0)[:13]
-                for i, r in enumerate(rows):
-                    r["week"] = i + 1
-                    if dates:
-                        r["date"] = dates[i]
-                got[s["key"]] = rows
     if f["key"] == "origin_story":
         origin.assemble(outputs, inputs, k)
     if f["key"] == "client_brief":
@@ -917,9 +920,7 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
     if f["key"] == "findings":
         findings.assemble(outputs, inputs, k, docs)
     if f["key"] == "ninety_days":
-        outputs.setdefault("plan", {})["launch"] = str(inputs.get("launch") or "")[:10]
-        outputs["plan"]["hours"] = inputs.get("hours")
-        outputs["plan"]["practice"] = (inputs.get("practice") or k.get("practice") or "").strip()
+        ninety.assemble(outputs, inputs, k, docs, _launch_weeks(inputs.get("launch")) or [])
     return outputs
 
 
@@ -1178,6 +1179,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += retainer.raw_problems(raw, inputs)
     if f["key"] == "findings":
         probs += findings.raw_problems(raw, inputs, docs)
+    if f["key"] == "ninety_days":
+        probs += ninety.raw_problems(raw, inputs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:

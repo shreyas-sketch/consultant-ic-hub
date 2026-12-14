@@ -929,29 +929,60 @@ FEATURES = [
      ],
      "musts": ["trends_kept", "sourced_facts"]},
 
-    {"key": "ninety_days", "n": 13, "day": 4, "by": "3:15 PM", "name": "First 90 Days", "doc": "90-day plan",
-     "purpose": "Leave with a plan for the first 90 days of your practice.",
-     "reads": ["profile", "all"],
+    {"key": "ninety_days", "n": 13, "day": 4, "by": "3:15 PM", "name": "First 90 Days", "doc": "launch plan", "private": True,
+     "purpose": "Your launch plan: the targets and the maths behind them, the work week by week, every message ready to send, and a way to "
+                "track it. With a one-page wall plan to pin up.",
+     "reads": ["profile", "all"], "levels": True, "max_tokens": 16000, "loose_schema": True, "parts": {"wall": "Private wall plan"},
+     "voice": "First person (\"I\") in the plan and in every message.",
      "fields": [
-         {"key": "launch", "type": "date", "label": "My launch date", "need": True, "hint": "A date.", "example": "", "ask": "When do you launch?"},
-         {"key": "practice", "type": "line", "label": "My practice name", "need": True, "hint": "Pre-filled. Editable.", "example": "", "prefill": "practice",
+         {"key": "practice", "type": "line", "label": "My practice name", "need": True, "hint": "The name you will say aloud when you launch.", "example": "", "prefill": "practice",
           "ask": "What is your practice called?"},
+         {"key": "launch", "type": "date", "label": "My launch date", "need": True, "hint": "A date.", "example": "", "ask": "When do you launch?"},
          {"key": "hours", "type": "number", "label": "Hours I can give each week", "need": True, "hint": "A number.", "example": "15", "ask": "How many hours a week can you give?"},
          {"key": "notes", "type": "text", "label": "My first 90 days, as I wrote them", "need": True, "words": 15, "hint": "Rough notes are fine.", "example": "",
           "ask": "Please type your notes for the first 90 days, however rough."},
-         {"key": "people", "type": "text", "label": "People I will approach first", "hint": "Optional. A number, or names that stay private.", "example": ""},
+         {"key": "network", "type": "number", "label": "People I would be comfortable writing to", "need": True,
+          "hint": "Roughly how many: former bosses, colleagues, clients, vendors, alumni.", "example": "60",
+          "ask": "Roughly how many people in your network would you be comfortable writing to: former bosses, colleagues, clients, vendors, alumni?"},
+         {"key": "revenue", "type": "line", "label": "What I want to earn in these 90 days", "hint": "Optional. Left empty, the plan aims for two paid diagnostics and one engagement.",
+          "example": "₹10 lakh"},
+         {"key": "people", "type": "text", "label": "Names I will start with", "hint": "Optional, one a line, with how you know them. They go in your tracker and stay private.",
+          "example": "Ravi Shah, former boss"},
      ],
-     "rules": ["Sort the plan into three blocks of 30 days, with actions for each week sized to the hours given.",
-               "Place each asset from the event where it gets used.", "The targets are the participant's own. Never promise income or results."],
+     "rules": [
+         "This is the plan for a business, not a to-do list. The targets, the maths and each week's numbers are added for you: never state "
+         "a count of messages, conversations or diagnostics, and never promise income.",
+         "Use the same diagnostic name, length and fee as their diagnostic. A short free check is labelled free and kept apart from the "
+         "paid diagnostic; never call a 20-minute questionnaire the paid diagnosis.",
+         "Never build the plan around one prospect. From week 5 at least three prospects move at the same time.",
+         "Outreach never stops: new people every week. Approach event organisers in weeks 1 to 3, so a talk lands in weeks 10 to 13.",
+         "Two LinkedIn posts every week, built from the Outlook Paper and its kit.",
+         "No event labels and no placeholder: a message opens \"Hi,\" when there is no name.",
+     ],
      "outputs": [
-         {"key": "plan", "title": "My first 90 days", "layout": "a4",
-          "sections": [{"key": "intro", "title": "", "kind": "para", "words": [20, 60]},
-                       {"key": "weeks", "title": "Week by week", "kind": "weeks", "count": 13},
-                       {"key": "assets", "title": "The assets I already hold, and when I use each", "kind": "pairs", "count": [1, 13], "cols": ["Asset", "When I use it"]},
-                       {"key": "targets", "title": "My targets", "kind": "lines", "count": [3, 4]},
-                       {"key": "review", "title": "My weekly review", "kind": "bullets", "count": 5, "note": "Five questions to ask every Friday."}]},
+         {"key": "plan", "title": "Launch Plan", "layout": "a4",
+          "sections": [
+              {"key": "help", "title": "I help", "kind": "quote", "words": [5, 24], "note": "\"I help [who] to [outcome].\" It starts with \"I help\"."},
+              {"key": "three", "title": "Three things I do every week, whatever happens", "kind": "bullets", "count": 3},
+              {"key": "blocks", "title": "The three blocks", "kind": "blocks3", "count": 3,
+               "note": "Days 1 to 30, Open doors (outreach, LinkedIn launch, first conversations, event organisers). Days 31 to 60, Convert (propose "
+                       "diagnostics, run the first paid one, present findings). Days 61 to 90, Win and be seen (proposal, first engagement, "
+                       "speaking, second round of outreach, review). done: what \"done\" looks like at the end."},
+              {"key": "weeks", "title": "Week by week", "kind": "launchweeks", "count": 13,
+               "note": "Each a few words: the focus, then one action a track, and the Office document used that week."},
+              {"key": "when", "title": "When each block happens", "kind": "pairs", "count": [4, 6], "cols": ["When", "What"],
+               "note": "Around their job if they're still employed, e.g. two early mornings, one evening, Saturday morning."},
+              {"key": "messages", "title": "Messages, ready to send", "kind": "msgs", "count": 7,
+               "note": "In their voice, from their real documents, in this order: First note to a warm contact (with the Outlook Paper); Follow-up "
+                       "after 7 days; Asking for a 20-minute conversation; Proposing the diagnostic after a good conversation; Asking for an "
+                       "introduction or referral; Pitch to an event organiser; Re-opening a conversation that has gone quiet."},
+              {"key": "review", "title": "My Friday review", "kind": "bullets", "count": 5, "note": "Five questions to ask every Friday."},
+              {"key": "off", "title": "When things go off plan", "kind": "pairs", "count": [6, 8], "cols": ["If", "Then"],
+               "note": "No replies after two weeks; the job takes over for a week; a prospect asks for free work; a prospect asks for a discount "
+                       "(point to the Negotiation Prep Pack); a prospect goes quiet after the findings; I feel stuck."},
+          ]},
      ],
-     "musts": ["starts_on_launch"]},
+     "musts": []},
 ]
 
 BY_KEY = {f["key"]: f for f in FEATURES}

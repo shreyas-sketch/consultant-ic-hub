@@ -258,7 +258,7 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .bignum span {{ font-size: 14pt; max-width: 120mm; }}
 .said-big {{ font-family: Newsreader, serif; font-style: italic; font-size: 24pt; line-height: 1.3; margin: 0 0 8mm; max-width: 250mm; }}
 .working {{ font-size: 11pt; color: #5A607A; margin-top: 5mm; max-width: 250mm; }}
-.deck-t {{ font-size: 12pt; }} .deck-t td, .deck-t th {{ padding: 2.6mm 3mm; }}
+.deck-t {{ font-size: 12pt; }} table.deck-t td {{ font-size: 12pt; }} table.deck-t td, table.deck-t th {{ padding: 2.6mm 3mm; }}
 .deck-small {{ font-size: 12pt; margin: 3mm 0 0; }}
 .me-line {{ display: flex; align-items: center; gap: 5mm; margin-top: 6mm; font-size: 13pt; }}
 .me-line img {{ width: 18mm; height: 18mm; border-radius: 50%; object-fit: cover; }}
@@ -269,7 +269,7 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .worth .wk {{ font-size: 8.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; }}
 .worth .wf {{ font-family: Newsreader, serif; font-size: 30pt; line-height: 1.1; margin: 2pt 0; }}
 .worth .ww {{ font-size: 8.6pt; color: #5A607A; max-width: 150mm; margin: 0 auto; }}
-.fee-t {{ font-size: 8.6pt; }} .fee-t td, .fee-t th {{ padding: 3pt 4pt; }} .nowrap {{ white-space: nowrap; }}
+.fee-t {{ font-size: 8.6pt; }} table.fee-t td, table.fee-t th {{ padding: 3pt 4pt; }} .nowrap {{ white-space: nowrap; }}
 .pay {{ font-size: 8.6pt; margin-top: 3pt; }}
 .say {{ font-size: 9pt; margin-bottom: 4pt; }} .say.first {{ font-size: 10.5pt; font-weight: 700; }}
 .say .sl {{ display: block; font-size: 7.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; }}
@@ -339,9 +339,11 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .rt-accept .k {{ font-size: 8pt; font-weight: 700; color: {deep}; text-transform: uppercase; margin-bottom: 8pt; }}
 .rt-path {{ display: flex; gap: 6pt; margin: 4pt 0 8pt; }} .rt-path span {{ border: 1pt solid {t40}; border-radius: 12pt; padding: 2pt 9pt; font-size: 9pt; }}
 .rt-path span.on {{ background: {deep}; color: #fff; border-color: {deep}; font-weight: 700; }}
+.slide.dense h2 {{ font-size: 25pt; margin-bottom: 5mm; max-width: 280mm; }} .slide.dense table.deck-t td {{ font-size: 10.5pt; padding: 1.7mm 3mm; }}
+.slide.dense .deck-small {{ font-size: 10.5pt; margin-top: 2mm; }} .slide.dense .me-line {{ margin-top: 4mm; font-size: 11.5pt; }}
 .slide.fd h2 {{ font-size: 32pt; margin-bottom: 9mm; max-width: 268mm; }}
 .slide.fd .cols p {{ font-size: 18pt; }} .slide.fd .cols {{ margin-top: 8mm; }} .slide.fd .cols .k {{ font-size: 13pt; }}
-.slide.fd .deck-t {{ font-size: 15pt; }} .slide.fd .pts li {{ font-size: 20pt; }} .slide.fd .cols p.deck-small {{ font-size: 14pt; }}
+.slide.fd table.deck-t td {{ font-size: 15pt; }} .slide.fd .pts li {{ font-size: 20pt; }} .slide.fd .cols p.deck-small {{ font-size: 14pt; }}
 .cols.two {{ grid-template-columns: repeat(2, 1fr); }}
 .fd-ex {{ max-width: 284mm; margin-bottom: 4mm; }} .fd-ex svg {{ max-height: 58mm; display: block; }}
 .slide.fd .fd-ex + .cols {{ margin-top: 5mm; }} .slide.fd .fd-ex + .cols p {{ font-size: 15pt; }}
@@ -352,6 +354,31 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .fd-rec {{ display: grid; grid-template-columns: 1fr 105mm; gap: 14mm; align-items: start; }}
 .fd-when {{ font-family: Newsreader, serif; font-size: 34pt; margin-bottom: 2mm; }}
 .fd-ask {{ font-size: 25pt; line-height: 1.4; border-left: 3pt solid {a}; padding-left: 8mm; margin: 0 0 9mm; max-width: 230mm; }}
+.nd-pr {{ font-family: Newsreader, serif; font-size: 40pt; line-height: 1.05; color: {deep}; }}
+.nd-date {{ font-size: 12pt; font-weight: 600; color: #454B66; margin: 4pt 0 10pt; }}
+.nd-say {{ font-family: Newsreader, serif; font-size: 15pt; line-height: 1.4; background: {t10}; border-left: 3pt solid {a}; padding: 10pt 14pt; margin-bottom: 8pt; }}
+.nd-tiles {{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 8pt; }}
+.nd-tiles b {{ display: block; font-family: Newsreader, serif; font-weight: 500; font-size: 20pt; line-height: 1.1; color: {deep}; }}
+.nd-tiles span {{ font-size: 8.4pt; color: #454B66; }}
+.nd-three {{ border: 1pt solid {t40}; border-radius: 6pt; padding: 8pt 12pt; margin: 10pt 0; page-break-inside: avoid; }}
+.nd-three .k, .nd-block .k {{ font-size: 8.5pt; font-weight: 700; color: {deep}; }}
+.nd-chain {{ display: flex; gap: 5pt; margin: 8pt 0; }}
+.nd-chain div {{ flex: 1; background: {t10}; border-radius: 5pt; padding: 8pt; }}
+.nd-chain b {{ display: block; font-family: Newsreader, serif; font-weight: 500; font-size: 19pt; color: {deep}; }} .nd-chain span {{ font-size: 8.4pt; }}
+.nd-block {{ border-top: 2pt solid {a}; padding: 8pt 0 6pt; margin-bottom: 10pt; page-break-inside: avoid; }} .nd-block h2 {{ margin: 0 0 4pt; }}
+.nd-week {{ display: grid; grid-template-columns: 17mm 1fr 45mm; gap: 8pt; border-top: 0.8pt solid {t40}; padding: 7pt 0; font-size: 8.8pt; page-break-inside: avoid; }}
+.nd-w {{ font-weight: 700; color: {deep}; }} .nd-w i {{ font-style: normal; font-weight: 500; color: #6A6F88; }}
+.nd-f {{ font-family: Newsreader, serif; font-size: 12pt; margin-bottom: 3pt; }}
+.nd-tr {{ display: grid; grid-template-columns: 1fr 1fr; gap: 3pt 10pt; }}
+.nd-done {{ background: {t10}; border-radius: 5pt; padding: 6pt 8pt; font-size: 8.4pt; }}
+.box {{ display: inline-block; width: 8pt; height: 8pt; border: 1pt solid {deep}; border-radius: 1.5pt; margin-right: 5pt; vertical-align: -1pt; }}
+table.nd-hours td:first-child {{ width: 18mm; font-size: 13pt; }}
+.nd-track {{ font-size: 7.6pt; table-layout: fixed; }} table.nd-track th {{ font-size: 5.8pt; padding: 3pt 1.5pt; vertical-align: bottom; letter-spacing: -0.01em; }}
+.nd-done .muted {{ font-size: 7.6pt; margin-top: 3pt; }}
+table.nd-track td {{ height: 16pt; border: 0.6pt solid {t40}; padding: 2pt 3pt; }} table.nd-track th:first-child {{ width: 15%; }} table.nd-track th:last-child {{ width: 13%; }}
+table.nd-ck td {{ height: 22pt; }} table.nd-ck th:last-child {{ width: 36%; }}
+.nd-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6pt; font-size: 8.4pt; }}
+.nd-grid > div {{ border-top: 3pt solid {t40}; background: #FAFAFD; padding: 5pt 7pt; }} .nd-grid .b1 {{ border-top-color: {a}; }} .nd-grid .b2 {{ border-top-color: {deep}; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -1039,7 +1066,7 @@ def r_proposal(d: Doc) -> str:
     bodies = [None, s2, s3, s4, s5, s6, s7, s8, s9, s10]
     title = sl(1).get("headline") or f"A proposal for {d.dream.get('company') or 'you'}"
     deck = title_slide(d, title, c_raw(sl(1).get("sub")) or nice_date(str(d.v.get("made_at") or "")[:10]), 10)
-    deck += "".join(slide(d, kick[i], bodies[i], i + 1, 10, cls="tension" if i + 1 in P.TENSION else "") for i in range(1, 10))
+    deck += "".join(slide(d, kick[i], bodies[i], i + 1, 10, cls="tension" if i + 1 in P.TENSION else "dense" if i + 1 == 8 else "") for i in range(1, 10))
     hd = nt.get("headlines") or []
     note = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Private: for you only, never part of the deck</div>'
             f'<h1>Before you send</h1></div>'
@@ -1577,25 +1604,97 @@ def r_outlook(d: Doc) -> str:
 
 
 def r_ninety(d: Doc) -> str:
+    """The Launch Plan: a poster first, then the maths, what to finish before launch, the blocks, the weeks, the hours, the messages and
+    the tracker; the one-page wall plan is its own file (instructions of 15 Dec 2026)."""
+    from app.domain.event import ninety as N
     pl = d.out.get("plan", {})
-    o = d.f["outputs"][0]
-    weeks = pl.get("weeks") or []
-    blocks = []
-    for bi, (lab, rng) in enumerate((("Days 1 to 30", range(0, 4)), ("Days 31 to 60", range(4, 9)), ("Days 61 to 90", range(9, 13)))):
-        rows = [weeks[i] for i in rng if i < len(weeks)]
-        if not rows:
-            continue
-        blocks.append(f'<div class="stagehead">{lab}</div><table class="t">' + "".join(
-            f'<tr><td class="wk">Week {r.get("week")}</td><td style="width:22mm;color:#6A6F88">{short_date(r.get("date"))}</td><td>{t(r.get("action"))}</td></tr>' for r in rows) + "</table>")
+    c = tclean
+    m = pl.get("maths") or {}
+    practice = pl.get("practice") or d.practice
     launch = nice_date(pl.get("launch"))
-    hours = pl.get("hours")
-    return (f'<section class="doc sheet">{head(d, "My first 90 days", (pl.get("practice") or d.practice) + (" · launching " + launch if launch else ""))}'
-            + f'<div style="margin-bottom:12pt">{V.roadmap(launch, d.pal)}</div>'
-            + (f'<div class="tile" style="display:inline-block;margin-bottom:10pt"><span class="k">Time I give it</span> {t(str(hours))} hours a week</div>' if hours else "")
-            + paras(pl.get("intro")) + '<div class="sec"><h2>Week by week</h2>' + "".join(blocks) + "</div>"
-            + section(d, o, o["sections"][2]) + section(d, o, o["sections"][3])
-            + (f'<div class="sec"><h2>My weekly review</h2><div class="guide">Every Friday</div>{bullets(pl.get("review"), "clean check")}</div>' if pl.get("review") else "")
-            + "</section>")
+    weeks = [w for w in pl.get("weeks") or [] if isinstance(w, dict)]
+    sub = lambda x: f'<h3 class="sub">{t(x)}</h3>'
+    s_ = lambda v, one, many: f"{v} {one if v == 1 else many}"
+
+    def page(title, inner):
+        return f'<section class="doc sheet"><div class="doc-head"><div class="for private">Private: my launch plan · {t(practice)}</div><h1>{t(title)}</h1></div>{inner}</section>'
+
+    def table(cols, rows, cls=""):
+        return (f'<table class="t {cls}">' + ("<tr>" + "".join(f"<th>{t(x)}</th>" for x in cols) + "</tr>" if cols else "")
+                + "".join("<tr>" + "".join(f"<td>{x}</td>" for x in r) + "</tr>" for r in rows) + "</table>") if rows else ""
+
+    targets = f"write to {m.get('contacts', 0)} people, hold {m.get('talks', 0)} conversations and win {s_(m.get('paid', 0), 'paid diagnostic', 'paid diagnostics')}"
+    help_ = c(pl.get("help")).rstrip(".")
+    declare = f"I, {t(d.name)}, launch {t(practice)} on {launch}. " + (help_ + ". " if help_ else "") + f"In the next 90 days I will {targets}."
+    tiles = lambda rows: '<div class="nd-tiles">' + "".join(f"<div><b>{v}</b><span>{t(lab)}</span></div>" for v, lab in rows) + "</div>"
+    activity = tiles([(m.get("contacts", 0), "messages sent"), (m.get("talks", 0), "conversations held"), (m.get("proposed", 0), "diagnostics proposed"), (26, "posts published"), (1, "talk booked")])
+    results = tiles([(m.get("paid", 0), "paid diagnostics" if m.get("paid") != 1 else "paid diagnostic"), (m.get("paid", 0), "proposals sent"),
+                     (m.get("wins", 0), "engagement signed" if m.get("wins") == 1 else "engagements signed")] + ([(t(m["money"]), "signed, plus GST")] if m.get("money") else []))
+    dream = (f"My dream number is {m['dream']} a year. One client through all my levels is worth {m['client']}, so that is {s_(m['clients'], 'client', 'clients')} a year."
+             if m.get("dream") and m.get("client") else f"One client through all my levels is worth {m['client']}." if m.get("client") else "")
+    p1 = (f'<section class="doc sheet nd-poster"><div class="nd-pr">{t(practice)}</div><div class="nd-date">Launching {launch}</div>'
+          f'<div class="nd-say">“{declare}”</div>' + (f'<p class="nd-dream">{t(dream)}</p>' if dream else "")
+          + sub("What I will do in 90 days") + activity + sub("What I am working towards") + results
+          + f'<div class="nd-three"><div class="k">{t(str(pl.get("hours") or ""))} hours a week, and every week, whatever happens</div>{cbullets(pl.get("three"), "clean check")}</div>'
+          + V.roadmap(launch, d.pal) + "</section>")
+    al = m.get("alone") or {}
+    chain = ('<div class="nd-chain">' + "".join(f"<div><b>{v}</b><span>{t(lab)}</span></div>" for v, lab in (
+        (m.get("contacts", 0), "people contacted"), (m.get("talks", 0), "conversations"), (m.get("proposed", 0), "diagnostics proposed"), (m.get("paid", 0), "bought")))
+        + (f'<div><b>{t(m["money"])}</b><span>signed</span></div>' if m.get("money") else "") + "</div>")
+    versions = table(["", "My network only", "My network, LinkedIn and speaking"],
+                     [["<b>People contacted</b>", al.get("contacts", 0), m.get("contacts", 0)], ["<b>Conversations</b>", al.get("talks", 0), m.get("talks", 0)],
+                      ["<b>Diagnostics proposed</b>", al.get("proposed", 0), m.get("proposed", 0)], ["<b>Diagnostics bought</b>", al.get("paid", 0), m.get("paid", 0)]])
+    p2 = page("The maths", f"<p>Worked backwards from {s_(m.get('paid', 0), 'paid diagnostic', 'paid diagnostics')}"
+              + (f" and {s_(m['wins'], 'engagement', 'engagements')}" if m.get("wins") else "")
+              + (f" ({t(pl.get('diagnostic'))} at {t(m['fee1'])}" + (f", and the next level at {t(m['fee2'])}" if m.get("wins") and m.get("fee2") else "") + ", plus GST)" if m.get("fee1") else "") + ".</p>"
+              + chain + sub("Planning assumptions: adjust them after week 4") + bullets(N.ASSUME)
+              + f"<p>So {m.get('least', 0)} warm contacts is the least that could work, and {m.get('contacts', 0)} is the number to plan for.</p>"
+              + sub("Two versions") + versions
+              + (f"<p>My network covers {min(m['network'], m['contacts'])} of the {m['contacts']}." + (f" The other {m['elsewhere']} come from LinkedIn, introductions and events, which is why they start in week 1." if m.get("elsewhere") else "") + "</p>" if m.get("network") else "")
+              + (sub("What this adds up to") + f"<p>These 90 days bring {t(m['money'])}, which is {m['share']}% of my dream number of {t(m['dream'])} a year.</p>" if m.get("share") else "")
+              + (sub("To add") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in pl["gaps"]) + "</ol>" if pl.get("gaps") else ""))
+    p3 = page("Before launch", table(["", "To finish", "By"], [['<span class="box"></span>', f"<b>{t(x['task'])}</b>" + (f'<div class="muted">{t(x["from"])}</div>' if x.get("from") else ""), short_date(x.get("by"))]
+                                                               for x in pl.get("before") or []]))
+    bl = pl.get("blocks") or []
+    ck = pl.get("checks") or []
+    p4 = page("The three blocks", "".join(
+        f'<div class="nd-block"><div class="k">{lab}</div><h2>{t(name)}</h2>' + (f"<p>{c(b.get('goal'))}</p>" if b.get("goal") else "")
+        + (f"<p><b>Done means:</b> {c(b['done'])}</p>" if b.get("done") else "")
+        + (f"<p><b>By day {k['day']}:</b> {k['sent']} messages sent, {s_(k['talks'], 'conversation', 'conversations')}, {s_(k['proposed'], 'diagnostic', 'diagnostics')} proposed, {k['paid']} bought.</p>" if k else "")
+        + (f"<p class=muted>Using: {', '.join(c(x) for x in b['assets'])}</p>" if b.get("assets") else "") + "</div>"
+        for (lab, name, _), b, k in zip(N.BLOCKS, bl, ck + [None] * 3)))
+    short = ["outreach", "conversations", "selling", "content", "review"]
+
+    def week(w):
+        hrs = " · ".join(f"{h} {n}" for h, n in zip(w.get("hours") or [], short) if h)
+        tr = "".join(f"<div><b>{lab}</b> {c(w.get(key))}</div>" for lab, key in (("Outreach", "outreach"), ("Conversations", "conversations"), ("Selling or delivery", "selling"), ("Visibility", "visibility")) if w.get(key))
+        return (f'<div class="nd-week"><div><div class="nd-w">Week {w["week"]}</div><div class="muted">{short_date(w.get("date"))}</div></div>'
+                f'<div><div class="nd-f">{c(w.get("focus"))}</div><div class="nd-tr">{tr}</div>' + (f'<div class="muted">Using: {c(w["asset"])}</div>' if w.get("asset") else "") + "</div>"
+                f'<div class="nd-done"><b><span class="box"></span>Done by Friday</b><div>{t(w.get("friday"))}</div>' + (f'<div class="muted">Hours: {t(hrs)}</div>' if hrs else "") + "</div></div>")
+    p5 = "".join(page(f"{lab}: {name.lower()}", (("<p class=muted>From here on, at least three prospects move at the same time.</p>" if i == 1 else "") + "".join(week(weeks[n]) for n in rng if n < len(weeks))))
+                 for i, (lab, name, rng) in enumerate(N.BLOCKS))
+    p8 = page("My week", table(["Hours", "On"], [[f"<b>{h}</b>", t(n)] for h, n in zip(pl.get("budget") or [], N.TRACKS)], "nd-hours")
+              + (sub("When it happens") + table(["When", "What"], [[f"<b>{c(x.get('a'))}</b>", c(x.get("b"))] for x in pl.get("when") or [] if isinstance(x, dict)]) if pl.get("when") else ""))
+    p9 = page("Messages, ready to send", "".join(
+        f'<div class="copybox"><div class="ck">{t(x["name"])}</div>' + (f'<p><b>Subject:</b> {c(x["subject"])}</p>' if x.get("subject") else "") + cparas(x.get("body")) + "</div>"
+        for x in pl.get("messages") or []))
+    known = [[t(x["name"]), t(x["group"])] for x in pl.get("names") or []] or [["", t(g)] for g in N.GROUPS for _ in range(2)]
+    rows = (known + [["", ""]] * max(0, 12 - len(known)))[:24]
+    tracker = table(N.COLS, [r + [""] * 8 for r in rows], "nd-track")
+    ckt = table(["", "Messages", "Conversations", "Proposed", "Bought", "Which assumption to change, and what to do more of"],
+                [[f"<b>Day {k['day']}</b>", f"__ of {k['sent']}", f"__ of {k['talks']}", f"__ of {k['proposed']}", f"__ of {k['paid']}", ""] for k in ck], "nd-ck")
+    p10 = (page("The pipeline tracker", tracker)
+           + page("Reviews, and when things go off plan", sub("Every Friday") + cbullets(pl.get("review"), "clean check") + sub("Day 30, 60 and 90: targets against actuals") + ckt
+                  + "<p><b>Day 90:</b> what the results were, what I learnt, and the plan for the next quarter.</p>" + sub("When things go off plan")
+                  + table(["If", "Then"], [[f"<b>{c(x.get('a'))}</b>", c(x.get("b"))] for x in pl.get("off") or [] if isinstance(x, dict)])))
+    wall = (f'<section class="doc sheet nd-wall"><div class="nd-pr">{t(practice)}</div><div class="nd-date">Launching {launch} · 13 weeks</div>'
+            + '<div class="nd-grid">' + "".join(f'<div class="b{0 if w["week"] < 5 else 1 if w["week"] < 10 else 2}"><div class="nd-w"><span class="box"></span>Week {w["week"]} <i>{short_date(w.get("date"))}</i></div>'
+                                                f'<b>{c(w.get("focus"))}</b><div>{t(w.get("friday"))}</div></div>' for w in weeks) + "</div>"
+            + f'<div class="nd-three"><div class="k">Every week, whatever happens</div>{cbullets(pl.get("three"), "clean check")}</div></section>')
+    if d.part == "wall":
+        return wall
+    plan = p1 + p2 + p3 + p4 + p5 + p8 + p9 + p10
+    return plan if d.target == "pdf" else plan + wall
 
 
 RENDER = {"origin_story": r_origin, "client_brief": r_client_brief, "meeting_brief": r_meeting, "diagnostic": r_diagnostic, "proposal": r_proposal,

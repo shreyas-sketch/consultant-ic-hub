@@ -101,7 +101,7 @@ INPUTS = {
                               "Consolidation: slower family firms are bought by larger groups."], "horizon": "the next three years"},
     "ninety_days": {"launch": "2027-01-04", "practice": "Iyer Operations Advisory", "hours": 15,
                     "notes": "Week one: send the outlook paper to 20 MDs I know. Book five conversations. Run one diagnostic by February. Speak at the Pune manufacturers' meet in March.",
-                    "people": "20"},
+                    "network": 60, "revenue": "", "people": "Ravi Shah, former boss\nAnita Rao, client"},
 }
 
 

@@ -137,7 +137,7 @@ def week_strip(n: int, pal: dict, labels=None, w=560, h=58) -> str:
 
 def roadmap(launch_label: str, pal: dict, w=560, h=118) -> str:
     """Feature 13: three blocks of 30 days, thirteen weeks, starting on the launch date."""
-    blocks = [("Days 1 to 30", "Start"), ("Days 31 to 60", "Build"), ("Days 61 to 90", "Grow")]
+    blocks = [("Days 1 to 30", "Open doors"), ("Days 31 to 60", "Convert"), ("Days 61 to 90", "Win and be seen")]
     bw = (w - 16) / 3
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="The first 90 days">']
     for i, (lab, word) in enumerate(blocks):
