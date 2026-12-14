@@ -17,7 +17,6 @@ from app.core.util import now
 from app.domain.event import visuals as V
 from app.domain.event.check import BRACKET
 from app.domain.event.features import BY_KEY, DAYS, FEATURES
-from app.domain.event.render_fit import TIGHT, onepage_probe  # noqa: F401  (used by the PDF routes)
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "assets", "fonts")
 FONTS = [("Newsreader", 400, "normal", "newsreader-400-normal.ttf"), ("Newsreader", 400, "italic", "newsreader-400-italic.ttf"),
@@ -158,7 +157,9 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .slide.title .art {{ position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }}
 .slide.title .art img {{ width: 100%; height: 100%; object-fit: cover; }}
 .slide.title .fade {{ position: absolute; left: 0; top: 0; bottom: 0; width: 210mm; background: linear-gradient(90deg, #fff 0%, #fff 52%, rgba(255,255,255,0.86) 72%, rgba(255,255,255,0) 100%); }}
-.slide.title .tx {{ position: absolute; left: 26mm; top: 34mm; width: 150mm; }}
+.slide.title .tx {{ position: absolute; left: 26mm; top: 30mm; width: 160mm; }}
+.slide.title h1.l1 {{ font-size: 34pt; }} .slide.title h1.l2 {{ font-size: 27pt; line-height: 1.12; }}
+.slide.long h2 {{ font-size: 28pt; max-width: 270mm; margin-bottom: 7mm; }}
 .slide.title .band {{ position: absolute; left: 26mm; bottom: 20mm; width: 30mm; height: 1.6mm; background: {a}; }}
 .slide.side {{ padding-right: 112mm; }}
 .slide.side .strip {{ position: absolute; right: 0; top: 0; bottom: 0; width: 92mm; overflow: hidden; }}
@@ -335,6 +336,7 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .rt-year {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 4pt; }}
 .rt-year .m {{ border-top: 2pt solid {t40}; padding-top: 3pt; font-size: 7.6pt; }} .rt-year .m.q {{ border-top-color: {a}; }}
 .rt-year span {{ display: block; color: #5A607A; }} .rt-year .rv {{ color: {deep}; font-weight: 700; }} .rt-year .im {{ color: #1C2140; }}
+.rt-q {{ display: grid; grid-template-columns: 1fr 1fr; gap: 6pt 12pt; margin-top: 8pt; font-size: 8.8pt; }} .rt-q b {{ color: {deep}; }}
 .rt-accept {{ border: 1pt solid {deep}; border-radius: 6pt; padding: 10pt 12pt; margin-top: 10pt; }}
 .rt-accept .k {{ font-size: 8pt; font-weight: 700; color: {deep}; text-transform: uppercase; margin-bottom: 8pt; }}
 .rt-path {{ display: flex; gap: 6pt; margin: 4pt 0 8pt; }} .rt-path span {{ border: 1pt solid {t40}; border-radius: 12pt; padding: 2pt 9pt; font-size: 9pt; }}
@@ -345,6 +347,7 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .slide.fd .cols p {{ font-size: 18pt; }} .slide.fd .cols {{ margin-top: 8mm; }} .slide.fd .cols .k {{ font-size: 13pt; }}
 .slide.fd table.deck-t td {{ font-size: 15pt; }} .slide.fd .pts li {{ font-size: 20pt; }} .slide.fd .cols p.deck-small {{ font-size: 14pt; }}
 .cols.two {{ grid-template-columns: repeat(2, 1fr); }}
+.slide.fd .pts.small li {{ font-size: 14pt; margin-bottom: 3mm; }}
 .fd-ex {{ max-width: 284mm; margin-bottom: 4mm; }} .fd-ex svg {{ max-height: 58mm; display: block; }}
 .slide.fd .fd-ex + .cols {{ margin-top: 5mm; }} .slide.fd .fd-ex + .cols p {{ font-size: 15pt; }}
 .fd-lab {{ font-size: 11pt; font-weight: 700; color: #454B66; margin-bottom: 2mm; }}
@@ -626,6 +629,9 @@ def slide(d: Doc, kick: str, inner: str, n: int, total: int, cls="", strip=None)
         side = (f'<div class="strip"><img src="{art}" alt="" style="object-position:{strip}% 50%"></div>' if art
                 else f'<div class="strip">{V.cover_pattern(d.pal, w=400, h=700, seed=n)}</div>')
         cls = (cls + " side").strip()
+    m = re.search(r"<h2[^>]*>(.*?)</h2>", inner, flags=re.S)
+    if m and len(re.sub(r"<[^>]+>", "", m.group(1))) > 85 and "dense" not in cls:      # a long headline takes a smaller size, so the rest fits
+        cls = (cls + " long").strip()
     return (f'<section class="slide {cls}">{side}<div class="rule"></div>' + (f'<div class="kick">{t(kick)}</div>' if kick else "") + inner
             + f'<div class="foot"><span>{t(d.practice)}{" · " + t(d.dream.get("company")) if d.dream.get("company") and d.f["key"] != "profile_pack" else ""}</span><span>{n} of {total}</span></div></section>')
 
@@ -639,8 +645,8 @@ def title_slide(d: Doc, title: str, sub: str, total: int) -> str:
     art = d.img.get("cover")
     pic = f'<img src="{art}" alt="">' if art else V.cover_pattern(d.pal, seed=d.f["n"])
     return (f'<section class="slide title"><div class="art">{pic}</div><div class="fade"></div><div class="tx"><div class="kick" style="margin:0">{t(d.for_line())}</div>'
-            f'<h1>{t(title)}</h1><div style="font-size:13pt;color:#454B66">{t(sub)}</div>'
-            f'<div style="margin-top:16mm;font-size:11pt"><b class="serif" style="font-size:15pt;font-weight:600">{t(d.name)}</b><br>{t(d.practice)}</div></div>'
+            f'<h1{" class=l2" if len(str(title)) > 105 else " class=l1" if len(str(title)) > 60 else ""}>{t(title)}</h1><div style="font-size:13pt;color:#454B66">{t(sub)}</div>'
+            f'<div style="margin-top:12mm;font-size:11pt"><b class="serif" style="font-size:15pt;font-weight:600">{t(d.name)}</b><br>{t(d.practice)}</div></div>'
             f'<div class="band"></div></section>')
 
 
@@ -1300,7 +1306,7 @@ def r_profile(d: Doc) -> str:
     case = pr.get("case") or {}
     contact = [(lab, d.k.get(key)) for lab, key in (("Email", "email"), ("Phone", "phone"), ("LinkedIn", "linkedin"), ("City", "city"), ("Web", "website")) if d.k.get(key)]
     nums = "".join(f'<div class="pn"><b>{c(n.get("figure"))}</b><span>{c(n.get("label"))}</span></div>' for n in pr.get("numbers") or [])
-    page1 = (f'<section class="doc sheet pf"><div class="pf-hero"><div class="pf-photo">{photo}</div><div>'
+    page1 = (f'<section class="doc sheet fit pf"><div class="pf-hero"><div class="pf-photo">{photo}</div><div>'
              f'<div class="pf-name">{t(d.name)}</div><div class="pf-practice">{t(d.practice)}</div>'
              f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") else "") + "</div></div>"
              + (f'<div class="pf-nums">{nums}</div>' if nums else "")
@@ -1309,7 +1315,7 @@ def r_profile(d: Doc) -> str:
                  + (f'<p><b>{c(case.get("client"))}.</b> {c(case.get("problem"))}</p>' if case.get("client") or case.get("problem") else "")
                  + (f'<p>{c(case.get("did"))}</p>' if case.get("did") else "") + "</div>"
                  + (f'<div class="pf-big"><b>{c(case["figure"])}</b><span>{c(case.get("figure_label"))}</span></div>' if case.get("figure") else "") + "</div>")
-    page2 = (f'<section class="doc sheet pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
+    page2 = (f'<section class="doc sheet fit pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
              + (f'<h3 class="sub">How I work</h3><div style="margin:4pt 0 6pt">{fw_visual}</div><div class="pf-stages" style="grid-template-columns:repeat({max(1, min(len(stages), 6))},1fr)">'
                 + "".join(f'<div><b>{c(x["stage"])}</b><p>{c(x.get("line"))}</p></div>' for x in stages) + "</div>" if stages else "")
              + case_html
@@ -1322,7 +1328,7 @@ def r_profile(d: Doc) -> str:
                     + (f'<div class="muted">For {c(x["for_whom"]).rstrip(".")}</div>' if x.get("for_whom") else "")
                     + '<div class="pf-formats">' + "".join(f'<span class="chip">{c(fm)}</span>' for fm in x.get("formats") or []) + "</div></div>"
                     for x in pr.get("talks") or [] if isinstance(x, dict))
-    page3 = (f'<section class="doc sheet pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
+    page3 = (f'<section class="doc sheet fit pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
              f'<h3 class="sub">What I speak and write about</h3><div class="pf-talks">{talks}</div>'
              + (f'<h3 class="sub">What I see coming</h3>{cparas(pr.get("future"))}' if pr.get("future") else "")
              + ('<div class="pf-contact"><div class="pf-cname">' + t(d.name) + (f"<span>{t(d.practice)}</span>" if d.practice else "") + "</div>"
@@ -1467,7 +1473,7 @@ def r_retainer(d: Doc) -> str:
 
     def page(title, inner, private=False):
         lab = "Private: for you only" if private else me
-        return (f'<section class="doc sheet"><div class="doc-head"><div class="for{" private" if private else ""}">{t(lab)}</div>'
+        return (f'<section class="doc sheet{"" if private else " fit"}"><div class="doc-head"><div class="for{" private" if private else ""}">{t(lab)}</div>'
                 f'<h1>{t(title)}</h1></div>{inner}</section>')
 
     def table(cols, rows):
@@ -1489,8 +1495,9 @@ def r_retainer(d: Doc) -> str:
                     for o in pr.get("options") or [])
     year = ('<div class="rt-year">' + "".join(f'<div class="m{" q" if m["review"] else ""}"><b>Month {m["month"]}</b><span>Working sessions</span>'
                                               + ("<span class=rv>Quarterly review</span>" if m["review"] else "")
-                                              + (f'<span class="im">{c(m["improvement"])}</span>' if m.get("improvement") else "") + "</div>"
-                                              for m in pr.get("year") or []) + "</div>")
+                                              + "</div>"
+                                              for m in pr.get("year") or []) + "</div>"
+            + '<div class="rt-q">' + "".join(f'<div><b>Quarter {i // 3 + 1}</b> {c(m["improvement"])}</div>' for i, m in enumerate(pr.get("year") or []) if m.get("improvement")) + "</div>")
     p2 = f'<div class="rt-opts">{cards}</div>' + sub("A year with us") + year
     mo = pr.get("month") or {}
     tm = pr.get("terms") or {}
@@ -1587,7 +1594,7 @@ def r_findings(d: Doc) -> str:
         S.append(("decision", "The decision we need", h2(de.get("title")) + f'<div class="fd-ask">{c(de["decision"])}</div><div class="cols two">'
                   + block("Who decides", de.get("owner")) + block("By when", de.get("date")) + "</div>"))
     if dk.get("appendix"):
-        S.append(("appendix", "Appendix", h2("Method and assumptions") + cbullets(dk["appendix"], "clean pts")))
+        S.append(("appendix", "Appendix", h2("Method and assumptions") + cbullets(dk["appendix"], "clean pts small")))
     n = len(S)
     deck = title_slide(d, c_raw(title), nice_date(str(d.v.get("made_at") or "")[:10]), n)
     deck += "".join(slide(d, kick, inner, i + 2, n, cls="fd") for i, (_, kick, inner) in enumerate(S[1:]))
@@ -1606,7 +1613,7 @@ def r_findings(d: Doc) -> str:
           + cparas(em.get("body")) + f"<p>{t(d.name)}</p></div>"
           + ('<h3 class="sub">Before you present</h3><ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "") + "</section>")
     # the leave-behind: slide 2, on one A4 page
-    lv = ('<section class="doc sheet">' + head_p(" · ".join(x for x in (d.name, d.practice) if x), c_raw(title), False)
+    lv = ('<section class="doc sheet fit">' + head_p(" · ".join(x for x in (d.name, d.practice) if x), c_raw(title), False)
           + '<h3 class="sub">What we found</h3><ol class="tight">' + "".join(f"<li>{c(x)}</li>" for x in an.get("lines") or []) + "</ol>"
           + (f'<p><b>What it costs:</b> about {c(co["total"])} {c(co.get("total_label"))} (an estimate).</p>' if co.get("rows") and co.get("total") else "")
           + (f'<h3 class="sub">What we recommend</h3><p>{c(an["recommendation"])}</p>' if an.get("recommendation") else "")
@@ -1639,7 +1646,7 @@ def r_outlook(d: Doc) -> str:
     who = " · ".join(x for x in (d.name, d.practice) if x)
 
     def page(kick, ti, inner, private=False):
-        return (f'<section class="doc sheet"><div class="doc-head"><div class="for{" private" if private else ""}">{t(kick)}</div><h1>{c(ti)}</h1></div>{inner}</section>')
+        return (f'<section class="doc sheet{" fit" if kick != "The next 12 months" and not private else ""}"><div class="doc-head"><div class="for{" private" if private else ""}">{t(kick)}</div><h1>{c(ti)}</h1></div>{inner}</section>')
 
     def cite(rows):
         return "<p>" + " ".join(c(x.get("text")) + _src(d, x) for x in rows or []) + "</p>" if rows else ""
@@ -1749,7 +1756,7 @@ def r_ninety(d: Doc) -> str:
                      (m.get("wins", 0), "engagement signed" if m.get("wins") == 1 else "engagements signed")] + ([(t(m["money"]), "signed, plus GST")] if m.get("money") else []))
     dream = (f"My dream number is {m['dream']} a year. One client through all my levels is worth {m['client']}, so that is {s_(m['clients'], 'client', 'clients')} a year."
              if m.get("dream") and m.get("client") else f"One client through all my levels is worth {m['client']}." if m.get("client") else "")
-    p1 = (f'<section class="doc sheet nd-poster"><div class="nd-pr">{t(practice)}</div><div class="nd-date">Launching {launch}</div>'
+    p1 = (f'<section class="doc sheet fit nd-poster"><div class="nd-pr">{t(practice)}</div><div class="nd-date">Launching {launch}</div>'
           f'<div class="nd-say">“{declare}”</div>' + (f'<p class="nd-dream">{t(dream)}</p>' if dream else "")
           + sub("What I will do in 90 days") + activity + sub("What I am working towards") + results
           + f'<div class="nd-three"><div class="k">{t(str(pl.get("hours") or ""))} hours a week, and every week, whatever happens</div>{cbullets(pl.get("three"), "clean check")}</div>'
@@ -1804,7 +1811,7 @@ def r_ninety(d: Doc) -> str:
            + page("Reviews, and when things go off plan", sub("Every Friday") + cbullets(pl.get("review"), "clean check") + sub("Day 30, 60 and 90: targets against actuals") + ckt
                   + "<p><b>Day 90:</b> what the results were, what I learnt, and the plan for the next quarter.</p>" + sub("When things go off plan")
                   + table(["If", "Then"], [[f"<b>{c(x.get('a'))}</b>", c(x.get("b"))] for x in pl.get("off") or [] if isinstance(x, dict)])))
-    wall = (f'<section class="doc sheet nd-wall"><div class="nd-pr">{t(practice)}</div><div class="nd-date">Launching {launch} · 13 weeks</div>'
+    wall = (f'<section class="doc sheet fit nd-wall"><div class="nd-pr">{t(practice)}</div><div class="nd-date">Launching {launch} · 13 weeks</div>'
             + '<div class="nd-grid">' + "".join(f'<div class="b{0 if w["week"] < 5 else 1 if w["week"] < 10 else 2}"><div class="nd-w"><span class="box"></span>Week {w["week"]} <i>{short_date(w.get("date"))}</i></div>'
                                                 f'<b>{c(w.get("focus"))}</b><div>{t(w.get("friday"))}</div></div>' for w in weeks) + "</div>"
             + f'<div class="nd-three"><div class="k">Every week, whatever happens</div>{cbullets(pl.get("three"), "clean check")}</div></section>')

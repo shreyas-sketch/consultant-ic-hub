@@ -48,28 +48,24 @@ def render_pdf_sync(body_html: str) -> bytes:
     return HTML(string=doc, url_fetcher=_fetcher()).write_pdf()
 
 
-def render_document_sync(full_html: str, probe_html: str = None, levels=()) -> bytes:
-    """A whole HTML document with its own styles (the event documents), same fetcher rules. With a probe (one page that
-    must fit on one sheet), the first of `levels` (extra CSS, tighter each time) that makes the probe one page is used."""
+def render_document_sync(full_html: str) -> bytes:
+    """A whole HTML document with its own styles (the event documents), same fetcher rules. A section that promises to be one page
+    is made to fit on one (render_fit)."""
     from weasyprint import HTML
-    extra = ""
-    if probe_html:
-        extra = levels[-1] if levels else ""
-        for lv in ("", *levels):
-            if len(HTML(string=probe_html.replace("</style>", lv + "</style>", 1), url_fetcher=_fetcher()).render().pages) <= 1:
-                extra = lv
-                break
-    return HTML(string=full_html.replace("</style>", extra + "</style>", 1), url_fetcher=_fetcher()).write_pdf()
+
+    from app.domain.event.render_fit import fit_pages
+    full_html = fit_pages(full_html, lambda h: len(HTML(string=h, url_fetcher=_fetcher()).render().pages))
+    return HTML(string=full_html, url_fetcher=_fetcher()).write_pdf()
 
 
-async def render_document(full_html: str, probe_html: str = None, levels=()) -> bytes:
+async def render_document(full_html: str) -> bytes:
     global _procs
     if _procs is None:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
         # spawn, not fork: forking a threaded server process can deadlock the child
         _procs = ProcessPoolExecutor(max_workers=max(1, int(os.getenv("PDF_WORKERS", "3"))), mp_context=multiprocessing.get_context("spawn"))
-    return await asyncio.get_running_loop().run_in_executor(_procs, render_document_sync, full_html, probe_html, tuple(levels))
+    return await asyncio.get_running_loop().run_in_executor(_procs, render_document_sync, full_html)
 
 
 async def render_pdf(body_html: str) -> bytes:

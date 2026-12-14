@@ -498,7 +498,7 @@ FEATURES = [
                "note": "figure: the value to this client in the first year, in rupees (a range is fine), from their value line, the diagnostic or "
                        "the Client Brief's value estimate; working: one line, saying where each figure came from; estimate: true if any figure is one."},
               {"key": "levels_rows", "title": "My three levels", "kind": "lvrows", "count": 3,
-               "note": "For each level, in order: gets (what this client gets, in their world) and how_long (matching the diagnostic and proposal)."},
+               "note": "For each level, in order: gets (what this client gets, in their world, at most 12 words) and how_long (matching the diagnostic and proposal)."},
               {"key": "payment", "title": "How payment works", "kind": "quote", "words": [8, 45],
                "note": "One line, split by phase, e.g. \"Level 1: half at the start, half on the report. Level 2: a third at the start, then a third at each milestone.\""},
               {"key": "say", "title": "How I say it", "kind": "sayit", "count": 3,
@@ -506,7 +506,7 @@ FEATURES = [
                        "the client's terms].\" Use the real name, length and fee; no hedge words (only, just, approximately, roughly, we can discuss, "
                        "I'm flexible, since you're one of my first clients, I know it sounds like a lot)."},
               {"key": "answers", "title": "My three answers", "kind": "answers4", "count": 3,
-               "note": "For each feared question, in order: acknowledge (\"Fair question.\" never arguing), story (their real story, sharpened, with "
+               "note": "For each feared question, in order: acknowledge (\"Fair question.\" never arguing), story (their real story, sharpened to at most 60 words, with "
                        "the situation, what happened and the number), bridge (to this client's business today), check (\"Does that answer it?\"), "
                        "short: the ten-second version; has_story: false if they gave no story or it has no number."},
               {"key": "more", "title": "Two more you may hear", "kind": "pairs", "count": 2, "cols": ["They may ask", "My answer"],

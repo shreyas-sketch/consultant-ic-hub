@@ -9,6 +9,11 @@ from app.domain.event.features import FEATURES
 from tests.test_event_work import _make, _participant
 
 
+# The files that promise a number of pages.
+ONE = {("diagnostic", "sheet"): 1, ("fee_sheet", None): 2, ("ninety_days", "wall"): 1, ("profile_pack", None): 3, ("profile_pack", "slides"): 6, ("profile_pack", "script"): 1,
+       ("profile_pack", "bios"): 1, ("proposal", None): 10, ("retainer", None): 5, ("findings", "leave"): 1, ("origin_story", "page"): 1}
+
+
 async def test_every_file_prints_in_one_page_size():
     try:
         from weasyprint import HTML
@@ -28,6 +33,10 @@ async def test_every_file_prints_in_one_page_size():
             pages = PdfReader(io.BytesIO(r.content)).pages
             sizes = {(round(float(p.mediabox.width)), round(float(p.mediabox.height))) for p in pages}
             assert len(sizes) == 1, (f["key"], part, sizes)
+            want = ONE.get((f["key"], part))
+            assert want is None or len(pages) == want, (f["key"], part, len(pages))
+            if part is None and f["key"] in ("proposal", "findings"):
+                assert len(" ".join((pages[0].extract_text() or "").split())) > 60, f["key"]          # the title slide says something
             if keep:
                 os.makedirs(keep, exist_ok=True)
                 open(f"{keep}/{f['key']}{'-' + part if part else ''}.pdf", "wb").write(r.content)

@@ -1,22 +1,57 @@
-"""Fitting a one-page sheet onto one page: no imports, so the PDF check script can use it without the app."""
+"""Fitting a page that promises to be one page onto one page: only the standard library, so the PDF check script can use it
+without the app. Each such section (class "onepage" or "fit") is laid out alone; one that runs over gets the same styles with every
+point size a little smaller, until it fits. Nothing else in the document changes."""
+import re
 
-# Tighter and tighter, for a one-page sheet that runs over (services/pdf.render_document tries them in order).
-TIGHT = [
-    ".onepage p{font-size:9.8pt;line-height:1.5}.onepage .card{padding:7pt 10pt;margin-bottom:6pt}.onepage .sec{margin-bottom:10pt}"
-    ".onepage .quote{font-size:12.5pt}.onepage .level{padding:6pt 9pt}.onepage .level .fee{font-size:14pt}.onepage .op-head{margin-bottom:9pt;padding-bottom:8pt}"
-    ".onepage .pull{font-size:15pt;margin:8pt 0;padding:8pt 0}.onepage .lede{font-size:12.5pt}",
-    ".onepage p{font-size:9.1pt;line-height:1.42}.onepage .sec>h2{font-size:12.5pt;margin-bottom:4pt}.onepage .card h3{font-size:11pt}.onepage .short{font-size:8.2pt}"
-    ".onepage .level .gets{font-size:8pt}.onepage .quote{font-size:11.5pt}.onepage .op-head .who{font-size:19pt}",
-    ".onepage p{font-size:8.5pt;line-height:1.36}.onepage .card{padding:5pt 8pt;margin-bottom:4pt}.onepage .sec{margin-bottom:6pt}.onepage .levels{gap:6pt}"
-    ".onepage .pull{font-size:13pt}.onepage .lede{font-size:11pt}",
-]
+SCALES = (1, 0.95, 0.9, 0.85, 0.8, 0.75)
+SECTION = re.compile(r'<section class="doc sheet[^"]*\b(?:onepage|fit)\b[^"]*"')
+PT = re.compile(r"(\d+(?:\.\d+)?)pt\b")
 
 
-def onepage_probe(full_html: str):
-    """The document's one-page sheet alone (with the same styles), to check it fits; None if it has none."""
-    i = full_html.find('<section class="doc sheet onepage">')
-    if i < 0:
-        return None
-    j = full_html.find("</section>", i)
+def _smaller(text: str, s: float) -> str:
+    return PT.sub(lambda m: f"{float(m.group(1)) * s:.2f}pt" if float(m.group(1)) > 2 else m.group(0), text)
+
+
+def scaled_css(css: str, s: float, cls: str) -> str:
+    """The stylesheet's rules that use points, again, for everything inside .cls, with smaller points. At-rules are left alone."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    flat, depth, start = [], 0, 0
+    for i, ch in enumerate(css):                       # top-level rules only: an @media or @page block is skipped whole
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                flat.append(css[start:i + 1].strip())
+                start = i + 1
+    out = []
+    for rule in flat:
+        sel, _, body = rule.partition("{")
+        sel = sel.rsplit(";", 1)[-1].strip()
+        if not sel or sel.startswith("@") or not PT.search(body):
+            continue
+        out.append(", ".join(f".{cls}" if x.strip() in ("body", "html", ":root") else f".{cls} {x.strip()}" for x in sel.split(",")) + "{" + _smaller(body, s))
+    return "\n".join(out)
+
+
+def fit_pages(full_html: str, pages) -> str:
+    """full_html with every one-page section made to fit. pages(html) says how many pages some HTML takes."""
     head = full_html[:full_html.find("<body>") + 6]
-    return head + full_html[i:j + 10] + "</body></html>"
+    css = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", head, flags=re.S))
+    out, at, extra = [], 0, {}
+    for m in SECTION.finditer(full_html):
+        end = full_html.find("</section>", m.start()) + 10
+        sec, best = full_html[m.start():end], None
+        for s in SCALES:
+            cls = f"fit{int(round(s * 100))}"
+            html = sec if s == 1 else f'<div class="{cls}">{_smaller(sec, s)}</div>'
+            add = "" if s == 1 else extra.get(s) or scaled_css(css, s, cls)
+            best = (s, html, add)
+            if pages(head.replace("</style>", add + "</style>", 1) + html + "</body></html>") <= 1:
+                break
+        s, html, add = best
+        if s != 1:
+            extra[s] = add
+        out += [full_html[at:m.start()], html]
+        at = end
+    return ("".join(out) + full_html[at:]).replace("</style>", "\n".join(extra.values()) + "</style>", 1)
