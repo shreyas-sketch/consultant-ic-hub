@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import brief, check, diagnostic, fees, meeting, origin, proposal
+from app.domain.event import brief, check, diagnostic, engagement, fees, meeting, origin, proposal
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER
 from app.integrations import llm
 
@@ -93,6 +93,22 @@ KIND_SCHEMA = {
     "lvrows": _arr(_obj({"gets": S, "how_long": S})),
     "sayit": _arr(_obj({"level": S, "words": S})),
     "answers4": _arr(_obj({"q": S, "acknowledge": S, "story": S, "bridge": S, "check": S, "short": S, "has_story": B})),
+    # the Engagement Kit
+    "measures3": _arr(_obj({"measure": S, "start": S, "target": S, "by": S})),
+    "roles": _arr(_obj({"role": S, "name": S, "does": S})),
+    "phases": _arr(_obj({"name": S, "weeks": S, "milestone": S})),
+    "weekplan": _arr(_obj({"i_do": S, "team": S, "receive": S})),
+    "meetings": _arr(_obj({"what": S, "when": S, "who": S, "covers": S})),
+    "agenda": _arr(_obj({"minutes": S, "item": S, "who": S})),
+    "datareq": _arr(_obj({"item": S, "owner": S, "by": S})),
+    "updemail": _obj({"subject": S, "done": _arr(S), "next": _arr(S), "need": _arr(S), "measures": _arr(S)}),
+    "sponsor": _obj({"numbers": _arr(_obj({"measure": S, "now": S, "target": S})), "milestones": _arr(_obj({"milestone": S, "status": S})),
+                     "decision": S, "risk": S}),
+    "scopenote": _obj({"asked": S, "why": S, "time": S, "fee": S, "outcome": S, "options": _arr(_obj({"name": S, "what": S})), "decides": S, "by": S}),
+    "badnews": _obj({"news": S, "plainly": S, "facts": S, "means": S, "recommend": S, "need": S}),
+    "pushback": _obj({"role": S, "position": S, "worry": S, "data": S, "test": S, "escalate": S}),
+    "risks": _arr(_obj({"risk": S, "sign": S, "action": S})),
+    "calendar": _arr(_obj({"meeting": S, "deliverable": S, "decision": S})),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
          "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
@@ -130,6 +146,20 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "lvrows": "three items, in level order {gets: what this client gets, how_long}",
          "sayit": "three items {level: the level's name, words: the exact words to say}",
          "answers4": "three items, in the order of the questions {q, acknowledge, story, bridge, check, short: the ten-second version, has_story: true or false}",
+         "measures3": "three items {measure, start: the starting point or \"measured in week 1\", target, by: the date}",
+         "roles": "items {role, name: the person's name, or \"\" when not known, does: one line}",
+         "phases": "items {name, weeks: e.g. \"Weeks 1-3\", milestone: what the sponsor signs off at its end}",
+         "weekplan": "one item per week entered, in order {i_do, team: what your team does, receive: what you receive}",
+         "meetings": "four items {what, when, who, covers}",
+         "agenda": "items {minutes: e.g. \"10\", item, who}, adding up to 60 minutes",
+         "datareq": "items {item: the document, data or access, owner: the client-side owner, by: the date needed}",
+         "updemail": "{subject, done: bullets, next: bullets, need: what I need from you, bullets, measures: the measures so far, bullets}",
+         "sponsor": "{numbers: three items {measure, now, target}, milestones: items {milestone, status}, decision: the one decision needed, risk}",
+         "scopenote": "{asked, why: why it matters, time, fee, outcome: what it changes in each, options: three items {name, what}, decides: who decides, by: by when}",
+         "badnews": "{news: the bad news most likely, plainly: say it plainly first, facts, means: what it means for them, recommend, need: what you need from them}",
+         "pushback": "{role, position: their probable position, worry: the worry behind it, data: the data to show, test: the small test to propose, escalate: when, if ever, to take it to the sponsor}",
+         "risks": "five items {risk, sign: the early warning sign, action: what you'll do}",
+         "calendar": "one item per week entered, in order {meeting, deliverable, decision}",
          "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
@@ -242,6 +272,8 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict) -> list:
             ok = len(vals) >= (fld.get("n") or 1) and all((x or {}).get("stage") for x in vals)
         elif fld["type"] == "dials":
             ok = len(dial_text(fld, v)) == len(fld.get("dials") or [])
+        elif fld["type"] == "weekplan":
+            ok = any(str((x.get("i_do") if isinstance(x, dict) else x) or "").strip() for x in (v or []))
         elif fld["type"] == "storyboard":
             ok = len([x for x in (v or []) if isinstance(x, dict) and str(x.get("headline") or "").strip()]) >= (fld.get("n") or 1)
         elif fld["type"] == "findings":
@@ -566,6 +598,10 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
     if kind == "waysforward":
         lv = [x for x in k.get("levels") or [] if x.get("name")]
         return {"headline": short, "recommended": lv[0]["name"] if lv else "", "how_long": []}
+    if kind in ("measures3", "roles", "phases", "weekplan", "meetings", "agenda", "datareq", "updemail", "sponsor", "scopenote", "badnews",
+                "pushback", "risks", "calendar"):
+        from app.domain.event import engagement
+        return engagement.fake(kind, inputs, short)
     if kind == "worth":
         return {"figure": "", "working": short, "estimate": True}
     if kind == "lvrows":
@@ -738,10 +774,6 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
                                             for x in rows[i].get("facts") or [] if (x or {}).get("source") in by_id]
                         rows[i]["view"] = not rows[i]["facts"]
                 got[s["key"]] = rows[:len(own)] if own else rows
-            elif kind == "rows" and f["key"] == "engagement_plan":
-                weeks = [str(w).strip() for w in inputs.get("weeks") or [] if str(w).strip()]
-                rows = got.get(s["key"]) or []
-                got[s["key"]] = [[f"Week {i + 1}"] + ((rows[i][1:4] if i < len(rows) and len(rows[i]) >= 4 else [w, "", ""])) for i, w in enumerate(weeks)]
             elif kind == "weeks":
                 dates = _launch_weeks(inputs.get("launch"))
                 rows = sorted(got.get(s["key"]) or [], key=lambda r: r.get("week") or 0)[:13]
@@ -774,6 +806,8 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
         proposal.assemble(outputs, inputs, k, docs)
     if f["key"] == "fee_sheet":
         fees.assemble(outputs, inputs, k)
+    if f["key"] == "engagement_plan":
+        engagement.assemble(outputs, inputs, k, docs)
     if f["key"] == "negotiation":
         outputs.setdefault("sheet", {})["walkaway_point"] = (inputs.get("walkaway") or "").strip()
     if f["key"] == "retainer":
@@ -1026,6 +1060,8 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
         probs += proposal.raw_problems(raw, inputs)
     if f["key"] == "fee_sheet":
         probs += fees.raw_problems(raw, inputs)
+    if f["key"] == "engagement_plan":
+        probs += engagement.raw_problems(raw, inputs)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:

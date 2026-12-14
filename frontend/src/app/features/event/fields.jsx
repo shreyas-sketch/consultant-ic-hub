@@ -41,6 +41,7 @@ function Control({ id, f, value, set, all, tactics }) {
     case "photo": return <Photo id={id} value={value} set={set} />;
     case "dials": return <Dials id={id} dials={f.dials || []} value={value} set={set} />;
     case "storyboard": return <Storyboard id={id} slides={f.slides || []} value={value} set={set} />;
+    case "weekplan": return <WeekPlan id={id} max={f.max || 16} value={value} set={set} />;
     default: return <Input id={id} value={value || ""} onChange={(e) => set(e.target.value)} />;
   }
 }
@@ -106,6 +107,40 @@ function StagePick({ id, n, value, set, stages }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+// The engagement plan, week by week: the phase (blank keeps the one before), what I do, what the client does, what they see, the number I watch.
+const WEEK_PARTS = [["i_do", "What I do"], ["team", "What the client does"], ["see", "What they will see"], ["number", "The number I watch"]];
+function WeekPlan({ id, max, value, set }) {
+  const blank = { phase: "", i_do: "", team: "", see: "", number: "" };
+  const a = (Array.isArray(value) && value.length ? value : [blank]).map((x) => (typeof x === "object" && x ? { ...blank, ...x } : { ...blank, i_do: x || "" }));
+  const upd = (i, k, v) => { const b = a.map((x) => ({ ...x })); b[i][k] = v; set(b); };
+  return (
+    <div>
+      <ol className="space-y-4">
+        {a.map((w, i) => (
+          <li key={i} className="rounded-card border border-hairline bg-bg p-4">
+            <div className="mb-2 flex items-center gap-2.5">
+              <span className="tnum w-[62px] shrink-0 text-[13px] font-bold text-ivory-70">Week {i + 1}</span>
+              <Input aria-label={`Week ${i + 1} phase`} value={w.phase} onChange={(e) => upd(i, "phase", e.target.value)}
+                placeholder={i ? "Phase (blank: same as before)" : "Phase, such as Diagnose"} className="flex-1" />
+              {a.length > 1 && (
+                <button type="button" onClick={() => set(a.filter((_, j) => j !== i))} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ivory-35 hover:bg-panel-raised hover:text-alert" aria-label={`Remove week ${i + 1}`}>
+                  <Minus size={16} /></button>
+              )}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {WEEK_PARTS.map(([k, label]) => (
+                <label key={k} className="block"><span className="mb-1 block text-[12.5px] font-semibold text-ivory-70">{label}</span>
+                  <Input id={i === 0 && k === "i_do" ? id : undefined} value={w[k]} onChange={(e) => upd(i, k, e.target.value)} /></label>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {a.length < max && <Button type="button" variant="quiet" size="sm" icon={Plus} className="mt-3" onClick={() => set([...a, { ...blank }])}>Add week {a.length + 1}</Button>}
     </div>
   );
 }

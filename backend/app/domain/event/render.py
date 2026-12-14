@@ -278,6 +278,12 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .answers3 {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8pt; }}
 .ans {{ font-size: 8.3pt; }} .ans .aq {{ font-family: Newsreader, serif; font-size: 10.5pt; margin-bottom: 3pt; }}
 .ap {{ margin-bottom: 2pt; font-size: 8.3pt; }} .a10 {{ margin-top: 3pt; font-size: 8pt; color: #454B66; }}
+.phases {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(38mm, 1fr)); gap: 8pt; }}
+.phases .ph {{ border-top: 2.4pt solid {a}; padding-top: 5pt; font-size: 9.6pt; }}
+.phases .ph .k {{ font-size: 8pt; font-weight: 700; color: #6A6F88; }} .phases .ms {{ margin-top: 3pt; font-size: 8.8pt; }}
+.doc-head .for.private {{ color: #B4462F; }}
+ol.checks {{ list-style: none; padding-left: 0; }} ol.checks li {{ padding-left: 16pt; text-indent: -16pt; }}
+ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text-indent: 0; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -406,6 +412,8 @@ class Doc:
             return "Private: for your preparation only"      # never "Prepared for" the company: it is never sent to them
         if self.f["key"] == "proposal":
             return _prepared_for(self)
+        if self.f["key"] == "engagement_plan":
+            return "Client-facing documents, and your own"
         if self.f.get("private"):
             return "Private: for your eyes only"
         if c and ("dream_client" in (self.f.get("reads") or []) or self.f.get("dream")):
@@ -1016,29 +1024,115 @@ def r_fee(d: Doc) -> str:
 
 
 def r_engagement(d: Doc) -> str:
-    o = d.f["outputs"][0]
-    pl = d.out.get("plan", {})
-    rows = pl.get("weeks") or []
-    measures = pl.get("measures") or []
-    mz = ('<div class="sec"><h2>How we will measure success</h2><div class="grid3">'
-          + "".join(f'<div class="tile"><div class="k">Measure {i + 1}</div>{t(m)}</div>' for i, m in enumerate(measures)) + "</div></div>") if measures else ""
-    weeks = (f'<div class="sec"><h2>Week by week</h2><div style="margin-bottom:8pt">{V.week_strip(len(rows), d.pal)}</div>'
-             + section(d, o, o["sections"][2]).replace('<div class="sec"><h2>Week by week</h2>', "", 1) + "</div>")
-    plan = (cover(d, "Engagement plan", f"{len(rows)} weeks with {d.dream.get('company') or 'the client'}")
-            + f'<section class="doc sheet">{head(d, "Engagement plan", d.dream.get("company") or "")}'
-            + section(d, o, o["sections"][0]) + mz + weeks + section(d, o, o["sections"][3]) + section(d, o, o["sections"][4]) + "</section>")
-    sn = d.out.get("scope_note", {})
-    client = (sn.get("form") or {}).get("client") or "[client]"
-    form_rows = [("What was asked for", 3), ("What it changes in time", 2), ("What it changes in fee", 2)]
-    form = "".join(f'<div style="margin-bottom:10pt"><b>{t(lab)}</b><div class="lines">' + '<div class="l"></div>' * n + "</div></div>" for lab, n in form_rows)
-    opts = ('<div class="grid2" style="margin:6pt 0 14pt"><div class="card"><h3>Option A: add it</h3><p>We add this to the work, with the revised fee and '
-            'timeline above.</p></div><div class="card"><h3>Option B: swap it</h3><p>We take something of equal size out of the plan, so the fee and '
-            'timeline stay as they are.</p></div></div>')
-    sign = ('<div class="grid2" style="margin-top:22pt"><div><div class="lines"><div class="l"></div></div><div class="guide">Approved by, for '
-            + t(client) + '</div></div><div><div class="lines"><div class="l"></div></div><div class="guide">Date</div></div></div>')
-    note = (f'<section class="doc sheet">{head(d, "Scope change", "For " + client)}{paras(sn.get("intro"))}{form}'
-            f'<b>Two ways forward</b>{opts}<div class="guide">The fee for the agreed scope never goes down; only the scope moves.</div>{sign}</section>')
-    return plan + note
+    """The Engagement Kit: six parts, each on new pages labelled client-facing or for you (instructions of 15 Dec 2026). Client-facing
+    pages carry the consultant's name and practice and never a gap or a private note; the "for you" pages hold the rest."""
+    from app.domain.event import engagement as E
+    c = tclean
+    client = d.dream.get("company") or "the client"
+    me = " · ".join(x for x in (d.name, d.practice) if x)
+
+    def page(part: str, title: str, inner: str, private=False) -> str:
+        lab = ("For you: private, never shared" if private else "Client-facing" + (f" · {me}" if me else ""))
+        return (f'<section class="doc sheet"><div class="doc-head"><div class="for{" private" if private else ""}">{t(part)} · {t(lab)}</div>'
+                f'<h1>{t(title)}</h1></div>{inner}</section>')
+
+    def table(cols, rows, widths=None) -> str:
+        if not rows:
+            return ""
+        return ('<table class="t"><tr>' + "".join(f"<th>{t(x)}</th>" for x in cols) + "</tr>"
+                + "".join("<tr>" + "".join(f"<td>{x}</td>" for x in r) + "</tr>" for r in rows) + "</table>")
+
+    sub = lambda x: f'<h3 class="sub">{t(x)}</h3>'
+    txt = lambda x: (x.get("text") or x.get("line") or "") if isinstance(x, dict) else x      # "lines" come as {label, text}
+    lst = lambda v: bullets([c(txt(x)) for x in v or [] if str(txt(x)).strip()]) if v else ""
+    pl, ko, rn, hd, ho, gl = (d.out.get(x, {}) for x in ("plan", "kickoff", "running", "hard", "handover", "glance"))
+    ms = pl.get("measures") or []
+    # Part 1: the engagement plan
+    p1a = ((f'<div class="pull">{c(pl.get("goal"))}</div>' if pl.get("goal") else "")
+           + sub("How we'll measure success")
+           + table(["Measure", "Starting point", "Target", "By"], [[f"<b>{c(m.get('measure'))}</b>", c(m.get("start")), c(m.get("target")), c(m.get("by"))] for m in ms])
+           + sub("Who does what")
+           + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", c(r.get("name")) or c(r.get("role")), c(r.get("does"))]
+                                                       for r in pl.get("roles") or [] if isinstance(r, dict)])
+           + sub("The plan")
+           + '<div class="phases">' + "".join(f'<div class="ph"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
+                                              + (f'<div class="ms">Milestone, signed off by the sponsor: {c(p["milestone"])}</div>' if p.get("milestone") else "")
+                                              + "</div>" for p in pl.get("phases") or []) + "</div>")
+    p1b = (sub("Week by week")
+           + table(["Week", "What I do", "What your team does", "What you receive"],
+                   [[f"<b>{t(w['week'])}</b>" + (f'<div class="muted">{c(w["phase"])}</div>' if w.get("phase") else ""), c(w.get("i_do")), c(w.get("team")), c(w.get("receive"))]
+                    for w in pl.get("weeks") or []])
+           + f'<div class="grid2"><div>{sub("What is in")}{lst(pl.get("scope_in"))}</div><div>{sub("What is not")}{lst(pl.get("scope_out"))}</div></div>')
+    p1c = (sub("How we meet")
+           + table(["Meeting", "When", "Who", "What it covers"], [[f"<b>{c(m.get('what'))}</b>", c(m.get("when")), c(m.get("who")), c(m.get("covers"))]
+                                                                  for m in pl.get("meet") or [] if isinstance(m, dict)])
+           + sub("How we handle the hard moments") + lst(pl.get("rules"))
+           + (sub("Payment by phase") + f"<p>{c(pl['payment'])}</p>" if pl.get("payment") else ""))
+    part1 = (page("Part 1", "The engagement plan", p1a) + page("Part 1", "The engagement plan, week by week", p1b)
+             + page("Part 1", "How we work together", p1c))
+    # Part 2: the kick-off pack
+    ag = [x for x in ko.get("agenda") or [] if isinstance(x, dict)]
+    p2 = (sub("Kick-off meeting agenda: 60 minutes")
+          + table(["Minutes", "Item", "Who"], [[t(a.get("minutes")), c(a.get("item")), c(a.get("who"))] for a in ag])
+          + f'<div class="grid2"><div>{sub("Who attends")}{lst(ko.get("attendees"))}</div><div>{sub("The decisions to leave with")}{lst(ko.get("decisions"))}</div></div>'
+          + sub("The data and access we need")
+          + table(["What", "Who on your side", "Needed by"], [[c(x.get("item")), c(x.get("owner")), c(x.get("by"))] for x in ko.get("data") or [] if isinstance(x, dict)]))
+    part2 = (page("Part 2", "The kick-off pack", p2)
+             + page("Part 2", "Your week 1 checklist", '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in ko.get("checklist") or []) + "</ol>", private=True))
+    # Part 3: running it
+    wk = rn.get("weekly") or {}
+    mail = ('<div class="copybox"><div class="ck">Ready to copy: week 1 as an example</div>'
+            + (f"<p><b>Subject:</b> {c(wk.get('subject'))}</p>" if wk.get("subject") else "")
+            + "".join(f"<p><b>{lab}</b></p>{lst(wk.get(k))}" for lab, k in (("What's done", "done"), ("What's next", "next"),
+                                                                             ("What I need from you", "need"), ("The measures so far", "measures")) if wk.get(k))
+            + f"<p>{t(d.name)}</p></div>")
+    sp = rn.get("sponsor") or {}
+    spon = ('<div class="copybox"><div class="ck">One page for the sponsor</div>'
+            + table(["Measure", "Now", "Target"], [[c(x.get("measure")), c(x.get("now")), c(x.get("target"))] for x in sp.get("numbers") or [] if isinstance(x, dict)])
+            + table(["Milestone", "Where it stands"], [[c(x.get("milestone")), c(x.get("status"))] for x in sp.get("milestones") or [] if isinstance(x, dict)])
+            + (f"<p><b>One decision needed:</b> {c(sp['decision'])}</p>" if sp.get("decision") else "")
+            + (f"<p><b>Risk:</b> {c(sp['risk'])}</p>" if sp.get("risk") else "") + "</div>")
+    mid = (f'<div class="grid2"><div>{sub("Agenda")}{lst(rn.get("mid_agenda"))}</div><div>{sub("What will be judged")}{lst(rn.get("mid_judged"))}</div></div>'
+           f'<div class="pull" style="font-size:13pt">{t(E.MID_RULE)}</div>')
+    res = (table(["Measure", "Starting point", "Target", "Result"], [[c(m.get("measure")), c(m.get("start")), c(m.get("target")) + (f", by {c(m['by'])}" if m.get("by") else ""), ""]
+                                                                   for m in ms])
+           + sub("What's next") + lst(rn.get("results_next")))
+    part3 = (page("Part 3", "Running it: the weekly update", mail + sub("The sponsor update, every two weeks") + spon)
+             + page("Part 3", "Running it: the reviews", sub("The mid-point review") + mid + sub("The results review") + res))
+    # Part 4: when it gets hard
+    sc = hd.get("scope") or {}
+    note = ('<div class="copybox"><div class="ck">Ready to send</div>'
+            + "".join(f"<p><b>{lab}</b> {c(sc.get(k))}</p>" for lab, k in (("What's asked:", "asked"), ("Why it matters:", "why"), ("What it changes in time:", "time"),
+                                                                           ("In fee:", "fee"), ("In the outcome:", "outcome")) if sc.get(k))
+            + "<p><b>Three options</b></p><ol class='tight'>" + "".join(f"<li><b>{t(o['name'])}.</b> {c(o.get('what'))}</li>" for o in sc.get("options") or []) + "</ol>"
+            + (f"<p><b>Who decides:</b> {c(sc.get('decides'))}" + (f", by {c(sc['by'])}" if sc.get("by") else "") + "</p>" if sc.get("decides") else "") + "</div>")
+    blank = ("".join(f'<div style="margin-bottom:8pt"><b>{t(lab)}</b><div class="lines">' + '<div class="l"></div>' * n + "</div></div>"
+                     for lab, n in (("What was asked for", 2), ("Why it matters", 1), ("What it changes in time, fee and outcome", 2)))
+             + '<p><b>Options:</b> add it now · park it for later · swap it for something in scope, at no extra fee</p>'
+             + '<div class="grid2" style="margin-top:14pt"><div><div class="lines"><div class="l"></div></div><div class="guide">Decided by</div></div>'
+             '<div><div class="lines"><div class="l"></div></div><div class="guide">By when</div></div></div>')
+    bn, pb = hd.get("bad") or {}, hd.get("push") or {}
+    bad = ((f'<p class="muted">The bad news most likely: {c(bn["news"])}</p>' if bn.get("news") else "")
+           + "<ol class='tight'>" + "".join(f"<li><b>{lab}</b> {c(bn.get(k))}</li>" for lab, k in (("Say it plainly first.", "plainly"), ("The facts.", "facts"),
+                                           ("What it means for you.", "means"), ("What I recommend.", "recommend"), ("What I need from you.", "need")) if bn.get(k)) + "</ol>")
+    push = table(["", ""], [[f"<b>{lab}</b>", c(pb.get(k))] for lab, k in (("Who", "role"), ("Their likely position", "position"), ("The worry behind it", "worry"),
+                                                                       ("The data to show", "data"), ("The small test to propose", "test"),
+                                                                       ("When to take it to the sponsor", "escalate")) if pb.get(k)])
+    risks = table(["Risk", "Early warning sign", "What I'll do"], [[c(r.get("risk")), c(r.get("sign")), c(r.get("action"))] for r in hd.get("risks") or []])
+    part4 = (page("Part 4", "When it gets hard: a change of scope", sub(f"The request you're most likely to get") + note + sub("A blank one, for the next request") + blank, private=True)
+             + page("Part 4", "When it gets hard: bad news, pushback, risks", sub("Bad news, prepared") + bad + sub("Pushback, prepared") + push + sub("Risk list") + risks, private=True))
+    # Part 5: the handover pack
+    part5 = page("Part 5", "The handover pack", f"<p>What {c(client)} receives at the end, to run it without me.</p>"
+                 + table(["What you receive", "What it is for"], [[f"<b>{c(x.get('a'))}</b>", c(x.get("b"))] for x in ho.get("items") or [] if isinstance(x, dict)]))
+    # Part 6: at a glance
+    cal = table(["Week", "Key meeting", "Deliverable", "Decision"], [[f"<b>{t(x['week'])}</b>", c(x.get("meeting")), c(x.get("deliverable")), c(x.get("decision"))]
+                                                                   for x in gl.get("calendar") or []])
+    pays = table(["Payment milestone", "Invoice date"], [[c(x.get("a")), c(x.get("b"))] for x in gl.get("payments") or [] if isinstance(x, dict)])
+    part6 = page("Part 6", "Your engagement at a glance", cal + pays
+                 + (sub("Before kick-off") + '<ol class="tight checks">' + "".join(f"<li>{t(x)}</li>" for x in gl.get("before") or []) + "</ol>" if gl.get("before") else "")
+                 + (sub("After the handover") + f"<p>{t(gl['next_step'])}</p>" if gl.get("next_step") else ""), private=True)
+    cov = cover(d, f"Engagement Kit: {client}", f"Prepared by the Consultant's Office for {d.name or 'you'}")
+    return cov + part1 + part2 + part3 + part4 + part5 + part6
 
 
 def r_profile(d: Doc) -> str:

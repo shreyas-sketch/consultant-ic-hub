@@ -165,7 +165,7 @@ async def test_engagement_plan_has_one_row_per_week_entered():
     await _make(c, "client_brief")
     _, g = await _make(c, "engagement_plan")
     rows = g["version"]["outputs"]["plan"]["weeks"]
-    assert len(rows) == len(INPUTS["engagement_plan"]["weeks"]) and rows[0][0] == "Week 1"
+    assert len(rows) == len(INPUTS["engagement_plan"]["weeks"]) and rows[0]["week"] == "Week 1"
 
 
 async def test_all_thirteen_make_documents_that_render_and_bind_into_a_book():
