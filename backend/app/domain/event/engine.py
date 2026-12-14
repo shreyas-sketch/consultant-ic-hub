@@ -243,6 +243,7 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict) -> dict:
         company = inputs.get("company", "").strip()
         where = " ".join(x for x in (inputs.get("website"), inputs.get("place")) if x)
         who = " ".join(x for x in (inputs.get("person"), f"({inputs.get('role')})" if inputs.get("role") else "") if x)
+        niche = k.get("niche") or k.get("ideal_client") or ""
         label = f"Looking up {company} on the public web"
         searches = 8
         prompt = (f"Research this company from public sources only: \"{company}\"" + (f" ({where})" if where else "") + f". Today is {date.today().isoformat()}.\n"
@@ -257,7 +258,9 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict) -> dict:
                   "- numbers: published figures useful to size that problem (revenue, employees, receivables, inventory, plants, finance team size);\n"
                   "- contact: other senior people who could be a better first contact for a consultant (for example the head of finance "
                   "transformation, a business-unit CFO, a plant controller), with their names if public;\n"
-                  f"- alternative: two or three real companies in India that fit this consultant's niche better or are easier to reach: \"{k.get('niche') or k.get('ideal_client') or ''}\".\n"
+                  + (f"- alternative: two or three real companies in India that fit this consultant's niche better or are easier to reach: \"{niche}\".\n" if niche else
+                     "- alternative: two or three real, much smaller companies in India (in the same or a nearby industry, a size one independent "
+                     f"consultant can serve) that likely have this same problem: \"{inputs.get('problem', '')}\".\n") +
                   "Answer with JSON only: {\"found\": true or false (false if you could not find this company), \"facts\": [{\"text\": one short factual "
                   "sentence, \"url\": the exact page it came from, \"about\": one of glance | recent | person | said | numbers | contact | alternative, "
                   "\"date\": the page's date or the date the fact refers to, as YYYY-MM-DD, YYYY-MM or YYYY (empty if none is shown), \"publisher\": "
@@ -907,7 +910,7 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
     if f["key"] == "origin_story":
         probs += origin.raw_problems(raw, inputs, missing)
     if f["key"] == "client_brief":
-        probs += brief.raw_problems(raw, inputs)
+        probs += brief.raw_problems(raw, inputs, facts)
     rest, _, est_text = _estimates(f, raw)
     bad = check.unknown_numbers(rest, allowed + "\n" + est_text)
     if bad:
