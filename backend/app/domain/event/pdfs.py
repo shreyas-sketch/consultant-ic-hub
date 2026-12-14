@@ -76,7 +76,7 @@ async def pdf_bytes(ctx, key: str, n=None, part=None):
 async def _render(ctx, key, v, part=None):
     from app.services.pdf import render_document
     page = await render.build(ctx, key, "pdf", v["n"], part)
-    return await render_document(page, render.onepage_probe(page), render.TIGHT)
+    return await render_document(page)
 
 
 async def _make(ctx, key, doc_id, v, tag):

@@ -79,6 +79,7 @@ async def test_the_fee_sheet_prefills_the_levels_and_uses_fees_typed_on_it():
     g = await act(c, "event.get", {"key": "fee_sheet"})
     assert g["inputs"]["fees"] == ["Plant diagnostic: ₹4,50,000", "Founder-free programme: ₹18,00,000", "Operating partner: ₹3,00,000 a month"]
     typed = ["Plant diagnostic: ₹5,25,000", "Founder-free programme: ₹19,50,000", "Operating partner: ₹3,25,000 a month"]
+    await _make(c, "client_brief")                       # the sheet is written for one client
     _, g = await _make(c, "fee_sheet", dict(INPUTS["fee_sheet"], fees=typed))
     fees = g["version"]["outputs"]["sheet"]["fees"]
     assert g["status"] == "ready" and [x["fee"] for x in fees] == ["₹5,25,000", "₹19,50,000", "₹3,25,000"]
@@ -90,6 +91,7 @@ async def test_with_no_levels_the_fee_sheet_works_from_typed_fees_and_everyone_i
     await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"levels": []}})
     lst = await act(c, "event.list")
     assert lst["levels_ready"] is False and "Proposal" in lst["needs_levels"]
+    await _make(c, "client_brief")
     _, g = await _make(c, "fee_sheet", dict(INPUTS["fee_sheet"], fees=["Diagnostic: ₹2,00,000", "", ""]))
     assert g["status"] == "ready" and g["version"]["outputs"]["sheet"]["fees"][0]["fee"] == "₹2,00,000"
     _, g = await _make(c, "fee_sheet", dict(INPUTS["fee_sheet"], fees=[]))
@@ -152,7 +154,7 @@ async def test_a_document_keeps_its_own_cover_when_the_notes_change_later():
     ctx = system_ctx(ws["_id"])
     for key in ("client_brief", "meeting_brief"):
         page = await render.build(ctx, key, "screen")
-        shown = f"Client Brief: {company}" if key == "client_brief" else f"Prepared for {company}"     # the brief is never "for" the company
+        shown = {"client_brief": f"Client Brief: {company}", "meeting_brief": f"Meeting Brief: {company}"}[key]   # never "for" the company
         assert shown in page and "Another Company Ltd" not in page, key
 
 

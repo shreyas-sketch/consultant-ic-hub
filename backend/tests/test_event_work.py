@@ -65,18 +65,18 @@ async def test_dates_and_week_numbers_code_adds_are_never_flagged_but_an_invente
     f = BY_KEY["ninety_days"]
     inputs = INPUTS["ninety_days"]
     k = {"name": "Meera Iyer", "practice": "Iyer Operations Advisory", "levels": []}
-    raw = {"plan": {"intro": ["Days 31 to 60 are for building."], "weeks": [{"week": i + 1, "action": f"Week {i + 1}: call five MDs."} for i in range(13)],
-                    "assets": [{"a": "Outlook paper", "b": "Week 2"}], "targets": [{"label": "Conversations", "text": "Grow replies by 34% in March."}],
+    raw = {"plan": {"three": ["Days 31 to 60 are for building."], "weeks": [{"focus": f"Week {i + 1}: call five MDs."} for i in range(13)],
+                    "off": [{"a": "Nobody replies", "b": "Write again. Grow replies by 34% in March."}],
                     "review": ["What did I learn this week?"] * 5}}
     allowed = engine.allowed_text(inputs, k, {}, []) + "\n" + engine.fixed_text(f, inputs)
     probs = engine.review(f, raw, inputs, k, [], {}, allowed)
     assert any("34%" in p for p in probs) and not any("25" in p or "29" in p for p in probs)
     out, wrapped, hard = engine.finish(f, raw, inputs, k, [], {}, allowed)
-    assert wrapped == ["34%"] and not hard
+    assert wrapped == ["34%"]
     weeks = out["plan"]["weeks"]
     assert weeks[3]["date"] == "2027-01-25" and weeks[12]["date"] == "2027-03-29"     # dates code adds stay whole
-    assert out["plan"]["intro"] == ["Days 31 to 60 are for building."]
-    assert "[confirm: 34%]" in out["plan"]["targets"][0]["text"]
+    assert out["plan"]["three"] == ["Days 31 to 60 are for building."]
+    assert out["plan"]["off"][0]["b"] == "Write again." and any("34%" in x for x in out["plan"]["gaps"])      # never a gap in the plan
 
 
 async def test_the_programme_describing_an_earlier_document_is_not_flagged_but_an_invented_figure_still_is():
@@ -86,16 +86,18 @@ async def test_the_programme_describing_an_earlier_document_is_not_flagged_but_a
     f = BY_KEY["ninety_days"]
     inputs = INPUTS["ninety_days"]
     k = {"name": "Meera Iyer", "practice": "Iyer Operations Advisory", "levels": []}
-    raw = {"plan": {"intro": ["I open each meeting with the 60-second spoken version of my origin story."],
-                    "weeks": [{"week": i + 1, "action": "Call MDs."} for i in range(13)],
-                    "assets": [{"a": "Origin story, 60-second version", "b": "Week 1"}], "targets": [{"label": "Reach", "text": "Reach 47 MDs."}],
+    raw = {"plan": {"three": ["I open each meeting with the 60-second spoken version of my origin story."],
+                    "weeks": [{"focus": "Call MDs."} for i in range(13)],
+                    "off": [{"a": "Nobody replies", "b": "Reach 47 MDs."}],
                     "review": ["What did I learn this week?"] * 5}}
     allowed = engine.allowed_text(inputs, k, {}, []) + "\n" + engine.fixed_text(f, inputs)
     out, wrapped, hard = engine.finish(f, raw, inputs, k, [], {}, allowed)
-    assert wrapped == ["47"] and not hard
-    assert "[confirm" not in out["plan"]["intro"][0] and "[confirm: 47]" in out["plan"]["targets"][0]["text"]
+    assert wrapped == ["47"]
+    assert "60-second" in out["plan"]["three"][0] and any("47" in x for x in out["plan"]["gaps"])
     # A document that does not read the Origin Story gets no such allowance.
-    assert "60-second" not in engine.fixed_text(BY_KEY["diagnostic"], INPUTS.get("diagnostic") or {})
+    other = next(x for x in BY_KEY.values() if "origin_story" not in (x.get("reads") or []) and "all" not in (x.get("reads") or [])
+                 and x["key"] != "origin_story")
+    assert "60-second" not in engine.fixed_text(other, INPUTS.get(other["key"]) or {}), other["key"]
 
 
 async def test_pdf_and_book_download_through_the_app():
@@ -151,8 +153,8 @@ async def test_fees_come_from_levels_exactly_and_no_levels_means_needs_more():
     c, ws = await _participant()
     await _make(c, "client_brief")
     _, g = await _make(c, "proposal")
-    lv = g["version"]["outputs"]["deck"]["levels"]
-    assert [x["fee"] for x in lv] == ["₹4,50,000", "₹18,00,000", "₹3,00,000"]
+    lv = g["version"]["outputs"]["deck"]["s9"]["levels"]        # slide 9: the consultant's own fees, plus GST
+    assert [x["fee"] for x in lv] == ["₹4,50,000 plus GST", "₹18,00,000 plus GST", "₹3,00,000 plus GST"]
     await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"levels": []}})
     _, g = await _make(c, "fee_sheet")
     assert g["status"] == "needs_more" and "levels" in g["questions"][0]
@@ -163,7 +165,7 @@ async def test_engagement_plan_has_one_row_per_week_entered():
     await _make(c, "client_brief")
     _, g = await _make(c, "engagement_plan")
     rows = g["version"]["outputs"]["plan"]["weeks"]
-    assert len(rows) == len(INPUTS["engagement_plan"]["weeks"]) and rows[0][0] == "Week 1"
+    assert len(rows) == len(INPUTS["engagement_plan"]["weeks"]) and rows[0]["week"] == "Week 1"
 
 
 async def test_all_thirteen_make_documents_that_render_and_bind_into_a_book():

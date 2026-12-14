@@ -54,6 +54,9 @@ def _harmless(tok: str) -> bool:
     return v <= 12 or 2020 <= v <= 2040
 
 
+NOT_CLAIMS = ("source", "url", "stage", "type", "minutes")     # links, labels and an agenda's timings are not figures to check
+
+
 def strings(x):
     """Every string inside a section value (lists and dicts included), with a setter to change it."""
     if isinstance(x, str):
@@ -63,7 +66,7 @@ def strings(x):
             yield from strings(v)
     elif isinstance(x, dict):
         for k, v in x.items():
-            if k not in ("source", "url", "stage", "type"):
+            if k not in NOT_CLAIMS:
                 yield from strings(v)
 
 
@@ -103,7 +106,7 @@ def fix_numbers(outputs, allowed_text: str):
         if isinstance(x, list):
             return [walk(v) for v in x]
         if isinstance(x, dict):
-            return {k: (v if k in ("source", "url", "stage", "type") else walk(v)) for k, v in x.items()}
+            return {k: (v if k in NOT_CLAIMS else walk(v)) for k, v in x.items()}
         return x
     return walk(outputs), sorted(bad)
 
@@ -129,8 +132,9 @@ def _count_ok(n: int, want) -> bool:
     return lo <= n <= hi
 
 
-def problems(f: dict, outputs: dict, inputs: dict, allowed_text: str, never_say=()) -> list:
-    """Plain problems with a draft; empty means it can be shown."""
+def problems(f: dict, outputs: dict, inputs: dict, allowed_text: str, never_say=(), left_out=()) -> list:
+    """Plain problems with a draft; empty means it can be shown. left_out: sections that were written but left out on purpose
+    (an unsourced number, a gap): they are listed for the consultant, so they don't stop the document."""
     out = []
     for o in f["outputs"]:
         got = outputs.get(o["key"]) or {}
@@ -139,7 +143,7 @@ def problems(f: dict, outputs: dict, inputs: dict, allowed_text: str, never_say=
                 continue
             v = got.get(s["key"])
             optional = isinstance(s.get("count"), list) and s["count"][0] == 0 or (s.get("words") and s["words"][0] == 0)
-            if v in (None, "", [], {}) and not optional:
+            if v in (None, "", [], {}) and not optional and not s.get("optional") and (o["key"], s["key"]) not in left_out:
                 out.append(f"The section \"{s['title'] or s['key']}\" in the {o['title'].lower()} is missing.")
                 continue
             if isinstance(v, list) and s.get("count") is not None and not _count_ok(len(v), s["count"]):
@@ -184,7 +188,8 @@ def _must(m, f, outputs, inputs) -> list:
         got = len(((outputs.get("diagnostic") or {}).get("questions")) or [])
         return [] if got == n else [f"Use exactly the {n} questions entered (got {got})."]
     if m == "weeks_match":
-        n = len([w for w in inputs.get("weeks") or [] if str(w).strip()])
+        from app.domain.event.engagement import week_inputs
+        n = len(week_inputs(inputs))
         got = len(((outputs.get("plan") or {}).get("weeks")) or [])
         return [] if got == n else [f"The week-by-week table must have one row for each of the {n} weeks entered (got {got})."]
     if m == "findings_count":

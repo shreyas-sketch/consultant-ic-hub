@@ -45,9 +45,11 @@ async def font(name: str):
     return FileResponse(path, media_type="font/ttf", headers={"Cache-Control": "public, max-age=604800"})
 
 
-async def _preview(ctx, key, n=None):
-    _feature(key)
-    page = await render.build(ctx, key, "screen", n)
+async def _preview(ctx, key, n=None, part=None):
+    f = _feature(key)
+    if part and part not in (f.get("parts") or {}):
+        raise AppError("invalid", "That part doesn't exist.", 400)
+    page = await render.build(ctx, key, "screen", n, part)
     if not page:
         raise AppError("not_found", "There's no document yet.", 404)
     return HTMLResponse(page, headers={"Content-Security-Policy": CSP, "Cache-Control": "no-store"})
@@ -80,8 +82,8 @@ async def _book(ctx, inline=False):
 
 
 @router.get("/api/event/doc/{key}/preview")
-async def doc_preview(key: str, n: Optional[int] = None, ctx=Depends(get_ctx)):
-    return await _preview(ctx, key, n)
+async def doc_preview(key: str, n: Optional[int] = None, part: Optional[str] = None, ctx=Depends(get_ctx)):
+    return await _preview(ctx, key, n, part)
 
 
 @router.get("/api/event/doc/{key}/pdf")

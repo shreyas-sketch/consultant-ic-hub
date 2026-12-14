@@ -32,7 +32,7 @@ function Control({ id, f, value, set, all, tactics }) {
     case "line": return <Input id={id} value={value || ""} onChange={(e) => set(e.target.value)} />;
     case "date": return <Input id={id} type="date" value={value || ""} onChange={(e) => set(e.target.value)} className="max-w-[220px]" />;
     case "number": return <Input id={id} type="number" inputMode="numeric" min={0} value={value ?? ""} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} className="max-w-[140px]" />;
-    case "list": return <List id={id} n={f.n} value={value} set={set} multiline={f.key === "stories" || f.key === "scenarios"} labels={f.key === "stories" ? (all.fears || []) : null} />;
+    case "list": return <List id={id} n={f.n} value={value} set={set} multiline={["stories", "scenarios", "examples"].includes(f.key)} labels={f.key === "stories" ? (all.fears || []) : f.key === "examples" ? [...[0, 1, 2].map((i) => (all.trends || [])[i] || `trend ${i + 1}`), all.signal || "the weak signal"] : null} />;
     case "weeks": return <Grow id={id} value={value} set={set} prefix="Week" max={MAXLIST.weeks} min={1} />;
     case "stages": return <Grow id={id} value={value} set={set} prefix="Stage" max={MAXLIST.stages} min={3} />;
     case "stagepick": return <StagePick id={id} n={f.n} value={value} set={set} stages={(all.stages || []).filter((s) => String(s || "").trim())} />;
@@ -40,6 +40,8 @@ function Control({ id, f, value, set, all, tactics }) {
     case "findings": return <Findings id={id} value={value} set={set} />;
     case "photo": return <Photo id={id} value={value} set={set} />;
     case "dials": return <Dials id={id} dials={f.dials || []} value={value} set={set} />;
+    case "storyboard": return <Storyboard id={id} slides={f.slides || []} value={value} set={set} />;
+    case "weekplan": return <WeekPlan id={id} max={f.max || 16} value={value} set={set} />;
     default: return <Input id={id} value={value || ""} onChange={(e) => set(e.target.value)} />;
   }
 }
@@ -106,6 +108,59 @@ function StagePick({ id, n, value, set, stages }) {
         ))}
       </ol>
     </div>
+  );
+}
+
+// The engagement plan, week by week: the phase (blank keeps the one before), what I do, what the client does, what they see, the number I watch.
+const WEEK_PARTS = [["i_do", "What I do"], ["team", "What the client does"], ["see", "What they will see"], ["number", "The number I watch"]];
+function WeekPlan({ id, max, value, set }) {
+  const blank = { phase: "", i_do: "", team: "", see: "", number: "" };
+  const a = (Array.isArray(value) && value.length ? value : [blank]).map((x) => (typeof x === "object" && x ? { ...blank, ...x } : { ...blank, i_do: x || "" }));
+  const upd = (i, k, v) => { const b = a.map((x) => ({ ...x })); b[i][k] = v; set(b); };
+  return (
+    <div>
+      <ol className="space-y-4">
+        {a.map((w, i) => (
+          <li key={i} className="rounded-card border border-hairline bg-bg p-4">
+            <div className="mb-2 flex items-center gap-2.5">
+              <span className="tnum w-[62px] shrink-0 text-[13px] font-bold text-ivory-70">Week {i + 1}</span>
+              <Input aria-label={`Week ${i + 1} phase`} value={w.phase} onChange={(e) => upd(i, "phase", e.target.value)}
+                placeholder={i ? "Phase (blank: same as before)" : "Phase, such as Diagnose"} className="flex-1" />
+              {a.length > 1 && (
+                <button type="button" onClick={() => set(a.filter((_, j) => j !== i))} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ivory-35 hover:bg-panel-raised hover:text-alert" aria-label={`Remove week ${i + 1}`}>
+                  <Minus size={16} /></button>
+              )}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {WEEK_PARTS.map(([k, label]) => (
+                <label key={k} className="block"><span className="mb-1 block text-[12.5px] font-semibold text-ivory-70">{label}</span>
+                  <Input id={i === 0 && k === "i_do" ? id : undefined} value={w[k]} onChange={(e) => upd(i, k, e.target.value)} /></label>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {a.length < max && <Button type="button" variant="quiet" size="sm" icon={Plus} className="mt-3" onClick={() => set([...a, { ...blank }])}>Add week {a.length + 1}</Button>}
+    </div>
+  );
+}
+
+// The proposal storyboard: for each slide, its headline (a full sentence) and the one line under it.
+function Storyboard({ id, slides, value, set }) {
+  const a = slides.map((_, i) => ({ headline: "", line: "", ...((Array.isArray(value) && value[i]) || {}) }));
+  const upd = (i, k, v) => { const b = a.map((x) => ({ ...x })); b[i][k] = v; set(b); };
+  return (
+    <ol id={id} className="space-y-4">
+      {slides.map((label, i) => (
+        <li key={i} className="rounded-card border border-hairline bg-bg p-4">
+          <div className="mb-2 text-[13.5px] font-bold text-ivory-70">Slide {i + 1} · {label}</div>
+          <label className="block"><span className="sr-only">Slide {i + 1} headline</span>
+            <Input value={a[i].headline} onChange={(e) => upd(i, "headline", e.target.value)} placeholder="The headline, as a full sentence" /></label>
+          <label className="mt-2 block"><span className="sr-only">Slide {i + 1}: the line under it</span>
+            <Textarea rows={2} value={a[i].line} onChange={(e) => upd(i, "line", e.target.value)} placeholder="The line under it" className="min-h-[56px] text-[15px]" /></label>
+        </li>
+      ))}
+    </ol>
   );
 }
 

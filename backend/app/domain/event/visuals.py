@@ -137,7 +137,7 @@ def week_strip(n: int, pal: dict, labels=None, w=560, h=58) -> str:
 
 def roadmap(launch_label: str, pal: dict, w=560, h=118) -> str:
     """Feature 13: three blocks of 30 days, thirteen weeks, starting on the launch date."""
-    blocks = [("Days 1 to 30", "Start"), ("Days 31 to 60", "Build"), ("Days 61 to 90", "Grow")]
+    blocks = [("Days 1 to 30", "Open doors"), ("Days 31 to 60", "Convert"), ("Days 61 to 90", "Win and be seen")]
     bw = (w - 16) / 3
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="The first 90 days">']
     for i, (lab, word) in enumerate(blocks):
@@ -207,6 +207,70 @@ def score_rows(stages: list, pal: dict, w=520) -> str:
         out.append(f'<text x="{220 + k * 58 + 26}" y="{h - 2}" text-anchor="middle" style="{SANS};font-size:8.5px" fill="{MUTED}">{k + 1}</text>')
     out.append("</svg>")
     return "".join(out)
+
+
+def exhibit(ex: dict, pal: dict, w=1000) -> str:
+    """One chart, one series: the bar that matters in the accent, the rest grey, each labelled with its own value (no legend needed).
+    kind: bars or before_after (from a shared baseline), or waterfall (the parts laid end to end, then their total)."""
+    items = [i for i in ex.get("items") or [] if float(i.get("value") or 0) >= 0]
+    if len(items) < 2:
+        return ""
+    fall = ex.get("type") == "waterfall"
+    num = lambda v: f"{v:,.10g}"
+    unit = str(ex.get("unit") or "").strip()
+    show = lambda v: (f"₹{num(v)}{unit.replace('₹', ' ').rstrip()}" if unit.startswith("₹") else f"{num(v)}%" if unit in ("%", "percent") else f"{num(v)} {unit}".strip())
+    rows = [(i["label"], float(i["value"]), bool(i.get("highlight")), 0.0) for i in items]
+    if fall:
+        at, out = 0.0, []
+        for lab, v, hi, _ in rows:
+            out.append((lab, v, hi, at))
+            at += v
+        rows = out + [("Total", at, None, 0.0)]
+    top = max(v + at for _, v, _, at in rows) or 1
+    lw, rh, bh = 300, 50, 22
+    plot = w - lw - 150
+    h = rh * len(rows) + 8
+    grey = "#C5C9D6"
+    text = f'role="img" aria-label="{x(ex.get("label"))}: {x("; ".join(f"{r[0]} {show(r[1])}" for r in rows))}"'
+    s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="100%" {text}>',
+         f'<line x1="{lw}" y1="2" x2="{lw}" y2="{h - 4}" stroke="#9AA0B4" stroke-width="1"/>']
+    for n, (lab, v, hi, at) in enumerate(rows):
+        y = n * rh + (rh - bh) / 2 + 2
+        x0, bw = lw + plot * at / top, max(2.0, plot * v / top)
+        fill = pal["accent"] if hi else "#6A6F88" if hi is None else grey
+        r = min(4, bw / 2)
+        s.append(f'<path d="M{x0:.1f},{y} h{bw - r:.1f} q{r},0 {r},{r} v{bh - 2 * r} q0,{r} -{r},{r} h-{bw - r:.1f} z" fill="{fill}"/>')
+        lines = _wrap(lab, 34, 2)
+        s.append(f'<text text-anchor="end" style="{SANS};font-size:16px;font-weight:{700 if hi else 500}" fill="{INK}">'
+                 + _tspans(lines, lw - 14, y + bh / 2 + 5 - (len(lines) - 1) * 9, 18) + "</text>")
+        s.append(f'<text x="{x0 + bw + 10:.1f}" y="{y + bh / 2 + 6}" style="{SANS};font-size:17px;font-weight:700" fill="{INK}">{x(show(v))}</text>')
+        if fall and n < len(rows) - 2:                 # carries the running total to the next part
+            xe = x0 + bw
+            s.append(f'<line x1="{xe:.1f}" y1="{y + bh}" x2="{xe:.1f}" y2="{y + rh}" stroke="#9AA0B4" stroke-width="1"/>')
+    return "".join(s) + "</svg>"
+
+
+def effort_grid(items: list, pal: dict, w=430, h=380) -> str:
+    """Benefit against effort, 1 to 5 each: the actions as numbered dots. Two in one spot sit side by side."""
+    l, b, r, t0 = 46, 44, 12, 12
+    pw, ph = w - l - r, h - b - t0
+    s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Benefit against effort">',
+         f'<rect x="{l}" y="{t0}" width="{pw / 2}" height="{ph / 2}" fill="{pal["t10"]}"/>',
+         f'<path d="M{l},{t0} V{t0 + ph} H{l + pw}" fill="none" stroke="#9AA0B4"/>',
+         f'<path d="M{l + pw / 2},{t0} V{t0 + ph} M{l},{t0 + ph / 2} H{l + pw}" stroke="#DADDE7" fill="none"/>',
+         f'<text x="{l + 8}" y="{t0 + ph / 2 - 8}" style="{SANS};font-size:13px;font-weight:700" fill="{MUTED}">Do first</text>',
+         f'<text x="{l + pw / 2}" y="{h - 14}" text-anchor="middle" style="{SANS};font-size:14px;font-weight:600" fill="{MUTED}">Effort, low to high</text>',
+         f'<text transform="translate(20,{t0 + ph / 2}) rotate(-90)" text-anchor="middle" style="{SANS};font-size:14px;font-weight:600" fill="{MUTED}">Benefit, low to high</text>']
+    seen = {}
+    for n, i in enumerate(items):
+        e, bf = int(i.get("effort") or 1), int(i.get("benefit") or 1)
+        k = seen[(e, bf)] = seen.get((e, bf), -1) + 1
+        cx = l + pw * (e - 0.5) / 5 + k * 34 - (34 if e == 5 and k else 0) * 2
+        cy = t0 + ph * (5.5 - bf) / 5
+        txt = "#FFFFFF" if contrast(pal["accent"], "#FFFFFF") >= 4.5 else INK
+        s.append(f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="15" fill="{pal["accent"]}" stroke="#fff" stroke-width="2"/>'
+                 f'<text x="{cx:.0f}" y="{cy + 5:.0f}" text-anchor="middle" style="{SANS};font-size:15px;font-weight:700" fill="{txt}">{n + 1}</text>')
+    return "".join(s) + "</svg>"
 
 
 def arrow(pal: dict) -> str:

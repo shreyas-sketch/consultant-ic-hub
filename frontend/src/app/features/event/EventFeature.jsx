@@ -309,7 +309,7 @@ function Document({ data, refetch, onRewrite, busy }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf`; }}>Download PDF</Button>
         {Object.entries(f.parts || {}).map(([part, title]) => (
-          <Button key={part} icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf?part=${part}`; }}>{`Download the ${title.toLowerCase()} to send`}</Button>))}
+          <Button key={part} icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf?part=${part}`; }}>{title.startsWith("Private") ? `Download the ${title.toLowerCase()}` : `Download the ${title.toLowerCase()} to send`}</Button>))}
         <Button icon={PenLine} onClick={() => setEdit(true)}>Edit the text</Button>
         <Button icon={RotateCcw} onClick={() => setAgain(true)}>Write it again</Button>
         <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-medium text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>
@@ -379,6 +379,15 @@ function copyText(v) {
   if (!v) return "";
   if (typeof v === "string") return v;
   if (Array.isArray(v)) return v.filter(Boolean).join("\n\n");
+  if (!("why_company" in v)) {
+    // any other copy box (the insight, the short version, the follow-up note): its parts in order, lists as bullets
+    const label = { subject: "Subject: ", heard: "What I heard:\n", questions: "Three questions:\n" };
+    return Object.entries(v).filter(([k, x]) => typeof x === "string" || Array.isArray(x))
+      .filter(([k]) => !["source", "url"].includes(k))
+      .map(([k, x]) => Array.isArray(x) ? (x.filter(Boolean).length ? (label[k] || "") + x.filter(Boolean).map((y) => `- ${y}`).join("\n") : "")
+        : x ? (label[k] || "") + x : "")
+      .filter(Boolean).join("\n\n");
+  }
   const discuss = (v.discuss || []).filter(Boolean);
   return [v.greeting, v.why_company, v.why_you, discuss.length ? "I would like to discuss:\n" + discuss.map((d) => `- ${d}`).join("\n") : "", v.next_step, v.close]
     .filter(Boolean).join("\n\n");
