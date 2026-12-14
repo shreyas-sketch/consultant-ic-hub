@@ -903,31 +903,74 @@ FEATURES = [
      "musts": ["findings_count"]},
 
     {"key": "outlook", "n": 12, "day": 4, "by": "10:25 AM", "name": "Industry Outlook Paper", "doc": "industry outlook paper",
-     "purpose": "A short paper in your name on where your industry is heading.",
-     "reads": ["profile", "origin_story", "diagnostic", "profile_pack"], "research": True,
+     "purpose": "A short paper in your name that a CEO, CFO or owner reads and thinks: this person understands where my industry is going. With a "
+                "private kit of emails, posts and a talk to use it.",
+     "reads": ["profile", "origin_story", "diagnostic", "profile_pack"], "research": True, "max_tokens": 16000, "loose_schema": True,
+     "parts": {"kit": "Private paper kit"},
+     "audience": "The paper is read by a CEO, CFO or business owner who has never met the consultant.",
+     "voice": "The paper is in the author's own voice (\"I\", \"we\" for the industry, \"you\" for the reader). The messages, posts and talk are in the first person.",
      "fields": [
          {"key": "industry", "type": "line", "label": "My industry", "need": True, "hint": "Pre-filled from your niche.", "example": "", "prefill": "niche",
           "ask": "Which industry is this paper about?"},
-         {"key": "trends", "type": "list", "n": 3, "label": "Three trends", "need": True, "words": 3, "hint": "Three boxes.", "example": "",
+         {"key": "trends", "type": "list", "n": 3, "label": "Three trends", "need": True, "words": 3,
+          "hint": "Three separate forces: for example one about technology, one about buyers or regulation, one about money or people.", "example": "",
           "ask": "Please write the three trends you see."},
          {"key": "signal", "type": "text", "label": "One weak signal", "need": True, "words": 5, "hint": "Something small today that could matter a lot later.",
           "example": "", "ask": "What is one small thing today that could matter a lot later?"},
          {"key": "scenarios", "type": "list", "n": 2, "label": "Two scenarios", "need": True, "words": 5,
           "hint": "Two different ways the next three to five years could go.", "example": "", "ask": "Please describe two different ways the next few years could go."},
+         {"key": "examples", "type": "list", "n": 4, "label": "Examples I have seen",
+          "hint": "Two lines each, for your three trends and the weak signal, if you've seen them happen. Leave out the company name if it's confidential.", "example": ""},
          {"key": "horizon", "type": "line", "label": "Time horizon", "hint": "Optional.", "example": "the next three years"},
      ],
-     "rules": ["The trends, signal and scenarios are the participant's. Support them; never replace them with your own.",
-               "A trend with no supporting source is still included, marked as the author's view."],
-     "outputs": [
-         {"key": "paper", "title": "Industry outlook", "layout": "a4",
-          "sections": [{"key": "summary", "title": "In three lines", "kind": "bullets", "count": 3},
-                       {"key": "trends", "title": "Three trends shaping the industry", "kind": "trends", "count": 3},
-                       {"key": "signal", "title": "One weak signal worth watching", "kind": "para", "words": [50, 140]},
-                       {"key": "scenarios", "title": "Two scenarios", "kind": "scenarios", "count": 2},
-                       {"key": "questions", "title": "Five questions for your leadership team", "kind": "bullets", "count": 5},
-                       {"key": "author", "title": "About the author", "kind": "para", "words": [40, 100]}]},
+     "rules": [
+         "Find the thesis: one argument, in one sentence, that the three trends make together. It becomes the title.",
+         "The trends, the signal and the scenarios are the author's: support them, never replace them. Each trend is a separate force. If two make the same "
+         "point, ask for a third in needs_more.",
+         "Every figure is exactly as its source states it: never subtract, add or convert to get a new one. Cite with the fact's id in source, never in the text.",
+         "No doubts about sources in the paper. If a source is weak, drop the claim; put the doubt in the kit's notes.",
+         "Use the author's own examples as given. With none, use a public example from a fact, with its source. Never invent an example or a quote.",
+         "It earns trust by being useful: never a sales brochure. No event labels, no placeholder.",
+         "In the kit, write PAPER_TITLE wherever the paper's title goes.",
      ],
-     "musts": ["trends_kept", "sourced_facts"]},
+     "outputs": [
+         {"key": "paper", "title": "Outlook paper", "layout": "a4",
+          "sections": [
+              {"key": "title", "title": "", "kind": "quote", "words": [8, 26], "note": "The thesis as a title that makes the point, e.g. \"Fix the foundation first: why the "
+                       "next three years of AI in mid-sized Indian businesses will reward owners, not tools\". Never a topic label."},
+              {"key": "thesis", "title": "The argument", "kind": "para", "words": [35, 80], "count": 1},
+              {"key": "numbers", "title": "Three numbers", "kind": "numcite", "count": 3, "optional": True},
+              {"key": "actions", "title": "What to do this year", "kind": "bullets", "count": 3, "note": "One line each."},
+              {"key": "trends", "title": "The three trends", "kind": "trend3", "count": 3,
+               "note": "In the author's order. title: an action title. globally, then india: two or three cited sentences each. exhibit: figures from "
+                       "one or more sources that can be compared (or a single figure). means: for the reader. example: concrete. watch: one sign the "
+                       "trend is speeding up or slowing down."},
+              {"key": "signal", "title": "The weak signal", "kind": "signal1", "note": "confirm: what would confirm it over the next 12 months."},
+              {"key": "scenarios", "title": "Two scenarios", "kind": "scen2",
+               "note": "uncertainty: the one question that decides between them. For each: what it looks like at the end of the period, what would have to be "
+                       "true, early signs. both: two or three moves that work in either."},
+              {"key": "ready", "title": "Where does your business stand?", "kind": "ready",
+               "note": "Eight to ten questions, each scored 0, 1 or 2, following the author's Signature Framework; three bands, lowest first. Useful on its own."},
+              {"key": "agenda", "title": "The next 12 months", "kind": "agenda3"},
+              {"key": "bio", "title": "About the author", "kind": "para", "words": [80, 115], "count": 1,
+               "note": "Third person, from the Origin Story. Lead with the problem they solve, not a CV line."},
+          ]},
+         {"key": "kit", "title": "Paper kit", "layout": "a4",
+          "sections": [
+              {"key": "messages", "title": "Messages, ready to send", "kind": "msgs", "count": 6,
+               "note": "In this order: Email to a former boss; Email to a peer; Email to a past client (each: a personal line, why you're sending it, one finding "
+                       "they'll care about, a soft ask for 20 minutes); Follow-up after 7 days (one new line from the paper and a question); LinkedIn "
+                       "message (short); Pitch to an event organiser (a talk based on the paper). Open with \"Hi,\"."},
+              {"key": "posts", "title": "Six LinkedIn posts", "kind": "posts6", "count": 6,
+               "note": "In order: one per trend, the weak signal, the scenarios, the readiness check. A hook line, three to six short lines, one question."},
+              {"key": "talk", "title": "The 20-minute talk", "kind": "talk20", "note": "The opening uses their origin story. Eight to ten slide headlines."},
+              {"key": "first", "title": "When someone replies", "kind": "bullets", "count": [3, 5],
+               "note": "How to run the first conversation: use the Meeting Brief, start from the readiness check."},
+              {"key": "help", "title": "When they ask \"Can you help us with this?\"", "kind": "quote", "words": [20, 80], "note": "The exact words to say."},
+              {"key": "notes", "title": "Notes on sources", "kind": "bullets", "count": [0, 6], "note": "Any limits of the sources."},
+          ]},
+     ],
+     "musts": []},
 
     {"key": "ninety_days", "n": 13, "day": 4, "by": "3:15 PM", "name": "First 90 Days", "doc": "launch plan", "private": True,
      "purpose": "Your launch plan: the targets and the maths behind them, the work week by week, every message ready to send, and a way to "
@@ -986,6 +1029,16 @@ FEATURES = [
 ]
 
 BY_KEY = {f["key"]: f for f in FEATURES}
+
+# The contents of the documents changed on 15 Dec 2026. A version carries this number; one saved before it is shown in a plain
+# layout (render.r_saved), since the new layouts expect parts it doesn't have. The first two features kept their contents.
+SHAPE_NOW = 2
+SAME_SHAPE = ("origin_story", "client_brief")
+
+
+def is_older(key: str, version: dict) -> bool:
+    return key not in SAME_SHAPE and int((version or {}).get("shape") or 1) < SHAPE_NOW
+
 
 # The tactics for feature 9 until Akshat's team enters theirs (Event room > Controls). Plain and widely taught.
 DEFAULT_TACTICS = ["Anchor with the top level first", "Trade, never give: every concession gets something back",

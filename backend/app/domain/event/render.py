@@ -278,7 +278,7 @@ ol.tight {{ margin: 0; padding-left: 16pt; }} ol.tight li {{ margin-bottom: 5pt;
 .answers3 {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8pt; }}
 .ans {{ font-size: 8.3pt; }} .ans .aq {{ font-family: Newsreader, serif; font-size: 10.5pt; margin-bottom: 3pt; }}
 .ap {{ margin-bottom: 2pt; font-size: 8.3pt; }} .a10 {{ margin-top: 3pt; font-size: 8pt; color: #454B66; }}
-.phases {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(38mm, 1fr)); gap: 8pt; }}
+.phases {{ display: grid; gap: 8pt; }}
 .phases .ph {{ border-top: 2.4pt solid {a}; padding-top: 5pt; font-size: 9.6pt; }}
 .phases .ph .k {{ font-size: 8pt; font-weight: 700; color: #6A6F88; }} .phases .ms {{ margin-top: 3pt; font-size: 8.8pt; }}
 .doc-head .for.private {{ color: #B4462F; }}
@@ -306,7 +306,7 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .pf-talk h3 {{ font-family: Newsreader, serif; font-weight: 500; font-size: 14pt; margin: 0 0 3pt; }}
 .pf-talk p {{ margin: 0 0 3pt; font-size: 9.6pt; }} .pf-formats {{ margin-top: 3pt; }} .pf-formats .chip {{ margin: 0 4pt 0 0; }}
 .pf-contact {{ margin-top: 14pt; background: {deep}; color: #fff; border-radius: 4pt; padding: 10pt 14pt; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6pt 12pt; font-size: 9pt; }}
-.pf-contact .pf-cname {{ grid-column: 1 / -1; font-family: Newsreader, serif; font-size: 15pt; }}
+.pf-contact .pf-cname {{ grid-column: span 3; font-family: Newsreader, serif; font-size: 15pt; }}
 .pf-contact .pf-cname span {{ font: 600 9pt Manrope; margin-left: 8pt; opacity: .8; }}
 .pf-contact div span {{ display: block; font-size: 7.5pt; opacity: .7; text-transform: uppercase; letter-spacing: .05em; }}
 .sl-me {{ display: grid; grid-template-columns: 82mm 1fr; gap: 14mm; align-items: center; height: 100%; }}
@@ -322,7 +322,7 @@ ol.checks li::before {{ content: "☐"; display: inline-block; width: 16pt; text
 .ng-a {{ margin: 3pt 0; }} .ng-t {{ font-size: 8.4pt; color: #454B66; }}
 .ng-ladder {{ padding-left: 16pt; }} .ng-ladder li {{ margin-bottom: 5pt; }} .ng-ladder li span {{ display: block; font-size: 9pt; color: #5A607A; }}
 .ng-ladder li.never {{ color: #B4462F; list-style: none; margin-left: -16pt; margin-top: 8pt; }}
-.rt-res {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(50mm, 1fr)); gap: 10pt; margin-bottom: 6pt; }}
+.rt-res {{ display: grid; gap: 10pt; margin-bottom: 6pt; }}
 .rt-res .k {{ font-size: 8.5pt; font-weight: 700; color: #6A6F88; }}
 .rt-ba span {{ font-size: 12pt; color: #6A6F88; text-decoration: line-through; margin-right: 6pt; }}
 .rt-ba b {{ font-family: Newsreader, serif; font-weight: 500; font-size: 30pt; color: {deep}; }}
@@ -379,6 +379,23 @@ table.nd-track td {{ height: 16pt; border: 0.6pt solid {t40}; padding: 2pt 3pt; 
 table.nd-ck td {{ height: 22pt; }} table.nd-ck th:last-child {{ width: 36%; }}
 .nd-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6pt; font-size: 8.4pt; }}
 .nd-grid > div {{ border-top: 3pt solid {t40}; background: #FAFAFD; padding: 5pt 7pt; }} .nd-grid .b1 {{ border-top-color: {a}; }} .nd-grid .b2 {{ border-top-color: {deep}; }}
+.ol-thesis {{ font-family: Newsreader, serif; font-size: 14pt; line-height: 1.45; }}
+.ol-nums {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12pt; border-top: 1.4pt solid {a}; border-bottom: 0.8pt solid {t40}; padding: 10pt 0; margin: 10pt 0; }}
+.ol-nums b {{ display: block; font-family: Newsreader, serif; font-weight: 500; font-size: 30pt; line-height: 1.1; color: {deep}; }} .ol-nums span {{ font-size: 9pt; }}
+.ol-do {{ font-size: 11.5pt; padding-left: 16pt; }} .ol-do li {{ margin-bottom: 6pt; }}
+.ol-ex {{ border-top: 1.4pt solid {a}; padding-top: 6pt; margin: 8pt 0 10pt; page-break-inside: avoid; }} .ol-ex svg {{ max-height: 58mm; }}
+.ol-ex.one b {{ font-family: Newsreader, serif; font-weight: 500; font-size: 38pt; line-height: 1; color: {deep}; margin-right: 10pt; }}
+.ol-lab {{ font-weight: 700; font-size: 9pt; margin-bottom: 4pt; }} .ol-src {{ font-size: 8pt; color: #6A6F88; margin-top: 4pt; }}
+.ol-pull {{ font-family: Newsreader, serif; font-size: 16pt; line-height: 1.4; border-left: 3pt solid {a}; padding-left: 12pt; margin: 6pt 0 12pt; }}
+.ol-q {{ display: grid; grid-template-columns: 1fr 64mm 1fr; align-items: center; gap: 8pt; margin: 4pt 0 12pt; text-align: center; }}
+.ol-q span {{ font-weight: 700; color: {deep}; border-top: 2pt solid {a}; padding-top: 6pt; }}
+.ol-q div {{ background: {deep}; color: #fff; border-radius: 5pt; padding: 10pt; font-family: Newsreader, serif; font-size: 12.5pt; line-height: 1.3; }}
+.ol-q i {{ display: block; font: 600 7.6pt Manrope; opacity: .8; margin-bottom: 4pt; }}
+.ol-sc h2, .ol-ag h2 {{ font-size: 14pt; margin: 0 0 5pt; }} .ol-about {{ margin-top: 20pt; border-top: 1pt solid {t40}; padding-top: 12pt; }} .ol-sc {{ border-top: 1pt solid {t40}; padding-top: 7pt; }}
+.pip {{ display: inline-block; width: 15pt; height: 15pt; line-height: 15pt; text-align: center; border: 0.8pt solid {t40}; border-radius: 50%; font-size: 8pt; margin-left: 4pt; }}
+.ol-band {{ font-family: Newsreader, serif; font-size: 18pt; color: {deep}; }}
+.ol-bio {{ display: flex; gap: 14pt; align-items: flex-start; }} .ol-bio img {{ width: 34mm; height: 34mm; object-fit: cover; border-radius: 4pt; }}
+.cover .ol-face {{ width: 20mm; height: 20mm; object-fit: cover; border-radius: 50%; display: block; margin-bottom: 6pt; }}
 .flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
@@ -416,7 +433,7 @@ def paras(v) -> str:
 
 def cparas(v) -> str:
     """Paragraphs for a page that never shows a gap: cleaned and escaped once (tclean)."""
-    return "".join(f"<p>{tclean(p)}</p>" for p in (v if isinstance(v, list) else [v]) if str(p or "").strip())
+    return "".join(f"<p>{tclean(x)}</p>" for p in (v if isinstance(v, list) else [v]) for x in str(p or "").splitlines() if x.strip())
 
 
 def cbullets(v, cls="clean") -> str:
@@ -518,11 +535,13 @@ class Doc:
             return _prepared_for(self)
         if self.f["key"] == "engagement_plan":
             return "Client-facing documents, and your own"
+        if self.f["key"] == "outlook":
+            return "Industry outlook"
         if self.f.get("private"):
             return "Private: for your eyes only"
         if c and ("dream_client" in (self.f.get("reads") or []) or self.f.get("dream")):
             return f"Prepared for {c}"
-        return f"{DAYS[self.f['day']].split(' · ')[0]} · {self.f['name']}"
+        return self.f["name"]                             # never an event label ("Day 4") on a document
 
 
 # ---------------- sections, by kind ----------------
@@ -636,8 +655,37 @@ def script_page(d: Doc, title: str, v, speak=True, kind="spoken") -> str:
 
 def body(d: Doc) -> str:
     """The whole feature: every document it makes, in order."""
-    fn = RENDER.get(d.f["key"], generic)
-    return fn(d) + d.sources()
+    from app.domain.event.features import is_older
+    fn = r_saved if d.out and is_older(d.f["key"], d.v) else RENDER.get(d.f["key"], generic)
+    inner = fn(d)
+    return inner + ("" if getattr(d, "sourced", False) else d.sources())
+
+
+SAVED_SKIP = {"url", "source", "n", "fee_paise", "view", "own", "headline_of"}
+
+
+def r_saved(d: Doc) -> str:
+    """A document made before its contents changed (features.SHAPE_NOW): everything in it, plainly, so nothing anyone wrote is lost."""
+    label = lambda s: str(s or "").replace("_", " ").strip().capitalize()
+
+    def show(v) -> str:
+        if isinstance(v, dict):
+            rows = [(a, b) for a, b in v.items() if a not in SAVED_SKIP and b not in (None, "", [], {}, False)]
+            return "".join(f"<p><b>{t(label(a))}:</b> {t(b)}</p>" if not isinstance(b, (list, dict)) else f"<p><b>{t(label(a))}</b></p>{show(b)}" for a, b in rows)
+        if isinstance(v, list):
+            if all(isinstance(x, list) for x in v) and v:
+                return '<table class="t">' + "".join("<tr>" + "".join(f"<td>{t(x)}</td>" for x in r) + "</tr>" for r in v) + "</table>"
+            if any(isinstance(x, dict) for x in v):
+                return "".join(f'<div class="card" style="margin-bottom:6pt">{show(x)}</div>' for x in v if x)
+            return paras(v) if len(v) == 1 else bullets(v)
+        return f"<p>{t(v)}</p>"
+    note = ('<div class="notes">This was made before the update of 15 December. Press "Write it again" for the new version; this one is kept.</div>' if d.target == "screen" else "")
+    return note_in(d, note, "".join(f"<h2>{t(label(a))}</h2>{show(b)}" for o in d.out.values() if isinstance(o, dict)
+                                    for a, b in o.items() if a not in SAVED_SKIP and b not in (None, "", [], {}, False)))
+
+
+def note_in(d: Doc, note: str, inner: str) -> str:
+    return f'<section class="doc sheet">{head(d, d.f["name"], d.dream.get("company") or "")}{note}{inner}</section>'
 
 
 def generic(d: Doc) -> str:
@@ -1159,7 +1207,7 @@ def r_engagement(d: Doc) -> str:
            + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", c(r.get("name")) or c(r.get("role")), c(r.get("does"))]
                                                        for r in pl.get("roles") or [] if isinstance(r, dict)])
            + sub("The plan")
-           + '<div class="phases">' + "".join(f'<div class="ph"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
+           + '<div class="phases" style="grid-template-columns:repeat(' + str(max(1, min(len(pl.get("phases") or []), 4))) + ',1fr)">' + "".join(f'<div class="ph"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
                                               + (f'<div class="ms">Milestone, signed off by the sponsor: {c(p["milestone"])}</div>' if p.get("milestone") else "")
                                               + "</div>" for p in pl.get("phases") or []) + "</div>")
     p1b = (sub("Week by week")
@@ -1428,7 +1476,7 @@ def r_retainer(d: Doc) -> str:
 
     ach = pr.get("achieved") or []
     p1 = ((sub("Results so far" if pr.get("so_far") else "What we achieved together")
-           + '<div class="rt-res">' + "".join(f'<div><div class="k">{c(x.get("measure"))}</div><div class="rt-ba"><span>{c(x.get("before"))}</span>'
+           + '<div class="rt-res" style="grid-template-columns:repeat(' + str(max(1, min(len(ach), 3))) + ',1fr)">' + "".join(f'<div><div class="k">{c(x.get("measure"))}</div><div class="rt-ba"><span>{c(x.get("before"))}</span>'
                                               f'<b>{c(x.get("after"))}</b></div></div>' for x in ach) + "</div>") if ach else "")
     p1 += (sub("What's at risk without ongoing care") + '<div class="grid3">'
            + "".join(f'<div class="tile">{c(x.get("risk"))}' + (f'<div class="rt-cost">{c(x["cost"])}</div>' if x.get("cost") else "") + "</div>"
@@ -1580,27 +1628,96 @@ def c_raw(s) -> str:
 
 
 def r_outlook(d: Doc) -> str:
-    pp = d.out.get("paper", {})
-    o = d.f["outputs"][0]
-    industry = d.inputs.get("industry") or d.k.get("niche") or "your industry"
-    horizon = d.inputs.get("horizon") or "the next three years"
-    trends = pp.get("trends") or []
-    tr = ('<div class="sec"><h2>Three trends shaping the industry</h2>'
-          + "".join(f'<div class="card" style="margin-bottom:8pt"><h3><span style="color:{d.pal["deep"]};font:700 9pt Manrope;margin-right:6pt">{i + 1}</span>{t(x.get("trend"))}'
-                    + ('<span class="view">The author\'s view</span>' if x.get("view") else "") + f'</h3><p>{t(x.get("what"))}</p><p><b>What it means:</b> {t(x.get("means"))}</p>'
-                    + "".join(f'<p style="font-size:8.8pt;color:#454B66">{t(f["text"])}{d.sup(f.get("source"))}</p>' for f in x.get("facts") or []) + "</div>"
-                    for i, x in enumerate(trends)) + "</div>") if trends else ""
-    sc = pp.get("scenarios") or []
-    scen = (f'<div class="sec"><h2>Two scenarios</h2>{V.fork([x.get("name") for x in sc], "Over " + horizon, d.pal)}<div class="grid2" style="margin-top:8pt">'
-            + "".join(f'<div class="card"><h3>{t(x.get("name"))}</h3><p>{t(x.get("story"))}</p><p><b>What would have to be true:</b> {t(x.get("must_be_true"))}</p>'
-                      f'<p><b>What to do now:</b> {t(x.get("do_now"))}</p></div>' for x in sc) + "</div></div>") if sc else ""
-    notes = "".join(f'<div class="notes">{t(n)}</div>' for n in d.v.get("notes") or [])
-    return (cover(d, f"Where {industry} is heading", f"An outlook for {horizon}, by {d.name or d.practice}")
-            + f'<section class="doc sheet">{head(d, "Where " + industry + " is heading", "An outlook for " + horizon)}{notes}'
-            + f'<div class="callout"><b>In three lines</b>{bullets(pp.get("summary"))}</div>' + tr
-            + (f'<div class="sec"><h2>One weak signal worth watching</h2><div class="lede">{paras(pp.get("signal"))}</div></div>' if pp.get("signal") else "")
-            + scen + (f'<div class="sec"><h2>Five questions for your leadership team</h2>{bullets(pp.get("questions"), "clean check")}</div>' if pp.get("questions") else "")
-            + section(d, o, o["sections"][5]) + "</section>")
+    """The Outlook Paper (client-facing, up to ten A4 pages, sources numbered once) and its private kit, two files (instructions of
+    15 Dec 2026)."""
+    from app.domain.event import outlook as O
+    pp, kt = d.out.get("paper", {}), d.out.get("kit", {})
+    c = tclean
+    y0, y1 = (pp.get("years") or list(O.horizon(d.inputs)))[:2]
+    title = c_raw(pp.get("title"))
+    sub = lambda x: f'<h3 class="sub">{t(x)}</h3>'
+    who = " · ".join(x for x in (d.name, d.practice) if x)
+
+    def page(kick, ti, inner, private=False):
+        return (f'<section class="doc sheet"><div class="doc-head"><div class="for{" private" if private else ""}">{t(kick)}</div><h1>{c(ti)}</h1></div>{inner}</section>')
+
+    def cite(rows):
+        return "<p>" + " ".join(c(x.get("text")) + _src(d, x) for x in rows or []) + "</p>" if rows else ""
+
+    nums = "".join(f'<div><b>{c(x.get("figure"))}</b><span>{c(x.get("label"))}{_src(d, x)}</span></div>' for x in pp.get("numbers") or [])
+    p2 = page("The argument in one page", title, f'<div class="ol-thesis">{cparas(pp.get("thesis"))}</div>' + (f'<div class="ol-nums">{nums}</div>' if nums else "")
+              + sub("What leaders should do this year") + '<ol class="ol-do">' + "".join(f"<li>{c(x)}</li>" for x in pp.get("actions") or []) + "</ol>")
+
+    def exhibit(ex):
+        items = ex.get("items") or []
+        if not items:
+            return ""
+        refs = "".join(dict.fromkeys(_src(d, i) for i in items))
+        names = "; ".join(dict.fromkeys(x for x in ((d.src.get(i["source"]) or {}).get("publisher") or (d.src.get(i["source"]) or {}).get("host") or "" for i in items) if x))
+        line = f'<div class="ol-src">Source: {t(names)}{refs}</div>' if names or refs else ""
+        unit = str(ex.get("unit") or "").strip()
+        if len(items) == 1:
+            v = f"{items[0]['value']:,.10g}"
+            v = f"{v}%" if unit in ("%", "percent") else f"₹{v}{unit.replace('₹', ' ').rstrip()}" if unit.startswith("₹") else f"{v} {unit}".strip()
+            return f'<div class="ol-ex one"><b>{t(v)}</b><span>{c(items[0]["label"])}. {c(ex.get("label"))}</span>{line}</div>'
+        return f'<div class="ol-ex"><div class="ol-lab">{c(ex.get("label"))}</div>{V.exhibit(ex, d.pal)}{line}</div>'
+
+    trends = "".join(page(f"Trend {i + 1} of {len(pp.get('trends') or [])}", x.get("title"),
+                          (sub("Globally") + cite(x.get("globally")) if x.get("globally") else "") + (sub("In India") + cite(x.get("india")) if x.get("india") else "")
+                          + exhibit(x.get("exhibit") or {})
+                          + f'<div class="callout"><b>What it means for you</b><p>{c(x.get("means"))}</p>' + (f'<p>{c(x["example"])}</p>' if x.get("example") else "") + "</div>"
+                          + (f'<p><b>What to watch:</b> {c(x["watch"])}</p>' if x.get("watch") else ""))
+                     for i, x in enumerate(pp.get("trends") or []))
+    sg = pp.get("signal") or {}
+    p6 = page("The weak signal", sg.get("title") or "One small thing worth watching", f'<div class="ol-pull">{c(sg.get("what"))}</div>'
+              + (sub("Why it matters") + f"<p>{c(sg['why'])}</p>" if sg.get("why") else "") + (sub("Where it is already happening") + f"<p>{c(sg['example'])}{_src(d, sg)}</p>" if sg.get("example") else "")
+              + (sub("What would confirm it in the next 12 months") + cbullets(sg.get("confirm")) if sg.get("confirm") else "")) if sg.get("what") else ""
+    sc = pp.get("scenarios") or {}
+    its = sc.get("items") or []
+    side = lambda x: (f'<div class="ol-sc"><h2>{c(x.get("name"))}</h2><p><b>In {y1}:</b> {c(x.get("looks"))}</p>' + (f'<p><b>What would have to be true:</b> {c(x["must"])}</p>' if x.get("must") else "")
+                      + (f"<p><b>Early signs:</b></p>{cbullets(x.get('signs'))}" if x.get("signs") else "") + "</div>")
+    p7 = page("Two scenarios", f"Two ways {y0} to {y1} could go", f'<div class="ol-q"><span>{c(its[0].get("name"))}</span><div><i>It turns on one question</i>{c(sc.get("uncertainty"))}</div><span>{c(its[1].get("name"))}</span></div>'
+              f'<div class="grid2">{side(its[0])}{side(its[1])}</div>' + (sub("Moves that work in both") + cbullets(sc.get("both"), "clean check") if sc.get("both") else "")) if len(its) == 2 else ""
+    rd = pp.get("ready") or {}
+    p8 = page("A readiness check", "Where does your business stand?", "<p>Score each question: 0 for no, 1 for partly, 2 for yes. Then add them up.</p>"
+              '<table class="t ol-ready">' + "".join(f'<tr><td><b>{i + 1}</b></td><td>{c(q)}</td><td class="nowrap">' + "".join(f'<span class="pip">{v}</span>' for v in (0, 1, 2)) + "</td></tr>"
+                                                    for i, q in enumerate(rd.get("questions") or [])) + "</table>"
+              + ('<div class="grid3">' + "".join(f'<div class="tile"><div class="ol-band">{b["from"]} to {b["to"]}</div><b>{c(b.get("name"))}</b><p>{c(b.get("means"))}</p><p><b>First:</b> {c(b.get("first"))}</p></div>'
+                                                for b in rd["bands"]) + "</div>" if rd.get("bands") else "")) if rd.get("questions") else ""
+    ag = pp.get("agenda") or {}
+    p9 = page("The next 12 months", "An agenda for the next 12 months", '<div class="grid3">' + "".join(
+        f'<div class="ol-ag"><h2>{lab}</h2>{cbullets(ag.get(key), "clean check")}</div>' for lab, key in (("First 90 days", "d90"), ("By six months", "m6"), ("By twelve months", "m12"))) + "</div>@@") if ag else ""
+    photo = f'<img src="{d.photo()}" alt="">' if d.photo() else ""
+    mail = d.k.get("email") or ""
+    contact = " · ".join(t(x) for x in (mail, d.k.get("phone"), d.k.get("linkedin")) if x)
+    about = (f'<div class="ol-bio">{photo}<div>{cparas(pp.get("bio"))}</div></div>'
+               + (f'<div class="callout"><p>If you\'d like to talk through where your business stands, write to me at {t(mail)}. I set aside a few 30-minute conversations each month for '
+                  f'leaders who have read this paper.</p><p>{contact}</p></div>' if mail else f"<p>{contact}</p>") + d.sources())
+    d.sourced = True
+    # the agenda and the author share a page: neither fills one alone
+    p9 = p9.replace("@@", f'<h2 class="ol-about">About the author: {t(d.name)}</h2>{about}') if p9 else page("About the author", d.name or "The author", about)
+    cov = cover(d, title, f"An outlook for {y0} to {y1}").replace('<div class="foot"><div>', f'<div class="foot"><div>{photo.replace("<img", "<img class=ol-face") if photo else ""}', 1)
+    paper = cov + p2 + trends + p6 + p7 + p8 + p9
+    # the kit
+    msg = lambda x: (f'<div class="copybox"><div class="ck">{t(x["name"])}</div>' + (f'<p><b>Subject:</b> {c(x["subject"])}</p>' if x.get("subject") else "") + cparas(x.get("body")) + "</div>")
+    tk = kt.get("talk") or {}
+    priv = "Private: how to use your paper"
+    k1 = page(priv, "Your paper opens doors", "<p>Use it in your first 90 days to start conversations with your network, on LinkedIn, and when you speak at events.</p>"
+              + (sub("Where it appears in your First 90 Days") + cbullets(kt.get("plan")) if kt.get("plan") else "")
+              + sub("Who to send it to, and how") + '<table class="t"><tr><th>Who</th><th>How</th><th>When</th></tr>' + "".join(f"<tr><td><b>{t(a)}</b></td><td>{t(b)}</td><td>{t(w)}</td></tr>" for a, b, w in O.WHO) + "</table>"
+              + sub("Messages, ready to send") + "".join(msg(x) for x in kt.get("messages") or []), True)
+    k2 = page(priv, "Six LinkedIn posts", "<p class=muted>Most of your network isn't ready to buy today, so posts keep them warm until they are. Two a week, in this order.</p>"
+              + "".join(f'<div class="copybox"><div class="ck">{t(x["when"])} · {t(x["about"])}</div><p><b>{c(x.get("hook"))}</b></p>{cparas(x.get("lines"))}<p>{c(x.get("question"))}</p></div>' for x in kt.get("posts") or []), True)
+    k3 = page(priv, "The talk, and when someone replies", (sub("The 20-minute talk" + (f": {c_raw(tk['title'])}" if tk.get("title") else "")) + (f'<div class="callout"><b>Open with</b><p>{c(tk["opening"])}</p></div>' if tk.get("opening") else "")
+              + '<table class="t">' + "".join(f'<tr><td class="nowrap"><b>{t(x.get("minutes"))} min</b></td><td>{c(x.get("what"))}</td></tr>' for x in tk.get("outline") or [] if isinstance(x, dict)) + "</table>"
+              + "<p><b>Slide headlines</b></p><ol class='tight'>" + "".join(f"<li>{c(x)}</li>" for x in tk.get("headlines") or []) + "</ol>" if tk else "")
+              + sub("When someone replies") + cbullets(kt.get("first")) + (f"<p><b>When they ask, “Can you help us with this?”</b> {c(kt['help'])}</p>" if kt.get("help") else "")
+              + sub("Keep it fresh") + f"<p>{t(O.FRESH)}</p>" + (sub("Notes on sources") + bullets(kt.get("notes")) if kt.get("notes") else ""), True)
+    kit = k1 + k2 + k3
+    if d.part == "kit":
+        d.src_order = []
+        return kit
+    return paper if d.target == "pdf" else paper + kit
 
 
 def r_ninety(d: Doc) -> str:

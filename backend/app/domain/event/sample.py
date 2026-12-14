@@ -94,7 +94,7 @@ INPUTS = {
                                "so_what": "Give each plant head a one-page daily view and let them run the review."}],
                  "numbers": "Approvals take 19 days on average: 14 waiting at the MD's desk, 5 in the plant.",
                  "basis": "The approval log, July to September 2026; interviews with the MD and six plant heads."},
-    "outlook": {"industry": "Indian auto components", "trends": ["Electric vehicle parts are moving to smaller, faster suppliers",
+    "outlook": {"examples": ["", "", "", "A castings supplier I know put its plant heads' limits on one page, and approvals halved."], "industry": "Indian auto components", "trends": ["Electric vehicle parts are moving to smaller, faster suppliers",
                                                                   "Export customers want shorter lead times", "Second-generation owners are taking over"],
                 "signal": "A few tier-2 suppliers now publish decision limits for their plant heads.",
                 "scenarios": ["Fast plants win: suppliers who decide at plant level take the export growth.",

@@ -32,7 +32,7 @@ function Control({ id, f, value, set, all, tactics }) {
     case "line": return <Input id={id} value={value || ""} onChange={(e) => set(e.target.value)} />;
     case "date": return <Input id={id} type="date" value={value || ""} onChange={(e) => set(e.target.value)} className="max-w-[220px]" />;
     case "number": return <Input id={id} type="number" inputMode="numeric" min={0} value={value ?? ""} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} className="max-w-[140px]" />;
-    case "list": return <List id={id} n={f.n} value={value} set={set} multiline={f.key === "stories" || f.key === "scenarios"} labels={f.key === "stories" ? (all.fears || []) : null} />;
+    case "list": return <List id={id} n={f.n} value={value} set={set} multiline={["stories", "scenarios", "examples"].includes(f.key)} labels={f.key === "stories" ? (all.fears || []) : f.key === "examples" ? [...[0, 1, 2].map((i) => (all.trends || [])[i] || `trend ${i + 1}`), all.signal || "the weak signal"] : null} />;
     case "weeks": return <Grow id={id} value={value} set={set} prefix="Week" max={MAXLIST.weeks} min={1} />;
     case "stages": return <Grow id={id} value={value} set={set} prefix="Stage" max={MAXLIST.stages} min={3} />;
     case "stagepick": return <StagePick id={id} n={f.n} value={value} set={set} stages={(all.stages || []).filter((s) => String(s || "").trim())} />;

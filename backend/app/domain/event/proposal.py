@@ -17,6 +17,9 @@ SENT = re.compile(r"(?<=[.!?])\s+")
 
 def strip(s):
     """(the text without any sentence that carries a bracket, the sentences left out)."""
+    if "\n" in str(s or "").strip():                 # an email keeps its lines
+        got = [strip(x) for x in str(s).strip().splitlines()]
+        return "\n".join(x for x, _ in got if x), [g for _, gs in got for g in gs]
     s = " ".join(str(s or "").split())
     if not check.BRACKET.search(s):
         return s, []

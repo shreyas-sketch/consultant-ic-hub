@@ -77,9 +77,11 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     deal["protect"] = [x for x in deal.get("protect") or [] if str(x).strip()][:3] or NEVER
     pk["deal"] = deal
     # buying side: unsourced points are labelled as typical
-    ids = {x["id"] for x in facts if x.get("url")}
+    by_id = {x["id"]: x for x in facts if x.get("url")}
     for b in pk.get("buying") or []:
-        if isinstance(b, dict) and b.get("source") not in ids:
+        if isinstance(b, dict) and b.get("source") in by_id:
+            b["url"] = by_id[b["source"]]["url"]           # so the version keeps the source and the page can footnote it
+        elif isinstance(b, dict):
             b["source"], b["inferred"] = "", True
     # questions grouped, in the order of the groups
     qs = [q for q in pk.get("questions") or [] if isinstance(q, dict) and str(q.get("q") or "").strip()]

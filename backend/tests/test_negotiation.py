@@ -46,3 +46,9 @@ def test_the_writer_is_sent_back_for_discounts_placeholders_and_thin_question_li
     p = " ".join(N.raw_problems(raw, INPUTS["negotiation"]))
     for want in ("placeholder", "lower fee for the same scope", "At least 15", "Stalling missing", "has a get", "Eight phrases"):
         assert want in p, want
+
+
+def test_a_sourced_buying_point_keeps_its_link_for_the_footnote():
+    out = {"pack": {"buying": [{"topic": "budget", "point": "Their year ends in March.", "source": "S1"}]}}
+    N.assemble(out, INPUTS["negotiation"], K, {}, [{"id": "S1", "url": "https://x.in/ar"}])
+    assert out["pack"]["buying"][0]["url"] == "https://x.in/ar" and not out["pack"]["buying"][0].get("inferred")
