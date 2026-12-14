@@ -209,6 +209,27 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .checks .mk.na {{ background: #fff; color: #5A5F78; border: 1pt solid #DCDFEC; line-height: 12pt; }}
 .checks .fix {{ font-size: 9.5pt; color: #454B66; margin-top: 2pt; }}
 table.use td:first-child {{ font-weight: 600; width: 24%; }}
+
+/* ---------- the client brief ---------- */
+.brief-box {{ border: 1.2pt solid {a}; border-radius: 6pt; padding: 12pt 14pt; margin: 0 0 16pt; page-break-inside: avoid; }}
+.brief-box .bb-h {{ font-family: Newsreader, serif; font-size: 15pt; margin-bottom: 6pt; }}
+.brief-box .bb-r {{ display: grid; grid-template-columns: 34mm 1fr; gap: 8pt; padding: 5pt 0; border-top: 0.6pt solid #DCDFEC; font-size: 10.2pt; }}
+.brief-box .bb-k {{ font-size: 8.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; padding-top: 1.5pt; }}
+h3.sub {{ font-size: 10pt; font-weight: 700; color: {deep}; margin: 11pt 0 4pt; page-break-after: avoid; }}
+.timeline .when {{ font-size: 8.5pt; font-weight: 700; color: {deep}; }}
+.timeline .means {{ font-size: 9.6pt; color: #454B66; margin-top: 2pt; }}
+.said {{ font-family: Newsreader, serif; font-style: italic; font-size: 11.5pt; border-left: 2pt solid {t40}; padding-left: 9pt; }}
+.flag {{ font-size: 7.5pt; font-weight: 700; color: #B4462F; border: 0.8pt solid #B4462F; border-radius: 6pt; padding: 0 5pt; margin-left: 4pt; }}
+.hyp {{ padding: 7pt 0; border-bottom: 0.6pt solid #DCDFEC; page-break-inside: avoid; }}
+.hyp .hn {{ font-size: 8pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; }}
+.hyp .sign {{ font-size: 9.6pt; color: #454B66; margin-top: 2pt; }}
+.value {{ background: {t10}; border-radius: 6pt; padding: 10pt 14pt; margin-top: 10pt; page-break-inside: avoid; }}
+.value .vk {{ font-size: 8.5pt; font-weight: 700; color: {deep}; text-transform: uppercase; letter-spacing: .04em; }}
+.value .vf {{ font-family: Newsreader, serif; font-size: 17pt; margin: 3pt 0 6pt; }}
+.value .vh {{ font-size: 9pt; font-weight: 700; margin: 6pt 0 3pt; }}
+.copybox {{ border: 1pt dashed {deep}; border-radius: 6pt; padding: 10pt 14pt; margin: 6pt 0 10pt; page-break-inside: avoid; }}
+.copybox .ck {{ font-size: 8.5pt; font-weight: 700; color: {deep}; margin-bottom: 4pt; }}
+.flag-line {{ font-size: 9pt; font-weight: 700; color: #B4462F; margin-bottom: 4pt; }}
 .short {{ font-size: 9pt; font-weight: 600; color: {deep}; margin-top: 4pt; }}
 
 /* ---------- the book ---------- */
@@ -255,6 +276,19 @@ def nice_date(iso: str) -> str:
         return str(iso or "")
 
 
+def nice_month(when: str) -> str:
+    """A fact's date as written in the brief: 14 March 2026, March 2026 or 2026."""
+    w = str(when or "").strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", w):
+            return nice_date(w)
+        if re.fullmatch(r"\d{4}-\d{1,2}", w):
+            return date(int(w[:4]), int(w.split("-")[1]), 1).strftime("%B %Y")
+    except ValueError:
+        pass
+    return w
+
+
 def short_date(iso: str) -> str:
     try:
         d = date.fromisoformat(str(iso)[:10])
@@ -285,8 +319,21 @@ class Doc:
     def sources(self) -> str:
         if not self.src_order:
             return ""
-        host = {s["url"]: s.get("host") or "" for s in self.src.values()}
-        items = "".join(f'<li>{t(host.get(u))}: <a href="{html.escape(u, quote=True)}">{html.escape(u)}</a></li>' for u in self.src_order)
+        by_url = {}
+        for s in self.src.values():
+            by_url.setdefault(s["url"], s)
+
+        def item(u):
+            s = by_url.get(u) or {}
+            bits = [t(s.get("publisher") or s.get("host") or "")]
+            if s.get("title"):
+                bits.append(f"“{t(s['title'])}”")
+            if s.get("date"):
+                bits.append(t(nice_month(s["date"])) + (" (old)" if s.get("old") else ""))
+            if s.get("wiki"):
+                bits.append("a wiki, used only where nothing better was found")
+            return f'<li>{", ".join(b for b in bits if b)}. <a href="{html.escape(u, quote=True)}">{html.escape(u)}</a></li>'
+        items = "".join(item(u) for u in self.src_order if u)
         return f'<div class="sources"><b>Sources</b> (public pages, checked when this was written)<ol>{items}</ol></div>'
 
     @property
@@ -305,6 +352,8 @@ class Doc:
 
     def for_line(self) -> str:
         c = self.dream.get("company")
+        if self.f["key"] == "client_brief":
+            return "Private: for your preparation only"      # never "Prepared for" the company: it is never sent to them
         if self.f.get("private"):
             return "Private: for your eyes only"
         if c and ("dream_client" in (self.f.get("reads") or []) or self.f.get("dream")):
@@ -506,21 +555,95 @@ def r_origin(d: Doc) -> str:
     return kit + page + versions + how
 
 
+def _src(d: Doc, x: dict) -> str:
+    return d.sup(x.get("source")) if (x or {}).get("source") else ""
+
+
 def r_client_brief(d: Doc) -> str:
-    o = d.f["outputs"][0]
+    """The Client Brief: a private preparation document, ten parts, summary first (instructions of 15 Dec 2026)."""
+    from app.domain.event import brief as B
     b = d.out.get("brief", {})
-    who = " · ".join(x for x in (d.dream.get("role"), d.dream.get("person"), d.dream.get("place")) if x)
+    company = d.dream.get("company") or ""
+    sm = b.get("summary") or {}
+    h = lambda n, title: f'<h2><span class=n>{n}</span>{t(title)}</h2>'
+    fit = {"strong": "Strong", "medium": "Medium", "stretch": "Stretch"}.get(str(sm.get("fit") or "").strip().lower(), "")
+    rows = [("Fit", (f"<b>{fit}</b>. " if fit else "") + t(sm.get("fit_why"))), ("Why now", t(sm.get("why_now")) + _src(d, sm)),
+            ("Start with", t(sm.get("start_with"))), ("Your first move", t(sm.get("first_move"))),
+            ("What it could be worth to them", t(sm.get("worth")))]
+    summary = ('<div class="brief-box"><div class="bb-h">The brief on one page</div>'
+               + "".join(f'<div class="bb-r"><div class="bb-k">{k}</div><div>{v}</div></div>' for k, v in rows if v) + "</div>")
     notes = "".join(f'<div class="notes">{t(n)}</div>' for n in d.v.get("notes") or [])
-    recent = b.get("changed") or []
-    rec = ('<div class="sec"><h2>What has changed recently</h2><div class="timeline">'
-           + "".join(f'<div class="ev">{t(x["text"])}{d.sup(x.get("source"))}</div>' for x in recent) + "</div></div>") if recent else ""
-    opens = b.get("openings") or []
-    op = ('<div class="sec"><h2>Three ways to open</h2>' + "".join(f'<div class="quote" style="font-size:13pt">{t(x)}</div>' for x in opens) + "</div>") if opens else ""
-    return (cover(d, d.dream.get("company") or "Client brief", "Client brief" + (f" · {who}" if who else ""))
-            + f'<section class="doc sheet">{head(d, "Client brief: " + (d.dream.get("company") or ""), who)}{notes}'
-            + section(d, o, o["sections"][0]) + rec + section(d, o, o["sections"][2]) + section(d, o, o["sections"][3]) + op
-            + (f'<div class="sec"><h2>What to find out</h2>{bullets(b.get("find_out"), "clean check")}</div>' if b.get("find_out") else "")
-            + "</section>")
+    glance = b.get("glance") or []
+    p2 = (h(2, "The company at a glance") + ('<div class="grid2">' + "".join(f'<div class="tile">{t(x["text"])}{_src(d, x)}</div>' for x in glance) + "</div>"
+          if glance else "<p>No public facts were found about this company, so this brief is written from your notes.</p>"))
+    ev = b.get("changed") or []
+    p3 = (h(3, "What has changed recently, and why it matters to you")
+          + ('<div class="timeline">' + "".join(
+              f'<div class="ev"><div class="when">{t(B_date(x))}</div>{t(x.get("text"))}{_src(d, x)}'
+              + (f'<div class="means"><b>For you:</b> {t(x.get("means"))}</div>' if x.get("means") else "") + "</div>" for x in ev) + "</div>"
+             if ev else "<p>No dated changes were found in public sources.</p>")
+          + (f'<div class="callout"><b>The one to mention when you reach out.</b> {t(b.get("mention"))}</div>' if b.get("mention") else ""))
+    said = b.get("said") or []
+    dials = b.get("dials") or []
+    dial_t = ('<table class="t"><tr><th>Dial</th><th>Setting</th><th>Why</th></tr>'
+              + "".join(f'<tr><td><b>{t(x.get("dial"))}</b></td><td>{t(x.get("setting"))}' + (' <span class="flag">check this</span>' if x.get("differs") else "")
+                        + f'</td><td>{t(x.get("reason"))}</td></tr>' for x in dials) + "</table>") if dials else ""
+    others = b.get("others") or []
+    p4 = (h(4, "The decision-maker") + paras(b.get("person"))
+          + '<h3 class="sub">What they have said publicly</h3>'
+          + ("".join(f'<p class="said">{t(x["text"])}{_src(d, x)}</p>' for x in said) if said
+                                                  else "<p>Nothing public was found where they speak about this.</p>")
+          + '<h3 class="sub">What they are likely measured on, and what likely worries them</h3>' + paras(b.get("measured"))
+          + '<h3 class="sub">The four dials for this person</h3>' + dial_t
+          + ('<h3 class="sub">Who else matters</h3><ul class="clean">' + "".join(
+              f'<li><b>{t(x.get("role"))}</b>' + (f", {t(x['name'])}{_src(d, x)}" if x.get("name") else "") + f": {t(x.get('why'))}</li>" for x in others) + "</ul>"
+             if others else ""))
+    hyp = b.get("hypotheses") or []
+    val = b.get("value") or {}
+    p5 = (h(5, "Where your problem shows up, and what it could be worth")
+          + "".join(f'<div class="hyp"><div class="hn">Hypothesis {i + 1}, to test</div><b>{t(x.get("where"))}</b>'
+                    + (f'<div class="sign">The sign: {t(x.get("sign"))}{_src(d, x)}</div>' if x.get("sign") else "") + "</div>" for i, x in enumerate(hyp))
+          + ('<div class="value"><div class="vk">The value hypothesis: an estimate</div>'
+             f'<div class="vf">{t(val.get("figure"))}</div>'
+             + (f'<div class="vh">The working</div>{bullets(val.get("working"))}' if val.get("working") else "")
+             + (f'<div class="vh">Assumptions</div>{bullets(val.get("assumptions"))}' if val.get("assumptions") else "") + "</div>" if val else ""))
+    kinds = {"question": "A question", "observation": "From the research", "experience": "From your experience"}
+    p6 = (h(6, "How to open") + '<h3 class="sub">A 60-second opening for this person</h3>' + f'<div class="script">{paras(b.get("opening"))}</div>'
+          + '<h3 class="sub">Three other first lines</h3>'
+          + "".join(f'<p><b>{kinds.get(x.get("kind"), "")}.</b> {t(x.get("line"))}{_src(d, x)}</p>' for x in b.get("first_lines") or [])
+          + '<h3 class="sub">Three things not to say to this person</h3>'
+          + '<table class="t"><tr><th>Don\'t say</th><th>Why</th></tr>' + "".join(f'<tr><td style="width:42%">{t(x.get("a"))}</td><td>{t(x.get("b"))}</td></tr>'
+                                                                           for x in b.get("dont") or []) + "</table>")
+    if b.get("intro"):
+        p7 = (h(7, "Your way in") + paras(b.get("connect"))
+              + f'<div class="copybox"><div class="ck">Your introduction request: ready to copy</div>{paras(b.get("intro"))}</div>')
+    else:
+        p7 = (h(7, "Your way in") + "<p>You didn't name anyone who knows someone there yet. Two realistic routes:</p>"
+              + '<table class="t"><tr><th>Route</th><th>How</th></tr>' + "".join(f'<tr><td style="width:34%"><b>{t(x.get("a"))}</b></td><td>{t(x.get("b"))}</td></tr>'
+                                                                           for x in b.get("routes") or []) + "</table>")
+    lt = b.get("letter") or {}
+    letter = ""
+    if lt:
+        letter = (h(8, "Your approach letter") + f'<div class="flag-line">{t(B.LETTER_LABEL)}</div>'
+                  + '<div class="copybox letter">' + (f"<p>{t(lt.get('greeting'))}</p>" if lt.get("greeting") else "")
+                  + f"<p>{t(lt.get('why_company'))}{_src(d, lt)}</p><p>{t(lt.get('why_you'))}</p>"
+                  + ("<p>I would like to discuss:</p>" + bullets(lt.get("discuss")) if lt.get("discuss") else "")
+                  + f"<p>{t(lt.get('next_step'))}</p>" + (f"<p>{t(lt.get('close'))}</p>" if lt.get("close") else "") + "</div>")
+    p9 = h(9, "What to find out in the first meeting") + bullets(b.get("find_out"), "clean check")
+    alts = b.get("alternatives") or []
+    p10 = (h(10, "If this isn't the right first client") + '<ul class="clean">'
+           + "".join(f'<li><b>{t(x.get("company"))}</b>{_src(d, x)}: {t(x.get("why"))}</li>' for x in alts) + "</ul>") if alts else ""
+    cov = cover(d, f"Client Brief: {company}", f"Prepared by the Consultant's Office for {d.name or 'you'}")
+    return (cov + f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(B.PRIVATE)}</div><h1>Client Brief: {t(company)}</h1></div>'
+            + summary + notes + f'<div class="sec">{p2}</div><div class="sec">{p3}</div></section>'
+            + f'<section class="doc sheet"><div class="sec">{p4}</div><div class="sec">{p5}</div></section>'
+            + f'<section class="doc sheet"><div class="sec">{p6}</div><div class="sec">{p7}</div></section>'
+            + f'<section class="doc sheet"><div class="sec">{letter}</div><div class="sec">{p9}</div>'
+            + (f'<div class="sec">{p10}</div>' if p10 else "") + "</section>")
+
+
+def B_date(x: dict) -> str:
+    return nice_month(x.get("date") or "") + (" (old)" if x.get("old") else "")
 
 
 def r_meeting(d: Doc) -> str:

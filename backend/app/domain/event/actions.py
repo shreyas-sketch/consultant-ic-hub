@@ -155,6 +155,9 @@ def _clean_inputs(f, inputs: dict) -> dict:
                                 if isinstance(x, dict) else x) for x in v[:16]]
         elif isinstance(v, (int, float)):
             out[fld["key"]] = v
+        elif isinstance(v, dict) and fld["type"] == "dials":      # only the dials' own keys, and only their own settings
+            allowed = {d["key"]: {o[0] for o in d["options"]} for d in fld.get("dials") or []}
+            out[fld["key"]] = {kk: vv for kk, vv in v.items() if kk in allowed and vv in allowed[kk]}
     return out
 
 

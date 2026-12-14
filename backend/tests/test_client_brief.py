@@ -1,0 +1,100 @@
+"""The Client Brief (feature 2, instructions of 15 Dec 2026): ten parts, private, every fact sourced and dated, the way in
+from Box 5, the value hypothesis as an estimate, and nothing that suggests it is for the company."""
+from datetime import date
+
+from app.domain.event import brief, check, engine
+from app.domain.event.features import BY_KEY
+from app.domain.event.sample import INPUTS
+from tests.conftest import act
+from tests.test_event_work import _make, _participant
+
+F = BY_KEY["client_brief"]
+FACTS = [{"id": "S1", "text": "Kaveri makes brake parts for carmakers.", "url": "https://kaveri.example/about", "about": "glance", "date": "2026-05"},
+         {"id": "S2", "text": "Kaveri opened a plant in Chakan in October 2026.", "url": "https://et.example/kaveri", "about": "recent", "date": "2026-10-03"},
+         {"id": "S3", "text": "Pune Brakes is a ₹200 crore family firm.", "url": "https://bs.example/pb", "about": "alternative", "date": "2025-01"},
+         {"id": "S4", "text": "Sources disagree: revenue ₹900 crore or ₹1,100 crore.", "url": "", "about": "conflict"}]
+
+
+async def test_the_brief_has_all_ten_parts_and_a_private_cover():
+    c, ws = await _participant()
+    await _make(c, "origin_story")
+    _, g = await _make(c, "client_brief")
+    assert g["status"] == "ready", g
+    html = (await c.get("/api/event/doc/client_brief/preview")).text
+    for h in ("The brief on one page", "The company at a glance", "What has changed recently, and why it matters to you", "The decision-maker",
+              "The four dials for this person", "Where your problem shows up, and what it could be worth", "How to open", "Your way in",
+              "Your approach letter", "What to find out in the first meeting", "Client Brief: Kaveri Auto Components",
+              "Prepared by the Consultant&#x27;s Office for Meera Iyer", "Private: for your preparation only", brief.LETTER_LABEL, "[date]"):
+        assert h in html, h
+    assert "Prepared for Kaveri" not in html and "Day 2" not in html
+    b = g["version"]["outputs"]["brief"]
+    assert b["intro"] and b["routes"] == [] and b["letter"]["next_step"] == brief.NEXT_STEP      # Box 5 named someone
+
+
+async def test_the_four_dials_are_asked_for_and_only_their_own_settings_are_kept():
+    c, ws = await _participant()
+    inputs = dict(INPUTS["client_brief"], dials={"trust": "task", "saying": "loudly", "evil": "x"})
+    await act(c, "event.save_inputs", {"key": "client_brief", "inputs": inputs})
+    g = await act(c, "event.get", {"key": "client_brief"})
+    assert g["inputs"]["dials"] == {"trust": "task"}
+    _, g = await _make(c, "client_brief", inputs)
+    assert g["status"] == "needs_more" and any("four dials" in q for q in g["questions"])
+    fld = next(x for x in F["fields"] if x["key"] == "dials")
+    assert engine.dial_text(fld, INPUTS["client_brief"]["dials"]) == {"Trust": "Relationship first", "Saying it": "Softly",
+                                                                       "Deciding": "The top decides", "Time": "Flexible"}
+
+
+def test_without_a_way_in_there_are_routes_and_no_introduction():
+    out = {"brief": {"connect": "x", "intro": "Hi Anil", "routes": [{"a": "LinkedIn", "b": "Second-degree"}]}}
+    brief.assemble(out, {"way_in": ""}, FACTS)
+    assert out["brief"]["intro"] == "" and out["brief"]["connect"] == "" and out["brief"]["routes"]
+    out = {"brief": {"intro": "Hi Anil", "routes": [{"a": "LinkedIn", "b": "x"}]}}
+    brief.assemble(out, {"way_in": "Anil Joshi"}, FACTS)
+    assert out["brief"]["routes"] == [] and out["brief"]["intro"] == "Hi Anil"
+
+
+def test_nothing_unsourced_survives_and_a_strong_fit_has_no_alternatives():
+    out = {"brief": {"summary": {"fit": "medium", "source": "S9"},
+                     "changed": [{"date": "", "text": "Opened Chakan", "means": "m", "source": "S2"}, {"date": "2026", "text": "Made up", "means": "m", "source": "S9"}],
+                     "others": [{"role": "Plant head", "name": "R. Kulkarni", "why": "w", "source": ""}],
+                     "alternatives": [{"company": "Pune Brakes", "why": "w", "source": "S3"}, {"company": "Imagined Ltd", "why": "w", "source": ""}],
+                     "letter": {"why_company": "x", "source": "S4"}}}
+    brief.assemble(out, {}, FACTS)
+    b = out["brief"]
+    assert [e["text"] for e in b["changed"]] == ["Opened Chakan"] and b["changed"][0]["date"] == "2026-10-03"
+    assert b["others"][0]["name"] == "" and [a["company"] for a in b["alternatives"]] == ["Pune Brakes"]
+    assert b["summary"]["source"] == "" and b["letter"]["source"] == ""          # a conflict note has no page: never a source
+    out["brief"]["summary"]["fit"] = "strong"
+    brief.assemble(out, {}, FACTS)
+    assert out["brief"]["alternatives"] == []
+
+
+def test_the_value_estimate_shows_its_working_and_is_not_wrapped_as_unknown():
+    raw = {"brief": {"value": {"figure": "Roughly ₹4.8 crore a year, an estimate", "working": ["12 days × ₹40 lakh a day = ₹4.8 crore"], "assumptions": ["₹40 lakh a day of sales"]},
+                     "summary": {"worth": "About ₹4.8 crore a year (estimate)"}, "glance": [{"text": "Revenue is ₹77 crore.", "source": "S1"}]}}
+    rest, est, est_text = engine._estimates(F, raw)
+    assert "value" not in rest["brief"] and "4.8" in est_text
+    bad = check.unknown_numbers(rest, "notes\n" + est_text)
+    assert "₹77 crore" in bad and not any("4.8" in x for x in bad)        # the summary may repeat the estimate; a made-up fact may not
+
+
+def test_a_fact_over_a_year_old_is_marked_old():
+    today = date(2026, 12, 15)
+    assert engine.is_old("2025-06-01", today) and engine.is_old("2024", today)
+    assert not engine.is_old("2026-03", today) and not engine.is_old("", today)
+
+
+def test_the_writer_is_sent_back_for_prepared_for_personal_details_a_missing_intro_and_a_long_letter():
+    raw = {"brief": {"person": "Prepared for Kaveri. Her husband runs a hospital.", "intro": "", "letter": {"why_company": "word " * 260}, "value": {}}}
+    p = " ".join(brief.raw_problems(raw, {"way_in": "Anil Joshi"}))
+    assert "prepared for" in p and "husband" in p and "introduction request" in p and "under 250" in p and "working shown" in p
+    assert "two realistic routes" in " ".join(brief.raw_problems({"brief": {"routes": []}}, {"way_in": ""}))
+
+
+async def test_sources_list_publisher_title_date_and_mark_old_and_wiki_ones():
+    c, ws = await _participant()
+    await _make(c, "client_brief")
+    html = (await c.get("/api/event/doc/client_brief/preview")).text
+    src = html[html.index('<div class="sources">'):]
+    assert "Example News" in src and "“New plant”" in src and "2 October 2026" in src
+    assert "<li>. <a" not in src and "<li></li>" not in src                  # no empty entries

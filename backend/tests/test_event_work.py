@@ -144,7 +144,7 @@ async def test_unknown_company_says_nothing_was_found_and_still_writes_the_rest(
     v = g["version"]
     assert g["status"] == "ready" and "No public information" in v["notes"][0]
     assert not v["outputs"]["brief"].get("glance") and not v["sources"]           # an unsourced fact never survives
-    assert v["outputs"]["brief"]["openings"] and v["outputs"]["brief"]["find_out"]
+    assert v["outputs"]["brief"]["opening"] and v["outputs"]["brief"]["find_out"]
 
 
 async def test_fees_come_from_levels_exactly_and_no_levels_means_needs_more():

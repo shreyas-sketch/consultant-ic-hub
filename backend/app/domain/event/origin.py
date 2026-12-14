@@ -195,6 +195,19 @@ def carries(text: str, sentence: str) -> bool:
     return bool(woven_span(text, sentence) or check.contains(text, sentence))
 
 
+def for_prompt(doc: dict, v: dict) -> str:
+    """The kit as a later feature needs it: the 60-second story, the one-liner, the number and the sentence."""
+    out = (v or {}).get("outputs") or {}
+    sp = out.get("spoken") or {}
+    if not sp.get("oneliner"):
+        return ""                       # an older version: the caller uses its plain text
+    inputs = (v or {}).get("inputs") or (doc or {}).get("inputs") or {}
+    script = " ".join(str(p) for p in sp.get("script") or []).replace(PAUSE, "").replace("  ", " ")
+    return "\n".join(x for x in (f"60-second story: {script}", f"One-liner: {sp.get('oneliner')}",
+                                   f"Their number: {inputs.get('number')}" if inputs.get("number") else "",
+                                   f"Their sentence: {inputs.get('sentence')}" if inputs.get("sentence") else "") if x)
+
+
 def spoken_words(script) -> int:
     return check.words(" ".join(str(p) for p in script or []).replace(PAUSE, " "))
 

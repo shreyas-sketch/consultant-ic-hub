@@ -39,6 +39,7 @@ function Control({ id, f, value, set, all, tactics }) {
     case "choices": return <Choices id={id} n={f.n} value={value} set={set} options={tactics || []} />;
     case "findings": return <Findings id={id} value={value} set={set} />;
     case "photo": return <Photo id={id} value={value} set={set} />;
+    case "dials": return <Dials id={id} dials={f.dials || []} value={value} set={set} />;
     default: return <Input id={id} value={value || ""} onChange={(e) => set(e.target.value)} />;
   }
 }
@@ -104,6 +105,30 @@ function StagePick({ id, n, value, set, stages }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+// The four dials (Client Brief, Box 3): one side of each, as the workbook asks the participant to circle.
+function Dials({ id, dials, value, set }) {
+  const v = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return (
+    <div id={id} className="space-y-3">
+      {dials.map((d) => (
+        <div key={d.key} role="radiogroup" aria-label={d.label} className="grid items-center gap-2 sm:grid-cols-[110px_1fr]">
+          <span className="text-[14px] font-semibold text-ivory-70">{d.label}</span>
+          <div className="grid grid-cols-2 gap-2">
+            {d.options.map(([val, label]) => {
+              const on = v[d.key] === val;
+              return (
+                <button type="button" key={val} role="radio" aria-checked={on} onClick={() => set({ ...v, [d.key]: val })}
+                  className={cx("min-h-[44px] rounded-[12px] border px-3 py-2 text-[14.5px] font-medium transition-colors",
+                    on ? "border-gold bg-gold text-ink" : "border-hairline bg-bg hover:border-gold/40")}>{label}</button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
