@@ -117,6 +117,8 @@ async def test_responses_carry_request_id_and_security_headers():
     assert r.status_code == 200
     assert r.headers["x-request-id"] == "abc-123"
     assert r.headers["x-content-type-options"] == "nosniff"
+    # Our own pages may use the mic (event dictation); camera and location stay off.
+    assert r.headers["permissions-policy"] == "camera=(), microphone=(self), geolocation=()"
     r = await c.get("/api/health/ready")
     assert r.status_code == 200 and r.json()["db"] == "up"
 
