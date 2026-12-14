@@ -136,6 +136,10 @@ async def test_unknown_company_says_nothing_was_found_and_still_writes_the_rest(
         return {"text": '{"found": false, "facts": [{"text": "Invented fact", "url": "https://made.up/x"}]}', "urls": set(), "searches": 1, "cost_paise": 0}
     monkeypatch.setattr(llm, "web_research", nothing)
     c, ws = await _participant()
+    # Spec 2.8: first it says it found nothing and asks for the website, writing nothing yet
+    _, g = await _make(c, "client_brief", dict(INPUTS["client_brief"], company="Zzyzx Nonexistent Pvt Ltd"))
+    assert g["status"] == "needs_more" and g["version"] is None and "website" in g["questions"][0] and "Zzyzx" in g["questions"][0]
+    # pressed again without one, the brief is written from the notes, and says so
     _, g = await _make(c, "client_brief", dict(INPUTS["client_brief"], company="Zzyzx Nonexistent Pvt Ltd"))
     v = g["version"]
     assert g["status"] == "ready" and "No public information" in v["notes"][0]

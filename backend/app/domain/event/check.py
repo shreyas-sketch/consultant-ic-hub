@@ -199,6 +199,10 @@ def _must(m, f, outputs, inputs) -> list:
         h = (inputs.get("headline") or "").strip()
         script = " ".join(strings((outputs.get("script") or {}).get("script")))
         return [] if not h or contains(script, h) else [f"The host's script must use the headline word for word: \"{h}\"."]
+    if m == "story_words":      # soft: a draft outside 60-90 words gets one more try, never a failure
+        stories = [(a or {}).get("story", "") for a in ((outputs.get("sheet") or {}).get("answers") or []) if isinstance(a, dict)]
+        off = [words(s) for s in stories if s and not 54 <= words(s) <= 104]
+        return [] if not off else [f"Each story answer should be 60 to 90 words (some are {', '.join(map(str, off))})."]
     if m == "no_discount":
         asks = (outputs.get("sheet") or {}).get("asks") or []
         bad = [p.get("b", "") for p in asks if isinstance(p, dict) and offers_discount(p.get("b", ""))]

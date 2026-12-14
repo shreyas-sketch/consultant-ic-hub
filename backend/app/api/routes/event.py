@@ -54,38 +54,13 @@ async def _preview(ctx, key, n=None):
 
 
 async def _pdf(ctx, key, n=None, inline=False):
-    """The PDF of the current (or given) version, made once per edit and kept."""
-    from app.integrations import vendors
-    from app.services.pdf import render_document
-    f = _feature(key)
-    d = await ctx.data.event_docs.find_one({"feature": key})
-    v = engine.current(d)
-    if n:
-        v = next((x for x in (d or {}).get("versions") or [] if x["n"] == n), v)
+    """The PDF of the current (or given) version, made once per edit and kept (domain/event/pdfs.py)."""
+    from app.domain.event import pdfs
+    _feature(key)
+    data, v = await pdfs.pdf_bytes(ctx, key, n)
     if not v:
         raise AppError("not_found", "There's no document yet.", 404)
-    tag = f"{v['n']}.{v.get('rev') or 0}"
-    data = None
-    cached = (v.get("pdf") or {})
-    if cached.get("tag") == tag and cached.get("key"):
-        try:
-            data = await vendors.storage_get(cached["key"])
-        except Exception:
-            data = None
-    if not data:
-        page = await render.build(ctx, key, "pdf", v["n"])
-        data = await render_document(page, render.onepage_probe(page), render.TIGHT)
-        try:
-            skey = await vendors.storage_put(ctx.ws_id, f"event-{key}-{tag}.pdf", data, "application/pdf", count=False)
-            versions = d["versions"]
-            for x in versions:
-                if x["n"] == v["n"]:
-                    x["pdf"] = {"tag": tag, "key": skey}
-            await ctx.data.event_docs.update({"_id": d["_id"]}, {"versions": versions})
-        except Exception:
-            pass        # the PDF still downloads; it's just made again next time
-    k = await engine.known(ctx)
-    name = f"{render.slug(k.get('name') or k.get('practice'))}-{render.slug(f['name'])}.pdf"
+    name = pdfs.filename(await engine.known(ctx), key)
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": content_disposition("inline" if inline else "attachment", name), "Cache-Control": "no-store"})
 
@@ -188,7 +163,8 @@ async def room_grid(group: str = "", who=Depends(staff)):
     f_ = {"event.on": True}
     if group:
         f_["event.group"] = group
-    wss = await db.workspaces.find(f_, {"name": 1, "profile.consultant_name": 1, "profile.practice_name": 1, "event": 1, "owner_id": 1}).to_list(500)
+    wss = await db.workspaces.find(f_, {"name": 1, "profile.consultant_name": 1, "profile.practice_name": 1, "event": 1, "owner_id": 1,
+                                        "levels": 1}).to_list(500)
     ids = [w["_id"] for w in wss]
     rows = await db.event_docs.find({"workspace_id": {"$in": ids}, "deleted_at": None},
                                     {"workspace_id": 1, "feature": 1, "status": 1, "updated_at": 1, "started_at": 1, "ready_at": 1, "error": 1,
@@ -220,6 +196,13 @@ async def room_grid(group: str = "", who=Depends(staff)):
         out.append({"ws_id": w["_id"], "name": name, "practice": (w.get("profile") or {}).get("practice_name") or "",
                     "group": (w.get("event") or {}).get("group") or "", "office_unlocked": bool((w.get("event") or {}).get("office_unlocked")),
                     "cells": cells, "ready": sum(1 for c in cells.values() if c["status"] == "ready")})
+    # No levels and fees: the Proposal, Fee Sheet and Negotiation Sheet will stop and ask. Worth fixing before Day 2.
+    from app.domain.event.actions import levels_ready
+    for w in wss:
+        if not levels_ready(w):
+            help_.append({"ws_id": w["_id"], "name": (w.get("profile") or {}).get("consultant_name") or w.get("name"),
+                          "group": (w.get("event") or {}).get("group") or "", "feature": "proposal", "feature_name": "Settings › Levels",
+                          "why": "No levels and fees yet (the Proposal needs them)", "since": None})
     # Not started on the latest open feature: worth a nudge once its session is on.
     open_fs = [f for f in FEATURES if days is None or f["day"] in days]
     if open_fs and days is not None:
@@ -229,7 +212,8 @@ async def room_grid(group: str = "", who=Depends(staff)):
                 help_.append({"ws_id": r["ws_id"], "name": r["name"], "group": r["group"], "feature": latest["key"], "feature_name": latest["name"],
                               "why": "Not started yet", "since": None})
     mine = who["group"]
-    help_.sort(key=lambda h: (h["group"] != mine, h["why"] == "Not started yet", aware(h["since"]) if h["since"] else t))
+    low = ("Not started yet", "No levels and fees yet (the Proposal needs them)")
+    help_.sort(key=lambda h: (h["group"] != mine, h["why"] in low, aware(h["since"]) if h["since"] else t))
     out.sort(key=lambda r: r["name"].lower())
     return {"participants": out, "help": help_[:40], "groups": groups, "role": who["role"]}
 
