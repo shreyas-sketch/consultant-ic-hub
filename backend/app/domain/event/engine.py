@@ -670,8 +670,9 @@ async def _generate(ctx, trace, f, run) -> dict:
                                                         "ready_at": now()},
                                      raw={"$push": {"versions": {"$each": [version], "$slice": -KEEP_VERSIONS}}})
     if settings.EVENT_PDF_PRERENDER:
-        from app.domain.event.pdfs import prerender
+        from app.domain.event.pdfs import prerender, prerender_book
         prerender(ctx, key, n)
+        prerender_book(ctx.ws_id)
     await trace.step("found", f"Your {f['doc']} is ready", status="done", lane="result",
                      items=[{"title": o["title"]} for o in f["outputs"]])
     return {"summary": f"{f['name']}: ready", "version": n}

@@ -193,3 +193,57 @@ async def test_a_host_can_clear_their_own_practice_event_work_and_start_again():
     assert await get_db().event_docs.count_documents({"workspace_id": ws["_id"], "deleted_at": {"$ne": None}}) == 2   # kept, hidden
     _, g = await _make(c, "origin_story")                                              # and it starts again cleanly
     assert g["status"] == "ready" and [v["n"] for v in g["versions"]] == [1]
+
+
+async def _settle():
+    from app.domain.event import pdfs
+    while pdfs._tasks:
+        await asyncio.gather(*list(pdfs._tasks), return_exceptions=True)
+
+
+async def test_the_practice_book_is_made_in_the_background_once_all_thirteen_are_ready(monkeypatch):
+    import app.services.pdf as pdfmod
+    from app.core import settings
+    from app.domain.event import pdfs
+    from app.domain.event.features import FEATURES
+    made = {"book": 0, "doc": 0}
+
+    async def fake_render(page, *a, **k):
+        made["book" if "My practice book" in page else "doc"] += 1
+        return b"%PDF-1.7 " + (b"book" if "My practice book" in page else b"doc")
+    monkeypatch.setattr(pdfmod, "render_document", fake_render)
+    monkeypatch.setattr(settings, "EVENT_PDF_PRERENDER", True)
+    monkeypatch.setattr(pdfs, "BOOK_DELAY_SECONDS", 0)
+    c, ws = await _participant()
+    for f in FEATURES[:-1]:
+        await _make(c, f["key"])
+    await _settle()
+    assert made["book"] == 0                                   # twelve of thirteen: no book yet
+    await _make(c, FEATURES[-1]["key"])
+    await _settle()
+    assert made["book"] == 1                                   # the thirteenth: the book is made, once
+    r = await c.get("/api/event/book")
+    assert r.status_code == 200 and r.content == b"%PDF-1.7 book" and made["book"] == 1      # Download finds it made
+    # an edit (or a new version, or a restore) makes it again; a run of them makes one
+    for i in range(3):
+        await act(c, "event.edit_section", {"key": "origin_story", "output": "page", "section": "headline", "value": f"Edit {i}"})
+    monkeypatch.setattr(pdfs, "BOOK_DELAY_SECONDS", 0)
+    await _settle()
+    assert made["book"] == 2
+    r = await c.get("/api/event/book")
+    assert r.status_code == 200 and made["book"] == 2
+
+
+async def test_book_downloads_pressed_together_share_one_render(monkeypatch):
+    import app.services.pdf as pdfmod
+    c, ws = await _participant()
+    await _make(c, "origin_story")
+    n = {"book": 0}
+
+    async def slow(page, *a, **k):
+        n["book"] += 1
+        await asyncio.sleep(0.2)
+        return b"%PDF-1.7 book"
+    monkeypatch.setattr(pdfmod, "render_document", slow)
+    rs = await asyncio.gather(*[c.get("/api/event/book") for _ in range(5)])
+    assert all(r.status_code == 200 for r in rs) and n["book"] == 1
