@@ -1265,7 +1265,7 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
     if f["key"] == "engagement_plan":
         probs += engagement.raw_problems(raw, inputs)
     if f["key"] == "profile_pack":
-        probs += profile_kit.raw_problems(raw, inputs)
+        probs += profile_kit.raw_problems(raw, inputs, k, docs)
     if f["key"] == "negotiation":
         probs += negotiation.raw_problems(raw, inputs, k, docs)
     if f["key"] == "retainer":

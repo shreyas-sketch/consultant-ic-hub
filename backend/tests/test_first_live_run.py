@@ -267,3 +267,21 @@ async def test_a_research_answer_cut_off_is_rescued_and_an_unreadable_one_is_sea
     c, ws = await _participant()
     _, g = await _make(c, "outlook")
     assert g["status"] == "ready" and len(calls) == 2 and g["version"]["notes"] == []
+
+
+# From the Nykaa run.
+
+def test_stages_are_asked_for_by_name_terms_stay_out_of_the_options_and_fact_ids_become_footnotes():
+    from app.domain.event import profile, render, retainer, visuals
+    from app.domain.event.features import BY_KEY
+    docs = {"diagnostic": {"inputs": {"stages": ["Map", "Connect"]}}}
+    raw = lambda *rows: {"profile": {"framework": [{"stage": a, "line": b} for a, b in rows]}}
+    assert any("Map, Connect" in p for p in profile.raw_problems(raw(("Own", "x")), INPUTS["profile_pack"], {}, docs))
+    assert not any("own stages" in p for p in profile.raw_problems(raw(("Map", "x"), ("Connect", "y")), INPUTS["profile_pack"], {}, docs))
+    out = retainer.assemble({"proposal": {"options": [{"name": "Care", "includes": ["A monthly review", "Fee: ₹1,00,000 a month", "Minimum term of 6 months"]}]}},
+                            INPUTS["retainer"], {}, {})
+    assert out["proposal"]["options"][0]["includes"] == ["A monthly review"]
+    src = [{"id": "S3", "url": "https://bse.example/brsr", "text": "x", "publisher": "BSE"}]
+    d = render.Doc(BY_KEY["negotiation"], {"outputs": {"pack": {"who": {"decider": "The CFO (S3)."}}}, "sources": src}, {}, {"name": "S"}, visuals.palette("#22318C"), {}, {"company": "X"}, {})
+    page = render.r_negotiation(d)
+    assert "S3" not in page and '<sup class="src">1</sup>' in page
