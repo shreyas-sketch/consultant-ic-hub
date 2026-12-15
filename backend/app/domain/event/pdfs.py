@@ -5,6 +5,7 @@ been edited while the PDF was being made. Nothing here writes the document back,
 restore made during a render is never undone (the bug: a download that overlapped an edit wiped the edit).
 """
 import asyncio
+import functools
 import logging
 import os
 
@@ -24,8 +25,7 @@ def _tag(v: dict, prof: str = "") -> str:
 
 async def _profile_tag(ctx) -> str:
     """The profile details and photo a document prints: a kept PDF is made again when one of them changes."""
-    import functools
-import hashlib
+    import hashlib
     k = await engine.known(ctx)
     o = await ctx.data.event_docs.find_one({"feature": "origin_story"})
     bits = [k.get(x) or "" for x in ("name", "practice", "email", "phone", "linkedin", "city", "website")] + [str(((o or {}).get("inputs") or {}).get("photo") or "")]
@@ -37,6 +37,7 @@ import hashlib
 def _code_tag() -> str:
     """The layout code itself: it changes exactly when a document could come out differently."""
     import pathlib
+    import hashlib
     here = pathlib.Path(__file__).parent
     return hashlib.sha1(b"".join((here / f).read_bytes() for f in ("render.py", "visuals.py", "render_fit.py"))).hexdigest()[:10]
 
