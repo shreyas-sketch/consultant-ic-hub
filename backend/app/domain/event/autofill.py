@@ -18,7 +18,7 @@ from app.integrations import llm
 log = logging.getLogger("app.event.autofill")
 
 FACTS = {"origin_story": {"problem", "tension", "number"}, "fee_sheet": {"fees", "stories", "dream"},
-         "profile_pack": {"result", "testimonials", "years", "pronounce"}, "retainer": {"results", "option_fees"}, "outlook": {"examples"}, "ninety_days": {"practice", "revenue", "people"}}
+         "profile_pack": {"result", "testimonials", "years", "pronounce"}, "retainer": {"option_fees"}, "outlook": {"examples"}, "ninety_days": {"practice", "revenue", "people"}}
 # Boxes used word for word in a document: never added to.
 EXPAND = {"origin_story": {"problem", "tension", "resolution"}, "client_brief": {"measured", "worries", "decides", "problem"}, "fee_sheet": {"value_line"},
           "profile_pack": {"result", "future"}, "outlook": {"signal"}, "ninety_days": {"notes"}, "engagement_plan": {"rhythm"}}
@@ -26,7 +26,8 @@ ONE_LINER = 14              # words: an answer shorter than this is a one-liner
 # What no document can know, or must never be guessed: still asked, and only these.
 ESSENTIAL = {"origin_story": {"problem"}, "client_brief": {"company"}, "findings": {"findings"}, "retainer": {"option_fees"}, "ninety_days": {"practice"}}
 # Never filled: who this client is and what was found there. A past client in a document is not this one.
-THEIRS = {"client_brief": {"company", "website", "person", "way_in"}, "findings": {"findings", "numbers", "basis"}, "negotiation": {"next_best"}}
+THEIRS = {"client_brief": {"company", "website", "person", "way_in"}, "findings": {"findings", "numbers", "basis"}, "negotiation": {"next_best"},
+          "retainer": {"results"}}
 
 # In the Niche Recommendation for the consultant alone: how they rate themselves, their income, their limits, their own to-do list.
 # Only their private 90-day plan may use the plan and the limits it has to fit.
@@ -63,7 +64,8 @@ def shape(fld: dict, tactics: list) -> str:
     return {"text": "a string, two to four sentences", "line": "a string, one line", "list": f"a list of {n} strings", "number": "a number",
             "stages": "a list of 3 to 6 short stage names", "stagepick": f"a list of {n} items {{q, stage: one of the stages}}",
             "storyboard": f"a list of {n} items {{headline: a full sentence, line}}, for the slides: " + "; ".join(fld.get("slides") or []),
-            "weekplan": "a list of 8 to 12 items, one a week {phase, i_do, team: what the client does, see: what they see, number: the number watched}",
+            "weekplan": "a list, one item for each calendar week the work lasts and no more than 12: as many weeks as <earlier_work> gives the work (three weeks: "
+                        "three items), never a half week, and no week number in the text {phase, i_do, team: what the client does, see: what they see, number: the number watched}",
             "findings": "a list of 1 to 3 items {what, why, so_what}", "date": "YYYY-MM-DD",
             "choices": f"a list of {n}, each copied exactly from: " + " | ".join(tactics),
             "dials": "an object with one word for each key, chosen from its options: " + "; ".join(f"{d['key']}: one of " + " | ".join(o[0] for o in d["options"]) for d in fld.get("dials") or [])}.get(t, "a string")
@@ -109,6 +111,8 @@ def merge(fld: dict, mine, new, tactics: list, inputs: dict):
         keep = {"storyboard": ("headline", "line"), "weekplan": ("phase", "i_do", "team", "see", "number"), "findings": ("what", "why", "so_what")}.get(t)
         if keep:
             rows = [{k: " ".join(str(x.get(k) or "").split()) for k in keep} for x in rows]
+        if t == "weekplan":
+            rows = _whole_weeks(rows)
         have = list(mine) if isinstance(mine, list) else []
         if t in ("weekplan", "findings", "stages") and [x for x in have if not _blank(x)]:
             return None if t != "stages" or len([x for x in have if not _blank(x)]) >= 3 else have + rows[:3]
@@ -146,6 +150,26 @@ def merge(fld: dict, mine, new, tactics: list, inputs: dict):
     if own and check._norm(own) in check._norm(text):
         return text if text.lower().startswith(own.lower()) else own + " " + text
     return f"{own}{'' if own[-1:] in '.!?' else '.'} {text}" if own else text
+
+
+def _whole_weeks(rows: list) -> list:
+    """One row a week: "Week 2, first half: …" and "Week 2, second half: …" become one, since the plan numbers its rows itself
+    (a three-week plan was printed as weeks 1 to 5)."""
+    out, seen = [], {}
+    for r in rows:
+        m = re.match(r"\s*week\s*(\d+)\b[^:]{0,40}:\s*", r.get("i_do") or "", re.I)
+        n = m.group(1) if m else None
+        r = {**r, "i_do": r["i_do"][m.end():] if m else r.get("i_do") or ""}
+        if n and n in seen:
+            mine = seen[n]
+            for k in ("i_do", "team", "see", "number"):
+                more = str(r.get(k) or "").strip()
+                mine[k] = f"{mine[k].rstrip('. ')}. {more}" if mine.get(k) and more else mine.get(k) or more
+        else:
+            out.append(r)
+            if n:
+                seen[n] = r
+    return out
 
 
 def _rests_on(quote, text: str) -> bool:

@@ -398,3 +398,49 @@ async def test_a_headline_filled_from_the_one_liner_is_printed_once():
     page = await render.build(ctx, "profile_pack", "pdf", 1, None)
     assert 'class="pf-one"' not in page and 'class="pf-head"' in page and ".." not in "".join(
         x for x in page.split("own words:")[1:2])[:400]
+
+
+def test_a_plan_split_into_half_weeks_is_put_back_into_whole_ones():
+    f = BY_KEY["engagement_plan"]
+    rows = [{"phase": "Agree", "i_do": "Week 1, first half (Agree): Agree the scope.", "team": "Name a contact.", "see": "A note.", "number": ""},
+            {"phase": "Agree", "i_do": "Week 1, second half: Interview the leads.", "team": "Arrange the interviews.", "see": "A list.", "number": "Interviews held"},
+            {"phase": "Decide", "i_do": "Week 2 (Decide): Write the report.", "team": "Join the talk.", "see": "The report.", "number": ""}]
+    out, _ = autofill.apply(f, {}, {"weeks": "IDEA"}, {"weeks": rows}, {}, K, {}, DEFAULT_TACTICS)
+    assert [w["i_do"] for w in out["weeks"]] == ["Agree the scope. Interview the leads.", "Write the report."]
+    assert out["weeks"][0]["team"] == "Name a contact. Arrange the interviews." and out["weeks"][0]["number"] == "Interviews held"
+    plain = [{"phase": "", "i_do": f"Do thing {i}", "team": "", "see": "", "number": ""} for i in range(4)]
+    assert len(autofill.apply(f, {}, {"weeks": "IDEA"}, {"weeks": plain}, {}, K, {}, DEFAULT_TACTICS)[0]["weeks"]) == 4
+
+
+async def test_a_role_with_nobody_named_says_so():
+    from app.core.context import system_ctx
+    from app.domain.event import render
+    c, ws = await _participant()
+    for key in ("client_brief", "diagnostic", "proposal", "fee_sheet", "engagement_plan"):
+        _, g = await _make(c, key)
+        assert g["status"] == "ready", (key, g["questions"])
+    page = await render.build(system_ctx(ws["_id"]), "engagement_plan", "pdf", 1, None)
+    assert "To be named in week 1" in page and "<td>Sponsor</td>" not in page
+
+
+def test_another_clients_result_is_never_filled_in_as_this_clients():
+    assert "results" not in autofill.wanted(BY_KEY["retainer"], {})
+
+
+def test_a_sentence_left_out_never_leaves_a_quotation_open():
+    from app.domain.event.proposal import strip
+    from app.domain.event.render import one_stop, tclean
+    assert strip('Say: "Thank you. [Name], what next?"')[0] == 'Say: "Thank you."'
+    assert strip('Open with the result. Say "[Result] so far. Thank you all."')[0] == "Open with the result. Thank you all."
+    assert strip("Say: “Thank you. [Name], what next?”")[0] == "Say: “Thank you.”"
+    assert strip('Say "yes". [Name] agrees.')[0] == 'Say "yes".'
+    assert tclean("[Your result]. On another job it held.") == "On another job it held."
+    assert one_stop('<a href="../x">My point: never free..</a> Wait... then go..') == '<a href="../x">My point: never free.</a> Wait... then go.'
+
+
+def test_the_launch_plan_prints_no_label_twice_and_asks_for_a_name_not_a_sentence():
+    from app.domain.event import ninety
+    assert ninety.unlabelled("Week 3: Target list") == "Target list" and ninety.unlabelled("Days 1 to 30, Open doors: build the list") == "Build the list"
+    assert ninety.unlabelled("Weekly rhythm: write first") == "Weekly rhythm: write first"
+    assert ninety.name_question({"practice": "I help plants run on time."}, {"name": "Meera Iyer"})
+    assert ninety.name_question({"practice": "Iyer Operations Advisory"}, {"name": "Meera Iyer"}) == []

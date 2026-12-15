@@ -667,11 +667,16 @@ def script_page(d: Doc, title: str, v, speak=True, kind="spoken") -> str:
 
 # ---------------- each feature ----------------
 
+def one_stop(page: str) -> str:
+    """Never two full stops: a sentence set into another keeps its own. Three dots stay, and so does anything inside a tag."""
+    return re.sub(r"(<[^>]*>)|(?<![.\s])\.\.(?=\s|<|$|”)", lambda m: m.group(1) or ".", page)
+
+
 def body(d: Doc) -> str:
     """The whole feature: every document it makes, in order."""
     from app.domain.event.features import is_older
     fn = r_saved if d.out and is_older(d.f["key"], d.v) else RENDER.get(d.f["key"], generic)
-    inner = fn(d)
+    inner = one_stop(fn(d))
     return inner + ("" if getattr(d, "sourced", False) else d.sources())
 
 
@@ -969,7 +974,8 @@ CONFIRM = re.compile(r"\[confirm:\s*([^\]]{1,60})\]", re.I)
 def tclean(s) -> str:
     """Text for a client-facing page: a number to confirm shows as the number, any other placeholder is left out."""
     s = CONFIRM.sub(lambda m: m.group(1).strip(), str(s or ""))
-    return html.escape(re.sub(r"\s+([.,;:!?])", r"\1", " ".join(BRACKET.sub("", s).split())))
+    s = re.sub(r"\s+([.,;:!?])", r"\1", " ".join(BRACKET.sub("", s).split()))
+    return html.escape(re.sub(r"^[.,;:!?]\s+", "", s))                      # a first sentence that was only a placeholder leaves no full stop
 
 
 def treport(s) -> str:
@@ -1222,7 +1228,7 @@ def r_engagement(d: Doc) -> str:
            + sub("How we'll measure success")
            + table(["Measure", "Starting point", "Target", "By"], [[f"<b>{c(m.get('measure'))}</b>", c(m.get("start")), c(m.get("target")), c(m.get("by"))] for m in ms])
            + sub("Who does what")
-           + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", c(r.get("name")) or c(r.get("role")), c(r.get("does"))]
+           + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", "To be named in week 1" if not str(r.get("name") or "").strip() or same_line(r.get("name"), r.get("role")) else c(r.get("name")), c(r.get("does"))]
                                                        for r in pl.get("roles") or [] if isinstance(r, dict)])
            + sub("The plan")
            + '<div class="phases" style="grid-template-columns:repeat(' + str(max(1, min(len(pl.get("phases") or []), 4))) + ',1fr)">' + "".join(f'<div class="phase"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
