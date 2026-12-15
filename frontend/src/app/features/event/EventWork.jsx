@@ -52,6 +52,11 @@ function Work({ d }) {
             </div>
           </div>
         </MarginBlock>
+        <MarginBlock title="My client journey">
+          <p className="text-[14.5px] text-ivory-70">See what each document makes possible, from first contact to a monthly retainer.</p>
+          <Link to="/event/journey" className="mt-3 inline-flex h-11 items-center gap-2 rounded-[12px] border border-gold/50 px-4 text-[14.5px] font-semibold text-gold transition hover:bg-gold/10">
+            See my journey<ArrowRight size={16} aria-hidden /></Link>
+        </MarginBlock>
         <MarginBlock title="Your dream client" right={<Link to="/event/client_brief" className="text-[13.5px] text-gold hover:text-gold-light">Edit</Link>}>
           {d.dream_client?.company ? <>
             <p className="display text-[20px] leading-tight">{d.dream_client.company}</p>

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Brain, Lightbulb, Check, CloudOff, Copy, Download, ExternalLink, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowLeft, Brain, Lightbulb, Check, CloudOff, Copy, Download, ExternalLink, PenLine, RotateCcw, Route, Sparkles } from "lucide-react";
 import { act, useAct, tabWorkspace } from "@/shared/api";
 import { employeeName } from "@/app/lib/office";
 import { Button, ErrorCard, Sheet, SkeletonList, Textarea, cx, toast } from "@/app/ui";
@@ -121,6 +121,7 @@ function Feature({ data, refetch }) {
           </motion.div>
         ) : tab === "doc" && hasDoc ? (
           <motion.div key="doc" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: 0.2 }}>
+            <JourneyMoved feature={f.key} version={data.version?.n} />
             <Document data={data} refetch={refetch} onRewrite={(ins) => create(ins)} busy={busy} />
           </motion.div>
         ) : (
@@ -197,6 +198,26 @@ function NeedsMore({ questions, hint }) {
       <p className="mt-1 text-[14.5px] text-ivory-70">{hint || "To write it well, the Office needs these. Add them to your notes below, then press the button again."}</p>
       <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-[15.5px]">{questions.map((q) => <li key={q}>{q}</li>)}</ol>
     </div>
+  );
+}
+
+/** What this document lit on their client journey: shown until they have been to see it, then a plain link. */
+function JourneyMoved({ feature, version }) {
+  const q = useAct("event.journey", {}, { queryKey: ["event.journey", feature, version], staleTime: 0 });
+  const m = q.data?.moves?.[feature];
+  const fresh = m && q.data.new.includes(m.id);
+  if (!fresh) return <p className="mt-6"><Link to="/event/journey" className="inline-flex h-11 items-center gap-2 text-[14.5px] font-medium text-gold hover:underline"><Route size={16} aria-hidden />See your client journey</Link></p>;
+  return (
+    <section aria-label="Your client journey" className="mt-6 flex flex-col gap-4 rounded-frame border border-gold/45 bg-gold/[0.07] p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="display text-[21px] leading-tight">Your journey moved</p>
+        <p className="mt-1.5 text-[15px] text-ivory-70">You built your {m.built}.</p>
+        {m.lit.length > 0 && <p className="mt-1 text-[15px]"><span className="text-gold">Lit up:</span> {m.lit.join(" · ")}</p>}
+        {m.trust.length > 0 && <p className="mt-1 text-[15px]"><span className="text-gold">Trust:</span> {m.trust.join(" · ")}</p>}
+      </div>
+      <Link to="/event/journey" className="inline-flex h-12 shrink-0 items-center gap-2 self-start rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:brightness-[1.06] sm:self-center">
+        See your journey<Route size={17} aria-hidden /></Link>
+    </section>
   );
 }
 

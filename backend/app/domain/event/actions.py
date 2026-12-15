@@ -5,7 +5,7 @@ Every action is internal (nothing leaves the Office) and agent_ok=False: no empl
 from typing import Any, Optional
 
 from app.core.util import AppError, aware, now
-from app.domain.event import engine
+from app.domain.event import engine, journey
 from app.domain.event.features import BY_KEY, DAYS, DEFAULT_TACTICS, FEATURES, public
 from app.domain.event.mode import is_event, office_locked, settings, unlocked_days
 from app.domain.registry import STAFF, P, action
@@ -74,6 +74,20 @@ async def event_list(ctx, p):
             "office_locked": await office_locked(ws, cfg), "dream_client": {k: dream.get(k) for k in ("company", "role", "person", "problem") if dream.get(k)},
             "ready": sum(1 for r in rows if r["status"] == "ready"), "levels_ready": levels_ready(ws),
             "needs_levels": [f["name"] for f in FEATURES if f.get("levels")]}
+
+
+@action("event.journey", "read", roles=STAFF, agent_ok=False, desc="My client journey: the 13 documents as one road, what is lit, and its stored lines.")
+async def event_journey(ctx, p):
+    return await journey.read(ctx)
+
+
+class SawIn(P):
+    lit: list[str]
+
+
+@action("event.journey_seen", "internal", SawIn, roles=STAFF, agent_ok=False, desc="Remember what they have seen lit on their journey, so only new lights move.")
+async def event_journey_seen(ctx, p: SawIn):
+    return await journey.saw(ctx, p.lit)
 
 
 def levels_ready(ws) -> bool:
@@ -191,6 +205,8 @@ async def event_save(ctx, p: SaveIn):
             await ctx.data.event_docs.insert({"feature": f["key"], "versions": [], "current": None, **ch})
         except Exception:          # two saves raced to create it: the second one updates
             await ctx.data.event_docs.update({"feature": f["key"]}, ch)
+    if f["key"] == "client_brief" and any(clean.get(x) != ((d or {}).get("inputs") or {}).get(x) for x in ("company", "role", "decides")):
+        await journey.changed(ctx)               # another dream client: every line of their journey is written again
     return {"ok": True, "saved_at": now()}
 
 
@@ -292,6 +308,7 @@ async def event_edit(ctx, p: EditIn):
         raise AppError("not_found", "That version isn't kept any more.", 404)
     await ctx.data.event_docs.update(at, {"versions.$.placeholders": check.placeholders(v.get("outputs") or {})})
     _book_changed(ctx)
+    await journey.changed(ctx)
     return {"ok": True, "rev": v.get("rev") or 0}
 
 
@@ -315,6 +332,7 @@ async def event_restore(ctx, p: RestoreIn):
         raise AppError("not_found", "That version isn't kept any more.", 404)
     await ctx.data.event_docs.update({"_id": d["_id"]}, {"current": p.n, "status": "ready"})
     _book_changed(ctx)
+    await journey.changed(ctx)
     return {"ok": True}
 
 

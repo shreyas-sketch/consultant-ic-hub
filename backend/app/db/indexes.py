@@ -193,6 +193,7 @@ def specs():
         Ix("event_docs", [WS, "feature"], unique=True, name="event_docs_feature"),
         Ix("event_docs", ["feature", "status"]),
         Ix("brain_docs", [WS, "kind"], unique=True, name="brain_docs_kind"),
+        Ix("event_journeys", [WS], unique=True, name="event_journeys_ws"),
         Ix("exports", ["status", DEL]),
         Ix("connections", ["provider", "lead_finder"]),
         Ix("usage", ["month"]),
