@@ -5,11 +5,11 @@ import { Link, useNavigate } from "react-router";
 import { AlertTriangle, CalendarDays, ChevronRight, Sparkles, Video } from "lucide-react";
 import { act, useAct, useRefresh } from "@/shared/api";
 import { ago, greeting, inr, plural, time, todayLabel } from "@/shared/lib/format";
-import { useMe, useRole } from "@/app/layout/AppShell";
+import { useMe, useOfficeLocked, useRole } from "@/app/layout/AppShell";
 import { HEALTH } from "@/app/lib/office";
 import { Button, Card, Chip, ErrorCard, Sheet, SkeletonList, cx, toast } from "@/app/ui";
 import { Badge, Desk, Lamp, Ledger, MarginBlock, Numerals, PageHead, Row, Section } from "@/app/ui/lamp";
-import { BRAIN_COLOURS, BrainCanvas, useBrainData, useBrainSkin, useDecide } from "@/app/features/brain/kit";
+import { BRAIN_COLOURS, BrainCanvas, useBrainData, useBrainSkin, useDecide, useQuietBrainData } from "@/app/features/brain/kit";
 import { sentence, useAgentActivity } from "@/app/features/brain/activity";
 import { PEOPLE, PERSON } from "@/app/features/brain/people";
 
@@ -215,7 +215,31 @@ function NextDecision({ a, n, st, decide, open, nav }) {
   );
 }
 
+/** My office while it's closed for the event: the brain to look at, and nothing to press. */
+function LockedOffice() {
+  const skin = useBrainSkin();
+  const data = useQuietBrainData();
+  return (
+    <div className="sk-neel text-[16px] leading-relaxed">
+      <PageHead title="Your office's brain" line="The brain at the centre, and the 13 AI employees who work from it. This is only to look at: your office is closed during the event." />
+      {/* inert: nothing in the picture can be clicked, tapped or reached with the keyboard */}
+      <section aria-label="Your office's brain" inert className="relative -mx-4 mb-4 select-none md:-mx-8">
+        <BrainCanvas key={skin.tint} data={data} skin={skin} youLabel={() => null} className="mx-auto h-[380px] max-w-[1180px] md:h-[520px] xl:h-[560px]" />
+        <ul className="mt-10 flex flex-wrap justify-center gap-x-5 gap-y-1 text-[13px] text-ivory-70">
+          {LEGEND.map(([k, l]) => <li key={k} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: COLOURS[k] }} />{l}</li>)}
+        </ul>
+      </section>
+      <p className="sr-only">The employees: {PEOPLE.map((p) => data.byKey[p.key].label).join(", ")}.</p>
+      <div className="mt-8 flex justify-center"><Link to="/event" className="inline-flex h-11 items-center rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:brightness-105">Back to my event work</Link></div>
+    </div>
+  );
+}
+
 export default function Home() {
+  return useOfficeLocked() ? <LockedOffice /> : <OpenHome />;
+}
+
+function OpenHome() {
   const q = useAct("dashboard.get", {}, { refetchInterval: 60_000 });
   const me = useMe();
   const role = useRole();

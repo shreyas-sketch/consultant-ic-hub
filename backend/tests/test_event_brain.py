@@ -622,6 +622,8 @@ async def test_ask_the_brain_knows_how_far_the_event_work_is(monkeypatch):
         seen.append(pack.get("event_work"))
         return [], "ok"
     monkeypatch.setattr(AGENTS["chat"], "plan", plan)
+    await act(c, "chat.send", {"message": "What have I finished?"}, status=409)         # their office is closed: no brain to ask
+    await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"event.office_unlocked": True}})
     await act(c, "chat.send", {"message": "What have I finished?"})
     assert seen[0]["finished"] == ["Origin Story"] and seen[0]["started, not finished"] == ["Client Brief"] and seen[0]["next"] == "Client Brief (Day 2)"
     await get_db().workspaces.update_many({}, {"$set": {"event.on": False}})

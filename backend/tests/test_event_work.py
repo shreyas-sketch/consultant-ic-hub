@@ -249,3 +249,39 @@ async def test_event_room_coach_reads_host_controls_and_days_lock():
     assert spend["participants"] == 1 and spend["ready"] >= 1
     r = await host.post("/api/event-room/invite", json={"rows": [{"name": "New", "phone": "9800000999", "group": "B"}]})
     assert r.json()["added"] == 1
+
+
+async def test_a_closed_office_takes_event_work_and_nothing_else_until_an_admin_opens_it(monkeypatch):
+    from app.core import settings
+    c, ws = await _participant()
+    me = (await c.get("/api/auth/me")).json()["workspaces"][0]
+    assert me["office_locked"] is True
+    for name, args in (("contacts.create", {"name": "A"}), ("chat.send", {"message": "hi"}), ("agents.update", {"agent": "lead", "enabled": False}),
+                       ("content.draft", {}), ("onboarding.finish", {}), ("tasks.create", {"title": "x"})):
+        out = await act(c, name, args, status=409)
+        assert out["error"]["code"] == "practice_mode", name
+    assert (await c.get("/api/connect/gmail/start")).status_code in (404, 409)
+    assert await get_db().contacts.count_documents({"workspace_id": ws["_id"]}) == 0
+    # what the event pages use still works
+    await act(c, "event.save_inputs", {"key": "client_brief", "inputs": {"company": "Kaveri Auto Components"}})
+    await act(c, "workspace.update", {"profile": {"city": "Pune"}})
+    await act(c, "notifications.read_all", {})
+    await _make(c, "origin_story")
+
+    assert (await c.get("/api/admin/office-access")).status_code == 403
+    assert (await c.post(f"/api/admin/office-access/{ws['_id']}", json={"open": True})).status_code == 403
+    monkeypatch.setattr(settings, "ADMIN_PHONES", ["+919800000900"])
+    admin = await login("+919800000900", "Admin")
+    row = next(r for r in (await admin.get("/api/admin/office-access")).json()["rows"] if r["id"] == ws["_id"])
+    assert row["event"] and not row["open"] and row["phone"]
+    assert (await admin.post(f"/api/admin/office-access/{ws['_id']}", json={"open": True})).status_code == 200
+    assert (await c.get("/api/auth/me")).json()["workspaces"][0]["office_locked"] is False
+    await act(c, "contacts.create", {"name": "Asha Rao"})
+    await admin.post(f"/api/admin/office-access/{ws['_id']}", json={"open": False})
+    await act(c, "contacts.create", {"name": "Bina Rao"}, status=409)
+    await admin.post("/api/admin/office-access", json={"open": True})          # everyone, then back to each one's own choice
+    await act(c, "contacts.create", {"name": "Chitra Rao"})
+    await admin.post("/api/admin/office-access", json={"open": False})
+    await act(c, "contacts.create", {"name": "Dev Rao"}, status=409)
+    log = [x["what"] for x in (await admin.get("/api/admin/changes")).json()]
+    assert "My office for everyone" in log and f"My office for {row['name']}" in log

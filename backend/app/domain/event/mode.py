@@ -1,14 +1,23 @@
 """Event accounts: "Event work" and "My office", side by side.
 
-A participant's practice carries `event: {on, group, office_unlocked}`. While the office is locked, nothing leaves it:
-- every action that would reach someone outside or move money (level external or money) is refused (registry.call);
-- the background work that would reach out or spend on lookups skips the practice (kick-off, Book notes, inbox, posts).
-A host unlocks one participant, or everyone (admin_settings "event".office_unlocked_all), from the Event room.
+A practice carries `event: {on, group, office_unlocked}`. While its office is closed ("locked"), a participant sees the
+brain under My office and nothing else:
+- the screens show only the brain (frontend RequireAuth, LockedOffice), and registry.call refuses every action that
+  changes something, apart from the event work and the few settings its documents are written from (OPEN_WHILE_LOCKED);
+- nothing leaves it: sending, money and paid lookups are refused whoever asks, and the background work skips it.
+An admin opens or closes one practice, or all of them (admin_settings "event".office_unlocked_all), under Admin > My office;
+a host can too, in the Event room.
 """
 from app.db import get_db
 
-LOCKED_LINE = ("Your office is in practice mode for the event, so nothing is sent from it. "
-               "Your event team can switch it on when you're ready.")
+LOCKED_LINE = "My office is closed during the event, so nothing can be done or sent from it. Your event team can open it for you."
+
+# What a participant may still change while their office is closed: their event work, their brief, and what those use.
+OPEN_WHILE_LOCKED = {"levels.save", "workspace.update", "notifications.read_all"}
+
+
+def open_while_locked(name: str) -> bool:
+    return name.startswith(("event.", "brief.")) or name in OPEN_WHILE_LOCKED
 
 
 async def settings() -> dict:

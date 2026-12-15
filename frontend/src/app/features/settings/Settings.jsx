@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Navigate, useNavigate, useParams } from "react-router";
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/ui/brands";
 import { act, fileToDataUrl, get, post, useAct, useRefresh } from "@/shared/api";
 import { dt, titleCase } from "@/shared/lib/format";
-import { useWs } from "@/app/layout/AppShell";
+import { useOfficeLocked, useWs } from "@/app/layout/AppShell";
 import BriefScreen from "@/app/features/brief/Brief";
 import { ChecklistsSection, ConnectedApps, RatesSection, WinChances } from "@/app/features/settings/SettingsRates";
 import { Button, Card, Chip, Field, Input, Kicker, Loadable, MoneyInput, Segmented, Select, Sheet, Toggle, cx, toast } from "@/app/ui";
@@ -16,18 +16,22 @@ const SECTIONS = [["brief", "Practice brief"], ["profile", "Practice"], ["office
   ["checklists", "Checklists"], ["lists", "Lists and fields"],
   ["team", "Team"], ["forms", "Lead forms"], ["connections", "Connected accounts"], ["messages", "Messages"], ["connector", "AI connector"], ["audit", "Audit log"]];
 
+// With the office closed for the event: only what the event documents are written from.
+const LOCKED_GROUPS = [["Your practice", ["brief", "profile", "levels"]]];
 const LABEL = Object.fromEntries(SECTIONS);
 
 export default function Settings() {
   const { section = "profile" } = useParams();
   const nav = useNavigate();
   const ws = useWs();
+  const locked = useOfficeLocked();
+  if (locked && !LOCKED_GROUPS[0][1].includes(section)) return <Navigate to="/settings/profile" replace />;
   return (
     <div className="rise">
-      <PageHead title="Your practice, your way" line="How your office works: your details, what it may do without asking, your prices, your team and your connected accounts." />
+      <PageHead title="Your practice, your way" line={locked ? "Your details, your brief and your three levels: your event documents are written from these." : "How your office works: your details, what it may do without asking, your prices, your team and your connected accounts."} />
       <div className="md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
         <nav aria-label="Settings sections" className="scroll-x mb-6 flex gap-1 md:sticky md:top-24 md:mb-0 md:block md:self-start">
-          {GROUPS.map(([g, keys]) => (
+          {(locked ? LOCKED_GROUPS : GROUPS).map(([g, keys]) => (
             <div key={g} className="contents md:mb-5 md:block">
               <div className="hidden px-3 pb-1.5 text-[12.5px] text-ivory-35 md:block">{g}</div>
               {keys.map((k) => { const l = LABEL[k]; const on = section === k; return (
