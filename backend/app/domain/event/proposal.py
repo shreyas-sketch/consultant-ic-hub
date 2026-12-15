@@ -12,6 +12,7 @@ from app.domain.event import check
 KICKERS = ["", "What you told us", "What it is costing", "What we found", "The cost of waiting", "The way forward", "What changes for you",
            "How we'll work", "Ways forward", "One decision, and a date"]
 TENSION = {2, 3, 4, 5}                    # the problem slides look different from the resolution ones
+OUTSIDE = re.compile(r"public (?:information|sources?|data|pages)(?: alone)? only|only (?:from )?public|public (?:information|sources|data) alone|no internal data", re.I)
 SENT = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -61,10 +62,11 @@ def _norm(s) -> str:
 
 def diagnostic_run(docs: dict) -> bool:
     """The diagnostic has been run with the client: there is a findings deck, and it says where its numbers came from. A deck written
-    from the consultant's own view is not a diagnosis, so Level 1 is still the first step."""
+    from the consultant's own view, or from public pages alone, is not a diagnosis, so Level 1 is still the first step."""
     from app.domain.event.engine import current
     f = (docs or {}).get("findings")
-    return bool(f and current(f) and str(((current(f).get("inputs") or f.get("inputs") or {}).get("basis")) or "").strip())
+    basis = str(((current(f).get("inputs") or f.get("inputs") or {}).get("basis")) or "").strip() if f and current(f) else ""
+    return bool(basis) and not OUTSIDE.search(basis)
 
 
 def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
@@ -102,7 +104,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     note["gaps"] = list(dict.fromkeys(gaps))
     # slide 9: the consultant's own levels and fees
     levels = [x for x in k.get("levels") or [] if x.get("name")]
-    findings_run = diagnostic_run(docs)
+    first = [_norm(x) for x in ((levels[0]["name"],) if levels else ())]
+    findings_run = diagnostic_run(docs) and _norm((deck.get("s9") or {}).get("recommended")) not in first       # never leave out the level the deck asks for
     shown = levels[1:] if findings_run and len(levels) > 1 else levels
     s9 = deck.setdefault("s9", {})
     long = {_norm(x.get("level")): x.get("how_long") for x in s9.get("how_long") or [] if isinstance(x, dict)}

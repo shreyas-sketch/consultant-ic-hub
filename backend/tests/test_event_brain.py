@@ -507,3 +507,24 @@ def test_a_fall_is_never_drawn_as_a_rise():
     assert chart("Revenue and profit moved apart.", [two[0], {"label": "Profit", "value": "-5"}]) == []
     assert len(chart("Revenue rose 11% and profit 5%.", two)) == 2
     assert len(chart("Approval time fell from 19 days to 3 days.", [{"label": "Before", "value": "19"}, {"label": "After", "value": "3"}], "days")) == 2
+
+
+def test_the_fee_line_never_stops_at_a_length_nobody_gave():
+    from app.domain.event import fees
+    out = fees.assemble({"sheet": {"say": [{"level": "Check", "words": "The check is three weeks. The fee is ₹1,50,000, plus GST."},
+                                           {"level": "Reset", "words": "The reset is [add the length]. The fee is ₹3,00,000, plus GST."}], "fees": []}}, {}, {})
+    sh = out["sheet"]
+    assert [x["words"] for x in sh["say"]] == ["The fee is ₹3,00,000, plus GST.", "The check is three weeks. The fee is ₹1,50,000, plus GST."]
+    assert any("Reset has no length" in x for x in sh["flags"])
+
+
+def test_the_first_level_stays_on_the_proposal_until_a_diagnostic_was_really_run():
+    from app.domain.event import proposal
+    k = {"levels": [{"n": n, "name": x, "gets": "", "fee": "₹3,00,000"} for n, x in ((1, "Health check"), (2, "Reset"), (3, "Lead"))]}
+    def names(basis, recommended=""):
+        deck = {"findings": {"current": 1, "versions": [{"n": 1, "inputs": {"basis": basis}, "outputs": {}}]}}
+        out = proposal.assemble({"deck": {"s9": {"recommended": recommended}}, "note": {}}, {}, k, deck)
+        return [x["name"] for x in out["deck"]["s9"]["levels"]]
+    assert names("Public information only: the annual report. No interviews and no internal data.") == ["Health check", "Reset", "Lead"]
+    assert names("12 interviews and the approval log, April to June") == ["Reset", "Lead"]
+    assert names("12 interviews and the approval log", "Health check") == ["Health check", "Reset", "Lead"]

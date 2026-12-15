@@ -86,6 +86,12 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     say = [x for x in sh.get("say") or [] if isinstance(x, dict)]
     if len(say) >= 2:
         say = [say[1], say[0]] + say[2:]              # Level 2 first: it is usually the one they recommend
+    for x in say:                                     # said aloud: "The reset is [add the length]." is left out, never read as "The reset is."
+        from app.domain.event.proposal import strip
+        x["words"], gone = strip(x.get("words"))
+        if gone:
+            flags.append(f"How I say it: {x.get('level') or 'a level'} has no length yet, so the line leaves it out. Decide how long it takes, and say it."
+                         if re.search(r"length|long|weeks|duration", " ".join(gone), re.I) else f"How I say it: left out until you can fill it: \"{gone[0][:140]}\"")
     sh["say"] = say
     sh["hedges"] = hedges(inputs.get("fee_sentence"))
     # the two lines of maths
