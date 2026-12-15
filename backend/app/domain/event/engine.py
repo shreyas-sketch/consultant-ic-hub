@@ -797,7 +797,8 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
               + (f"The participant asks for this change: \"{instruction[:400]}\"\n" if instruction else "")
               + ("The participant changed these parts themselves. Keep their wording exactly:\n"
                  + "\n".join(f"- {sk}: {json.dumps(v, ensure_ascii=False)}" for sk, v in (keep or {}).items()) + "\n" if keep else "")
-              + ("Your last draft had these problems; fix them:\n- " + "\n- ".join(problems) + "\n" if problems else ""))
+              + ("Your last draft had these problems; fix them, and give every section again in full, not only the ones you change:\n- "
+                 + "\n- ".join(problems) + "\n" if problems else ""))
     fake = {s["key"]: _fake_section(s, inputs, k, facts, f["key"]) for s in o["sections"] if not s.get("code")}
     if first:
         fake = {"needs_more": []} | fake
@@ -815,6 +816,13 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
         log.warning("event answer had none of its sections", extra={"fields": {"feature": f["key"], "output": o["key"], "keys": list(data)[:8]}})
         raise AppError("ai_failed", "The writing didn't come back. Please try again.", 502)        # tried once more by the caller
     return conform(data, schema)
+
+
+def filled(new: dict, before: dict | None) -> dict:
+    """A rewritten draft, with any section it left out kept from the draft before: asked to fix one part, the model sometimes
+    sends back that part alone."""
+    empty = lambda v: not v or (isinstance(v, dict) and not any(v.values()))
+    return {**(new or {}), **{key: v for key, v in (before or {}).items() if empty((new or {}).get(key)) and not empty(v)}}
 
 
 def unwrap(data: dict, keys: set) -> dict:
@@ -1123,7 +1131,7 @@ async def _generate(ctx, trace, f, run) -> dict:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs,
                                                                 keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
                                           for o in outs])
-            outputs = {o["key"]: r for o, r in zip(outs, redo)}
+            outputs = {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}
         except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
             log.warning("event redo failed, keeping the first draft", extra={"fields": {"feature": key, "error": type(e).__name__}})
     import copy
@@ -1137,7 +1145,7 @@ async def _generate(ctx, trace, f, run) -> dict:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard,
                                                                 keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
                                           for o in outs])
-            built, wrapped, hard = finish(f, {o["key"]: r for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
+            built, wrapped, hard = finish(f, {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
         except Exception as e:  # noqa: BLE001
             log.warning("event last fix failed", extra={"fields": {"feature": key, "error": type(e).__name__}})
     outputs = built

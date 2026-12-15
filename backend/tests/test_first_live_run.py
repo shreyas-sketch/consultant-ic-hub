@@ -137,3 +137,21 @@ def test_a_list_is_read_however_the_model_wrapped_it():
         assert conform(got, KIND_SCHEMA["agenda"]) == agenda, got
     assert conform({"a": "one", "b": "row"}, KIND_SCHEMA["pairs"]) == [{"a": "one", "b": "row"}]
     assert conform({"items": ["x", "y"]}, KIND_SCHEMA["bullets"]) == ["x", "y"]
+
+
+async def test_a_rewrite_that_sends_back_only_the_fixed_part_keeps_the_rest(monkeypatch):
+    from app.domain.event import engine
+    assert engine.filled({"a": "", "b": "new", "c": {"x": ""}}, {"a": "old", "b": "old", "c": {"x": "y"}}) == {"a": "old", "b": "new", "c": {"x": "y"}}
+    c, ws = await _participant()
+    await _make(c, "client_brief")
+    real = engine.write_output
+
+    async def partial(ctx, f, o, first, *a, **kw):
+        got = await real(ctx, f, o, first, *a, **kw)
+        problems = a[6] if len(a) > 6 else kw.get("problems")
+        return {key: ([] if isinstance(v, list) else {} if isinstance(v, dict) else "") if i else v for i, (key, v) in enumerate(got.items())} if problems else got
+    monkeypatch.setattr(engine, "write_output", partial)
+    monkeypatch.setattr(engine, "review", lambda *a, **kw: ["Tighten the goal."])
+    _, g = await _make(c, "engagement_plan")
+    assert g["status"] == "ready", g.get("error")
+    assert g["version"]["outputs"]["kickoff"]["data"] and g["version"]["outputs"]["hard"]["risks"]
