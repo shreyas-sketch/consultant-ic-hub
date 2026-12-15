@@ -10,7 +10,7 @@ on:
 jobs:
   hall:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 65
     services:
       mongo:
         image: mongo:7
@@ -46,7 +46,7 @@ jobs:
       - name: The hall
         run: |
           (while true; do ps -eo rss,pcpu,args | grep -E "app.workers|uvicorn|spawn|mongod" | grep -v grep | awk '{m+=$1; c+=$2} /app.workers/{w=$1} END {print strftime("%H:%M:%S"), "all MB", int(m/1024), "worker MB", int(w/1024)}' >> /tmp/mem.log; sleep 20; done) &
-          python ../scripts/loadtest/event_hall.py --people "${{ github.event.inputs.people || '60' }}"
+          python ../scripts/loadtest/event_hall.py --people "${{ github.event.inputs.people || '150' }}" --minutes 38
       - name: Server errors and memory
         if: always()
         run: |
