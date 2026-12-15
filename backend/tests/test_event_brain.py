@@ -483,3 +483,14 @@ def test_partner_always_shows_what_sets_it_apart_and_a_blank_to_fill_stays_visib
                             {"monthly": ["A monthly check"], **INPUTS["retainer"]}, {}, {})
     by = {o["name"]: o["includes"] for o in out["proposal"]["options"]}
     assert any("leadership" in x for x in by["Partner"]) and not any("leadership" in x for x in by["Grow"])
+
+
+async def test_a_documents_title_is_never_taken_for_the_practice_name(monkeypatch):
+    c, ws = await _participant()
+    await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"profile.practice_name": "Meera practice"}})
+    real = brain_docs._fake
+    for title, kept in (("Credibility Code", "Meera practice"), ("CREDIBILITY SCORE", "Meera practice"), ("Iyer Operations Advisory", "Iyer Operations Advisory")):
+        monkeypatch.setattr(brain_docs, "_fake", lambda text, t=title: {**real(text), "practice_name": t})
+        await _upload(c, "credibility", SCORE)
+        assert (await get_db().workspaces.find_one({"_id": ws["_id"]}))["profile"]["practice_name"] == kept
+    assert engine.real_practice("Credibility Code", "Meera Iyer") == "" and engine.real_practice("A Niche & Positioning Document", "") == ""

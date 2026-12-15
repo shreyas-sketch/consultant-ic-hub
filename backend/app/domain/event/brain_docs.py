@@ -44,6 +44,8 @@ READ = ("You read a consultant's credibility assessment and take out what it say
         "more than completeness.\n"
         "- Take everything from the document, in its own words. Never invent or round a fact, a number, a client, a result or a credential. Leave a field "
         "empty (\"\" or []) when the document doesn't give it.\n"
+        "- practice_name: the name of the consultant's own firm, only when the document says it has one; never the document's title, nor the firm that "
+        "prepared it.\n"
         "- score: the overall score exactly as written (\"72/100\"). areas: each area scored, its score as written, and what the document says about it.\n"
         "- facts: every concrete fact about the consultant, one sentence each. testimonial: only words the document quotes, with who said them.\n"
         "- stories: only real situations the document describes; number: the outcome figure as written, or \"\".\n"
@@ -120,7 +122,7 @@ def _names(profile: dict, read: dict, ws_name: str) -> dict:
     have, got = str(profile.get("consultant_name") or "").strip(), str(read.get("consultant_name") or "").strip()
     if got and (not have or (got.lower().startswith(have.lower() + " "))):
         out["profile.consultant_name"] = got[:120]
-    practice = str(read.get("practice_name") or "").strip()
+    practice = real_practice(str(read.get("practice_name") or "").strip(), got)
     if practice and not real_practice(profile.get("practice_name") or ws_name, have or got):
         out["profile.practice_name"] = practice[:120]
     return out

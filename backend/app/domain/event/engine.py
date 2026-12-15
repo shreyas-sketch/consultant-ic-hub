@@ -288,10 +288,16 @@ async def known(ctx) -> dict:
             "never_claim": [x for x in b.get("never_claim") or [] if x]}
 
 
+DOC_TITLE = re.compile(r"credibility\s+(?:code|score)|niche\s+recommendation|niche\s*(?:&|and)\s*positioning", re.I)
+
+
 def real_practice(practice: str, name: str) -> str:
-    """The practice name, or "" when it is only the stand-in made at sign-up ("Meera practice", "My practice"):
+    """The practice name, or "" when it is only the stand-in made at sign-up ("Meera practice", "My practice") or the title of
+    a document they uploaded ("Credibility Code", read once as a practice and printed on every page):
     a document never prints a made-up practice name; the participant is asked for the real one."""
     p = " ".join((practice or "").split())
+    if DOC_TITLE.search(p):
+        return ""
     m = re.fullmatch(r"(.*?)\s*practice", p, re.I)
     if m:
         who = m.group(1).strip().lower()
