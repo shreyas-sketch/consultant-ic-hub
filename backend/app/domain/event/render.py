@@ -1328,7 +1328,7 @@ def r_profile(d: Doc) -> str:
              f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") and not same_line(pr["oneliner"], h) else "") + "</div></div>"
              + (f'<div class="pf-nums">{nums}</div>' if nums else "")
              + (f'<h3 class="sub">About</h3>{cparas(pr.get("about") or [])}' if pr.get("about") else "") + "</section>")
-    case_html = ('<div class="pf-case"><div><div class="k">A client story</div>'
+    case_html = "" if not any(case.get(x) for x in ("client", "problem", "did", "figure")) else ('<div class="pf-case"><div><div class="k">A client story</div>'
                  + (f'<p><b>{c(case.get("client"))}.</b> {c(case.get("problem"))}</p>' if case.get("client") or case.get("problem") else "")
                  + (f'<p>{c(case.get("did"))}</p>' if case.get("did") else "") + "</div>"
                  + (f'<div class="pf-big"><b>{c(case["figure"])}</b><span>{c(case.get("figure_label"))}</span></div>' if case.get("figure") else "") + "</div>")
@@ -1366,8 +1366,8 @@ def r_profile(d: Doc) -> str:
     s6 = (f'<div class="sl-me"><div class="pf-photo big">{photo}</div><div><div class="pf-name" style="font-size:28pt">{t(d.name)}</div>'
           + (f'<h2 style="font-size:24pt;margin:5mm 0">{c(pr["oneliner"])}</h2>' if pr.get("oneliner") else "")
           + '<div class="deck-contact">' + "<br>".join(t(v) for _, v in contact) + "</div></div></div>")
-    deck = "".join(slide(d, kick, inner, i + 1, 6, cls="pf-slide") for i, (kick, inner) in enumerate(
-        [("", s1), ("The problem I solve", s2), ("", s3), ("One result", s4), ("", s5), ("", s6)]))
+    shown = [("", s1), ("The problem I solve", s2), ("", s3)] + ([("One result", s4)] if case_html else []) + [("", s5), ("", s6)]
+    deck = "".join(slide(d, kick, inner, i + 1, len(shown), cls="pf-slide") for i, (kick, inner) in enumerate(shown))
     # the host's script, with the organiser's two gaps marked for them
     text = [c(x) for x in sc.get("script") or []]
     fill = lambda s: s.replace(P.EVENT, '<span class="fill">event name<i>for the organiser</i></span>').replace(P.TALK, '<span class="fill">talk title<i>for the organiser</i></span>')
@@ -1379,12 +1379,14 @@ def r_profile(d: Doc) -> str:
     bios = (f'<section class="doc sheet"><div class="doc-head"><div class="for">Ready to copy into brochures, LinkedIn and websites</div><h1>{t(d.name)}: bios</h1></div>'
             + "".join(f'<div class="copybox"><div class="ck">{lab}</div>{cparas(bi.get(k))}</div>'
                       for lab, k in (("50 words", "b50"), ("100 words", "b100"), ("200 words", "b200")) if bi.get(k)) + "</section>")
-    notes = sl.get("notes") or []
+    notes = list((sl.get("notes") or [])[:6])
+    if not case_html and len(notes) > 3:
+        notes.pop(3)                                    # no client story, so no slide for one
     guide = ('<section class="doc sheet"><div class="doc-head"><div class="for private">Private: for you only</div><h1>How to use your Profile Kit</h1></div>'
              '<table class="t"><tr><th>When you get</th><th>Send</th></tr>' + "".join(f"<tr><td><b>{t(x['a'])}</b></td><td>{t(x['b'])}</td></tr>" for x in gd.get("send") or []) + "</table>"
              + f'<p style="margin-top:8pt"><b>When to update it:</b> {t(gd.get("update") or P.UPDATE)}</p>'
              + (f'<h3 class="sub">Before you send</h3><ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in gd["before"]) + "</ol>" if gd.get("before") else "")
-             + ('<h3 class="sub">What to say on each slide: two minutes</h3><table class="t">' + "".join(f"<tr><td style='width:12%'><b>Slide {i + 1}</b></td><td>{c(x)}</td></tr>" for i, x in enumerate(notes[:6])) + "</table>" if notes else "")
+             + ('<h3 class="sub">What to say on each slide: two minutes</h3><table class="t">' + "".join(f"<tr><td style='width:12%'><b>Slide {i + 1}</b></td><td>{c(x)}</td></tr>" for i, x in enumerate(notes)) + "</table>" if notes else "")
              + "</section>")
     parts = {"slides": deck, "script": script, "bios": bios, "guide": guide}
     if d.part in parts:

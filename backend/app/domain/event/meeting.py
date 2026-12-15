@@ -24,6 +24,16 @@ PRIVATE = "Private: for your preparation only"
 INTRO_MAX = 150                     # 60 seconds read aloud, with a little room
 
 
+def writer_notes(k: dict) -> str:
+    """Their first level's fee, when it is known: the brief used to say "a fixed fee of [fee, to be set]" beside a fee they had set."""
+    from app.domain.event.engine import level_fee_lines
+    lv = next((x for x in k.get("levels") or [] if x.get("n") == 1 and x.get("fee_paise")), None)
+    if not lv:
+        return ""
+    return (f"The fee for their first step is set: {level_fee_lines({'levels': [lv]})[0]}, plus GST. Where the brief needs that fee, use it; never write "
+            "that it is still to be set. They give the figure only if the client asks for it.")
+
+
 def _words(s) -> list:
     return re.findall(r"[a-z0-9]+", str(s or "").lower())
 

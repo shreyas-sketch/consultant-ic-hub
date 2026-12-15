@@ -60,6 +60,17 @@ def _norm(s) -> str:
     return " ".join(re.findall(r"[a-z0-9₹%]+", str(s or "").lower()))
 
 
+NO_FEE = re.compile(r"\bfees? (?:is|are|has|have) (?:not|no|yet)\b|\bno fee (?:is|has been) set\b|\bset (?:the|your|a) fee\b|\bfix the fee\b|\bshows? (?:none|no fee)\b", re.I)
+
+
+def writer_notes(k: dict) -> str:
+    """The fees go on slide 9 in code, so the writer used to list them as missing beside a slide that shows them."""
+    from app.domain.event.engine import level_fee_lines
+    fees = level_fee_lines(k)
+    return ("The consultant's fees are set, and slide 9 shows them, plus GST: " + "; ".join(fees) + ". Never list the fee as a gap or say it "
+            "isn't set. Judge it in the private note if it needs judging, and write no fee on the other slides.") if fees else ""
+
+
 def diagnostic_run(docs: dict) -> bool:
     """The diagnostic has been run with the client: there is a findings deck, and it says where its numbers came from. A deck written
     from the consultant's own view, or from public pages alone, is not a diagnosis, so Level 1 is still the first step."""
@@ -101,6 +112,10 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     if not (deck.get("s2") or {}).get("told"):
         gaps.insert(0, "Slide 2 uses the problem from the Client Brief, framed as what we understand. Once the client has told you in their "
                        "own words, put their words on the slide.")
+    if any(x.get("fee") for x in k.get("levels") or []):
+        gaps = [g for g in gaps if not NO_FEE.search(str(g))]
+        if isinstance(note.get("fee_scope"), list):
+            note["fee_scope"] = [g for g in note["fee_scope"] if not NO_FEE.search(str(g))] or ["Say the fee once, on slide 9, and don't change it in the room."]
     note["gaps"] = list(dict.fromkeys(gaps))
     # slide 9: the consultant's own levels and fees
     levels = [x for x in k.get("levels") or [] if x.get("name")]

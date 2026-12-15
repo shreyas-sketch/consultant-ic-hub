@@ -126,6 +126,9 @@ def before_send(d_k: dict, has_photo: bool, page: dict, inputs: dict) -> list:
     if not str(inputs.get("number") or "").strip():
         out.append("The page sets apart a plain outcome, not a number. If you have a result in numbers, add it to "
                    "\"One number that proves it\" and write the kit again.")
+    if page.get("no_moment"):
+        out.append("The page has no \"moment it became clear\" yet: only you know it. Add the one day you saw the problem most clearly, and what it "
+                   "cost, to your notes and write the kit again.")
     out += list(page.get("left_out") or [])
     return out
 
@@ -238,7 +241,9 @@ def writer_notes(missing: list, sentence: str = "") -> str:
         out.append("The participant gave no outcome number: what is in their number box is years, clients or sites. It may appear once as a "
                    "credential clause, but never as the figure set apart and never called a result. For the figure, set apart a plain outcome in words.")
     if "moment" in missing:
-        out.append("The participant gave no single moment: tell the tension from what they did give; never invent a day, a place or a person.")
+        out.append("The participant gave no single moment: tell the tension from what they did give; never invent a day, a place or a person. "
+                   "Never describe a scene: no meeting, no question asked, nothing anyone said, looked at or did, beyond the notes themselves. "
+                   "Leave the one-page story's moment empty, and list no moment as a memory cue.")
     if "cost" in missing:
         out.append("The participant gave no cost: don't invent one.")
     if "who" in missing:
@@ -292,6 +297,10 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     page = outputs.setdefault("page", {})
     page["sentence"] = sent
     page["number"] = (inputs.get("number") or "").strip()
+    page.pop("no_moment", None)
+    if k.get("no_moment"):                        # they gave no moment, so any on the page was made up: left out, and asked for privately
+        page["moment"], page["no_moment"] = [], True
+        (outputs.setdefault("spoken", {}))["moment_cue"] = ""
 
     sp = outputs.setdefault("spoken", {})
     script = [str(p) for p in sp.get("script") or [] if str(p).strip()]
@@ -337,13 +346,14 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     use["where"] = rows
     use["not_when"] = list(NOT_WHEN)
     use["practice"] = list(PRACTICE)
-    three = [x for x in ((f"the moment ({cue})" if cue else "the moment"), (f"the number ({number})" if number else "the number"),
+    told = not page.get("no_moment")
+    three = [x for x in ((f"the moment ({cue})" if cue else "the moment" if told else "the problem you kept seeing"), (f"the number ({number})" if number else "the number"),
                          (f"your sentence (\"{sent}\")" if sent else "your sentence"))]
     use["say"] = [
         f"Your 60-second story is {n} words. At about {WPM} words a minute, that takes about {seconds(n)} seconds out loud.",
         f"Don't memorise it word for word{', ' + first if first else ''}. Memorise three things: {three[0]}, {three[1]} and {three[2]}. "
         "The rest will come in your own words.",
-        "Slow down at the moment, and pause for two seconds after it.",
+        "Slow down at the moment, and pause for two seconds after it." if told else "Slow down before your sentence, and pause for two seconds.",
         "Say your sentence while looking at the person, then stop talking.",
         "Never read it from paper or a phone.",
     ]

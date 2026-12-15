@@ -36,6 +36,19 @@ def questions(inputs: dict) -> list:
     return qs
 
 
+def has_story(inputs: dict) -> bool:
+    return bool(str((inputs or {}).get("result") or "").strip())
+
+
+def writer_notes(inputs: dict) -> str:
+    """No career result was entered: the kit goes without a client story, and never hints at one."""
+    if has_story(inputs):
+        return ""
+    return ("The consultant entered no career result. Leave every field of the client story empty. Nowhere in the kit describe a client they "
+            "helped, what they did for one, or what changed: not in About, the numbers, the slides, the speaker notes, the host's script or "
+            "the bios. Say what they do and who for, never what they have achieved. In the speaker notes, leave the fourth item empty.")
+
+
 def origin_bits(docs: dict) -> dict:
     from app.domain.event.engine import current
     out = (current(docs.get("origin_story")) or {}).get("outputs") or {} if docs.get("origin_story") else {}
@@ -82,7 +95,14 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         left = [x for x in got if check._norm(x.get("stage")) not in {check._norm(o) for o in own}]
         pr["framework"] = [{"stage": o, "line": (by.get(check._norm(o)) or (left.pop(0) if left and len(got) == len(own) else {})).get("line") or ""} for o in own]
     case = pr.get("case") if isinstance(pr.get("case"), dict) else {}
-    if not str(case.get("figure") or "").strip():
+    if not has_story(inputs):                     # they entered none, so any story here was made up
+        pr["case"] = {}
+        notes = (outputs.get("slides") or {}).get("notes")
+        if isinstance(notes, list) and len(notes) > 3:
+            outputs["slides"]["notes"] = notes[:3] + [""] + notes[4:]
+        gaps.append("There is no client story yet: only you know it. Add one career result (their situation, what you did, the result with a "
+                    "number) to your notes and write the kit again. Until then the profile and the slides go without one.")
+    elif not str(case.get("figure") or "").strip():
         gaps.append("The client story has no number yet: what changed, in hours, days, ₹ or people kept?")
     # the host says the headline word for word, and the organiser's two gaps are marked for them
     sc = outputs["script"]
@@ -114,6 +134,8 @@ def raw_problems(raw: dict, inputs: dict, k: dict | None = None, docs: dict | No
     got = {check._norm(x.get("stage")): str(x.get("line") or "").strip() for x in (raw.get("profile") or {}).get("framework") or [] if isinstance(x, dict)}
     if own and any(not got.get(check._norm(o)) for o in own):
         out.append("How I work uses the framework's own stages, named exactly: " + ", ".join(own) + ". One line for each on what happens for the client.")
+    if not has_story(inputs) and any(str(v or "").strip() for v in ((raw.get("profile") or {}).get("case") or {}).values()):
+        out.append("No career result was entered: leave the client story empty, and describe no past client anywhere in the kit.")
     pages = {o: raw.get(o) for o in ("profile", "slides", "bios")}
     if check.BRACKET.search(check.text_of(pages)):
         out.append("No placeholders in the kit: write around a missing number in plain words.")

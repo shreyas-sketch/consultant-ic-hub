@@ -528,3 +528,51 @@ def test_the_first_level_stays_on_the_proposal_until_a_diagnostic_was_really_run
     assert names("Public information only: the annual report. No interviews and no internal data.") == ["Health check", "Reset", "Lead"]
     assert names("12 interviews and the approval log, April to June") == ["Reset", "Lead"]
     assert names("12 interviews and the approval log", "Health check") == ["Health check", "Reset", "Lead"]
+
+
+async def test_a_moment_and_a_client_story_nobody_gave_are_left_out(monkeypatch):
+    """A Niche Recommendation holds no stories. With only that, the kit once described a meeting and a client result nobody had told it about."""
+    from app.domain.event import origin
+    async def no_moment(inputs):
+        return ["moment", "cost", "number"]
+    monkeypatch.setattr(origin, "gaps", no_moment)
+    c, _ = await _participant()
+    await _upload(c, "niche", NICHE)
+    _, g = await _make(c, "origin_story", {"problem": "A plant waited for me."})
+    assert g["status"] == "ready", (g["status"], g["questions"], g["error"])
+    out = g["version"]["outputs"]
+    assert not g["inputs"].get("tension") and out["page"]["moment"] == []
+    page = (await c.get("/api/event/doc/origin_story/preview")).text
+    assert "The moment it became clear" not in page and "only you know it" in page and "the problem you kept seeing" in page
+    _, g = await _make(c, "profile_pack", {"photo": "sample-photo"})
+    assert g["status"] == "ready" and not g["inputs"].get("result") and g["version"]["outputs"]["profile"]["case"] == {}
+    kit = (await c.get("/api/event/doc/profile_pack/preview")).text
+    assert "A client story" not in kit and "One result" not in kit and "5 of 5" in kit and "There is no client story yet" in kit and "Slide 6" not in kit
+    _, g = await _make(c, "profile_pack", {"photo": "sample-photo", "result": "A castings maker waited 19 days for approvals; I cut it to 3 days."})
+    kit = (await c.get("/api/event/doc/profile_pack/preview")).text
+    assert "A client story" in kit and "6 of 6" in kit
+
+
+def test_the_writer_is_told_not_to_make_up_a_scene_or_a_client():
+    from app.domain.event import origin, profile
+    assert "Never describe a scene" in origin.writer_notes(["moment"]) and "Never describe a scene" not in origin.writer_notes(["cost"])
+    assert "no career result" in profile.writer_notes({"result": " "}) and profile.writer_notes({"result": "Cut 19 days to 3"}) == ""
+    raw = {"profile": {"case": {"client": "A manufacturer", "did": "I fixed it"}}}
+    assert any("No career result" in p for p in profile.raw_problems(raw, {})) and not any("No career result" in p for p in profile.raw_problems(raw, {"result": "x 3"}))
+
+
+def test_the_proposal_never_calls_a_fee_it_shows_missing():
+    from app.domain.event import proposal
+    k = {"levels": [{"n": 1, "name": "Health check", "gets": "", "fee": "₹1,50,000", "fee_paise": 15000000}]}
+    raw = lambda: {"deck": {}, "note": {"gaps": ["The fee is not set. Fix the fee before you present.", "Agree a start date."], "fee_scope": ["The fee is not in your notes."]}}
+    note = proposal.assemble(raw(), {}, k, {})["note"]
+    assert not any("fee is not" in x for x in note["gaps"] + note["fee_scope"]) and "Agree a start date." in note["gaps"]
+    assert any("fee is not" in x for x in proposal.assemble(raw(), {}, {"levels": []}, {})["note"]["gaps"])
+    assert "₹1,50,000" in proposal.writer_notes(k) and proposal.writer_notes({"levels": []}) == ""
+
+
+def test_the_meeting_brief_is_told_the_fee_that_is_set():
+    from app.domain.event import meeting
+    lv = [{"n": 1, "name": "Health check", "fee": "₹1,50,000", "fee_paise": 15000000}, {"n": 2, "name": "Reset", "fee": "₹3,00,000", "fee_paise": 30000000}]
+    note = meeting.writer_notes({"levels": lv})
+    assert "₹1,50,000" in note and "₹3,00,000" not in note and meeting.writer_notes({"levels": [{"n": 1, "name": "Health check", "fee": ""}]}) == ""

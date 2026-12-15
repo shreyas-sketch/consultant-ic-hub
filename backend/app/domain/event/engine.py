@@ -1113,6 +1113,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     hint, missing = "", []
     if not qs and f.get("own_gate"):
         missing = await origin.gaps(inputs)       # what the notes still lack: asked once, then written around (never filled)
+        k["no_moment"] = "moment" in missing and not str(inputs.get("tension") or "").strip()
     if not qs and f.get("own_gate") and not k["brain"] and not doc.get("versions") and not doc.get("gate_asked"):
         # One round only: the questions are asked together, and the next press writes the kit whatever the answers.
         qs = origin.setup_questions(k, inputs) + origin.questions(missing)
@@ -1180,8 +1181,10 @@ async def _generate(ctx, trace, f, run) -> dict:
             v = ((prev.get("outputs") or {}).get(ok) or {}).get(sk)
             if v:
                 edited.setdefault(ok, {})[sk] = v
+    gaps_note = profile_kit.writer_notes(inputs) if key == "profile_pack" else proposal.writer_notes(k) if key == "proposal" \
+        else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "")
     results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction,
-                                                           keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
+                                                           keep=edited.get(o["key"]), gaps_note=gaps_note)
                                      for i, o in enumerate(outs)])
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
@@ -1202,7 +1205,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         sid = await trace.step("think", "Tightening the draft")
         try:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs,
-                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
+                                                                keep=edited.get(o["key"]), gaps_note=gaps_note)
                                           for o in outs])
             outputs = {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}
         except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
@@ -1216,7 +1219,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         sid = await trace.step("think", "Fixing the last details")
         try:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard,
-                                                                keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
+                                                                keep=edited.get(o["key"]), gaps_note=gaps_note)
                                           for o in outs])
             built, wrapped, hard = finish(f, {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
         except Exception as e:  # noqa: BLE001
