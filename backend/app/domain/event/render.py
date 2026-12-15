@@ -1035,13 +1035,13 @@ def r_diagnostic(d: Doc) -> str:
               + f'<h3 class="sub">What it is costing</h3><p>{treport(rp["costing"]) if rp.get("costing") else "<span class=gap>from the diagnostic</span>"}</p>'
               + '<h3 class="sub">The three priorities, in order of value</h3><ol class="tight">'
               + "".join(f'<li><b>{treport(x.get("priority"))}</b> <span class=muted>({t(x.get("stage"))})</span> {treport(x.get("result"))}</li>' for x in rp.get("priorities") or [])
-              + '</ol><div class="grid2"><div><h3 class="sub">Who owns what</h3><ul class="clean">'
+              + '</ol><div class="grid2"><div>' + ('<h3 class="sub">Who owns what</h3>' if rp.get("owners") else "") + '<ul class="clean">'
               + "".join(f'<li><b>{treport(x.get("a"))}:</b> {treport(x.get("b"))}</li>' for x in rp.get("owners") or [])
               + f'</ul></div><div><h3 class="sub">How we\'ll know: three numbers</h3><ul class="clean">{"".join(f"<li>{treport(x)}</li>" for x in rp.get("watch") or [])}</ul></div></div>'
               + f'<div class="callout"><b>The recommended next step.</b> {treport(rp.get("next"))}</div></section>')
     pre = pr.get("preread") or []
     preread = (f'<section class="doc sheet"><div class="doc-head"><div class="for">{tclean(name)} · {tclean(by)}</div><h1>Before we meet</h1></div>'
-               f'<p>Part of the {tclean(name)}. Please answer these before our first conversation, so we can use the time on what matters. '
+               f'<p>Part of {"" if name.lower().startswith("the ") else "the "}{tclean(name)}. Please answer these before our first conversation, so we can use the time on what matters. '
                'Short answers and rough numbers are fine.</p><ol class="tight">'
                + "".join(f'<li>{tclean(x)}<div class="lines"><div class="l"></div><div class="l"></div></div></li>' for x in pre) + "</ol></section>") if pre else ""
     return cover(d, name, f"By {by}" if by else "") + sheet + guide + report + preread

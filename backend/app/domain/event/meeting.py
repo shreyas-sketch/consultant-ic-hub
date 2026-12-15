@@ -38,6 +38,13 @@ def same_question(a, b) -> bool:
 def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
     by_id = {x["id"]: x for x in facts if x.get("url")}
     b = outputs.setdefault("brief", {})
+    # who they are meeting: a name or nothing, never a note about a missing one
+    sm = b.get("summary") if isinstance(b.get("summary"), dict) else None
+    if sm is not None:
+        name = re.sub(r"\s*[\[(][^\])]*[\])]", "", str(sm.get("name") or "")).strip(" ,.;")
+        role = re.split(r"[.;]\s", str(sm.get("role") or ""))[0].strip(" .;")
+        sm["name"] = "" if not name or name.lower().removeprefix("the ") in role.lower() else name
+        sm["role"] = role
     # the plan: five moves, fixed names and minutes, the writer's words for each
     got = b.get("plan") or []
     plan = []

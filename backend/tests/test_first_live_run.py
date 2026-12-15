@@ -171,3 +171,80 @@ def test_covers_fit_long_titles_years_are_not_bars_and_a_release_redraws_old_pdf
     got = retainer.assemble({}, INPUTS["retainer"], {}, {"meeting_brief": mb, "client_brief": {"inputs": {"role": "Managing Director"}}})
     assert got["proposal"]["for_whom"] == "Managing Director"
     assert len(pdfs._code_tag()) == 10
+
+
+# The four left before the event.
+
+async def _research(monkeypatch, answer, key="client_brief", inputs=None, docs=None):
+    import json
+    from app.domain.event import engine
+    from app.domain.event.features import BY_KEY
+
+    async def found(*a, **kw):
+        return {"text": json.dumps(answer), "urls": {x["url"] for x in answer["facts"]}, "cost_paise": 0, "searches": 1}
+
+    async def nothing(*a, **kw):
+        return "s"
+    trace = type("T", (), {"step": nothing, "end": nothing, "found": nothing})()
+    monkeypatch.setattr(engine.llm, "web_research", found)
+    monkeypatch.setattr(engine.limits, "add_ai_cost", nothing)
+    return await engine.research(type("C", (), {"ws_id": "w"})(), trace, BY_KEY[key], inputs or {"company": "Sahyog Distributors", "place": "Pune"}, {}, docs or {})
+
+
+async def test_a_namesake_is_never_taken_for_the_client(monkeypatch):
+    fact = lambda url, about: {"text": f"Something about {about}.", "url": url, "about": about}
+    facts = [fact("https://sahyog.example/about", "glance"), fact("https://sahyog.example/team", "person"), fact("https://other.example/x", "alternative")]
+    sure = await _research(monkeypatch, {"found": True, "same_company": "yes", "facts": facts})
+    assert sure["found"] and len(sure["facts"]) == 3 and not sure["unsure"]
+    maybe = await _research(monkeypatch, {"found": True, "same_company": "unsure", "facts": facts})
+    assert maybe["unsure"] and not maybe["found"] and [x["about"] for x in maybe["facts"]] == ["alternative"]
+    told = await _research(monkeypatch, {"found": True, "same_company": "unsure", "facts": facts}, inputs={"company": "Sahyog", "website": "sahyog.example"})
+    assert told["found"] and len(told["facts"]) == 3                       # its website settles which one it is
+    buys = await _research(monkeypatch, {"found": True, "same_company": "unsure", "facts": facts}, key="negotiation", docs={"client_brief": {"inputs": {"company": "Sahyog"}}})
+    assert buys["facts"] == []
+    listed = await _research(monkeypatch, {"found": True, "same_company": "yes", "facts": [fact("https://www.indiamart.com/sahyog", "person"), facts[0]]})
+    assert [x["url"] for x in listed["facts"]] == ["https://sahyog.example/about"]
+
+
+def test_other_companies_in_the_client_brief_are_not_facts_about_the_client():
+    from app.domain.event import engine
+    doc = {"versions": [{"n": 1, "outputs": {"brief": {"alternatives": [{"company": "Other Ltd", "source": "S2"}]}},
+                         "sources": [{"id": "S1", "url": "https://a", "text": "About them"}, {"id": "S2", "url": "https://b", "text": "About Other Ltd"}]}], "current": 1}
+    assert [x["id"] for x in engine.earlier_facts(doc)] == ["S1"]
+
+
+def test_the_meeting_brief_names_a_person_or_nobody():
+    from app.domain.event import meeting
+    who = lambda name, role: meeting.assemble({"brief": {"summary": {"name": name, "role": role}}}, INPUTS["meeting_brief"], [])["brief"]["summary"]
+    assert who("[add the Managing Director's name; it is not in the research]", "Managing Director, X Co., Pune. Reached through a friend.") == {"name": "", "role": "Managing Director, X Co., Pune"}
+    assert who("The Managing Director (name not yet known)", "Managing Director")["name"] == ""
+    assert who("Koushik Chatterjee", "Executive Director and CFO")["name"] == "Koushik Chatterjee"
+
+
+def test_the_deal_is_one_level_and_its_own_work():
+    from app.domain.event import negotiation as N
+    levels = [{"name": "Diagnosis", "fee": "₹3 lakh plus GST", "gets": "A written report with the fixes in order.", "how_long": "Three weeks", "recommended": True},
+              {"name": "Workflows", "fee": "₹7 lakh plus GST", "gets": "We build the workflows."}]
+    docs = {"proposal": {"versions": [{"n": 1, "outputs": {"deck": {"s9": {"levels": levels}}}}], "current": 1}}
+    raw = lambda mail: {"pack": {"deal": {"level": "x", "scope": "Three weeks, then six months of building."}, "close": {"email": mail}}}
+    out = N.assemble(raw("The fee is ₹7,00,000 plus GST."), INPUTS["negotiation"], {}, docs, [])["pack"]
+    assert out["deal"]["scope"] == "A written report with the fixes in order (three weeks)" and out["deal"]["fee"] == "₹3 lakh plus GST"
+    assert any("another level's fee" in x for x in out["checklist"])
+    assert any("Diagnosis alone" in p for p in N.raw_problems(raw("The fee is ₹7 lakh."), {}, {}, docs))
+    assert not any("Diagnosis alone" in p for p in N.raw_problems(raw("The fee is ₹3,00,000 plus GST."), {}, {}, docs))
+
+
+def test_every_owner_has_something_to_own_and_the_name_reads_right():
+    from app.domain.event import diagnostic, render, visuals
+    from app.domain.event.features import BY_KEY
+    rep = lambda rows: {"report": {"owners": rows}}
+    half = [{"a": "Managing Director", "b": ""}, {"a": "Operations head", "b": "The order process"}]
+    assert any("Who owns what" in p for p in diagnostic.raw_problems(rep(half), INPUTS["diagnostic"], {}))
+    out = diagnostic.assemble(rep(half), INPUTS["diagnostic"], {})
+    assert [x["a"] for x in out["report"]["owners"]] == ["Operations head"]
+    d = render.Doc(BY_KEY["diagnostic"], {"outputs": out}, INPUTS["diagnostic"], {"name": "S"}, visuals.palette("#22318C"), {}, {"company": "X"}, {})
+    out["product"]["preread"] = ["How long does an approval take?"]
+    page = render.r_diagnostic(d)
+    assert "Part of The Founder-Free Plant" in page and "the The" not in page and "Who owns what" in page
+    out["report"]["owners"] = []
+    assert "Who owns what" not in render.r_diagnostic(d)

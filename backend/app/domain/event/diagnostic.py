@@ -82,6 +82,7 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     found = {str(x.get("stage") or ""): x for x in rp.get("found") or [] if isinstance(x, dict)}
     rp["found"] = [dict(found.get(s) or {"evidence": "", "to_confirm": True}, stage=s,
                         score=max(0, min(5, int((found.get(s) or {}).get("score") or 0)))) for s in stages] if stages else rp.get("found") or []
+    rp["owners"] = [x for x in rp.get("owners") or [] if isinstance(x, dict) and str(x.get("a") or "").strip() and str(x.get("b") or "").strip()]
     rp["client"] = ""                                 # filled by the renderer from the dream client
     return outputs
 
@@ -105,6 +106,9 @@ def raw_problems(raw: dict, inputs: dict, k: dict) -> list:
     unmet = [c["check"] for c in checks(tmp, stages) if not c["met"]]
     if unmet:
         out.append("Add a suggested question (own: false) for each check not met: " + "; ".join(unmet) + ".")
+    own = [x for x in (raw.get("report") or {}).get("owners") or [] if isinstance(x, dict)]
+    if len([x for x in own if str(x.get("b") or "").strip()]) < 2:
+        out.append("Who owns what: at least two roles on the client's side, each with the one thing they own beside it (b is never empty).")
     nxt = str((raw.get("report") or {}).get("next") or "")
     l1 = str(level1(k).get("name") or "").strip()
     if re.search(r"\blevel\s*1\b", nxt, re.I) or (l1 and l1.lower() in nxt.lower()):

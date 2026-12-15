@@ -46,6 +46,28 @@ def fake(kind: str, inputs: dict, short: str):
     return ""
 
 
+def _amounts(text) -> set:
+    """Every rupee amount in a text, as whole rupees: "₹3,00,000" and "₹3 lakh" are the same."""
+    from app.domain.event.fees import rupees
+    return {rupees(m.group(0)) for m in re.finditer(r"₹\s*[\d,.]+\s*(?:lakhs?|lacs?|crores?|cr\b)?", str(text or ""), re.I)} - {0}
+
+
+def the_deal(k: dict, docs: dict) -> dict:
+    """The one level on the table: the proposal's recommended one, else the consultant's Level 2. {name, gets, how_long, fee, others}:
+    others are the fees of the levels that are not on the table."""
+    from app.domain.event.engine import current
+    from app.domain.event.fees import rupees
+    pv = ((current((docs or {}).get("proposal")) or {}).get("outputs") or {}) if (docs or {}).get("proposal") else {}
+    shown = [x for x in ((pv.get("deck") or {}).get("s9") or {}).get("levels") or [] if isinstance(x, dict)]
+    rec = next((x for x in shown if x.get("recommended")), None)
+    if not rec:
+        shown = [x for x in k.get("levels") or [] if x.get("name")]
+        rec = (shown[1:2] or shown[:1] or [{}])[0]
+    fee = rupees(rec.get("fee"))
+    return {"name": rec.get("name") or "", "gets": str(rec.get("gets") or "").strip(), "how_long": str(rec.get("how_long") or "").strip(), "fee": fee,
+            "others": {rupees(x.get("fee")) for x in shown if x is not rec} - {0, fee}}
+
+
 def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> dict:
     from app.domain.event.engine import current
     pk = outputs.setdefault("pack", {})
@@ -70,6 +92,12 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
             deal["level"] = deal.get("level") or lv[0].get("name") or ""
             deal["fee"] = f"{lv[0]['fee']} plus GST"
         gaps.append("There is no proposal yet: the deal shows your Level 2. Make the proposal so the deal matches what you'll present.")
+    on = the_deal(k, docs)
+    if on["gets"]:                                    # what that level gives, as the proposal says it: never another level's work
+        deal["scope"] = on["gets"].rstrip(".") + (f" ({on['how_long'][0].lower() + on['how_long'][1:]})" if on["how_long"] else "")
+    mail = check.text_of({"e": (pk.get("close") or {}).get("email")}) if isinstance(pk.get("close"), dict) else ""
+    if on["others"] & _amounts(mail):
+        gaps.append(f"The follow-up email mentions another level's fee. What's on the table is {on['name']}: check the email before you send it.")
     deal["value"] = str((sheet.get("worth") or {}).get("figure") or "").strip()
     if not deal["value"]:
         gaps.append("The value to the client isn't worked out yet: make the Fee and Answers Sheet and memorise its number.")
@@ -116,10 +144,14 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     return outputs
 
 
-def raw_problems(raw: dict, inputs: dict) -> list:
+def raw_problems(raw: dict, inputs: dict, k: dict | None = None, docs: dict | None = None) -> list:
     out = []
     pk = raw.get("pack") or {}
     text = check.text_of(pk)
+    on = the_deal(k or {}, docs or {})
+    mail = check.text_of({"e": (pk.get("close") or {}).get("email")}) if isinstance(pk.get("close"), dict) else ""
+    if on["name"] and on["others"] & _amounts(mail):
+        out.append(f"The deal on the table is {on['name']} alone: the follow-up email gives its scope, length and fee only, never another level's.")
     if check.BRACKET.search(text):
         out.append("Never leave a placeholder: suggest a default (a date, a split) and list it in the checklist.")
     lines = [str(q.get("answer") or "") + " " + str(q.get("trade") or "") for q in pk.get("questions") or [] if isinstance(q, dict)]
