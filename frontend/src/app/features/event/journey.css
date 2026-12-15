@@ -17,6 +17,46 @@
 .cj-stat b { font-size: 40px; line-height: 1; font-weight: 600; color: var(--gold); font-variant-numeric: tabular-nums; }
 .cj-stat span { font-size: 14px; color: var(--second); }
 
+/* trust over the four days, from zero */
+.cj-climb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.cj-climb-head h2, .cj-step-card h2 { margin-top: 6px; font-size: 30px; line-height: 1.2; font-weight: 600; color: var(--pale); text-wrap: balance; }
+.cj-climb-head .cj-sub { margin-top: 6px; }
+.cj-score { display: flex; flex: none; align-items: center; gap: 10px; font-size: 13px; line-height: 1.4; color: var(--second); }
+.cj-score b { font-size: 56px; line-height: 1; font-weight: 600; color: var(--gold); }
+.cj-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin: 14px 0; list-style: none; }
+.cj-days li { font-size: 13px; line-height: 1.45; color: var(--second); }
+.cj-days li > span { display: block; }
+.cj-days strong { display: block; margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--second); }
+.cj-days li[data-on="true"] strong { color: var(--pale); }
+.cj-days .cj-did { display: flex; align-items: center; gap: 4px; margin-top: 2px; color: var(--quote); }
+.cj-days li[data-on="false"] .cj-did { color: var(--dim); }
+.cj-col-bar { position: relative; height: 150px; border-bottom: 2px solid #45454C; }
+.cj-col-bar > span { position: absolute; inset: auto 0 0; border-radius: 6px 6px 0 0; }
+.cj-goal { border: 1.5px dashed #5A5A62; border-bottom: 0; background: #141417; }
+.cj-have { background: var(--gold); }
+.cj-col-bar em { position: absolute; left: 0; right: 0; text-align: center; font-style: normal; font-size: 22px; line-height: 1; font-weight: 600; color: var(--second); }
+.cj-days li[data-on="true"] em { color: var(--gold); }
+
+/* what they did, and what to do next */
+.cj-now { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.cj-now[data-one="true"] { grid-template-columns: minmax(0, 1fr); }
+.cj-step-card { display: flex; flex-direction: column; }
+.cj-step-card[data-done="true"] { border: 1.5px solid var(--gold); background: #1C170D; }
+.cj-step-card[data-done="false"] { border: 1.5px dashed #5A5A62; }
+.cj-lead { margin-top: 12px; font-size: 13px; font-weight: 600; color: var(--second); }
+.cj-gains { margin-top: 8px; display: flex; flex-direction: column; gap: 12px; list-style: none; }
+.cj-gains strong { display: block; font-size: 16px; line-height: 1.4; font-weight: 600; color: var(--main); }
+.cj-gains span { display: block; margin-top: 2px; font-size: 14px; line-height: 1.55; color: var(--second); }
+.cj-step-card blockquote { margin: 16px 0 0; font-size: 19px; line-height: 1.4; font-style: italic; font-weight: 500; color: var(--quote); }
+.cj-step-card cite { display: block; margin-top: 3px; font-family: "Inter Variable", sans-serif; font-size: 12px; font-style: normal; font-weight: 400; color: var(--second); }
+.cj-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 18px; }
+.cj-move { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--second); }
+.cj-panel > .cj-move { margin-top: 16px; }
+.cj-move b { font-size: 24px; line-height: 1; font-weight: 600; color: var(--gold); }
+.cj-go { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; padding: 0 18px; border: 1px solid #5A4618; border-radius: 12px; font-size: 14.5px; font-weight: 600; color: var(--quote); }
+.cj-go[data-main="true"] { border-color: var(--gold); background: var(--gold); color: #1A1408; }
+.cj-go:hover { filter: brightness(1.1); }
+
 /* the road */
 .cj-box { overflow-x: auto; margin: 0 -8px; padding: 8px 8px 14px; scrollbar-color: #45454C transparent; }
 .cj-road { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0; min-width: 1060px; list-style: none; }
@@ -67,9 +107,8 @@
 .cj-trust-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .cj-trust-head span { font-size: 14px; color: var(--main); }
 .cj-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: end; margin-top: 14px; list-style: none; }
-.cj-step { display: block; position: relative; overflow: hidden; border-radius: 5px 5px 2px 2px; background: #26262B; }
-.cj-step::after { content: ""; position: absolute; inset: 0; background: var(--gold); transform: scaleY(0); transform-origin: bottom; }
-.cj-steps li[data-lit="true"] .cj-step::after { transform: scaleY(1); }
+.cj-step { display: block; border-radius: 5px 5px 2px 2px; background: #26262B; }
+.cj-steps li[data-lit="true"] .cj-step { background: var(--gold); }
 .cj-steps li > span:last-child { display: block; margin-top: 8px; font-size: 13px; line-height: 1.35; color: var(--dim); }
 .cj-steps li[data-lit="true"] > span:last-child { color: var(--main); }
 
@@ -96,15 +135,12 @@
   .cj h1 { font-size: 29px; }
   .cj-panel { padding: 18px; border-radius: 14px; }
   .cj-steps { gap: 6px; }
-  .cj-trust-head b { font-size: 20px; font-weight: 600; color: var(--pale); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .cj-card { transition: background-size 300ms ease-out, background-color 250ms, border-color 250ms, color 250ms, box-shadow 250ms; }
-  .cj-dot, .cj-col h2 { transition: background-color 300ms, border-color 300ms, color 300ms; }
-  .cj-bar, .cj-stage::before { transition: background-size 450ms ease-out; }
-  .cj-step::after { transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-  .cj-row::before { transition: background-color 250ms, border-color 250ms, box-shadow 250ms; }
-  .cj-card[data-fresh="true"][data-type="milestone"] { animation: cj-glow 700ms ease-out; }
-  @keyframes cj-glow { 40% { box-shadow: 0 0 40px rgba(217, 169, 74, 0.65); } }
+  .cj-now { grid-template-columns: minmax(0, 1fr); }
+  .cj-climb-head h2, .cj-step-card h2 { font-size: 23px; }
+  .cj-days { gap: 6px; }
+  .cj-days li { font-size: 11px; }
+  .cj-days strong { font-size: 13px; }
+  .cj-col-bar { height: 110px; }
+  .cj-step-card blockquote { font-size: 17px; }
 }
 @media (forced-colors: active) { .cj-card[data-lit="true"], .cj-steps li[data-lit="true"] .cj-step { border: 2px solid Highlight; } }

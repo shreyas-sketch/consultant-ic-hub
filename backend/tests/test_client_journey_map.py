@@ -172,6 +172,24 @@ async def test_a_phrase_is_used_only_when_the_document_says_it(monkeypatch):
     assert journey.accept("origin_story", {"niche_outcome": "gets his clients paid"}, "") == {}
 
 
+async def test_the_story_starts_at_zero_and_each_activity_says_what_it_lights_and_the_trust_it_earns():
+    c, ws = await _participant()
+    j = await act(c, "event.journey")
+    assert [(d["day"], d["goal"], d["have"]) for d in j["climb"]] == [(0, 0, 0), (1, 1, 0), (2, 4, 0), (3, 6, 0), (4, 6, 0)]
+    first = j["steps"][0]
+    assert first["key"] == "origin_story" and not first["done"] and (first["from"], first["to"], first["earns"]) == (0, 1, ["Remembers you"])
+    assert first["gains"][0]["title"] == "You can say what you do in 60 seconds" and first["gains"][0]["impact"].startswith("People remember you")
+    told = [g["id"] for s in j["steps"] for g in s["gains"]]
+    assert sorted(told) == sorted(journey.NEEDS) and j["steps"][-1]["to"] == 6          # every milestone once, zero to six
+    assert all(a["to"] == b["from"] for a, b in zip(j["steps"], j["steps"][1:]))
+    await _built(c, ws, ["origin_story", "client_brief", "findings"])
+    j = await act(c, "event.journey")
+    assert [(s["key"], s["done"], s["from"], s["to"]) for s in j["steps"][:4]] == [
+        ("origin_story", True, 0, 1), ("client_brief", True, 1, 2), ("findings", True, 2, 2), ("meeting_brief", False, 2, 3)]
+    assert j["steps"][2]["gains"] == [] and j["steps"][2]["note"] == "It lights up together with your Diagnostic."
+    assert [(d["have"], d["done"], d["of"]) for d in j["climb"]] == [(0, 0, 0), (1, 1, 1), (2, 1, 6), (2, 1, 4), (2, 0, 2)]
+
+
 def test_a_figure_named_in_passing_is_not_a_value_and_a_to_do_count_is_not_a_result():
     k = {"levels": [{"name": "Check", "fee_paise": 150_000_00}, {"name": "Reset", "fee_paise": 300_000_00}]}
 
