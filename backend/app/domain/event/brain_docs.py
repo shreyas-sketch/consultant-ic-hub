@@ -193,7 +193,9 @@ async def state(ctx) -> dict:
     return {"docs": docs, "have": any(d["in_use"] for d in docs), "reading": any(d["status"] == "reading" for d in docs)}
 
 
-WAIT_SECONDS, WAIT_POLL_SECONDS = 240, 3
+# A hall uploading in the same minutes: the last of 150 people's documents was read after almost six minutes, and at four the form asked
+# a quarter of them what their documents say. A read that is really stuck fails by itself well before this.
+WAIT_SECONDS, WAIT_POLL_SECONDS = 900, 3
 
 
 async def wait(ctx) -> None:
