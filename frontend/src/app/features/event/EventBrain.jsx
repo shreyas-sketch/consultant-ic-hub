@@ -89,8 +89,8 @@ function Slot({ d, refetch }) {
 
       <div className="mt-auto pt-5">
         <input ref={input} type="file" accept={ACCEPT} className="hidden" aria-label={`Choose your ${d.label}`} onChange={(e) => send(e.target.files?.[0])} />
-        <Button variant={d.in_use ? "quiet" : "primary"} icon={Upload} busy={busy} disabled={reading} onClick={() => input.current?.click()}>
-          {d.in_use ? "Upload a newer one" : `Upload your ${d.label}`}</Button>
+        <Button variant={d.in_use ? "quiet" : "primary"} icon={Upload} busy={busy} disabled={reading} aria-label={`${d.in_use ? "Upload a newer" : "Upload your"} ${d.label}`} onClick={() => input.current?.click()}>
+          {d.in_use ? "Upload a newer one" : "Upload"}</Button>
         {!d.in_use && !locked && <p className="mt-2 text-[13px] text-ivory-35">PDF or Word, up to {MAX_MB} MB. You can also drop it here.</p>}
       </div>
     </section>
