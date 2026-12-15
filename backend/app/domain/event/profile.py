@@ -75,8 +75,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         about = [a for a in about if str(a).strip()]
     pr["about"] = about
     # the framework's stages are the consultant's own, named the same in every document
-    di = ((docs or {}).get("diagnostic") or {}).get("inputs") or {}
-    own = [str(x).strip() for x in di.get("stages") or k.get("framework_stages") or [] if str(x).strip()]
+    own = own_stages(k, docs)
     got = [x for x in pr.get("framework") or [] if isinstance(x, dict)]
     if own:
         by = {check._norm(x.get("stage")): x for x in got}
@@ -103,8 +102,18 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     return outputs
 
 
-def raw_problems(raw: dict, inputs: dict) -> list:
+def own_stages(k: dict, docs: dict) -> list:
+    """The framework's stages as the consultant named them in the Diagnostic, else in their profile."""
+    di = ((docs or {}).get("diagnostic") or {}).get("inputs") or {}
+    return [str(x).strip() for x in di.get("stages") or (k or {}).get("framework_stages") or [] if str(x).strip()]
+
+
+def raw_problems(raw: dict, inputs: dict, k: dict | None = None, docs: dict | None = None) -> list:
     out = []
+    own = own_stages(k or {}, docs or {})
+    got = {check._norm(x.get("stage")): str(x.get("line") or "").strip() for x in (raw.get("profile") or {}).get("framework") or [] if isinstance(x, dict)}
+    if own and any(not got.get(check._norm(o)) for o in own):
+        out.append("How I work uses the framework's own stages, named exactly: " + ", ".join(own) + ". One line for each on what happens for the client.")
     pages = {o: raw.get(o) for o in ("profile", "slides", "bios")}
     if check.BRACKET.search(check.text_of(pages)):
         out.append("No placeholders in the kit: write around a missing number in plain words.")

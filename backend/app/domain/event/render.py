@@ -1464,7 +1464,7 @@ def r_negotiation(d: Doc) -> str:
              + cmail(d, cl.get("email")) + "</div>"
              + (f"<p><b>If there's no deal:</b> “{c(cl.get('no_deal'))}”" + (f" Follow up: {c(cl['follow_up'])}." if cl.get("follow_up") else "") + "</p>" if cl.get("no_deal") else ""))
     check_html = (sub("Defaults to confirm, and gaps") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in pk["checklist"]) + "</ol>") if pk.get("checklist") else ""
-    return (page("The deal on one page", deal)
+    return _inline_cites(d, page("The deal on one page", deal)
             + page("Who you're negotiating with", who + buying)
             + page("The likely questions and pushbacks", qcards)
             + page("What you'll trade, and what you won't", sub("Your trade table") + trades + sub("The concession ladder") + ladder)

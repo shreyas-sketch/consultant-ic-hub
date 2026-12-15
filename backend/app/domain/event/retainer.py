@@ -21,6 +21,7 @@ DEFAULT_TERMS = {"invoicing": "Monthly in advance, on the 1st, payable within 15
 OPTIONS = ["Care", "Grow", "Partner"]
 OPTION_LINE = {"Care": "Keep it running", "Grow": "Keep it running, plus one new improvement each quarter",
                "Partner": "Grow, plus a monthly leadership session"}
+TERM_LINE = re.compile(r"\s*(fee|fees|minimum term|notice|invoic\w*|payment|fee review|not included|excluded)\b", re.I)
 MOMENT = ("Around 70 to 80% of the way through the engagement, after the first visible win and before the results review. Never on the "
           "first day, and never after the work has ended.")
 NOT_NOW = "If the engagement is behind plan, or the sponsor is unhappy: fix that first."
@@ -76,7 +77,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     opts = []
     for i, o in enumerate(OPTIONS):
         w = got.get(o) or (list(got.values())[i] if i < len(got) else {})
-        inc = [x for x in w.get("includes") or [] if str(x).strip()] or (monthly if o != "Care" else monthly[:max(1, len(monthly) - 1)])
+        # what they get: the fee and the terms have their own place, and are the same for all three
+        inc = [x for x in w.get("includes") or [] if str(x).strip() and not TERM_LINE.match(str(x))] or (monthly if o != "Care" else monthly[:max(1, len(monthly) - 1)])
         opts.append({"name": o, "line": OPTION_LINE[o], "includes": inc, "suits": w.get("suits") or "",
                      "fee": f"{lakh(fees[o])} a month plus GST" if o in fees else "", "recommended": o == rec})
         if o not in fees:

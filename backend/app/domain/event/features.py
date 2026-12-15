@@ -812,7 +812,8 @@ FEATURES = [
                        "of slipping back where a number is known (else \"\")."},
               {"key": "next", "title": "What's next", "kind": "bullets", "count": [2, 3], "note": "Opportunities the engagement uncovered but did not cover."},
               {"key": "options", "title": "Three ways to keep going", "kind": "options3", "count": 3,
-               "note": "Care, Grow, Partner, in that order, built from the monthly list: includes (bullets) and suits (who it suits)."},
+               "note": "Care, Grow, Partner, in that order, built from the monthly list: includes (bullets: what they get, never the fee or the terms) and suits "
+                       "(who it suits)."},
               {"key": "quarters", "title": "A year with us", "kind": "quarters", "count": 4,
                "note": "For each quarter: the planned improvement."},
               {"key": "month", "title": "Every month", "kind": "howmonth"},
