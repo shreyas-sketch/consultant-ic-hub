@@ -40,11 +40,15 @@ def has_story(inputs: dict) -> bool:
     return bool(str((inputs or {}).get("result") or "").strip())
 
 
-def writer_notes(inputs: dict) -> str:
-    """No career result was entered: the kit goes without a client story, and never hints at one."""
+def writer_notes(inputs: dict, k: dict | None = None, docs: dict | None = None) -> str:
+    """Their framework's steps by name (the writer named its own, and its lines were then lost). And when no career result was
+    entered: the kit goes without a client story, and never hints at one."""
+    own = own_stages(k or {}, docs or {})
+    steps = (f"How I work has exactly these {len(own)} stages, named and ordered like this: " + ", ".join(own) + ". Write one line for each on what "
+             "happens for the client. Their levels are what clients get, never the stages.\n") if own else ""
     if has_story(inputs):
-        return ""
-    return ("The consultant entered no career result. Leave every field of the client story empty. Nowhere in the kit describe a client they "
+        return steps
+    return (steps + "The consultant entered no career result. Leave every field of the client story empty. Nowhere in the kit describe a client they "
             "helped, what they did for one, or what changed: not in About, the numbers, the slides, the speaker notes, the host's script or "
             "the bios. Say what they do and who for, never what they have achieved. In the speaker notes, leave the fourth item empty.")
 
@@ -92,14 +96,20 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     got = [x for x in pr.get("framework") or [] if isinstance(x, dict)]
     if own:
         by = {check._norm(x.get("stage")): x for x in got}
-        left = [x for x in got if check._norm(x.get("stage")) not in {check._norm(o) for o in own}]
+        for o in own:                             # "Step 1: Measure" is still their "Measure"
+            near = next((x for n, x in by.items() if check._norm(o) in n), None)
+            by.setdefault(check._norm(o), near or {})
+        used = [id(by[check._norm(o)]) for o in own]
+        left = [x for x in got if id(x) not in used]
         pr["framework"] = [{"stage": o, "line": (by.get(check._norm(o)) or (left.pop(0) if left and len(got) == len(own) else {})).get("line") or ""} for o in own]
+        if not all(x["line"] for x in pr["framework"]):
+            gaps.append("How I work names your stages without a line for each: say in a few words what happens for the client in each one, or write the kit again.")
     case = pr.get("case") if isinstance(pr.get("case"), dict) else {}
     if not has_story(inputs):                     # they entered none, so any story here was made up
         pr["case"] = {}
         notes = (outputs.get("slides") or {}).get("notes")
-        if isinstance(notes, list) and len(notes) > 3:
-            outputs["slides"]["notes"] = notes[:3] + [""] + notes[4:]
+        if isinstance(notes, list) and len(notes) > 3:          # six came back, or five with the empty fourth already dropped
+            outputs["slides"]["notes"] = notes[:3] + [""] + notes[4 if len(notes) >= 6 else 3:]
         gaps.append("There is no client story yet: only you know it. Add one career result (their situation, what you did, the result with a "
                     "number) to your notes and write the kit again. Until then the profile and the slides go without one.")
     elif not str(case.get("figure") or "").strip():
