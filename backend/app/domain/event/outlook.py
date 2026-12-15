@@ -152,6 +152,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
                  if isinstance(it, dict) and it.get("source") in by and _digits(it.get("value")) and states(it["value"], by[it["source"]])]
         if items and all(re.fullmatch(r"20\d\d", str(it.get("value") or "").strip()) for it in items):
             items = []                                  # years are dates, not amounts: never bars
+        if any(re.match(r"[-−–]\s*\d", str(it.get("value") or "").strip()) for it in items):
+            items = []                                  # a fall would be drawn as a rise
         ex["items"] = [{"label": it["label"], "value": float(sorted(_digits(it["value"]), key=len)[-1]), "source": it["source"], "url": it["url"], "highlight": False}
                        for it in items[:7] if it.get("label")]
         if ex["items"]:

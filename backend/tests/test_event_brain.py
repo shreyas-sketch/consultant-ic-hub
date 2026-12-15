@@ -9,7 +9,7 @@ from app.db import get_db
 from app.domain.event import autofill, brain_docs, engine
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES
 from app.domain.event.sample import INPUTS
-from tests.conftest import act, run_research
+from tests.conftest import act, login, run_research
 from tests.test_event_work import _make, _participant
 
 NICHE = """# Niche Recommendation for Meera Iyer
@@ -444,3 +444,87 @@ def test_the_launch_plan_prints_no_label_twice_and_asks_for_a_name_not_a_sentenc
     assert ninety.unlabelled("Weekly rhythm: write first") == "Weekly rhythm: write first"
     assert ninety.name_question({"practice": "I help plants run on time."}, {"name": "Meera Iyer"})
     assert ninety.name_question({"practice": "Iyer Operations Advisory"}, {"name": "Meera Iyer"}) == []
+
+
+@pytest.mark.parametrize("kind", ["niche", "credibility"])
+async def test_one_document_is_enough_for_every_feature(kind):
+    """Someone new, with nothing set up and only one of the two documents: every document is made once their fees are in."""
+    phone = "+919800000777"
+    await get_db().invites.insert_one({"_id": "inv-one", "phone": phone, "name": "Meera Iyer", "status": "invited", "via": "event", "event": {"role": "participant", "group": "A"}})
+    c = await login(phone, "Meera Iyer", invited=False)
+    _, after = await _upload(c, kind, {"niche": NICHE, "credibility": SCORE}[kind])
+    assert after["have"] and [d["status"] for d in after["docs"]] == (["ready", "none"] if kind == "niche" else ["none", "ready"])
+    only = {"client_brief": {"company": "Kaveri Auto Components"}, "origin_story": {"problem": "A plant waited for me."}, "profile_pack": {"photo": "sample-photo"},
+            "retainer": {"option_fees": INPUTS["retainer"]["option_fees"]}, "findings": {"findings": INPUTS["findings"]["findings"]},
+            "ninety_days": {"practice": "Iyer Operations Advisory"}}
+    fees = {"proposal", "fee_sheet", "negotiation", "ninety_days"}
+    for f in FEATURES:
+        _, g = await _make(c, f["key"], only.get(f["key"], {}))
+        if f["key"] in fees:                                       # no document gave a fee: only that is asked, never made up
+            assert g["status"] == "needs_more" and len(g["questions"]) == 1 and "fee" in g["questions"][0], (f["key"], g["questions"])
+        else:
+            assert g["status"] == "ready", (f["key"], g["questions"], g["error"])
+    await get_db().workspaces.update_one({}, {"$set": {"levels": [{"n": n, "name": f"Level {n}", "gets": "A review", "fee_paise": n * 300000_00} for n in (1, 2, 3)]}})
+    for key in sorted(fees):
+        _, g = await _make(c, key, only.get(key, {}))
+        assert g["status"] == "ready", (key, g["questions"], g["error"])
+        assert (await c.get(f"/api/event/doc/{key}/preview")).status_code == 200
+
+
+def test_a_line_with_no_amount_is_not_a_fee():
+    fld = next(x for x in BY_KEY["fee_sheet"]["fields"] if x["key"] == "fees")
+    assert autofill.merge(fld, [], ["Ran plants for 22 years", "Level 2: ₹4,00,000", ""], DEFAULT_TACTICS, {})[:2] == ["", "Level 2: ₹4,00,000"]
+    assert autofill.merge(fld, [], ["Not given", "", ""], DEFAULT_TACTICS, {}) is None
+
+
+def test_partner_always_shows_what_sets_it_apart_and_a_blank_to_fill_stays_visible():
+    from app.domain.event import retainer
+    out = retainer.assemble({"proposal": {"options": [{"name": o, "includes": ["A monthly check"], "suits": ""} for o in ("Care", "Grow", "Partner")]}, "playbook": {}},
+                            {"monthly": ["A monthly check"], **INPUTS["retainer"]}, {}, {})
+    by = {o["name"]: o["includes"] for o in out["proposal"]["options"]}
+    assert any("leadership" in x for x in by["Partner"]) and not any("leadership" in x for x in by["Grow"])
+
+
+async def test_a_documents_title_is_never_taken_for_the_practice_name(monkeypatch):
+    c, ws = await _participant()
+    await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"profile.practice_name": "Meera practice"}})
+    real = brain_docs._fake
+    for title, kept in (("Credibility Code", "Meera practice"), ("CREDIBILITY SCORE", "Meera practice"), ("Iyer Operations Advisory", "Iyer Operations Advisory")):
+        monkeypatch.setattr(brain_docs, "_fake", lambda text, t=title: {**real(text), "practice_name": t})
+        await _upload(c, "credibility", SCORE)
+        assert (await get_db().workspaces.find_one({"_id": ws["_id"]}))["profile"]["practice_name"] == kept
+    assert engine.real_practice("Credibility Code", "Meera Iyer") == "" and engine.real_practice("A Niche & Positioning Document", "") == ""
+
+
+def test_a_fall_is_never_drawn_as_a_rise():
+    from app.domain.event import findings
+    def chart(title, items, unit="% change"):
+        out = {"deck": {"findings": [{"title": title, "what": title, "exhibit": {"type": "bars", "label": "Change", "unit": unit, "items": items}}]}, "guide": {}}
+        done = findings.assemble(out, {"findings": [{"what": title}], "numbers": "11 5 19 3"}, {}, {})
+        return done["deck"]["findings"][0]["exhibit"]["items"]
+    two = [{"label": "Revenue", "value": "11"}, {"label": "Profit", "value": "5"}]
+    assert chart("Profit fell 5% while revenue rose 11%.", two) == []
+    assert chart("Revenue and profit moved apart.", [two[0], {"label": "Profit", "value": "-5"}]) == []
+    assert len(chart("Revenue rose 11% and profit 5%.", two)) == 2
+    assert len(chart("Approval time fell from 19 days to 3 days.", [{"label": "Before", "value": "19"}, {"label": "After", "value": "3"}], "days")) == 2
+
+
+def test_the_fee_line_never_stops_at_a_length_nobody_gave():
+    from app.domain.event import fees
+    out = fees.assemble({"sheet": {"say": [{"level": "Check", "words": "The check is three weeks. The fee is ₹1,50,000, plus GST."},
+                                           {"level": "Reset", "words": "The reset is [add the length]. The fee is ₹3,00,000, plus GST."}], "fees": []}}, {}, {})
+    sh = out["sheet"]
+    assert [x["words"] for x in sh["say"]] == ["The fee is ₹3,00,000, plus GST.", "The check is three weeks. The fee is ₹1,50,000, plus GST."]
+    assert any("Reset has no length" in x for x in sh["flags"])
+
+
+def test_the_first_level_stays_on_the_proposal_until_a_diagnostic_was_really_run():
+    from app.domain.event import proposal
+    k = {"levels": [{"n": n, "name": x, "gets": "", "fee": "₹3,00,000"} for n, x in ((1, "Health check"), (2, "Reset"), (3, "Lead"))]}
+    def names(basis, recommended=""):
+        deck = {"findings": {"current": 1, "versions": [{"n": 1, "inputs": {"basis": basis}, "outputs": {}}]}}
+        out = proposal.assemble({"deck": {"s9": {"recommended": recommended}}, "note": {}}, {}, k, deck)
+        return [x["name"] for x in out["deck"]["s9"]["levels"]]
+    assert names("Public information only: the annual report. No interviews and no internal data.") == ["Health check", "Reset", "Lead"]
+    assert names("12 interviews and the approval log, April to June") == ["Reset", "Lead"]
+    assert names("12 interviews and the approval log", "Health check") == ["Health check", "Reset", "Lead"]
