@@ -9,6 +9,7 @@ import math
 import re
 
 from app.domain.event import check
+from app.domain.event.chain import gap_line
 
 HEDGES = ["only", "just", "approximately", "roughly", "we can discuss", "i'm flexible", "i am flexible",
           "since you're one of my first clients", "i know it sounds like a lot"]
@@ -60,7 +61,20 @@ def hedges(sentence) -> list:
     return [h for h in HEDGES if re.search(r"(?<![a-z])" + re.escape(h) + r"(?![a-z])", low)]
 
 
-def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
+DEFAULT_TERMS = {1: "Half at the start, half on the report", 2: "A third at the start, then a third at each milestone",
+                 3: "A third at the start, then a third at each milestone"}
+
+
+def level_terms(payment: str, n: int, name: str) -> str:
+    """What the payment line says for one level ("Level 2: a third at the start…"), or "" when it says nothing for it."""
+    for part in re.split(r"(?<=[.;])\s+", str(payment or "")):
+        m = re.match(rf"\s*(?:Level\s*{n}\b|{re.escape(name)})[^:]{{0,40}}:\s*(.+)", part, re.I) if name else re.match(rf"\s*Level\s*{n}\b[^:]{{0,40}}:\s*(.+)", part, re.I)
+        if m and len(m.group(1).strip(" .;")) > 3:
+            return m.group(1).strip(" .;")
+    return ""
+
+
+def assemble(outputs: dict, inputs: dict, k: dict, docs: dict | None = None) -> dict:
     sh = outputs.setdefault("sheet", {})
     worth = sh.get("worth") if isinstance(sh.get("worth"), dict) else {}
     value = rupees(worth.get("figure")) or rupees(inputs.get("value_line"))
@@ -73,7 +87,7 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
         yearly = fee * 12 if lv.get("monthly") else fee
         share = round(100 * yearly / value) if value and fee else None
         w = writer[i] if i < len(writer) else {}
-        rows.append({"n": lv.get("n") or i + 1, "name": lv.get("name") or f"Level {i + 1}", "gets": w.get("gets") or lv.get("gets") or "",
+        rows.append({"n": lv.get("n") or i + 1, "name": (k.get("diagnostic") if (lv.get("n") or i + 1) == 1 and k.get("diagnostic") else "") or lv.get("name") or f"Level {i + 1}", "gets": w.get("gets") or lv.get("gets") or "",
                      "how_long": w.get("how_long") or "", "fee": (lakh(fee) + (" a month" if lv.get("monthly") else "") + " plus GST") if fee else lv.get("fee") or "",
                      "share": f"{share}%" if share is not None else "", "monthly": bool(lv.get("monthly"))})
         if share is not None and share > 10:
@@ -82,7 +96,31 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
         flags.append("Fee against value: every fee is a tenth of the first-year value or less.")
     if not value:
         flags.append("Fee against value: the first-year value has no rupee figure yet, so no share can be shown. Add one to your value line.")
+    # every level with its length and its payment terms: never "Level 3:." (review of 16 Dec, fix B)
+    pay_parts = []
+    for r in rows:
+        terms = level_terms(sh.get("payment"), r["n"], r["name"])
+        if not terms:
+            terms = "Monthly, in advance" if r["monthly"] else DEFAULT_TERMS.get(r["n"], DEFAULT_TERMS[2])
+            flags.append(f"Payment: {r['name']} had no terms, so it shows a usual default (\"{terms}\"). Change it if you work differently.")
+        r["terms"] = terms
+        if not r["how_long"]:
+            r["how_long"] = f"Monthly, for at least {(k.get('terms') or {}).get('min_term') or '6 months'}" if r["monthly"] else ""
+            if not r["monthly"]:
+                flags.append(f"How long: {r['name']} has no length yet. Decide how long it takes, and say it.")
+        pay_parts.append(f"{r['name']}: {terms[0].lower() + terms[1:]}.")
+    if rows:
+        sh["payment"] = " ".join(pay_parts)
     sh["table"] = rows
+    brief_v = ""
+    if docs:
+        from app.domain.event.chain import brief_value
+        brief_v = brief_value(docs)
+    if brief_v and value and rupees(brief_v) and not 0.5 <= rupees(brief_v) / value <= 2:
+        why = str((sh.get("worth") or {}).get("working") or "")
+        if not re.search(r"client brief|whole company|company-wide|differ", why, re.I):
+            flags.append(f"Value: the Client Brief estimated {brief_v}; this sheet uses {lakh(value)}. Use one figure in the room, or say plainly why "
+                         "they differ (this sheet values only what your work touches).")
     say = [x for x in sh.get("say") or [] if isinstance(x, dict)]
     if len(say) >= 2:
         say = [say[1], say[0]] + say[2:]              # Level 2 first: it is usually the one they recommend
@@ -91,7 +129,7 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
         x["words"], gone = strip(x.get("words"))
         if gone:
             flags.append(f"How I say it: {x.get('level') or 'a level'} has no length yet, so the line leaves it out. Decide how long it takes, and say it."
-                         if re.search(r"length|long|weeks|duration", " ".join(gone), re.I) else f"How I say it: left out until you can fill it: \"{gone[0][:140]}\"")
+                         if re.search(r"length|long|weeks|duration", " ".join(gone), re.I) else gap_line("How I say it: left out until you can fill it", gone[0], 140))
     sh["say"] = say
     sh["hedges"] = hedges(inputs.get("fee_sentence"))
     # the two lines of maths

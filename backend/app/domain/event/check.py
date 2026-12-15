@@ -208,7 +208,7 @@ def _must(m, f, outputs, inputs) -> list:
         return [] if got == n else [f"Use exactly the {n} questions entered (got {got})."]
     if m == "weeks_match":
         from app.domain.event.engagement import week_inputs
-        n = len(week_inputs(inputs))
+        n = (outputs.get("plan") or {}).get("n_weeks") or len(week_inputs(inputs))      # the diagnostic's weeks, when the kit is for it
         got = len(((outputs.get("plan") or {}).get("weeks")) or [])
         return [] if got == n else [f"The week-by-week table must have one row for each of the {n} weeks entered (got {got})."]
     if m == "findings_count":

@@ -8,6 +8,7 @@ import re
 from datetime import date
 
 from app.domain.event import check
+from app.domain.event.chain import gap_line
 from app.domain.event.proposal import _clean
 
 TITLE = "PAPER_TITLE"
@@ -59,7 +60,8 @@ def prompt(inputs: dict, k: dict) -> str:
     trends = [t for t in inputs.get("trends") or [] if str(t).strip()]
     return (f"Industry: {inputs.get('industry') or k.get('niche')}. Today is {date.today().isoformat()}. Find the evidence for a short outlook paper by a senior "
             "advisor:\n" + "\n".join(f"- trend {i + 1}: {t}" for i, t in enumerate(trends)) + f"\n- signal: {inputs.get('signal') or ''}\n"
-            "For each trend find what is happening globally, then in India: at least two sources each, at least one of them primary. Primary means the original "
+            "For each trend find what is happening globally, then in India: at least two sources each, at least one of them primary, and about this "
+            "industry wherever possible (a figure from another industry says which industry in its text). Primary means the original "
             "survey or report from its publisher; government and regulator pages (RBI, SEBI, MoSPI, the Ministry of MSME, NITI Aayog, PIB); industry bodies "
             "(NASSCOM, CII, FICCI); company annual reports; global bodies and research firms (IMF, World Bank, OECD, WEF, McKinsey, BCG, Gartner, Deloitte, EY, "
             "PwC, KPMG, Grant Thornton). If a news article quotes a survey, find and give the survey's own page. No blogs, no content sites. Published in the last "
@@ -69,6 +71,24 @@ def prompt(inputs: dict, k: dict) -> str:
             "the exact page, \"about\": \"trend 1 global\" | \"trend 1 india\" | \"trend 2 global\" | ... | \"trend 3 india\" | \"signal\" | \"example\", "
             "\"date\": YYYY-MM-DD, YYYY-MM or YYYY, \"publisher\", \"title\"}]}. Up to 24 facts. Never work out a number a page doesn't state. Only facts from pages "
             "you actually found. Never guess.")
+
+
+def writer_notes(inputs: dict, k: dict) -> str:
+    ind = str(inputs.get("industry") or k.get("niche") or "").strip()
+    return ((f"The paper is about the industry the consultant wrote: \"{ind}\". Never narrow it to one company's or one client's industry. " if ind else "")
+            + "Prefer sources from this industry. Where a figure comes from another industry (grocery, say), say so in the sentence "
+              "(\"In US grocery, …\"), never as if it were this industry's.")
+
+
+NOT_USED = re.compile(r"\b(not used|wasn't used|was not used|left out|dropped|excluded|omitted|didn't use|did not use|not included|set aside)\b", re.I)
+
+
+TIME = re.compile(r"\b\d{1,3}[- ](?:minutes?|mins?|hours?|days?|weeks?|months?)\b", re.I)
+
+
+def _figures(text) -> set:
+    """The figures a message cites, without its own asks ("20 minutes", "7 days")."""
+    return _digits(TIME.sub(" ", str(text or "")))
 
 
 def _digits(text) -> set:
@@ -197,10 +217,18 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     kt["messages"] = [{**x, "name": nm} for i, nm in enumerate(MESSAGES) for x in [ms.get(nm.lower()) or (lst[i] if i < len(lst) else {})] if x.get("body")]
     kt["posts"] = [{**x, "about": POSTS[i], "when": SCHEDULE[i]} for i, x in enumerate([x for x in kt.get("posts") or [] if isinstance(x, dict) and x.get("hook")][:6])]
     kt["plan"] = _in_plan(docs)
-    notes += [f"Left out until you can fill it: \"{g[:150]}\"" for g in gone + kgone if "personal line" not in g.lower()]
+    notes += [gap_line("Left out until you can fill it", g) for g in gone + kgone if "personal line" not in g.lower()]
     old = [by[s] for s in {c.get("source") for t in trends for c in t["globally"] + t["india"]} if s in by and _months_old(by[s].get("date")) > 24]
     notes += [f"An older source: {x.get('publisher') or x['url']} ({x.get('date')})." for x in old]
-    kt["notes"] = notes + [x for x in kt.get("notes") or [] if str(x).strip()]
+    # the notes describe the paper as it is: a note saying a source was not used, written before the paper was final, is dropped
+    kt["notes"] = notes + [x for x in kt.get("notes") or [] if str(x).strip() and not NOT_USED.search(str(x))]
+    # the messages and posts cite only what the paper says
+    paper = _digits(check.text_of(pp))
+    for x in (kt.get("messages") or []) + (kt.get("posts") or []):
+        extra = sorted(d for d in _figures(check.text_of(x)) - paper if not _small(d) and not (d.isdigit() and int(d) <= 12))
+        if extra:
+            kt["notes"].append(f"\"{x.get('name') or x.get('about')}\" cites {', '.join(extra[:3])}, which isn't in the paper: use a finding from the "
+                               "paper, or add this one to it with its source, before you send it.")
     return outputs
 
 
@@ -241,6 +269,11 @@ def raw_problems(raw: dict, inputs: dict, facts: list) -> list:
         out.append(f"The readiness check has eight to ten questions (got {n}).")
     if kt and len([x for x in kt.get("messages") or [] if isinstance(x, dict) and x.get("body")]) < 6:
         out.append("Six messages, ready to send: " + "; ".join(MESSAGES) + ".")
+    paper = _digits(text)
+    stray = sorted(d for x in (kt.get("messages") or []) + (kt.get("posts") or []) if isinstance(x, dict)
+                   for d in _figures(check.text_of(x)) - paper if not _small(d) and not (d.isdigit() and int(d) <= 12))
+    if pp and stray:
+        out.append(f"The messages and posts cite figures that aren't in the paper ({', '.join(stray[:4])}): cite only findings the paper gives, with their source.")
     if kt and len(kt.get("posts") or []) < 6:
         out.append("Six LinkedIn posts: " + "; ".join(POSTS) + ".")
     return out

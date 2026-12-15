@@ -7,6 +7,7 @@ when its working uses such numbers. Nothing missing ever shows on a slide: it is
 import re
 
 from app.domain.event import check
+from app.domain.event.chain import gap_line
 from app.domain.event.fees import has_number, lakh, rupees
 from app.domain.event.proposal import _clean
 
@@ -160,7 +161,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     gone = []
     for key in list(dk):
         dk[key] = _clean(dk[key], gone)
-    before += [f"Left out of the deck until you can fill it: \"{g[:150]}\"" for g in gone]
+    before += [gap_line("Left out of the deck until you can fill it", g) for g in gone]
     fs = [x for x in dk.get("findings") or [] if isinstance(x, dict)][:3]
     for i, x in enumerate(fs):
         src = own[i] if i < len(own) else {}
@@ -187,14 +188,21 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
                     for x in rec.get("items") or [] if isinstance(x, dict) and x.get("action")][:3]
     dk["recommend"] = rec
     de = dk.get("decision") if isinstance(dk.get("decision"), dict) else {}
-    if not de.get("owner"):
+    from app.domain.event import chain
+    a = chain.addressee(docs)
+    if a["role"]:
+        de["owner"] = ", ".join(x for x in (a["name"], a["role"]) if x)      # the cover and the decision name the same person
+    elif not de.get("owner"):
         plan = ((current(docs.get("engagement_plan")) or {}).get("outputs") or {}).get("plan") or {} if docs.get("engagement_plan") else {}
         sponsor = next((r for r in plan.get("roles") or [] if "sponsor" in str((r or {}).get("role") or "").lower()), {})
         cb = ((docs.get("client_brief") or {}).get("inputs")) or {}
         de["owner"] = sponsor.get("name") or cb.get("person") or cb.get("role") or ""
-    for part, label in (("owner", "an owner on their side"), ("date", "a date")):
-        if not de.get(part):
-            before.append(f"The decision slide needs {label}.")
+    when = str(de.get("date") or "").strip()
+    if not when or check.BRACKET.search(when) or not re.search(r"\d|january|february|march|april|may|june|july|august|september|october|november|december", when, re.I):
+        de["date"] = chain.two_weeks_after()
+        before.append(f"The decision date is a default: {de['date']}, two weeks after today. Change it to two weeks after your meeting.")
+    if not de.get("owner"):
+        before.append("The decision slide needs an owner on their side.")
     dk["decision"] = de
     gd["run"] = [{"a": a, "t": m, "b": b} for a, m, b in (RUN if dk["cost"] else RUN_NO_COST)]
     for key in ("looked", "appendix"):
@@ -211,9 +219,20 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     return outputs
 
 
+MONTH_YEAR = re.compile(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(20\d\d)\b", re.I)
+
+
 def raw_problems(raw: dict, inputs: dict, docs: dict) -> list:
     out = []
     dk = raw.get("deck") or {}
+    # the roadmap is 30, 60 and 90 days: the title, the cover and the guide never promise a different end
+    from datetime import date
+    far = [m.group(0) for m in MONTH_YEAR.finditer(check.text_of({"t": dk.get("title"), "a": dk.get("answer"), "r": dk.get("roadmap"), "g": raw.get("guide")}))
+           if (int(m.group(2)) - date.today().year) * 12 + ["january", "february", "march", "april", "may", "june", "july", "august", "september",
+                                                             "october", "november", "december"].index(m.group(1).lower()) + 1 - date.today().month > 4]
+    if far:
+        out.append(f"The roadmap is 90 days, but \"{far[0]}\" is further away: say \"within 90 days\" everywhere (title, answer, roadmap and the guide), "
+                   "or make the roadmap run to that date.")
     if check.BRACKET.search(check.text_of(dk)):
         out.append("Never a placeholder or a gap in the deck: write the finding without the number.")
     if not str(inputs.get("basis") or "").strip() and re.search(r"\b(we|i) (spoke|talked) (to|with)\b|\binterview(s|ed)?\b|\bpeople we spoke", check.text_of([dk, raw.get("guide")]), re.I):

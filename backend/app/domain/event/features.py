@@ -105,7 +105,7 @@ FEATURES = [
                        {"key": "not_when", "title": "When not to use it", "kind": "bullets", "code": True},
                        {"key": "say", "title": "How to say it", "kind": "bullets", "code": True},
                        {"key": "checks", "title": "The check", "kind": "checks", "count": 9, "hidden": True,
-                        "note": "One item for each of the nine points, in order (n 1 to 9), judged honestly against their notes: "
+                        "note": "One item for each of the nine points, in order (n 1 to 9), judged honestly against the finished 60-second story you wrote, not the notes: "
                                 + "; ".join(f"{i + 1}. {p}" for i, p in enumerate([
                                     "Starts with the problem, not the designation", "Has one moment you can see",
                                     "Has a cost: money, time, people or reputation", "Has one outcome number (not years or client counts)",
@@ -113,7 +113,7 @@ FEATURES = [
                                     "Has one sentence a client would repeat to their boss", "Takes 30 to 60 seconds out loud",
                                     "Sounds like them talking, not like a brochure"]))
                                 + ". For a point not met: what is missing, and the one question that would fix it, both said to the consultant as \"you\". "
-                                  "For a point met, both empty."},
+                                  "For a point met, both empty; and where their notes lacked it but the story now has it, fixed: \"You wrote X; your story now says Y.\""},
                        {"key": "practice", "title": "Your practice for today", "kind": "bullets", "code": True}]},
      ],
      "musts": []},
@@ -269,7 +269,8 @@ FEATURES = [
                        "dials: the four dials in one line, e.g. \"Task first, straight, the group decides, time fixed\"; next_step: Box 1 named as "
                        "their diagnostic; insight: the insight in one line; listen_for: the one signal that the problem is real for them."},
               {"key": "plan", "title": "The plan: 45 minutes in five moves", "kind": "moves", "count": 5,
-               "note": "Open, The insight, Seven questions, Play it back, One next step, in that order: what you do, and what you say (first person)."},
+               "note": "Open, The insight, Seven questions, Play it back, One next step, in that order: what you do, and what you say (first person). "
+                       "The minutes are fixed (2, 3, 25, 5 and 5): never another number of minutes in what you do."},
               {"key": "first_line", "title": "The first line", "kind": "firstline",
                "note": "theirs: Box 2 word for word; about_them: true if it is about the client; better: if it is about the consultant, the same "
                        "line rewritten to be about the client, else empty."},
@@ -291,7 +292,8 @@ FEATURES = [
                        "\"Have you worked with a company our size?\" (honest, a short story from their career, bridged to why the diagnostic "
                        "starts small); the insider question (name who the company already uses, such as the group's IT company, its auditors "
                        "or a large firm, then why you and not them, criticising no one); and, where their work touches tools, \"Are you tied "
-                       "to any software vendor?\". Answers in the first person, short and honest."},
+                       "to any software vendor?\". Answers in the first person, short and honest, from their own notes on vendor ties and the "
+                       "largest companies they have worked with (vendor_ties and larger_clients in <profile>); where those aren't given, leave that answer empty."},
               {"key": "dont", "title": "What not to say", "kind": "pairs", "count": [3, 5], "cols": ["Don't say", "Why"]},
               {"key": "short", "title": "If the meeting is cut to 15 minutes", "kind": "short15", "copy": True,
                "note": "The first line, the insight in one or two sentences, the three most important questions (normally Problem, Cost and "
@@ -511,8 +513,8 @@ FEATURES = [
                        "the client's terms].\" Use the real name, length and fee; no hedge words (only, just, approximately, roughly, we can discuss, "
                        "I'm flexible, since you're one of my first clients, I know it sounds like a lot)."},
               {"key": "answers", "title": "My three answers", "kind": "answers4", "count": 3,
-               "note": "For each feared question, in order: acknowledge (\"Fair question.\" never arguing), story (their real story, sharpened to at most 60 words, with "
-                       "the situation, what happened and the number), bridge (to this client's business today), check (\"Does that answer it?\"), "
+               "note": "For each feared question, in order: acknowledge (\"Fair question.\" never arguing), story (their real story in their words, shortened to at most "
+                       "60 words, with the situation, what happened and the number; never a detail they didn't write: no vendors, steps, counts or results added), bridge (to this client's business today), check (\"Does that answer it?\"), "
                        "short: the ten-second version; has_story: false if they gave no story or it has no number."},
               {"key": "more", "title": "Two more you may hear", "kind": "pairs", "count": 2, "cols": ["They may ask", "My answer"],
                "note": "Two questions likely from this client, from the Meeting Brief, each with a short honest first-person answer. If it needs a "
@@ -634,7 +636,7 @@ FEATURES = [
      "reads": ["profile", "levels", "origin_story", "diagnostic"], "max_tokens": 11000, "loose_schema": True,
      "parts": {"slides": "Intro slides", "script": "Host introduction script", "bios": "Bios", "guide": "Private guide to your kit"},
      "voice": "The profile and the slides are in the first person. The host script and the bios are in the third person, using the "
-              "consultant's name, and \"they\" unless their pronouns are given.",
+              "consultant's name, and only the pronoun they chose (see the note on how to refer to them); never \"they\" for them.",
      "fields": [
          {"key": "photo", "type": "photo", "label": "Your photo", "hint": "Essential: the profile is built around it. Your Origin Story photo is used if you gave one there.",
           "example": ""},
@@ -664,6 +666,10 @@ FEATURES = [
      "outputs": [
          {"key": "profile", "title": "Profile", "layout": "a4",
           "sections": [
+              {"key": "hero", "title": "", "kind": "quote", "words": [6, 22], "optional": True,
+               "note": "Page 1's headline: their customer's story with the feeling in it, ending in what changes for the client's team (e.g. \"Family "
+                       "manufacturers whose plants run on their own, so approvals stop waiting for the owner\"). It must say something different from "
+                       "their one-liner, which sits beneath it."},
               {"key": "numbers", "title": "", "kind": "numbers3", "count": [1, 3], "optional": True,
                "note": "Three numbers in a row, real ones only: the outcome number from the Origin Story, plus years and a count only if they "
                        "were given and add something (e.g. \"₹21 crore released\", \"26 years in the CFO's chair\", \"3 sectors\")."},
@@ -672,7 +678,8 @@ FEATURES = [
               {"key": "framework", "title": "How I work", "kind": "fwstages",
                "note": "Their Signature Framework's stages, in order, each with one line on what happens for the client."},
               {"key": "case", "title": "A client story", "kind": "casebox", "optional": True,
-               "note": "Only the career result they entered. If they entered none, every field is empty."},
+               "note": "Only the career result they entered. If they entered none, every field is empty. figure: the result, as a number only if it is "
+                       "an outcome (days, ₹, %, from … to …); a count from the problem (\"5 plants\") is never the figure: then the result in a few words."},
               {"key": "offer", "title": "What clients get", "kind": "lvlines", "count": 3, "note": "Their three levels, one line each. No fees."},
               {"key": "testimonials", "title": "What people say", "kind": "pairs", "count": [0, 3], "cols": ["Said", "Name and role"],
                "note": "Only the testimonials entered, word for word or lightly trimmed; none if none were entered."},
@@ -772,7 +779,7 @@ FEATURES = [
      "purpose": "Move one client to a monthly partnership: a proposal ready to send, every term filled in, and a private playbook on when "
                 "and how to use it, the objections to expect, and how to keep and renew it.",
      "reads": ["profile", "levels", "dream_client", "client_brief", "meeting_brief", "proposal", "fee_sheet", "engagement_plan", "findings"],
-     "max_tokens": 14000, "loose_schema": True, "parts": {"playbook": "Private playbook"},
+     "max_tokens": 14000, "loose_schema": True, "parts": {"playbook": "Private playbook"}, "after": {"playbook": "proposal"},
      "voice": "The proposal is in the consultant's voice (\"I\", \"we\" for the partnership, \"you\" for the client). The playbook speaks to "
               "the consultant as \"you\".",
      "fields": [
@@ -853,7 +860,7 @@ FEATURES = [
      "purpose": "A deck a busy senior executive can understand in five minutes, trust because every claim has evidence, and act on because it "
                 "ends with one decision; with a private guide to presenting it.",
      "reads": ["profile", "dream_client", "client_brief", "meeting_brief", "diagnostic", "proposal", "fee_sheet", "engagement_plan"],
-     "max_tokens": 14000, "loose_schema": True,
+     "max_tokens": 14000, "loose_schema": True, "after": {"guide": "deck"},
      "parts": {"guide": "Private presenter guide", "leave": "One-page summary"},
      "voice": "The deck speaks to the client (\"you\", \"we\"). The guide speaks to the consultant as \"you\"; words to say aloud are in the first person.",
      "fields": [
@@ -872,6 +879,8 @@ FEATURES = [
          "Never invent data. Every figure comes from what the consultant entered or earlier work. If a number isn't there, write the finding "
          "without it. Never a placeholder, an instruction or a highlighted gap in the deck.",
          "At most 30 words of body text on a slide, besides the exhibit.",
+         "Use the latest figure for anything counted (stores, staff, plants). A figure a year older than the rest says its date on the slide.",
+         "One timeline: the roadmap is 30, 60 and 90 days, and the title, the answer and the guide say the same.",
          "No event labels and no workshop wording.",
      ],
      "outputs": [
@@ -918,7 +927,7 @@ FEATURES = [
      "purpose": "A short paper in your name that a CEO, CFO or owner reads and thinks: this person understands where my industry is going. With a "
                 "private kit of emails, posts and a talk to use it.",
      "reads": ["profile", "origin_story", "diagnostic", "profile_pack"], "research": True, "max_tokens": 16000, "loose_schema": True,
-     "parts": {"kit": "Private paper kit"},
+     "parts": {"kit": "Private paper kit"}, "after": {"kit": "paper"},
      "audience": "The paper is read by a CEO, CFO or business owner who has never met the consultant.",
      "voice": "The paper is in the author's own voice (\"I\", \"we\" for the industry, \"you\" for the reader). The messages, posts and talk are in the first person.",
      "fields": [
@@ -1030,7 +1039,8 @@ FEATURES = [
               {"key": "weeks", "title": "Week by week", "kind": "launchweeks", "count": 13,
                "note": "Each a few words: the focus, then one action a track, and the Office document used that week."},
               {"key": "when", "title": "When each block happens", "kind": "pairs", "count": [4, 6], "cols": ["When", "What"],
-               "note": "Around their job if they're still employed, e.g. two early mornings, one evening, Saturday morning."},
+               "note": "Around their job if they're still employed, e.g. two early mornings, one evening, Saturday morning. Give the hours in each "
+                       "row; together they add up to exactly the hours a week they gave."},
               {"key": "messages", "title": "Messages, ready to send", "kind": "msgs", "count": 7,
                "note": "In their voice, from their real documents, in this order: First note to a warm contact (with the Outlook Paper); Follow-up "
                        "after 7 days; Asking for a 20-minute conversation; Proposing the diagnostic after a good conversation; Asking for an "

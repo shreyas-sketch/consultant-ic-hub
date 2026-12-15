@@ -420,7 +420,7 @@ async def test_a_role_with_nobody_named_says_so():
         _, g = await _make(c, key)
         assert g["status"] == "ready", (key, g["questions"])
     page = await render.build(system_ctx(ws["_id"]), "engagement_plan", "pdf", 1, None)
-    assert "To be named in week 1" in page and "<td>Sponsor</td>" not in page
+    assert "Named in week 1" in page and "<td>Sponsor</td>" not in page
 
 
 def test_another_clients_result_is_never_filled_in_as_this_clients():
@@ -460,6 +460,8 @@ async def test_one_document_is_enough_for_every_feature(kind):
     fees = {"proposal", "fee_sheet", "negotiation", "ninety_days"}
     for f in FEATURES:
         _, g = await _make(c, f["key"], only.get(f["key"], {}))
+        if g["status"] == "needs_more" and any("Settings › Profile" in q or "Your photo" in q for q in g["questions"]):
+            _, g = await _make(c, f["key"], only.get(f["key"], {}))       # the one round of profile questions (review of 16 Dec), then written
         if f["key"] in fees:                                       # no document gave a fee: only that is asked, never made up
             assert g["status"] == "needs_more" and len(g["questions"]) == 1 and "fee" in g["questions"][0], (f["key"], g["questions"])
         else:

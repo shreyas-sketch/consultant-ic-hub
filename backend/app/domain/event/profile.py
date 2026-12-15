@@ -7,9 +7,11 @@ entered; the client story is asked for its number once; the headline is never th
 import re
 
 from app.domain.event import check
+from app.domain.event.chain import gap_line
 from app.domain.event.fees import has_number
 
-PHOTO_ASK = "Please add your photo: the profile is built around it, and a silhouette never stands in for you."
+PHOTO_ASK = ("Please add your photo in \"Your photo\" below: the profile is built around it. Without one, the kit is made without a picture, "
+             "never with a stand-in.")
 TESTIMONIAL_ASK = ("Do you have two or three short lines from clients, colleagues or seniors that you're allowed to quote, with their name "
                    "and role? Add them under Testimonials, or leave it empty and the profile goes without.")
 NUMBER_ASK = "In your client story, what changed, in a number: hours, days, ₹, people kept? If it's confidential, a percentage or a rounded figure works."
@@ -36,6 +38,25 @@ def questions(inputs: dict) -> list:
     return qs
 
 
+def close_lines(a, b) -> bool:
+    """Two lines that say almost the same thing: most of the words of either are in the other."""
+    from app.domain.event.meeting import same_question
+    return bool(str(a or "").strip()) and bool(str(b or "").strip()) and (same_question(a, b) or same_question(b, a))
+
+
+OUTCOME = re.compile(r"(\d[\d,.]*\s*(?:%|per ?cent|x\b|times|days?|hours?|weeks?|months?|lakh|crore|cr\b)|₹\s*\d|\bfrom\s+\S+\s+to\s+\S+|\b(?:down|up|cut|fell|rose)\s+(?:by\s+)?\d)", re.I)
+
+
+def outcome_number(inputs: dict, docs: dict) -> str:
+    """Their outcome number: the Origin Story's, else one in their client story that reads as a result (days, ₹, %, from … to …).
+    A count that describes the problem ("3 tools") is not one."""
+    own = str((((docs or {}).get("origin_story") or {}).get("inputs") or {}).get("number") or "").strip()
+    if own:
+        return own
+    m = OUTCOME.search(str((inputs or {}).get("result") or ""))
+    return m.group(0).strip() if m else ""
+
+
 def has_story(inputs: dict) -> bool:
     return bool(str((inputs or {}).get("result") or "").strip())
 
@@ -44,7 +65,10 @@ def writer_notes(inputs: dict, k: dict | None = None, docs: dict | None = None) 
     """Their framework's steps by name (the writer named its own, and its lines were then lost). And when no career result was
     entered: the kit goes without a client story, and never hints at one."""
     own = own_stages(k or {}, docs or {})
-    steps = (f"How I work has exactly these {len(own)} stages, named and ordered like this: " + ", ".join(own) + ". Write one line for each on what "
+    number = ("" if outcome_number(inputs, docs) else
+              "They have no outcome number. In the client story, figure is the result in a few words (\"Approvals stopped waiting for the owner\"), "
+              "never a number: a count from the problem (tools, people, plants) is not a result. The same on the slides and the numbers row.\n")
+    steps = number + (f"How I work has exactly these {len(own)} stages, named and ordered like this: " + ", ".join(own) + ". Write one line for each on what "
              "happens for the client. Their levels are what clients get, never the stages.\n") if own else ""
     if has_story(inputs):
         return steps
@@ -68,13 +92,15 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     for o in ("profile", "slides", "script", "bios"):
         outputs.setdefault(o, {})["headline"] = h
     pr["oneliner"] = ob["oneliner"]
+    if close_lines(pr.get("hero"), ob["oneliner"]):
+        pr["hero"] = ""                           # page 1's headline and the one-liner beneath it never say the same thing
     gaps = []
     # never a placeholder in the kit: a sentence with one is left out, and listed in the private guide
     from app.domain.event.proposal import _clean
     for o in ("profile", "slides", "script", "bios"):
         gone = []
         outputs[o] = _clean(outputs[o], gone)
-        gaps += [f"Left out until you can fill it: \"{g[:150]}\"" for g in gone]
+        gaps += [gap_line("Left out until you can fill it", g) for g in gone]
     pr = outputs["profile"]
     # testimonials only as entered
     if not str(inputs.get("testimonials") or "").strip():
@@ -114,22 +140,33 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
                     "number) to your notes and write the kit again. Until then the profile and the slides go without one.")
     elif not str(case.get("figure") or "").strip():
         gaps.append("The client story has no number yet: what changed, in hours, days, ₹ or people kept?")
+    elif not outcome_number(inputs, docs) and re.search(r"\d", str(case.get("figure"))):
+        # "3 tools" is the problem, not a result: with no outcome number the story shows the result in words
+        words = str(case.get("figure_label") or "").strip()
+        case["figure"], case["figure_label"] = (words[:1].upper() + words[1:]) if words and not re.search(r"\d", words) else "", ""
+        gaps.append("The client story has no outcome number, so its result is in words. If you have one (hours, days, ₹, people kept), add it and write the kit again.")
     # the host says the headline word for word, and the organiser's two gaps are marked for them
     sc = outputs["script"]
     text = sc.get("script") or []
     text = [text] if isinstance(text, str) else list(text)
+    first = (str(k.get("name") or "").split() or [""])[0]
     if h and not check.contains(" ".join(map(str, text)), h):
-        text.append(f"In {(k.get('name') or 'their').split()[0]}'s own words: {h.rstrip('. ')}.")
+        text.append(f"In {first + chr(39) + 's' if first else 'their'} own words: {h.rstrip('. ')}.")
     joined = " ".join(map(str, text))
     if EVENT not in joined:
         text.insert(0, f"Welcome to {EVENT}.")
     if TALK not in " ".join(map(str, text)):
-        text.append(f"Please welcome them for {TALK}.")
+        text.append(f"Please welcome {k.get('name') or first or 'our speaker'} for {TALK}.")
     sc["script"] = text
-    sc["pronounce"] = str(inputs.get("pronounce") or "").strip()
+    sc["pronounce"] = str(inputs.get("pronounce") or "").strip() if typed(inputs, "pronounce") else ""      # only when they asked for one
     # the private guide
     outputs["guide"] = {"send": [{"a": a, "b": b} for a, b in SEND], "update": UPDATE, "before": gaps}
     return outputs
+
+
+def typed(inputs: dict, key: str) -> bool:
+    """A box the consultant filled themselves (the engine clears one that was filled from their Brain before this)."""
+    return bool(str((inputs or {}).get(key) or "").strip())
 
 
 def own_stages(k: dict, docs: dict) -> list:

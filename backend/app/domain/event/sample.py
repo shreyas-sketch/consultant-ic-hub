@@ -2,7 +2,9 @@
 The dream client here is a made-up company, so nothing real is ever looked up from test data."""
 
 PROFILE = {"consultant_name": "Meera Iyer", "practice_name": "Iyer Operations Advisory", "email": "meera@iyerops.in", "phone": "+91 98200 11223",
-           "website": "iyerops.in", "linkedin": "linkedin.com/in/meera-iyer-ops", "city": "Pune"}
+           "website": "iyerops.in", "linkedin": "linkedin.com/in/meera-iyer-ops", "city": "Pune", "pronouns": "she",
+           "vendor_ties": "No. No software vendor pays me, so I recommend whatever fits.",
+           "larger_clients": "Twenty-two years inside four family manufacturers, the largest a ₹900 crore group."}
 SETUP = {"ideal_client": "Second-generation owners of family manufacturing businesses between ₹100 and ₹500 crore",
          "problem": "Every decision still goes through the founder, so the business can't grow past them", "tone": "warm, direct and calm",
          "brief": {"headline": "Operations advisor to family manufacturers", "positioning": "I help family manufacturers build plants that run without the founder in every meeting.",
@@ -113,4 +115,7 @@ async def seed(ws_id):
                                                                      "profile.practice_name": PROFILE["practice_name"], "profile.email": PROFILE["email"],
                                                                      "profile.phone": PROFILE["phone"], "profile.website": PROFILE["website"],
                                                                      "profile.linkedin": PROFILE["linkedin"], "profile.city": PROFILE["city"],
-                                                                     "setup": SETUP, "levels": LEVELS}})
+                                                                     "profile.pronouns": PROFILE["pronouns"], "profile.vendor_ties": PROFILE["vendor_ties"],
+                                                                     "profile.larger_clients": PROFILE["larger_clients"],
+                                                                     # the one round of profile questions counts as asked: the sample has a profile
+                                                                     "setup": {**SETUP, "profile_asked": True}, "levels": LEVELS}})
