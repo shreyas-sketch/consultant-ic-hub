@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { History, Pencil, Undo2, Upload } from "lucide-react";
 import { act, fileToDataUrl, useAct, useRefresh } from "@/shared/api";
 import { dt } from "@/shared/lib/format";
@@ -110,6 +111,7 @@ export function UploadDoc({ onRead, label = "Upload your niche document", varian
 export default function BriefScreen() {
   const q = useAct("brief.get");
   const refresh = useRefresh();
+  const event = !!useAct("workspace.get", {}, { staleTime: 60_000 }).data?.event?.on;      // their documents are uploaded on the Event work page only
   const [ask, setAsk] = useState("");
   const [prop, setProp] = useState(null);
   const [picked, setPicked] = useState([]);
@@ -148,8 +150,9 @@ export default function BriefScreen() {
       {(d) => !d.brief ? (
         <Card ai className="space-y-3">
           <Kicker ai>Practice brief</Kicker>
-          <p className="text-[15px]">Upload the niche document from your coach. Your AI team reads it and works from it: who you serve, the problems in your clients' words, your offers, your method and what you never say.</p>
-          <UploadDoc onRead={() => toast("Finish setting up from the setup page.", "ai")} />
+          <p className="text-[15px]">{event ? "Upload your Niche Recommendation in the Brain, on your Event work page." : "Upload the niche document from your coach."} Your AI team reads it and works from it: who you serve, the problems in your clients' words, your offers, your method and what you never say.</p>
+          {event ? <Link to="/event" className="inline-block font-medium text-gold hover:underline">Go to my event work</Link>
+            : <UploadDoc onRead={() => toast("Finish setting up from the setup page.", "ai")} />}
         </Card>
       ) : (
         <div className="space-y-4">
@@ -166,7 +169,7 @@ export default function BriefScreen() {
                 placeholder="Say what to change. “Lead with insurers, not banks.” “Add my 2023 SAP rollout as a case study: …” “I now charge ₹3 lakh for the health check.”" />
               <div className="flex flex-wrap gap-2">
                 <Button variant="ai" busy={busy && !prop} disabled={!ask.trim()}>Suggest the change</Button>
-                <UploadDoc variant="quiet" label="Upload a revised document" onRead={(r) => r.changes ? showProposal(r) : toast("Nothing changed.", "ai")} />
+                {!event && <UploadDoc variant="quiet" label="Upload a revised document" onRead={(r) => r.changes ? showProposal(r) : toast("Nothing changed.", "ai")} />}
               </div>
             </form>
           </Card>

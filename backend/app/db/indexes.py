@@ -192,6 +192,7 @@ def specs():
         # Gandhinagar event: one record per participant per feature; the coaches' grid reads them across practices
         Ix("event_docs", [WS, "feature"], unique=True, name="event_docs_feature"),
         Ix("event_docs", ["feature", "status"]),
+        Ix("brain_docs", [WS, "kind"], unique=True, name="brain_docs_kind"),
         Ix("exports", ["status", DEL]),
         Ix("connections", ["provider", "lead_finder"]),
         Ix("usage", ["month"]),

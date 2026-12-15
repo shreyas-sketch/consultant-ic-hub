@@ -225,7 +225,9 @@ async def build_account(ctx, answers):
     upi = upi_from(answers)
     ch = {"name": practice, "onboarded": True, "profile.practice_name": practice, "profile.consultant_name": person or ws["profile"].get("consultant_name"),
           "invoice.payee_name": person or practice,
-          "setup": {"ideal_client": answers.get("who"), "problem": answers.get("problem"), "offers": [o["name"] for o in offers],
+          # what their Brain holds stays (event/brain_docs.py): the setup is often done after it
+          "setup": {**{x: (ws.get("setup") or {})[x] for x in ("brief", "brief_version", "positioning", "credibility") if (ws.get("setup") or {}).get(x)},
+                    "ideal_client": answers.get("who"), "problem": answers.get("problem"), "offers": [o["name"] for o in offers],
                     "how_they_sell": answers.get("how"), "tone": answers.get("tone"), "answers": answers, "done_at": now()}}
     if upi and re.match(r"^[\w.\-]{1,256}@[a-zA-Z]{2,64}$", upi):
         ch["invoice.upi_id"] = upi

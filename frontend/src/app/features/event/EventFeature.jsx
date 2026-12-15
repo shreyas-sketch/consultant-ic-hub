@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Lightbulb, Check, CloudOff, Copy, Download, ExternalLink, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowLeft, Brain, Lightbulb, Check, CloudOff, Copy, Download, ExternalLink, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { act, useAct, tabWorkspace } from "@/shared/api";
 import { employeeName } from "@/app/lib/office";
 import { Button, ErrorCard, Sheet, SkeletonList, Textarea, cx, toast } from "@/app/ui";
@@ -34,6 +34,8 @@ function Feature({ data, refetch }) {
   const hasDoc = !!data.version;
   const [tab, setTab] = useState(hasDoc && data.status === "ready" ? "doc" : "notes");
   const [inputs, setInputs] = useState(() => restore(f.key, data));
+  const [marks, setMarks] = useState(data.filled || {});      // the boxes filled from their Brain
+  const [filling, setFilling] = useState(false);
   const [save, setSave] = useState("saved");      // saved | saving | offline
   const [busy, setBusy] = useState(false);
   const prev = useRef(data.status);
@@ -42,6 +44,7 @@ function Feature({ data, refetch }) {
   // When the writing finishes, show the document (once, as it lands).
   useEffect(() => {
     if (prev.current === "writing" && data.status === "ready") { setTab("doc"); qc.invalidateQueries({ queryKey: ["event.list"] }); }
+    if (prev.current === "writing" && data.status !== "writing") { setInputs(data.inputs || {}); setMarks(data.filled || {}); }      // what was filled in for them while writing
     if (prev.current === "writing" && data.status !== "writing") qc.invalidateQueries({ queryKey: ["event.list"] });
     prev.current = data.status;
   }, [data.status]); // eslint-disable-line
@@ -74,6 +77,15 @@ function Feature({ data, refetch }) {
       await refetch();
       window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
     } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
+
+  async function fill() {
+    setFilling(true);
+    try {
+      const r = await act("event.fill", { key: f.key, inputs });
+      setInputs(r.inputs); setMarks(r.filled);
+      toast(Object.keys(r.filled).length ? "Filled from your Brain. Check it and change anything." : "Your Brain had nothing to add here.");
+    } catch (e) { toast(e.message, "error"); } finally { setFilling(false); }
   }
 
   const writing = data.status === "writing";
@@ -120,15 +132,16 @@ function Feature({ data, refetch }) {
               {!data.open && <p className="mb-4 rounded-card border border-hairline bg-panel px-5 py-4 text-[15px] text-ivory-70">This opens on Day {f.day}. You can write your notes now; the button works once it opens.</p>}
               <div className="space-y-4">
                 {f.fields.map((fld, i) => (
-                  <FieldBlock key={fld.key} n={i + 1} f={fld} value={inputs[fld.key]} all={inputs} tactics={data.tactics}
-                    set={(v) => setInputs((s) => ({ ...s, [fld.key]: v }))} />
+                  <FieldBlock key={fld.key} n={i + 1} f={fld} value={inputs[fld.key]} all={inputs} tactics={data.tactics} mark={marks[fld.key]}
+                    set={(v) => { setInputs((s) => ({ ...s, [fld.key]: v })); setMarks((m) => ({ ...m, [fld.key]: undefined })); }} />
                 ))}
               </div>
               <div className="sticky bottom-[76px] z-20 mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-frame border border-hairline bg-panel/90 px-4 py-3 shadow-float backdrop-blur-xl md:bottom-5">
-                <Button variant="primary" size="lg" busy={busy} disabled={!data.open} onClick={() => create()} icon={Sparkles}>
+                <Button variant="primary" size="lg" busy={busy} disabled={!data.open || filling} onClick={() => create()} icon={Sparkles}>
                   {hasDoc ? `Create my ${f.doc} again` : `Create my ${f.doc}`}</Button>
+                {data.brain && <Button variant="quiet" size="lg" busy={filling} disabled={busy} onClick={fill} icon={Brain}>{filling ? "Filling…" : "Fill from my Brain"}</Button>}
                 <SaveState state={save} />
-                <span className="ml-auto text-[13px] text-ivory-35">{n} {n === 1 ? "box" : "boxes"} · about two minutes{f.research ? " (a little longer: it reads public sources)" : ""}</span>
+                <span className="ml-auto hidden text-[13px] text-ivory-35 sm:inline">{n} {n === 1 ? "box" : "boxes"} · about two minutes{f.research ? " (a little longer: it reads public sources)" : ""}</span>
               </div>
             </div>
             <Knows items={data.knows} onEdit={(to) => nav(to)} />

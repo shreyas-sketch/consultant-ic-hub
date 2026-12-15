@@ -7,6 +7,7 @@ import { inr } from "@/shared/lib/format";
 import { Brand } from "@/app/features/auth/Login";
 import { Badge, Lamp } from "@/app/ui/lamp";
 import { Button, Card, Field, Input, ThinkingDots, toast } from "@/app/ui";
+import { useMe } from "@/app/layout/AppShell";
 import { BriefCard, UploadDoc } from "@/app/features/brief/Brief";
 
 /** The short questions the niche document doesn't answer. Placeholders come from the interview's own questions. */
@@ -58,7 +59,10 @@ export default function Onboarding() {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
-  const [mode, setMode] = useState("doc");
+  const me = useMe();
+  const event = !!(me.data?.workspaces || []).find((w) => w.id === me.data?.current)?.event;
+  const [picked, setMode] = useState("doc");
+  const mode = event ? "questions" : picked;      // an event participant's documents are uploaded on the Event work page only
   const nav = useNavigate();
   const qc = useQueryClient();
   const end = useRef(null);

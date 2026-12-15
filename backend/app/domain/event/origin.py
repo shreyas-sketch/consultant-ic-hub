@@ -301,6 +301,9 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
         else:
             script[at] = script[at].replace(PAUSE, f"{PAUSE} {sent}", 1)
         line = sent
+    if not sent and not line:                     # they gave no sentence of their own: the story's turn, the one after its pause
+        after = "\n\n".join(script).partition(PAUSE)[2].strip() or (script[-1] if script else "")
+        line = re.split(r"(?<=[.!?])\s+", after)[0].strip()
     n_pause = sum(p.count(PAUSE) for p in script)
     if n_pause > 1:                               # keep the first
         kept = False

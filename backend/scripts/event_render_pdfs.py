@@ -46,7 +46,7 @@ def _fit(html):
     spec = importlib.util.spec_from_file_location("evr", os.path.join(here, "..", "app", "domain", "event", "render_fit.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    return m.fit_pages(html, lambda h: len(HTML(string=h).render().pages))
+    return m.fit_pages(html, lambda h: m.page_starts(HTML(string=h).render().pages))
 
 
 def _boxes(box):

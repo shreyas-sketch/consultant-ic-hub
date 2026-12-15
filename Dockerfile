@@ -32,4 +32,5 @@ RUN useradd --system --uid 10001 --home /app app && mkdir -p /data/uploads /app/
 USER app
 EXPOSE 8000
 # Railway sends SIGTERM on redeploy; uvicorn drains in-flight requests.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --workers ${WEB_CONCURRENCY} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 20 --no-server-header"]
+# Idle connections stay open 75 s: at the default 5 s, one closing just as a request arrived on it dropped that request.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --workers ${WEB_CONCURRENCY} --proxy-headers --forwarded-allow-ips='*' --timeout-keep-alive 75 --timeout-graceful-shutdown 20 --no-server-header"]

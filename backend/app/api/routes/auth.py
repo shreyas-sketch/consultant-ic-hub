@@ -131,9 +131,9 @@ async def me(request: Request, response: Response):
     db = get_db()
     ms = await db.memberships.find({"user_id": user["_id"], "active": True}).to_list(None)
     ids = [m["workspace_id"] for m in ms]
-    by_id = {w["_id"]: w for w in await db.workspaces.find({"_id": {"$in": ids}}, {"name": 1, "slug": 1, "onboarded": 1, "demo_label": 1}).to_list(None)}
+    by_id = {w["_id"]: w for w in await db.workspaces.find({"_id": {"$in": ids}}, {"name": 1, "slug": 1, "onboarded": 1, "demo_label": 1, "event.on": 1}).to_list(None)}
     wss = [{"id": w["_id"], "name": w["name"], "slug": w["slug"], "role": m["role"], "onboarded": w.get("onboarded", False),
-            "label": w.get("demo_label") or ""}
+            "label": w.get("demo_label") or "", "event": bool((w.get("event") or {}).get("on"))}
            for m in ms if (w := by_id.get(m["workspace_id"]))]
     # This tab's practice (sent by the browser tab), if the person belongs to it; otherwise the session's.
     tab = request.headers.get("x-workspace")

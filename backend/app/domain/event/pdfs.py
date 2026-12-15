@@ -17,6 +17,7 @@ log = logging.getLogger("app.event.pdf")
 _tasks = set()
 _inflight = {}
 _sem = None
+_books = None
 
 
 def _tag(v: dict, prof: str = "") -> str:
@@ -166,7 +167,11 @@ async def _make_book(ctx, tag):
     page = await render.book(ctx, "pdf")
     if not page:
         return None
-    data = await render_document(page)
+    global _books
+    if _books is None:
+        _books = asyncio.Semaphore(max(1, int(os.getenv("PDF_WORKERS", "3")) // 2))
+    async with _books:                          # a book takes as long as all its documents: books never hold every PDF maker
+        data = await render_document(page)
     try:
         key = await vendors.storage_put(ctx.ws_id, f"practice-book-{tag}.pdf", data, "application/pdf", count=False)
         if await _book_tag(ctx) == tag:          # nothing changed while it was made: keep it as the current book

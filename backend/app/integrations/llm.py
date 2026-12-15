@@ -32,7 +32,9 @@ def _http():
     """One connection pool per process (a new TLS handshake for every model turn is slow under load)."""
     global _client
     if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), limits=httpx.Limits(max_connections=100, max_keepalive_connections=40))
+        _client = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10),
+                                    # as many connections as slots, or calls holding a slot would queue again for one
+                                    limits=httpx.Limits(max_connections=settings.LLM_MAX_CONCURRENCY + 20, max_keepalive_connections=40))
     return _client
 
 
@@ -45,6 +47,10 @@ async def _fake_latency():
 _background = contextvars.ContextVar("llm_background", default=False)
 RETRY_STATUS = {408, 429, 500, 502, 503, 504, 529}
 RETRY_MAX_SECONDS = 30
+
+
+def in_background() -> bool:
+    return _background.get()
 
 
 @contextmanager

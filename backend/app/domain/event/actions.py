@@ -7,7 +7,7 @@ from typing import Any, Optional
 from app.core.util import AppError, aware, now
 from app.domain.event import engine
 from app.domain.event.features import BY_KEY, DAYS, DEFAULT_TACTICS, FEATURES, public
-from app.domain.event.mode import office_locked, settings, unlocked_days
+from app.domain.event.mode import is_event, office_locked, settings, unlocked_days
 from app.domain.registry import STAFF, P, action
 
 # Who in the team does each piece (their page and the Brain show the work).
@@ -38,10 +38,14 @@ async def _reconcile(ctx, d):
         return d
     if run and run.get("status") == "done" and d.get("versions"):
         return d
+    # The document may have been finished between reading it and reading its run: look again before calling it failed.
+    fresh = await ctx.data.event_docs.get(d["_id"])
+    if not fresh or fresh.get("status") != "writing" or fresh.get("run_id") != d["run_id"]:
+        return fresh or d
     fix = {"status": "failed", "error": (run or {}).get("summary") or "The writing stopped. Please try again."}
     if run and run.get("status") == "running":
         await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "failed", "summary": fix["error"], "claimed_until": None})
-    await ctx.data.event_docs.update({"_id": d["_id"]}, fix)
+    await ctx.data.event_docs.update({"_id": d["_id"], "status": "writing", "run_id": d["run_id"]}, fix)
     return d | fix
 
 
@@ -98,8 +102,13 @@ async def event_get(ctx, p: KeyIn):
             inputs[fld["key"]] = engine.prefill(fld["prefill"], k)
     cfg = await settings()
     knows = _knows(f, k, docs)
+    if k["brain"]:
+        knows.insert(0, {"label": "Your Brain", "value": "Anything you leave empty, or answer in a line, is filled from the documents you uploaded.", "edit": "/event"})
+    elif is_event(await ctx.ws()):
+        knows.insert(0, {"label": "Your Brain", "value": "Upload your two documents and the boxes are filled for you", "edit": "/event", "missing": True})
     v = engine.current(d)
     return {"feature": public(f), "inputs": inputs, "status": _row(f, d, await _open_day(f))["status"], "questions": (d or {}).get("questions") or [],
+            "brain": k["brain"], "filled": (d or {}).get("filled") or {},
             "questions_hint": (d or {}).get("questions_hint") or "", "error": (d or {}).get("error") or "", "run_id": (d or {}).get("run_id"), "knows": knows,
             "tactics": cfg.get("tactics") or DEFAULT_TACTICS, "open": await _open_day(f),
             "version": _version_out(v) if v else None, "versions": [{"n": x["n"], "made_at": x.get("made_at"), "instruction": x.get("instruction")}
@@ -170,6 +179,9 @@ async def event_save(ctx, p: SaveIn):
     clean = _clean_inputs(f, p.inputs)
     status = (d or {}).get("status")
     ch = {"inputs": clean, "saved_at_client": p.at or ""}
+    if (d or {}).get("filled"):                  # a box they changed is theirs now, no longer "from your Brain"
+        before = _clean_inputs(f, d.get("inputs") or {})
+        ch["filled"] = {a: b for a, b in d["filled"].items() if clean.get(a) == before.get(a)}
     if status in (None, "not_started", "draft"):
         ch["status"] = "draft"
     if d:
@@ -186,6 +198,28 @@ class CreateIn(P):
     key: str
     inputs: Optional[dict] = None
     instruction: str = ""
+
+
+@action("event.fill", "internal", CreateIn, roles=STAFF, agent_ok=False,
+        desc="Fill the empty boxes of one form from the participant's Brain, for them to check. What they typed is kept.")
+async def event_fill(ctx, p: CreateIn):
+    from app.domain.event import autofill
+    f = _feature(p.key)
+    k = await engine.known(ctx)
+    if not k["brain"]:
+        raise AppError("no_brain", "Upload your Niche Recommendation or your Credibility Score in your Brain first.", 409)
+    d = await ctx.data.event_docs.find_one({"feature": f["key"]})
+    inputs = {**((d or {}).get("inputs") or {}), **_clean_inputs(f, p.inputs or {})}
+    for fld in f["fields"]:
+        if fld.get("prefill") and not engine._filled(inputs.get(fld["key"])):
+            inputs[fld["key"]] = engine.prefill(fld["prefill"], k)
+    out, how = await autofill.fill(ctx, f, inputs, k, await engine.docs_by_key(ctx), (await settings()).get("tactics") or DEFAULT_TACTICS)
+    if how is None:
+        raise AppError("busy", "Your Brain couldn't be read just now. Please try again in a moment.", 503)
+    await event_save(ctx, SaveIn(key=f["key"], inputs=out))
+    marks = {**((await ctx.data.event_docs.find_one({"feature": f["key"]}) or {}).get("filled") or {}), **how}
+    await ctx.data.event_docs.update({"feature": f["key"]}, {"filled": marks})
+    return {"inputs": out, "filled": marks}
 
 
 async def _start(ctx, f, instruction=""):
