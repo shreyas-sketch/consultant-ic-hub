@@ -1012,8 +1012,8 @@ FEATURES = [
          "Never build the plan around one prospect. From week 5 at least three prospects move at the same time.",
          "Outreach never stops: new people every week. Approach event organisers in weeks 1 to 3, so a talk lands in weeks 10 to 13.",
          "Two LinkedIn posts every week, built from the Outlook Paper and its kit.",
-             "Each week's focus goes on the wall plan, where others read it: it names the work, with no week number and nothing private (a move, "
-             "health, money, family).",
+         "Each week's focus goes on the wall plan, where others read it: it names the work, with no week number and nothing private (a move, "
+         "health, money, family).",
          "No event labels and no placeholder: a message opens \"Hi,\" when there is no name.",
      ],
      "outputs": [

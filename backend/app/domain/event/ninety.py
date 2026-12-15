@@ -49,7 +49,7 @@ def num(v, default=0) -> int:
 def name_question(inputs: dict, k: dict) -> list:
     from app.domain.event.engine import real_practice
     p = str(inputs.get("practice") or "").strip()
-    if SENTENCE.match(p):                            # "I help insurers…" is what it does: "I, Meera, launch I help…" can't be said aloud
+    if SENTENCE.match(p):                            # "I help plants…" is what it does: "I, Meera, launch I help…" can't be said aloud
         return [SENTENCE_ASK.format(p[:80].rstrip(". "))]
     return [NAME_ASK.format(p)] if p and not real_practice(p, k.get("name") or "") else []
 
