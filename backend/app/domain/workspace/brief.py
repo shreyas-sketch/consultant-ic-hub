@@ -137,6 +137,28 @@ _DATA_URL = re.compile(r"^data:([\w/+.-]*);base64,(.+)$", re.S)
 MAX_BYTES = 8 * 1024 * 1024
 
 
+def docx_text(raw: bytes) -> str:
+    """The words of a Word document, a line a paragraph, table cells included. Only its main part is opened, up to 30 MB unpacked."""
+    import io
+    import zipfile
+    from html import unescape
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            info = z.getinfo("word/document.xml")
+            if info.file_size > 30 * 1024 * 1024:
+                raise AppError("too_large", "That Word file is too big. Save it as a PDF and upload that.", 413)
+            xml = z.read(info).decode("utf-8", "replace")
+    except (zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+        raise AppError("invalid", "That Word file couldn't be read. Save it as a PDF and upload that.", 400)
+    lines = []
+    for para in re.findall(r"<w:p[ >].*?</w:p>", xml, re.S):
+        text = "".join(unescape(t) if t is not None else " " for t in
+                       (m.group(1) for m in re.finditer(r"<w:t(?: [^>]*)?>([^<]*)</w:t>|<w:(?:tab|br)\b[^>]*/>", para)))
+        if text.strip():
+            lines.append(text.strip())
+    return "\n".join(lines)
+
+
 def decode(data_url: str, name: str) -> tuple:
     """(kind, raw bytes or text). PDF by its bytes; Markdown and plain text by name. Anything else is refused."""
     m = _DATA_URL.match(data_url or "")
@@ -155,8 +177,10 @@ def decode(data_url: str, name: str) -> tuple:
             return "text", raw.decode("utf-8")
         except UnicodeDecodeError:
             return "text", raw.decode("latin-1")
+    if raw.startswith(b"PK\x03\x04") and re.search(r"\.docx$", name or "", re.I):
+        return "text", docx_text(raw)
     if re.search(r"\.docx?$", name or "", re.I):
-        raise AppError("invalid", "Word files can't be read yet. Save it as a PDF and upload that.", 400)
+        raise AppError("invalid", "That Word file couldn't be read. Save it as a PDF and upload that.", 400)
     raise AppError("invalid", "Upload your niche document as a PDF or a .md file.", 400)
 
 

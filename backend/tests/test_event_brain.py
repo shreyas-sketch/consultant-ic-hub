@@ -1,0 +1,266 @@
+"""The participant's Brain: two documents uploaded once, read in the background, and used to fill what they leave empty."""
+import base64
+import io
+import zipfile
+
+import pytest
+
+from app.db import get_db
+from app.domain.event import autofill, brain_docs, engine
+from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES
+from app.domain.event.sample import INPUTS
+from tests.conftest import act, run_research
+from tests.test_event_work import _make, _participant
+
+NICHE = """# Niche Recommendation for Meera Iyer
+I help second-generation owners build plants that run without the founder in every meeting.
+- "Every decision still waits for my father and the plants stand still"
+- "Our best engineers leave because they cannot decide anything"
+"""
+SCORE = """Credibility Score: 72/100
+22 years running plants in four manufacturing companies.
+Cut approval time for plant changes from 19 days to 3 days at a castings company with six plant heads.
+Trained 40 plant heads to run their own weekly reviews.
+"""
+
+
+def _url(text, mime="text/plain"):
+    return f"data:{mime};base64," + base64.b64encode(text if isinstance(text, bytes) else text.encode()).decode()
+
+
+async def _upload(c, kind, text, name="doc.md"):
+    await act(c, "event.brain_upload", {"kind": kind, "data_url": _url(text), "name": name})
+    reading = await act(c, "event.brain")
+    await run_research()
+    return reading, await act(c, "event.brain")
+
+
+def _docx(*paras):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", "<w:document><w:body>" + "".join(f'<w:p><w:r><w:t xml:space="preserve">{p}</w:t></w:r></w:p>' for p in paras) + "</w:body></w:document>")
+    return buf.getvalue()
+
+
+async def test_both_documents_are_read_in_the_background_and_shown_back():
+    c, ws = await _participant()
+    first = await act(c, "event.brain")
+    assert [d["status"] for d in first["docs"]] == ["none", "none"] and not first["have"]
+    during, after = await _upload(c, "credibility", SCORE)
+    assert during["reading"] and during["docs"][1]["status"] == "reading"
+    d = after["docs"][1]
+    assert d["status"] == "ready" and d["in_use"] and any("72/100" in x["value"] for x in d["learned"])
+    _, after = await _upload(c, "niche", NICHE)
+    assert after["docs"][0]["status"] == "ready" and after["have"] and not after["reading"]
+    w = await get_db().workspaces.find_one({"_id": ws["_id"]})
+    assert "without the founder" in w["setup"]["brief"]["positioning"] and w["setup"]["credibility"]["facts"]
+    assert w["levels"][0]["fee_paise"] == 450000_00                                   # the fees they set themselves stay
+
+
+async def test_word_files_are_read_and_what_cannot_be_read_is_said_at_once():
+    from app.domain.workspace.brief import decode
+    raw = _docx("Credibility Score: 81/100", "She &amp; her team cut 19 days to 3 days.")
+    assert decode(_url(raw, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "score.docx") == ("text", "Credibility Score: 81/100\nShe & her team cut 19 days to 3 days.")
+    c, ws = await _participant()
+    _, after = await _upload(c, "credibility", raw, "score.docx")
+    assert after["docs"][1]["status"] == "ready"
+    await act(c, "event.brain_upload", {"kind": "niche", "data_url": _url(b"PK\x03\x04broken"), "name": "x.docx"}, status=400)
+    await act(c, "event.brain_upload", {"kind": "niche", "data_url": _url("hello"), "name": "x.txt"}, status=400)
+    await act(c, "event.brain_upload", {"kind": "other", "data_url": _url(SCORE), "name": "x.txt"}, status=400)
+
+
+async def test_a_failed_read_is_shown_and_keeps_what_was_there(monkeypatch):
+    c, ws = await _participant()
+    await _upload(c, "credibility", SCORE)
+
+    async def broken(*a, **kw):
+        raise RuntimeError("down")
+    monkeypatch.setattr(brain_docs, "read_credibility", broken)
+    _, after = await _upload(c, "credibility", SCORE + "More.")
+    d = after["docs"][1]
+    assert d["status"] == "failed" and "upload it again" in d["error"] and d["in_use"] and after["have"]
+
+
+async def test_with_a_brain_empty_forms_are_written_without_asking():
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    await _upload(c, "credibility", SCORE)
+    _, g = await _make(c, "client_brief", {})
+    assert g["status"] == "needs_more" and len(g["questions"]) == 1                   # only who the client is
+    _, g = await _make(c, "client_brief", {"company": "Kaveri Auto Components", "role": "Managing Director", "problem": "Everything waits for me."})
+    assert g["status"] == "ready", g
+    assert g["inputs"]["problem"].startswith("Everything waits for me. ") and g["filled"]["problem"] == "added"
+    assert g["inputs"]["role"] == "Managing Director" and "role" not in g["filled"]
+    assert any(n.startswith("Filled from your Brain:") for n in g["version"]["notes"])
+    only = {"profile_pack": {"photo": "sample-photo"}, "retainer": {"option_fees": INPUTS["retainer"]["option_fees"]}, "findings": {"findings": INPUTS["findings"]["findings"]},
+            "ninety_days": {"practice": "Iyer Operations Advisory"}}
+    for f in FEATURES:
+        if f["key"] != "client_brief":
+            _, g = await _make(c, f["key"], only.get(f["key"], {}))
+            assert g["status"] == "ready", (f["key"], g["questions"], g["error"])
+
+
+@pytest.mark.parametrize("ideas", [True, False])
+async def test_a_document_never_fails_for_what_the_brain_could_not_fill(monkeypatch, ideas):
+    """No facts in the documents: written around. No ideas either (the AI left them out): asked for, never a failed document."""
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    real = autofill._fake
+
+    def fake(f, want, *a):
+        return {"boxes": real(f, {x: y for x, y in want.items() if y.startswith("IDEA")}, *a)["boxes"] if ideas else {"none": ""}, "proof": {}}
+    monkeypatch.setattr(autofill, "_fake", fake)
+    only = {"client_brief": {"company": "Kaveri Auto Components"}, "origin_story": {"problem": "A plant waited for me."}, "profile_pack": {"photo": "sample-photo"},
+            "retainer": {"option_fees": INPUTS["retainer"]["option_fees"]}, "findings": {"findings": [{"what": "Approvals take 19 days", "why": "", "so_what": ""}]},
+            "ninety_days": {"practice": "Iyer Operations Advisory"}}
+    bad = {}
+    for key in ["client_brief"] + [f["key"] for f in FEATURES if f["key"] != "client_brief"]:
+        _, g = await _make(c, key, only.get(key, {}))
+        if g["status"] == "needs_more" and not ideas and g["questions"]:
+            continue
+        if g["status"] != "ready":
+            bad[key] = (g["status"], g["questions"], g["error"])
+        else:
+            r = await c.get(f"/api/event/doc/{key}/preview")
+            if r.status_code != 200:
+                bad[key] = ("preview", r.status_code)
+    assert not bad, bad
+
+
+async def test_without_a_brain_nothing_changes():
+    c, ws = await _participant()
+    _, g = await _make(c, "client_brief", {"company": "Kaveri"})
+    assert g["status"] == "needs_more" and not g["brain"] and g["filled"] == {}
+    await act(c, "event.fill", {"key": "client_brief", "inputs": {}}, status=409)
+
+
+async def test_the_fill_button_gives_the_boxes_back_to_check_and_keeps_what_was_typed():
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    typed = ["What slows you down?", "", "", "", "", "", ""]
+    r = await act(c, "event.fill", {"key": "meeting_brief", "inputs": {"questions": typed, "first_line": "Most owners are the bottleneck."}})
+    assert r["inputs"]["questions"][0] == typed[0] and len([x for x in r["inputs"]["questions"] if x]) == 7
+    assert r["inputs"]["first_line"] == "Most owners are the bottleneck." and "first_line" not in r["filled"]
+    assert r["filled"]["questions"] == "suggested"
+
+
+async def test_create_pressed_while_a_document_is_read_waits_for_it(monkeypatch):
+    c, ws = await _participant()
+    await act(c, "event.brain_upload", {"kind": "credibility", "data_url": _url(SCORE), "name": "s.txt"})
+    await act(c, "event.create", {"key": "origin_story", "inputs": {}})
+    await run_research()
+    await run_research()
+    g = await act(c, "event.get", {"key": "origin_story"})
+    assert g["brain"] and g["status"] == "ready", g
+
+
+# ---------------- what may be filled, and from where ----------------
+
+K = {"name": "Meera", "brief": {}, "credibility": {"facts": [{"kind": "result", "text": "Cut approval time from 19 days to 3 days at a castings company."}]}, "levels": []}
+
+
+def _apply(key, inputs, got, proof=None):
+    f = BY_KEY[key]
+    return autofill.apply(f, inputs, autofill.wanted(f, inputs), got, proof or {}, K, {}, DEFAULT_TACTICS)
+
+
+def test_a_fact_needs_its_words_in_the_documents():
+    real = "I cut approval time from 19 days to 3 days at a castings company."
+    out, how = _apply("profile_pack", {}, {"result": real}, {"result": "Cut approval time from 19 days to 3 days"})
+    assert out["result"] == real and how["result"] == "document"
+    made_up = "At a bank in Mumbai I saved the treasury team a fortune by rebuilding their forecasts."
+    assert "result" not in _apply("profile_pack", {}, {"result": made_up}, {"result": "saved the treasury team a fortune"})[1]
+    assert "result" not in _apply("profile_pack", {}, {"result": made_up})[1]
+    out, how = _apply("fee_sheet", {}, {"stories": [real, made_up]}, {"stories": "Cut approval time from 19 days to 3 days"})
+    assert out["stories"][0] == real and out["stories"][1] == ""                       # each story has to be there itself
+
+
+def test_the_client_and_what_was_found_there_are_never_taken_from_the_documents():
+    real = "Cut approval time from 19 days to 3 days at a castings company."
+    assert not {"company", "website", "person", "way_in"} & set(autofill.wanted(BY_KEY["client_brief"], {}))
+    assert autofill.wanted(BY_KEY["findings"], {}) == {}
+    assert "company" not in _apply("client_brief", {}, {"company": "A castings company"}, {"company": real})[1]
+
+
+def test_a_suggestion_made_earlier_is_not_proof_of_a_fact():
+    said = "The owner of a pump maker lost three engineers in one month."
+    f, want = BY_KEY["origin_story"], autofill.wanted(BY_KEY["origin_story"], {})
+    docs = {"client_brief": {"inputs": {"problem": said}, "filled": {"problem": "suggested"}}}
+    assert "problem" not in autofill.apply(f, {}, want, {"problem": said}, {"problem": said}, K, docs, [])[1]
+    docs["client_brief"]["filled"] = {}                                                # typed by the participant: it counts
+    assert autofill.apply(f, {}, want, {"problem": said}, {"problem": said}, K, docs, [])[0]["problem"] == said
+
+
+async def test_a_box_they_change_is_no_longer_marked():
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    r = await act(c, "event.fill", {"key": "client_brief", "inputs": {"company": "Kaveri"}})
+    assert r["filled"]["worries"] == "suggested"
+    await act(c, "event.save_inputs", {"key": "client_brief", "inputs": {**r["inputs"], "worries": "He worries about his son."}})
+    left = (await act(c, "event.get", {"key": "client_brief"}))["filled"]
+    assert "worries" not in left and left["measured"] == "suggested"
+
+
+async def test_an_origin_story_is_asked_for_when_no_document_tells_one(monkeypatch):
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    monkeypatch.setattr(autofill, "_fake", lambda *a: {"boxes": {"resolution": "I teach owners to decide less.", "sentence": "The plant should not wait for you."}, "proof": {}})
+    _, g = await _make(c, "origin_story", {})
+    assert g["status"] == "needs_more" and len(g["questions"]) == 1
+    _, g = await _make(c, "origin_story", {"problem": "A plant that waited for me."})      # one line is enough
+    assert g["status"] == "ready", g
+
+
+def test_a_figure_nobody_gave_never_gets_in():
+    out, how = _apply("fee_sheet", {}, {"value_line": "It frees time for the owner. It is worth ₹47 lakh a year."})
+    assert out["value_line"] == "It frees time for the owner."
+
+
+def test_typed_words_stand_and_word_for_word_boxes_are_never_added_to():
+    f = BY_KEY["fee_sheet"]
+    want = autofill.wanted(f, {"fee_sentence": "It is ₹3 lakh.", "value_line": "It saves time.", "fears": ["Too much?", "", ""]})
+    assert "fee_sentence" not in want and want["value_line"].endswith("ADD") and "fears" in want
+    out, _ = _apply("fee_sheet", {"fears": ["Too much?", "", ""]}, {"fears": ["Too much?", "Why you?", "Can you wait?"]})
+    assert out["fears"] == ["Too much?", "Why you?", "Can you wait?"]
+    board = [{"headline": "Mine stays.", "line": ""}] + [{"headline": "", "line": ""}] * 9
+    out, _ = _apply("proposal", {"storyboard": board}, {"storyboard": [{"headline": f"Slide {w} makes a point.", "line": "Because."} for w in "a b c d e f g h i j".split()]})
+    assert out["storyboard"][0] == {"headline": "Mine stays.", "line": "Because."} and out["storyboard"][9]["headline"] == "Slide j makes a point."
+    out, _ = _apply("negotiation", {}, {"tactics": ["Made up tactic", DEFAULT_TACTICS[0], DEFAULT_TACTICS[2], DEFAULT_TACTICS[3]]})
+    assert out["tactics"] == [DEFAULT_TACTICS[0], DEFAULT_TACTICS[2], DEFAULT_TACTICS[3]]
+    out, _ = _apply("client_brief", {"dials": {"trust": "task"}}, {"dials": {"trust": "relationship", "saying": "softly", "deciding": "top", "time": "whenever"}})
+    assert out["dials"] == {"trust": "task", "saying": "softly", "deciding": "top"}
+
+
+def test_a_plans_numbers_have_ordinary_defaults_marked_as_suggestions():
+    out, how = _apply("ninety_days", {"hours": 12}, {"notes": "Write to people I know and open conversations."})
+    from datetime import date
+    d = date.fromisoformat(out["launch"])
+    assert d.weekday() == 0 and (d - date.today()).days >= 21 and out["hours"] == 12 and how["network"] == "suggested"
+
+
+def test_the_score_itself_is_never_filled_in():
+    k = {**K, "credibility": {**K["credibility"], "score": "72/100"}}
+    f, said = BY_KEY["profile_pack"], "I have a credibility score of 72/100 from my assessment."
+    assert "future" not in autofill.apply(f, {}, autofill.wanted(f, {}), {"future": said}, {}, k, {}, [])[1]
+
+
+def test_the_score_itself_never_reaches_the_writer():
+    k = {"credibility": {"score": "72/100", "gaps": ["No book yet"], "facts": [{"kind": "result", "text": "Cut it to 3 days"}]}, "levels": []}
+    said = str(engine._profile_for_prompt(k))
+    assert "Cut it to 3 days" in said and "72/100" not in said and "No book yet" not in said
+
+
+async def test_setting_up_the_office_later_keeps_the_brain():
+    from app.agents.setup import build_account
+    from app.core.context import system_ctx
+    c, ws = await _participant()
+    await _upload(c, "credibility", SCORE)
+    await build_account(system_ctx(ws["_id"]), {"name": "Meera Iyer, Iyer Operations Advisory", "who": "plant owners"})
+    b = await act(c, "event.brain")
+    assert b["docs"][1]["in_use"] and (await get_db().workspaces.find_one({"_id": ws["_id"]}))["setup"]["credibility"]["facts"]
+
+
+async def test_a_first_login_knows_it_is_an_event_practice():
+    c, ws = await _participant()
+    me = (await c.get("/api/auth/me")).json()
+    assert me["workspaces"][0]["event"] is True

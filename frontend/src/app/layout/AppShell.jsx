@@ -182,8 +182,8 @@ export function AppShell({ children }) {
       {!eventMode && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/40 bg-panel-raised text-teal shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-        {(eventOn ? [["/event", "Event work", NotebookTabs], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
-          <NavLink key={to} to={to} end={to === "/"} onClick={() => { try { sessionStorage.setItem("office", to === "/" ? "1" : "0"); } catch { /* ignore */ } }} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive ? "text-gold" : "text-ivory-35")}>
+        {(eventOn ? [["/event", "Event work", NotebookTabs], ["/event/brain", "Brain", Brain], ["/", "My office", LayoutGrid]] : PHONE).map(([to, label, Icon]) => (
+          <NavLink key={to} to={to} end={to === "/" || to === "/event"} onClick={() => { try { sessionStorage.setItem("office", to === "/" ? "1" : "0"); } catch { /* ignore */ } }} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive ? "text-gold" : "text-ivory-35")}>
             <Icon size={21} />{label}{to === "/approvals" && pending > 0 && <span className="absolute right-[26%] top-2 rounded-full bg-gold-light px-1.5 text-[10px] font-bold text-ivory">{pending}</span>}
           </NavLink>
         ))}
@@ -329,6 +329,7 @@ function EventNav({ loc }) {
   return (
     <nav className="thin-scroll flex-1 overflow-y-auto px-2.5 pb-3" aria-label="Event work">
       <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="My event work" />
+      <SideLink to="/event/brain" on={loc.pathname === "/event/brain"} Icon={Brain} label="Brain" />
       {[1, 2, 3, 4].map((d) => (
         <div key={d}>
           <p className="px-3 pb-1.5 pt-5 text-[12.5px] font-medium text-ivory-35">Day {d}</p>

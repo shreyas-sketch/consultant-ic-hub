@@ -1,13 +1,15 @@
 // The form fields of an event feature, one component per kind (backend/app/domain/event/features.py "fields").
 // Every field shows the workbook's own prompt as its label, a one-line hint and an example.
 import { useEffect, useRef, useState } from "react";
-import { Camera, Mic, Minus, Plus, Square, X } from "lucide-react";
+import { Brain, Camera, Mic, Minus, Plus, Square, X } from "lucide-react";
 import { post, fileToDataUrl } from "@/shared/api";
 import { Button, Input, Textarea, cx, toast } from "@/app/ui";
 
 const MAXLIST = { weeks: 16, stages: 6, findings: 3 };
 
-export function FieldBlock({ f, value, set, all, tactics, n }) {
+const MARK = { document: "From your Brain", added: "Added to from your Brain", suggested: "Suggested from your Brain: check it" };
+
+export function FieldBlock({ f, value, set, all, tactics, n, mark }) {
   const id = `f-${f.key}`;
   return (
     <section className="rounded-frame border border-hairline bg-panel p-5 transition-colors focus-within:border-gold/40 sm:p-6">
@@ -16,6 +18,7 @@ export function FieldBlock({ f, value, set, all, tactics, n }) {
         <div className="min-w-0">
           <label htmlFor={id} className="block text-[17px] font-medium leading-snug">{f.label}{!f.need && <span className="ml-2 text-[13px] font-normal text-ivory-35">Optional</span>}</label>
           {f.hint && <p className="mt-1 text-[14.5px] text-ivory-70">{f.hint}</p>}
+          {MARK[mark] && <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-teal/10 px-2.5 py-1 text-[12.5px] font-medium text-teal"><Brain size={13} aria-hidden />{MARK[mark]}</p>}
         </div>
       </div>
       <div className="sm:pl-[42px]">

@@ -26,6 +26,7 @@ MODULES = [
     "app.domain.authority.prospecting",
     "app.domain.authority.research_runs",
     "app.domain.event.actions",
+    "app.domain.event.brain_docs",
     "app.domain.authority.content_studio",
     "app.domain.automation.automations",
     "app.domain.automation.agent_actions",

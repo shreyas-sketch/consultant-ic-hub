@@ -6,6 +6,8 @@ import { ErrorBoundary } from "./ErrorBoundary";
 
 const Loading = () => <div className="p-6"><SkeletonList /></div>;
 
+const wantsOffice = () => { try { return sessionStorage.getItem("office") === "1"; } catch { return false; } };
+
 /** Logged in? In a practice? Set up? Then render the screen inside the shell (or bare). */
 export function RequireAuth({ children, bare }) {
   const me = useMe();
@@ -14,7 +16,9 @@ export function RequireAuth({ children, bare }) {
   if (me.isError) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   const ws = me.data.workspaces.find((w) => w.id === me.data.current) || me.data.workspaces[0];
   if (!ws && me.data.user.is_admin) return <Navigate to="/admin" replace />;
-  if (ws && !ws.onboarded && ws.role === "owner" && !bare && !loc.pathname.startsWith("/onboarding")) return <Navigate to="/onboarding" replace />;
+  // An event participant starts with their event work (and their Brain); the office's setup waits until they open My office.
+  const toEvent = ws?.event && (/^\/(event|settings)(\/|$)/.test(loc.pathname) || (loc.pathname === "/" && !wantsOffice()));
+  if (ws && !ws.onboarded && ws.role === "owner" && !bare && !toEvent && !loc.pathname.startsWith("/onboarding")) return <Navigate to="/onboarding" replace />;
   const screen = (
     <ErrorBoundary resetKey={loc.pathname}>
       <Suspense fallback={<Loading />}>{children}</Suspense>

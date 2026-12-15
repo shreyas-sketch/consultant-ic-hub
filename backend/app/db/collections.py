@@ -27,7 +27,7 @@ TENANT_COLLECTIONS = [
     # the brain's live activity: employees starting, handing on and finishing work (app/agents/activity.py)
     "agent_events",
     # Gandhinagar event: each participant's 13 workbook documents (inputs, status, last three versions; app/domain/event)
-    "event_docs",
+    "event_docs", "brain_docs",
 ]
 
 # Collections with no workspace_id (global by design).

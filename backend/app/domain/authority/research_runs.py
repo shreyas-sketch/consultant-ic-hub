@@ -28,6 +28,7 @@ MAX_ATTEMPTS = 2        # a run cut off by a restart is started again once, then
 # run can be saved by the web and done by the worker.
 KINDS = {"prospects": ("app.domain.authority.prospecting", "build", "_summary"),
          "event_doc": ("app.domain.event.engine", "generate", "_summary"),
+         "brain_doc": ("app.domain.event.brain_docs", "work", "_summary"),
          "content_week": ("app.domain.authority.content_studio", "weekly_pack", "_summary"),
          "book_notes": ("app.domain.authority.book", "notes_run", "_notes_summary"),
          "opportunities": ("app.domain.authority.speaking", "find_run", "_find_summary")}
@@ -92,7 +93,7 @@ async def start(ctx, agent: str, title: str, kind: str, wait=False, join: str = 
     if kind not in KINDS:
         raise ValueError(f"unknown research kind {kind}")
     cause = current_cause() if current_cause() != agent else None
-    if kind != "event_doc":
+    if kind not in ("event_doc", "brain_doc"):
         # An event practice in practice mode spends nothing on lookups and starts nothing that reaches out (domain/event/mode.py).
         from app.domain.event.mode import LOCKED_LINE, office_locked
         if await office_locked(await ctx.ws()):
