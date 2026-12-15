@@ -248,3 +248,22 @@ def test_every_owner_has_something_to_own_and_the_name_reads_right():
     assert "Part of The Founder-Free Plant" in page and "the The" not in page and "Who owns what" in page
     out["report"]["owners"] = []
     assert "Who owns what" not in render.r_diagnostic(d)
+
+
+async def test_a_research_answer_cut_off_is_rescued_and_an_unreadable_one_is_searched_again(monkeypatch):
+    from app.domain.event import engine
+    whole = '{"found": true, "same_company": "yes", "facts": [{"text": "It sells beauty.", "url": "https://a.example/1", "about": "glance"}, {"text": "It grew 28%.", "url": "https://a.example/2", "about": "rec'
+    got = engine._rescued(whole)
+    assert [x["text"] for x in got["facts"]] == ["It sells beauty."] and got["same_company"] == "yes"
+    assert engine._rescued("I could not finish the search.") is None and engine._rescued("") is None
+    answers = iter(["Sorry, I ran out of room.", '{"found": true, "facts": [{"text": "A report notes this.", "url": "https://example.com/report", "about": "trend 1 global"}]}'])
+    calls = []
+
+    async def found(*a, **kw):
+        calls.append(1)
+        return {"text": next(answers), "urls": {"https://example.com/report"}, "cost_paise": 0, "searches": 1, "stop_reason": "max_tokens"}
+    monkeypatch.setattr(engine.llm, "web_research", found)
+    monkeypatch.setattr(engine, "WRITE_RETRY_SECONDS", 0)
+    c, ws = await _participant()
+    _, g = await _make(c, "outlook")
+    assert g["status"] == "ready" and len(calls) == 2 and g["version"]["notes"] == []
