@@ -74,6 +74,14 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         about[0] = first[1] if len(first) > 1 else ""
         about = [a for a in about if str(a).strip()]
     pr["about"] = about
+    # the framework's stages are the consultant's own, named the same in every document
+    di = ((docs or {}).get("diagnostic") or {}).get("inputs") or {}
+    own = [str(x).strip() for x in di.get("stages") or k.get("framework_stages") or [] if str(x).strip()]
+    got = [x for x in pr.get("framework") or [] if isinstance(x, dict)]
+    if own:
+        by = {check._norm(x.get("stage")): x for x in got}
+        left = [x for x in got if check._norm(x.get("stage")) not in {check._norm(o) for o in own}]
+        pr["framework"] = [{"stage": o, "line": (by.get(check._norm(o)) or (left.pop(0) if left and len(got) == len(own) else {})).get("line") or ""} for o in own]
     case = pr.get("case") if isinstance(pr.get("case"), dict) else {}
     if not str(case.get("figure") or "").strip():
         gaps.append("The client story has no number yet: what changed, in hours, days, ₹ or people kept?")

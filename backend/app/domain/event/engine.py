@@ -810,7 +810,25 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
     await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
     if not data or not isinstance(data, dict):
         raise AppError("ai_failed", "The writing didn't come back. Please try again.", 502)
+    data = unwrap(data, {s["key"] for s in o["sections"] if not s.get("code")})
+    if not any(data.get(s["key"]) for s in o["sections"] if not s.get("code")) and not data.get("needs_more"):
+        log.warning("event answer had none of its sections", extra={"fields": {"feature": f["key"], "output": o["key"], "keys": list(data)[:8]}})
+        raise AppError("ai_failed", "The writing didn't come back. Please try again.", 502)        # tried once more by the caller
     return conform(data, schema)
+
+
+def unwrap(data: dict, keys: set) -> dict:
+    """The sections of an answer, also when the model put them one or two levels down ({"kickoff": {"agenda": …}}), as it
+    sometimes does when no strict schema holds it."""
+    for _ in range(2):
+        if keys & set(data):
+            return data
+        inner = next((v for v in data.values() if isinstance(v, dict) and keys & set(v)), None) or (
+            next(iter(data.values())) if len(data) == 1 and isinstance(next(iter(data.values())), dict) else None)
+        if inner is None:
+            return data
+        data = {**{a: b for a, b in data.items() if a == "needs_more"}, **inner}
+    return data
 
 
 def conform(v, schema: dict):
