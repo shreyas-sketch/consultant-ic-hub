@@ -172,6 +172,25 @@ async def test_a_phrase_is_used_only_when_the_document_says_it(monkeypatch):
     assert journey.accept("origin_story", {"niche_outcome": "gets his clients paid"}, "") == {}
 
 
+def test_a_figure_named_in_passing_is_not_a_value_and_a_to_do_count_is_not_a_result():
+    k = {"levels": [{"name": "Check", "fee_paise": 150_000_00}, {"name": "Reset", "fee_paise": 300_000_00}]}
+
+    def doc(outputs, **inputs):
+        return {"versions": [{"n": 1, "outputs": outputs, "inputs": inputs}], "current": 1}
+    passing = doc({"sheet": {"worth": {"figure": "Not stated yet. An early estimate is ₹5–15 crore, to be confirmed."}}},
+                  value_line="I can't state a figure. The check at ₹1,50,000 is weighed against it later.")
+    assert "value" not in journey.variables({"fee_sheet": passing}, k)
+    assert "value" not in journey.variables({"fee_sheet": doc({}, value_line="It is worth more than the ₹3 lakh fee")}, k)
+    said = journey.variables({"fee_sheet": doc({"sheet": {"worth": {"figure": "₹5 crore"}}})}, k)
+    assert said["value"] == 5_00_00_000 and said["value_context"] == "at stake"
+    assert journey.measure_of([{"measure": "Papers received", "start": "0 of 5", "target": "5 of 5"}]) == ("", "", "")
+    assert journey.measure_of([{"measure": "Error rate", "start": "0.8%", "target": "0.2%"}])[0] == "Error rate"
+    text = "5 of 5 papers, from 0 of 5. ₹5 crore avoided delay cost."
+    assert journey.accept("engagement_plan", {"measure_name": "Papers", "before": "0 of 5", "after": "5 of 5"}, text) == {"measure_name": "Papers", "after": "5 of 5"}
+    assert journey.accept("fee_sheet", {"value_context": "avoided delay cost", "value_verb": "avoid"}, text) == {"value_verb": "avoid"}
+    assert journey.accept("fee_sheet", {"value_context": "lost to avoided delay", "value_verb": "released"}, text) == {}
+
+
 async def test_the_phrases_reach_the_lines_and_survive_an_ai_that_is_down(monkeypatch):
     c, ws = await _participant()
     await _make(c, "client_brief")
