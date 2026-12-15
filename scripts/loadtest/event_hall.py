@@ -113,6 +113,10 @@ async def person(i, until):
         for key in ("origin_story", "client_brief"):
             if await make(c, key, INPUTS[key], until):
                 ready.append(key)
+            j = await act(c, "event.journey")                      # the journey moves as each one is finished
+            await act(c, "event.journey_seen", {"lit": (j or {}).get("new") or []})
+            if j and key in ready and not j["stats"][0]["n"]:
+                bad["journey: a finished document isn't on it"] += 1
         await watching
         rest = ["meeting_brief", "diagnostic", "engagement_plan", "outlook"]
         done = await asyncio.gather(*(make(c, key, INPUTS[key], until) for key in rest))
