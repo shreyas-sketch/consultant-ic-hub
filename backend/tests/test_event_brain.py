@@ -627,3 +627,22 @@ async def test_ask_the_brain_knows_how_far_the_event_work_is(monkeypatch):
     await get_db().workspaces.update_many({}, {"$set": {"event.on": False}})
     await act(c, "chat.send", {"message": "What have I finished?"})
     assert seen[1] is None                                         # an office that isn't at the event is told nothing new
+
+
+async def test_create_waits_for_a_slow_read_when_the_whole_hall_uploads(monkeypatch):
+    """Six minutes behind everyone else's documents: still used, never asked for as if nothing had been uploaded."""
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    await _upload(c, "credibility", SCORE)
+    await get_db().brain_docs.update_many({}, {"$set": {"status": "reading"}})
+    real, slept = brain_docs.asyncio.sleep, [0]
+
+    async def sleep(s):
+        slept[0] += s
+        if slept[0] >= 360:
+            await get_db().brain_docs.update_many({}, {"$set": {"status": "ready"}})
+        await real(0)
+    monkeypatch.setattr(brain_docs.asyncio, "sleep", sleep)
+    from app.core.context import system_ctx
+    await brain_docs.wait(system_ctx(ws["_id"]))
+    assert not await get_db().brain_docs.find_one({"status": "reading"}) and slept[0] < 400
