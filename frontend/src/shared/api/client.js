@@ -33,7 +33,7 @@ export function setTabWorkspace(id) {
   try { if (id) sessionStorage.setItem("ws", id); else sessionStorage.removeItem("ws"); } catch { /* ignore */ }
 }
 
-export async function req(method, url, body) {
+export async function req(method, url, body, { signal } = {}) {
   let r;
   const ws = tabWorkspace();
   try {
@@ -42,6 +42,7 @@ export async function req(method, url, body) {
       credentials: "include",
       headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(ws ? { "X-Workspace": ws } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch {
     throw new ApiError("network", "You seem to be offline. Check your connection and try again.", 0);
@@ -55,7 +56,7 @@ export async function req(method, url, body) {
   if (ws && r.status === 403 && data?.error?.code === "no_workspace") {
     // This tab remembered a practice the person no longer belongs to (or another login): use the session's.
     setTabWorkspace("");
-    return req(method, url, body);
+    return req(method, url, body, { signal });
   }
   const failed = r.headers.get("x-send-failures");
   if (failed) {
@@ -71,6 +72,6 @@ export async function req(method, url, body) {
 }
 
 /** Run one backend action: POST /api/a/<name>. */
-export const act = (name, body = {}) => req("POST", `/api/a/${name}`, body);
+export const act = (name, body = {}, opts) => req("POST", `/api/a/${name}`, body, opts);
 export const get = (url) => req("GET", url);
 export const post = (url, body = {}) => req("POST", url, body);
