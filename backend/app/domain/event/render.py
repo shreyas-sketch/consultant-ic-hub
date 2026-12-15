@@ -667,11 +667,16 @@ def script_page(d: Doc, title: str, v, speak=True, kind="spoken") -> str:
 
 # ---------------- each feature ----------------
 
+def one_stop(page: str) -> str:
+    """Never two full stops: a sentence set into another keeps its own. Three dots stay, and so does anything inside a tag."""
+    return re.sub(r"(<[^>]*>)|(?<![.\s])\.\.(?=\s|<|$|”)", lambda m: m.group(1) or ".", page)
+
+
 def body(d: Doc) -> str:
     """The whole feature: every document it makes, in order."""
     from app.domain.event.features import is_older
     fn = r_saved if d.out and is_older(d.f["key"], d.v) else RENDER.get(d.f["key"], generic)
-    inner = fn(d)
+    inner = one_stop(fn(d))
     return inner + ("" if getattr(d, "sourced", False) else d.sources())
 
 
@@ -863,7 +868,8 @@ def r_client_brief(d: Doc) -> str:
            + "".join(f'<li><b>{t(x.get("company"))}</b>{_src(d, x)}: {t(x.get("why"))}</li>' for x in alts) + "</ul>") if alts else ""
     if not alts and fit and fit != "Strong":
         p10 = (h(10, "If this isn't the right first client") + "<p>No better-fit companies with a public source were found this time. "
-               "Add your niche in Your brief and make the brief again, and the research will look for companies closer to it.</p>")
+               + ("Make the brief again and the research will look once more.</p>" if d.k.get("niche") else
+                  "Add your niche in Your brief and make the brief again, and the research will look for companies closer to it.</p>"))
     cov = cover(d, f"Client Brief: {company}", f"Prepared by the Consultant's Office for {d.name or 'you'}")
     return cov + _inline_cites(d, f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(B.PRIVATE)}</div><h1>Client Brief: {t(company)}</h1></div>'
             + summary + notes + f'<div class="sec">{p2}</div><div class="sec">{p3}</div></section>'
@@ -968,7 +974,8 @@ CONFIRM = re.compile(r"\[confirm:\s*([^\]]{1,60})\]", re.I)
 def tclean(s) -> str:
     """Text for a client-facing page: a number to confirm shows as the number, any other placeholder is left out."""
     s = CONFIRM.sub(lambda m: m.group(1).strip(), str(s or ""))
-    return html.escape(re.sub(r"\s+([.,;:!?])", r"\1", " ".join(BRACKET.sub("", s).split())))
+    s = re.sub(r"\s+([.,;:!?])", r"\1", " ".join(BRACKET.sub("", s).split()))
+    return html.escape(re.sub(r"^[.,;:!?]\s+", "", s))                      # a first sentence that was only a placeholder leaves no full stop
 
 
 def treport(s) -> str:
@@ -1221,7 +1228,7 @@ def r_engagement(d: Doc) -> str:
            + sub("How we'll measure success")
            + table(["Measure", "Starting point", "Target", "By"], [[f"<b>{c(m.get('measure'))}</b>", c(m.get("start")), c(m.get("target")), c(m.get("by"))] for m in ms])
            + sub("Who does what")
-           + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", c(r.get("name")) or c(r.get("role")), c(r.get("does"))]
+           + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", "To be named in week 1" if not str(r.get("name") or "").strip() or same_line(r.get("name"), r.get("role")) else c(r.get("name")), c(r.get("does"))]
                                                        for r in pl.get("roles") or [] if isinstance(r, dict)])
            + sub("The plan")
            + '<div class="phases" style="grid-template-columns:repeat(' + str(max(1, min(len(pl.get("phases") or []), 4))) + ',1fr)">' + "".join(f'<div class="phase"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
@@ -1319,7 +1326,7 @@ def r_profile(d: Doc) -> str:
     nums = "".join(f'<div class="pn"><b>{c(n.get("figure"))}</b><span>{c(n.get("label"))}</span></div>' for n in pr.get("numbers") or [])
     page1 = (f'<section class="doc sheet fit pf"><div class="pf-hero"><div class="pf-photo">{photo}</div><div>'
              f'<div class="pf-name">{t(d.name)}</div><div class="pf-practice">{t(d.practice)}</div>'
-             f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") else "") + "</div></div>"
+             f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") and not same_line(pr["oneliner"], h) else "") + "</div></div>"
              + (f'<div class="pf-nums">{nums}</div>' if nums else "")
              + (f'<h3 class="sub">About</h3>{cparas(pr.get("about") or [])}' if pr.get("about") else "") + "</section>")
     case_html = ('<div class="pf-case"><div><div class="k">A client story</div>'
@@ -1961,6 +1968,12 @@ async def book(ctx, target="pdf") -> str:
            f'<div class="foot"><div><b>{html.escape(k.get("name") or "")}</b>{html.escape(k.get("practice") or "")}</div></div></section>')
     contents = f'<section class="toc sheet"><h1>Contents</h1>{"".join(toc)}</section>'
     return page(Doc(ready[0], {}, {}, k, pal, {}, {}, docs), cov + contents + "".join(parts), target, "My practice book")
+
+
+def same_line(a, b) -> bool:
+    """The same sentence, whatever its full stop and capitals: never printed twice, one under the other."""
+    from app.domain.event import check
+    return check._norm(str(a or "")) == check._norm(str(b or ""))
 
 
 def slug(s: str) -> str:

@@ -358,3 +358,89 @@ def test_a_long_sixty_second_story_is_sent_back_to_be_cut():
     raw = {"spoken": {"script": ["word " * 100 + origin.PAUSE, "word " * 82]}}
     assert any("Cut it to" in x for x in origin.raw_problems(raw, {}))
     assert not any("Cut it to" in x for x in origin.raw_problems({"spoken": {"script": ["word " * 100 + origin.PAUSE, "word " * 45]}}, {}))
+
+
+ODD = [None, 0, 2.5, True, [None], [[]], ["a", ["b"]], [1, 2], {"a": {"b": 1}}, {"trust": ["task", "person"], "saying": None}, [{"q": ["x"], "stage": ["y"]}],
+       [{"headline": None, "line": ["a"]}], [{"text": None}], "text"]
+
+
+@pytest.mark.parametrize("key", [f["key"] for f in FEATURES])
+def test_an_answer_in_an_odd_shape_never_fails_the_document(key):
+    """On the live site a list came back for a dial, and the whole Client Brief failed."""
+    f, proof = BY_KEY[key], "Cut approval time from 19 days to 3 days"
+    for fld in f["fields"]:
+        for value in ODD:
+            for kind in ("IDEA", "FACT", "IDEA ADD"):
+                out, how = autofill.apply(f, {}, {fld["key"]: kind}, {fld["key"]: value}, {fld["key"]: proof}, K, {}, DEFAULT_TACTICS)
+                engine.gate(f, out, {**K, "name": "A", "levels": []}, {})          # and what is kept can be read by the form
+
+
+def test_a_dial_given_as_a_list_of_one_is_that_choice():
+    f = BY_KEY["client_brief"]
+    d = next(x for x in f["fields"] if x["type"] == "dials")["dials"]
+    a, b = d[0], d[1]
+    out, _ = autofill.apply(f, {}, {"dials": "IDEA"}, {"dials": {a["key"]: [a["options"][0][0]], b["key"]: [o[0] for o in b["options"]]}}, {}, K, {}, DEFAULT_TACTICS)
+    assert out["dials"] == {a["key"]: a["options"][0][0]}
+
+
+async def test_a_headline_filled_from_the_one_liner_is_printed_once():
+    from app.core.context import system_ctx
+    from app.domain.event import render
+    c, ws = await _participant()
+    _, g = await _make(c, "origin_story")
+    ctx = system_ctx(ws["_id"])
+    d = await ctx.data.event_docs.find_one({"feature": "origin_story"})
+    line = engine.current(d)["outputs"]["spoken"]["oneliner"]
+    INP = {**INPUTS["profile_pack"], "headline": line.rstrip(".") + "."}
+    r = await act(c, "event.create", {"key": "profile_pack", "inputs": INP})
+    assert r["run_id"]
+    await run_research()
+    page = await render.build(ctx, "profile_pack", "pdf", 1, None)
+    assert 'class="pf-one"' not in page and 'class="pf-head"' in page and ".." not in "".join(
+        x for x in page.split("own words:")[1:2])[:400]
+
+
+def test_a_plan_split_into_half_weeks_is_put_back_into_whole_ones():
+    f = BY_KEY["engagement_plan"]
+    rows = [{"phase": "Agree", "i_do": "Week 1, first half (Agree): Agree the scope.", "team": "Name a contact.", "see": "A note.", "number": ""},
+            {"phase": "Agree", "i_do": "Week 1, second half: Interview the leads.", "team": "Arrange the interviews.", "see": "A list.", "number": "Interviews held"},
+            {"phase": "Decide", "i_do": "Week 2 (Decide): Write the report.", "team": "Join the talk.", "see": "The report.", "number": ""}]
+    out, _ = autofill.apply(f, {}, {"weeks": "IDEA"}, {"weeks": rows}, {}, K, {}, DEFAULT_TACTICS)
+    assert [w["i_do"] for w in out["weeks"]] == ["Agree the scope. Interview the leads.", "Write the report."]
+    assert out["weeks"][0]["team"] == "Name a contact. Arrange the interviews." and out["weeks"][0]["number"] == "Interviews held"
+    plain = [{"phase": "", "i_do": f"Do thing {i}", "team": "", "see": "", "number": ""} for i in range(4)]
+    assert len(autofill.apply(f, {}, {"weeks": "IDEA"}, {"weeks": plain}, {}, K, {}, DEFAULT_TACTICS)[0]["weeks"]) == 4
+
+
+async def test_a_role_with_nobody_named_says_so():
+    from app.core.context import system_ctx
+    from app.domain.event import render
+    c, ws = await _participant()
+    for key in ("client_brief", "diagnostic", "proposal", "fee_sheet", "engagement_plan"):
+        _, g = await _make(c, key)
+        assert g["status"] == "ready", (key, g["questions"])
+    page = await render.build(system_ctx(ws["_id"]), "engagement_plan", "pdf", 1, None)
+    assert "To be named in week 1" in page and "<td>Sponsor</td>" not in page
+
+
+def test_another_clients_result_is_never_filled_in_as_this_clients():
+    assert "results" not in autofill.wanted(BY_KEY["retainer"], {})
+
+
+def test_a_sentence_left_out_never_leaves_a_quotation_open():
+    from app.domain.event.proposal import strip
+    from app.domain.event.render import one_stop, tclean
+    assert strip('Say: "Thank you. [Name], what next?"')[0] == 'Say: "Thank you."'
+    assert strip('Open with the result. Say "[Result] so far. Thank you all."')[0] == "Open with the result. Thank you all."
+    assert strip("Say: “Thank you. [Name], what next?”")[0] == "Say: “Thank you.”"
+    assert strip('Say "yes". [Name] agrees.')[0] == 'Say "yes".'
+    assert tclean("[Your result]. On another job it held.") == "On another job it held."
+    assert one_stop('<a href="../x">My point: never free..</a> Wait... then go..') == '<a href="../x">My point: never free.</a> Wait... then go.'
+
+
+def test_the_launch_plan_prints_no_label_twice_and_asks_for_a_name_not_a_sentence():
+    from app.domain.event import ninety
+    assert ninety.unlabelled("Week 3: Target list") == "Target list" and ninety.unlabelled("Days 1 to 30, Open doors: build the list") == "Build the list"
+    assert ninety.unlabelled("Weekly rhythm: write first") == "Weekly rhythm: write first"
+    assert ninety.name_question({"practice": "I help plants run on time."}, {"name": "Meera Iyer"})
+    assert ninety.name_question({"practice": "Iyer Operations Advisory"}, {"name": "Meera Iyer"}) == []

@@ -30,6 +30,16 @@ FRIDAY = ["How many new people did I write to, and how many replied?", "Which co
 CA = "Check with your CA whether you need GST registration, and which structure suits you."
 NAME_ASK = "What is your practice called? This is the name you say aloud when you launch, so it needs to be a real name, not \"{0}\"."
 
+SENTENCE = re.compile(r"(?:i|we) (?:help|advise|work|support|guide|teach|make|build|show|give)\b", re.I)
+SENTENCE_ASK = "What is your practice called? \"{0}\" says what it does: give the name you will say aloud when you launch, such as your surname and \"Advisory\"."
+LEAD = re.compile(r"^\s*(?:weeks? \d+(?:\s*(?:-|–|to)\s*\d+)?|days? \d+(?:\s*(?:-|–|to)\s*\d+)?)\b[^:]{0,30}:\s*", re.I)
+
+
+def unlabelled(s) -> str:
+    """Without the "Week 3:" or "Days 1 to 30, Open doors:" that the page already prints above it."""
+    s = LEAD.sub("", str(s or "")).strip()
+    return s[:1].upper() + s[1:]
+
 
 def num(v, default=0) -> int:
     m = re.search(r"\d[\d,]*", str(v if v is not None else ""))
@@ -39,6 +49,8 @@ def num(v, default=0) -> int:
 def name_question(inputs: dict, k: dict) -> list:
     from app.domain.event.engine import real_practice
     p = str(inputs.get("practice") or "").strip()
+    if SENTENCE.match(p):                            # "I help plants…" is what it does: "I, Meera, launch I help…" can't be said aloud
+        return [SENTENCE_ASK.format(p[:80].rstrip(". "))]
     return [NAME_ASK.format(p)] if p and not real_practice(p, k.get("name") or "") else []
 
 
@@ -161,7 +173,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, rows: list) -> di
         b = 0 if i < 4 else 1 if i < 9 else 2
         w = wr[i] if i < len(wr) else {}
         weeks.append({**{x: str(w.get(x) or "").strip() for x in ("focus", "outreach", "conversations", "selling", "visibility", "asset")},
-                      "week": i + 1, "date": rows[i] if rows else "", "friday": by_friday(nums[i]), "hours": split_hours(pl["hours"], b)})
+                      "focus": unlabelled(w.get("focus")), "week": i + 1, "date": rows[i] if rows else "", "friday": by_friday(nums[i]), "hours": split_hours(pl["hours"], b)})
     pl["weeks"] = weeks
     so = lambda n, key: sum(x[key] for x in nums[:n])
     pl["checks"] = [{"day": d, "sent": so(n, "sent"), "talks": so(n, "talks"), "proposed": so(n, "proposed"), "paid": so(n, "paid"),
@@ -170,6 +182,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, rows: list) -> di
     pl["before"] = prelaunch(inputs)
     pl["names"] = names(inputs)
     bl = [x for x in pl.get("blocks") or [] if isinstance(x, dict)]
+    bl = [{**x, "goal": unlabelled(x.get("goal"))} for x in bl]
     pl["blocks"] = [(bl[i] if i < len(bl) else {"goal": "", "done": "", "assets": []}) for i in range(3)]
     ms = {str(x.get("name") or "").strip().lower(): x for x in pl.get("messages") or [] if isinstance(x, dict)}
     lst = [x for x in pl.get("messages") or [] if isinstance(x, dict)]

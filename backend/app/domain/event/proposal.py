@@ -26,7 +26,20 @@ def strip(s):
     keep, gone = [], []
     for part in SENT.split(s):
         (gone if check.BRACKET.search(part) else keep).append(part)
-    return " ".join(keep), gone
+    return close_quotes(" ".join(keep)), gone
+
+
+def close_quotes(s: str) -> str:
+    """A sentence left out of the middle of a quotation must not leave it open, or shut one that never began."""
+    if s.count("“") > s.count("”"):
+        s += "”"
+    elif s.count("”") > s.count("“"):
+        s = s.replace("”", "", 1)
+    if s.count('"') % 2:
+        marks = [m.start() for m in re.finditer('"', s)]
+        shut = next((i for n, i in enumerate(marks) if n % 2 == 0 and i and not s[i - 1].isspace() and s[i - 1] not in "(:"), None)
+        s = s + '"' if shut is None else s[:shut] + s[shut + 1:]
+    return s
 
 
 def _clean(v, gone: list):
