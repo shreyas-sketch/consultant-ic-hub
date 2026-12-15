@@ -1333,8 +1333,8 @@ def r_profile(d: Doc) -> str:
                  + (f'<p>{c(case.get("did"))}</p>' if case.get("did") else "") + "</div>"
                  + (f'<div class="pf-big"><b>{c(case["figure"])}</b><span>{c(case.get("figure_label"))}</span></div>' if case.get("figure") else "") + "</div>")
     page2 = (f'<section class="doc sheet fit pf"><div class="pf-top">{t(" · ".join(x for x in (d.name, d.practice) if x))}</div>'
-             + (f'<h3 class="sub">How I work</h3><div style="margin:4pt 0 6pt">{fw_visual}</div><div class="pf-stages" style="grid-template-columns:repeat({max(1, min(len(stages), 6))},1fr)">'
-                + "".join(f'<div><b>{c(x["stage"])}</b><p>{c(x.get("line"))}</p></div>' for x in stages) + "</div>" if stages else "")
+             + (f'<h3 class="sub">How I work</h3><div style="margin:4pt 0 6pt">{fw_visual}</div>' + (f'<div class="pf-stages" style="grid-template-columns:repeat({max(1, min(len(stages), 6))},1fr)">'
+                + "".join(f'<div><b>{c(x["stage"])}</b><p>{c(x.get("line"))}</p></div>' for x in stages) + "</div>" if any(x.get("line") for x in stages) else "") if stages else "")
              + case_html
              + (f'<h3 class="sub">What clients get</h3><ol class="tight">' + "".join(f'<li><b>{c(x.get("name"))}.</b> {c(x.get("line"))}</li>' for x in pr.get("offer") or [] if isinstance(x, dict)) + "</ol>"
                 if pr.get("offer") else "")

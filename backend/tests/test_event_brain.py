@@ -576,3 +576,17 @@ def test_the_meeting_brief_is_told_the_fee_that_is_set():
     lv = [{"n": 1, "name": "Health check", "fee": "₹1,50,000", "fee_paise": 15000000}, {"n": 2, "name": "Reset", "fee": "₹3,00,000", "fee_paise": 30000000}]
     note = meeting.writer_notes({"levels": lv})
     assert "₹1,50,000" in note and "₹3,00,000" not in note and meeting.writer_notes({"levels": [{"n": 1, "name": "Health check", "fee": ""}]}) == ""
+
+
+def test_how_i_work_keeps_its_lines_and_every_slide_its_note():
+    from app.domain.event import profile
+    docs = {"diagnostic": {"inputs": {"stages": ["Measure", "Scope", "Reset"]}}}
+    notes = ["me", "problem", "how", "talks", "contact"]                    # the empty fourth, for the story nobody gave, is already dropped
+    def made(framework, notes=notes):
+        return profile.assemble({"profile": {"framework": framework}, "slides": {"notes": list(notes)}, "script": {}, "bios": {}}, {}, {}, docs)
+    out = made([{"stage": "Step 1: Measure", "line": "a"}, {"stage": "scope", "line": "b"}, {"stage": "Step 3: Reset", "line": "c"}])
+    assert out["profile"]["framework"] == [{"stage": "Measure", "line": "a"}, {"stage": "Scope", "line": "b"}, {"stage": "Reset", "line": "c"}]
+    assert out["slides"]["notes"] == ["me", "problem", "how", "", "talks", "contact"]
+    assert made([], ["me", "problem", "how", "a story", "talks", "contact"])["slides"]["notes"] == ["me", "problem", "how", "", "talks", "contact"]
+    assert any("How I work" in g for g in made([{"stage": "Health check", "line": "a"}])["guide"]["before"])
+    assert "Measure, Scope, Reset" in profile.writer_notes({"result": "19 days to 3"}, {}, docs)

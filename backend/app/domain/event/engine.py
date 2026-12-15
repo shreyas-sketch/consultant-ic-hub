@@ -1181,7 +1181,7 @@ async def _generate(ctx, trace, f, run) -> dict:
             v = ((prev.get("outputs") or {}).get(ok) or {}).get(sk)
             if v:
                 edited.setdefault(ok, {})[sk] = v
-    gaps_note = profile_kit.writer_notes(inputs) if key == "profile_pack" else proposal.writer_notes(k) if key == "proposal" \
+    gaps_note = profile_kit.writer_notes(inputs, k, docs) if key == "profile_pack" else proposal.writer_notes(k) if key == "proposal" \
         else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "")
     results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction,
                                                            keep=edited.get(o["key"]), gaps_note=gaps_note)
