@@ -127,7 +127,7 @@ async def person(i, until):
                 bad[f"{key} PDF isn't a PDF"] += 1
         for key in ready:
             await download(key)
-        await call(c, "practice book", "GET", "/api/event/book")
+        await call(c, "practice book", "GET", "/api/event/book", timeout=300)      # about 70 pages, made there and then
 
 
 people_ready, skipped = [], [0]
