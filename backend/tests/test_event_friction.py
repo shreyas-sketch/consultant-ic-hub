@@ -250,3 +250,18 @@ async def test_book_downloads_pressed_together_share_one_render(monkeypatch):
     monkeypatch.setattr(pdfmod, "render_document", slow)
     rs = await asyncio.gather(*[c.get("/api/event/book") for _ in range(5)])
     assert all(r.status_code == 200 for r in rs) and n["book"] == 1
+
+
+async def test_a_document_finished_while_its_page_looks_is_never_called_failed():
+    """60 at once: the page read the document as "writing", it finished, and the run it then read was done."""
+    from app.core.context import system_ctx
+    from app.domain.event.actions import _reconcile
+    c, ws = await _participant()
+    await act(c, "event.create", {"key": "meeting_brief", "inputs": INPUTS["meeting_brief"]})
+    ctx = system_ctx(ws["_id"])
+    seen = await ctx.data.event_docs.find_one({"feature": "meeting_brief"})          # what the page had read
+    assert seen["status"] == "writing"
+    await ctx.data.event_docs.update({"_id": seen["_id"]}, {"status": "ready", "versions": [{"n": 1, "outputs": {}}], "current": 1})
+    await ctx.data.research_runs.update({"_id": seen["run_id"]}, {"status": "done", "summary": "Meeting Brief: ready"})
+    assert (await _reconcile(ctx, seen))["status"] == "ready"
+    assert (await ctx.data.event_docs.get(seen["_id"]))["status"] == "ready"

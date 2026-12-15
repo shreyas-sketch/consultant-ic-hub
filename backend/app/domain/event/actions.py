@@ -38,10 +38,14 @@ async def _reconcile(ctx, d):
         return d
     if run and run.get("status") == "done" and d.get("versions"):
         return d
+    # The document may have been finished between reading it and reading its run: look again before calling it failed.
+    fresh = await ctx.data.event_docs.get(d["_id"])
+    if not fresh or fresh.get("status") != "writing" or fresh.get("run_id") != d["run_id"]:
+        return fresh or d
     fix = {"status": "failed", "error": (run or {}).get("summary") or "The writing stopped. Please try again."}
     if run and run.get("status") == "running":
         await ctx.data.research_runs.update({"_id": run["_id"]}, {"status": "failed", "summary": fix["error"], "claimed_until": None})
-    await ctx.data.event_docs.update({"_id": d["_id"]}, fix)
+    await ctx.data.event_docs.update({"_id": d["_id"], "status": "writing", "run_id": d["run_id"]}, fix)
     return d | fix
 
 
