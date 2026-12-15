@@ -86,6 +86,9 @@ DISPATCH_CONCURRENCY = _i("DISPATCH_CONCURRENCY", 32)
 # The Gandhinagar event (Dec 2026): 60 participants press "Create" in the same minute. At 40, a third of them queued behind
 # the rest (a Profile Pack's slowest wait went past four minutes in scripts' event burst); 72 starts every one at once.
 RESEARCH_CONCURRENCY = _i("RESEARCH_CONCURRENCY", 72)
+# Participants' Brain documents have their own queue beside that one: a hall uploads two each in the same few minutes, and they
+# neither wait behind documents being written nor hold those up.
+BRAIN_CONCURRENCY = _i("BRAIN_CONCURRENCY", 40)
 
 # A finished event document's PDF is made right away by the worker, so 60 people pressing Download at the end of a
 # session get the kept copy instead of queueing for PDF_WORKERS renders on the web process. Off in QA unless asked.
@@ -232,7 +235,11 @@ PROXY_IP_HEADER = os.getenv("PROXY_IP_HEADER", "x-real-ip").strip().lower()
 FORM_SUBMITS_PER_FORM_PER_HOUR = _i("FORM_SUBMITS_PER_FORM_PER_HOUR", 200)
 # A client gets at most one manual payment reminder per invoice in this many hours (Remind / Remind all).
 MANUAL_REMIND_COOLDOWN_HOURS = _i("MANUAL_REMIND_COOLDOWN_HOURS", 12)
-OTP_PER_IP_PER_HOUR = _i("OTP_PER_IP_PER_HOUR", 30 if not QA_MODE else 1000)
+# During the event: every new self sign-up is an event participant (Event work + My office, office locked until a host opens it)
+EVENT_OPEN_SIGNUP = _b("EVENT_OPEN_SIGNUP", "false")
+# A hall of participants shares one Wi-Fi, so one IP: while the event is on, a network and the sign-up page may ask for far more
+# codes. The cap on each number (below) stays as it is.
+OTP_PER_IP_PER_HOUR = _i("OTP_PER_IP_PER_HOUR", 1000 if QA_MODE else 400 if EVENT_OPEN_SIGNUP else 30)
 # Codes to one number (or email) in an hour, from any network, and lead-form codes one practice can send in an hour.
 OTP_PER_PHONE_PER_HOUR = _i("OTP_PER_PHONE_PER_HOUR", 10 if not QA_MODE else 1000)
 FORM_CODES_PER_HOUR = _i("FORM_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
@@ -240,9 +247,7 @@ FORM_CODES_PER_HOUR = _i("FORM_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
 # SIGNUP_OPEN=false goes back to invitation only. SIGNUP_CODES_PER_HOUR caps codes sent to new numbers across
 # the whole product in an hour, so a script can't run up the WhatsApp bill.
 SIGNUP_OPEN = _b("SIGNUP_OPEN", "true")
-# During the event: every new self sign-up is an event participant (Event work + My office, office locked until a host opens it)
-EVENT_OPEN_SIGNUP = _b("EVENT_OPEN_SIGNUP", "false")
-SIGNUP_CODES_PER_HOUR = _i("SIGNUP_CODES_PER_HOUR", 100 if not QA_MODE else 10000)
+SIGNUP_CODES_PER_HOUR = _i("SIGNUP_CODES_PER_HOUR", 10000 if QA_MODE else 400 if EVENT_OPEN_SIGNUP else 100)
 # Akshat AI on the sales page (no login): questions per visitor IP per hour, and across the site per day,
 # so the open chat can't run up the AI bill.
 AKSHAT_PER_IP_PER_HOUR = _i("AKSHAT_PER_IP_PER_HOUR", 15 if not QA_MODE else 1000)

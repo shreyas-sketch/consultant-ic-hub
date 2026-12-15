@@ -191,12 +191,15 @@ async def state(ctx) -> dict:
     return {"docs": docs, "have": any(d["in_use"] for d in docs), "reading": any(d["status"] == "reading" for d in docs)}
 
 
-async def wait(ctx, seconds=150) -> None:
+WAIT_SECONDS, WAIT_POLL_SECONDS = 240, 3
+
+
+async def wait(ctx) -> None:
     """Pressed Create while a document is still being read: wait for it, so it is used."""
-    for _ in range(int(seconds / 3)):
+    for _ in range(int(WAIT_SECONDS / WAIT_POLL_SECONDS)):
         if not await ctx.data.brain_docs.find_one({"status": "reading"}):
             break
-        await asyncio.sleep(3)
+        await asyncio.sleep(WAIT_POLL_SECONDS)
     ctx._ws = None
 
 

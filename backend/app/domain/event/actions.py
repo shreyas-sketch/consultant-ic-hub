@@ -66,10 +66,7 @@ async def event_list(ctx, p):
         d = await _reconcile(ctx, docs.get(f["key"]))
         rows.append(_row(f, d, days is None or f["day"] in days))
     dream = engine.dream_client(docs)
-    from app.domain.event import brain_docs
-    b = await brain_docs.state(ctx)
-    return {"days": [{"n": n, "label": DAYS[n]} for n in DAYS], "features": rows,
-            "brain": {"have": b["have"], "reading": b["reading"], "docs": [{x: y[x] for x in ("kind", "label", "status", "in_use")} for y in b["docs"]]}, "event": bool((ws.get("event") or {}).get("on")),
+    return {"days": [{"n": n, "label": DAYS[n]} for n in DAYS], "features": rows, "event": bool((ws.get("event") or {}).get("on")),
             "office_locked": await office_locked(ws, cfg), "dream_client": {k: dream.get(k) for k in ("company", "role", "person", "problem") if dream.get(k)},
             "ready": sum(1 for r in rows if r["status"] == "ready"), "levels_ready": levels_ready(ws),
             "needs_levels": [f["name"] for f in FEATURES if f.get("levels")]}
@@ -102,9 +99,9 @@ async def event_get(ctx, p: KeyIn):
     cfg = await settings()
     knows = _knows(f, k, docs)
     if k["brain"]:
-        knows.insert(0, {"label": "Your Brain", "value": "Anything you leave empty, or answer in a line, is filled from the documents you uploaded.", "edit": "/event/brain"})
+        knows.insert(0, {"label": "Your Brain", "value": "Anything you leave empty, or answer in a line, is filled from the documents you uploaded.", "edit": "/event"})
     elif is_event(await ctx.ws()):
-        knows.insert(0, {"label": "Your Brain", "value": "Upload your two documents and the boxes are filled for you", "edit": "/event/brain", "missing": True})
+        knows.insert(0, {"label": "Your Brain", "value": "Upload your two documents and the boxes are filled for you", "edit": "/event", "missing": True})
     v = engine.current(d)
     return {"feature": public(f), "inputs": inputs, "status": _row(f, d, await _open_day(f))["status"], "questions": (d or {}).get("questions") or [],
             "brain": k["brain"], "filled": (d or {}).get("filled") or {},

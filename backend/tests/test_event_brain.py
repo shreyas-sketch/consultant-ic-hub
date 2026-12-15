@@ -264,3 +264,27 @@ async def test_a_first_login_knows_it_is_an_event_practice():
     c, ws = await _participant()
     me = (await c.get("/api/auth/me")).json()
     assert me["workspaces"][0]["event"] is True
+
+
+async def test_brain_documents_have_their_own_queue():
+    """A hall uploads at once: reading never waits behind the documents being written, nor they behind it."""
+    from app.workers import research
+    c, ws = await _participant()
+    await act(c, "event.create", {"key": "client_brief", "inputs": INPUTS["client_brief"]})
+    await act(c, "event.brain_upload", {"kind": "credibility", "data_url": _url(SCORE), "name": "s.txt"})
+    main, brain = research.Runners().all
+    assert main.worker != brain.worker and "event_doc" in main.kinds and "brain_doc" not in main.kinds
+    assert (await research.claim(brain.worker, brain.kinds))["kind"] == "brain_doc" and await research.claim(brain.worker, brain.kinds) is None
+    assert (await research.claim(main.worker, main.kinds))["kind"] == "event_doc"
+
+
+def test_a_hall_on_one_network_can_sign_in_while_the_event_is_on():
+    import os
+    import subprocess
+    import sys
+    show = "from app.core import settings as s; print(s.OTP_PER_IP_PER_HOUR, s.SIGNUP_CODES_PER_HOUR, s.OTP_PER_PHONE_PER_HOUR)"
+
+    def limits(on):
+        env = {k: v for k, v in os.environ.items() if k not in ("QA_MODE", "OTP_PER_IP_PER_HOUR", "SIGNUP_CODES_PER_HOUR")}
+        return subprocess.run([sys.executable, "-c", show], env={**env, "QA_MODE": "false", "EVENT_OPEN_SIGNUP": on}, capture_output=True, text=True).stdout.split()
+    assert limits("true") == ["400", "400", "10"] and limits("false") == ["30", "100", "10"]

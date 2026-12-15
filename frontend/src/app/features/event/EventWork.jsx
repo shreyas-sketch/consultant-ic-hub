@@ -2,12 +2,12 @@
 // client and what's up next, then the four days as tabs and each day's documents as tiles.
 // Data: event.list (backend/app/domain/event/actions.py).
 import { useState } from "react";
-import { Link, Navigate } from "react-router";
+import { Link } from "react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowRight, Check, Download, Lock, ShieldCheck } from "lucide-react";
 import { useAct } from "@/shared/api";
 import { ErrorCard, Skeleton, cx } from "@/app/ui";
-import { BrainCard, brainSeen } from "./EventBrain";
+import BrainPanel from "./EventBrain";
 import { DocThumb, EASE, ProgressRing, StatusChip } from "./shared";
 import { Desk, Dot, Lamp, MarginBlock, PageHead } from "@/app/ui/lamp";
 
@@ -15,9 +15,6 @@ export default function EventWork() {
   const q = useAct("event.list", {}, { refetchInterval: (query) => (query.state.data?.features || []).some((f) => f.status === "writing") ? 3000 : 20000 });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorCard error={q.error} retry={q.refetch} />;
-  // The very first visit, with nothing uploaded and nothing started: their Brain comes first.
-  const b = q.data.brain;
-  if (q.data.event && b && !b.have && !b.reading && !brainSeen() && q.data.features.every((f) => f.status === "not_started")) return <Navigate to="/event/brain" replace />;
   return <Work d={q.data} />;
 }
 
@@ -63,7 +60,7 @@ function Work({ d }) {
           <p className="mt-3 flex items-center gap-2 text-[13px] text-ivory-35"><ShieldCheck size={15} aria-hidden />For practice only, never contacted</p>
         </MarginBlock>
       </>}>
-        <BrainCard brain={d.brain} />
+        {d.event && <BrainPanel />}
         {d.levels_ready === false && (
           <Link to="/settings/levels" className="group mb-6 flex flex-col gap-3 rounded-frame border border-gold/40 bg-gold/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">

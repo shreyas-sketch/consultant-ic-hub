@@ -199,21 +199,26 @@ def _fake_brief(kind: str, body, name: str) -> dict:
 
 
 _read_gate = None
+READ_WAIT_SECONDS = 300
 
 
 def _reading():
-    """A few documents are read at once per server process; the rest wait their turn (up to 5 minutes) instead of all
+    """Reads for someone waiting on the page; in the worker the Brain's own queue decides how many (workers/research.py), so there is
+    no second line to stand in. A few documents are read at once per server process; the rest wait their turn (up to 5 minutes) instead of all
     hitting the AI together and failing with "busy". BRIEF_READ_CONCURRENCY sets how many."""
     import contextlib
     import os
+    from app.integrations.llm import in_background
     global _read_gate
+    if in_background():
+        return contextlib.nullcontext()
     if _read_gate is None:
         _read_gate = asyncio.Semaphore(int(os.getenv("BRIEF_READ_CONCURRENCY", "4")))
 
     @contextlib.asynccontextmanager
     async def gate():
         try:
-            await asyncio.wait_for(_read_gate.acquire(), timeout=300)
+            await asyncio.wait_for(_read_gate.acquire(), timeout=READ_WAIT_SECONDS)
         except asyncio.TimeoutError:
             raise AppError("busy", "Lots of people are setting up right now. Please try again in a minute.", 503)
         try:

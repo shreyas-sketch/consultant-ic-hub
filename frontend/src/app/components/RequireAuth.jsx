@@ -16,7 +16,7 @@ export function RequireAuth({ children, bare }) {
   if (me.isError) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   const ws = me.data.workspaces.find((w) => w.id === me.data.current) || me.data.workspaces[0];
   if (!ws && me.data.user.is_admin) return <Navigate to="/admin" replace />;
-  // An event participant starts with their event work (and their Brain); the office's setup waits until they open My office.
+  // An event participant starts with their event work, where their Brain is; the office's setup waits until they open My office.
   const toEvent = ws?.event && (/^\/(event|settings)(\/|$)/.test(loc.pathname) || (loc.pathname === "/" && !wantsOffice()));
   if (ws && !ws.onboarded && ws.role === "owner" && !bare && !toEvent && !loc.pathname.startsWith("/onboarding")) return <Navigate to="/onboarding" replace />;
   const screen = (
