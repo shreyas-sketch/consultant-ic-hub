@@ -24,11 +24,21 @@ def _tag(v: dict, prof: str = "") -> str:
 
 async def _profile_tag(ctx) -> str:
     """The profile details and photo a document prints: a kept PDF is made again when one of them changes."""
-    import hashlib
+    import functools
+import hashlib
     k = await engine.known(ctx)
     o = await ctx.data.event_docs.find_one({"feature": "origin_story"})
     bits = [k.get(x) or "" for x in ("name", "practice", "email", "phone", "linkedin", "city", "website")] + [str(((o or {}).get("inputs") or {}).get("photo") or "")]
+    bits.append(_code_tag())                # a PDF drawn by an older release is drawn again, with this one's fixes
     return hashlib.sha1("|".join(bits).encode()).hexdigest()[:8]
+
+
+@functools.lru_cache(maxsize=1)
+def _code_tag() -> str:
+    """The layout code itself: it changes exactly when a document could come out differently."""
+    import pathlib
+    here = pathlib.Path(__file__).parent
+    return hashlib.sha1(b"".join((here / f).read_bytes() for f in ("render.py", "visuals.py", "render_fit.py"))).hexdigest()[:10]
 
 
 async def _remember(ctx, doc_id, v: dict, skey: str, tag: str):

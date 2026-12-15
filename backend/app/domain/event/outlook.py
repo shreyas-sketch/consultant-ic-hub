@@ -140,7 +140,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     for x in pp.get("numbers") or []:
         f = by.get((x or {}).get("source")) if isinstance(x, dict) else None
         if f and str(x.get("figure") or "").strip() and states(x["figure"], f):
-            nums.append({**x, "url": f["url"]})
+            nums.append({**x, "figure": re.sub(r"(?<=\d)\s*per ?cent\b", "%", str(x["figure"]), flags=re.I), "url": f["url"]})
     pp["numbers"] = nums[:3]
     own = [str(t).strip() for t in inputs.get("trends") or [] if str(t).strip()]
     trends = [x for x in pp.get("trends") or [] if isinstance(x, dict)][:len(own) or 3]
@@ -150,6 +150,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
         ex = x.get("exhibit") if isinstance(x.get("exhibit"), dict) else {}
         items = [{**it, "url": by[it["source"]]["url"]} for it in ex.get("items") or []
                  if isinstance(it, dict) and it.get("source") in by and _digits(it.get("value")) and states(it["value"], by[it["source"]])]
+        if items and all(re.fullmatch(r"20\d\d", str(it.get("value") or "").strip()) for it in items):
+            items = []                                  # years are dates, not amounts: never bars
         ex["items"] = [{"label": it["label"], "value": float(sorted(_digits(it["value"]), key=len)[-1]), "source": it["source"], "url": it["url"], "highlight": False}
                        for it in items[:7] if it.get("label")]
         if ex["items"]:

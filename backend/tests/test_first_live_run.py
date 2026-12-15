@@ -155,3 +155,19 @@ async def test_a_rewrite_that_sends_back_only_the_fixed_part_keeps_the_rest(monk
     _, g = await _make(c, "engagement_plan")
     assert g["status"] == "ready", g.get("error")
     assert g["version"]["outputs"]["kickoff"]["data"] and g["version"]["outputs"]["hard"]["risks"]
+
+
+def test_covers_fit_long_titles_years_are_not_bars_and_a_release_redraws_old_pdfs():
+    from app.domain.event import outlook, pdfs, render, retainer, visuals
+    from app.domain.event.features import BY_KEY
+    d = render.Doc(BY_KEY["outlook"], {"outputs": {}}, {}, {"name": "S"}, visuals.palette("#22318C"), {}, {}, {})
+    assert "<h1 class=l2>" in render.cover(d, "x" * 100, "") and "<h1 class=l1>" in render.cover(d, "x" * 60, "") and "<h1>" in render.cover(d, "Short", "")
+    facts = [{"id": "S1", "url": "https://oecd.org/a", "text": "E-invoicing starts in Belgium in 2026 and the UK in 2029; 94 percent agree."}]
+    out = {"paper": {"numbers": [{"figure": "94 percent", "label": "agree", "source": "S1"}], "trends": [{"title": "t", "exhibit": {"items": [
+        {"label": "Belgium", "value": "2026", "source": "S1"}, {"label": "UK", "value": "2029", "source": "S1"}]}}]}}
+    outlook.assemble(out, INPUTS["outlook"], {}, {}, facts)
+    assert out["paper"]["trends"][0]["exhibit"]["items"] == [] and out["paper"]["numbers"][0]["figure"] == "94%"
+    mb = {"versions": [{"n": 1, "outputs": {"brief": {"summary": {"name": "[add the name]", "role": "Director, reached through a friend"}}}}], "current": 1}
+    got = retainer.assemble({}, INPUTS["retainer"], {}, {"meeting_brief": mb, "client_brief": {"inputs": {"role": "Managing Director"}}})
+    assert got["proposal"]["for_whom"] == "Managing Director"
+    assert len(pdfs._code_tag()) == 10
