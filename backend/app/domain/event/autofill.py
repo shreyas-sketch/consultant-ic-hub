@@ -18,7 +18,7 @@ from app.integrations import llm
 log = logging.getLogger("app.event.autofill")
 
 FACTS = {"origin_story": {"problem", "tension", "number"}, "fee_sheet": {"fees", "stories", "dream"},
-         "profile_pack": {"result", "testimonials", "years", "pronounce"}, "retainer": {"option_fees"}, "outlook": {"examples"}, "ninety_days": {"practice", "revenue", "people"}}
+         "profile_pack": {"result", "testimonials", "years"}, "retainer": {"option_fees"}, "outlook": {"examples"}, "ninety_days": {"practice", "revenue", "people"}}
 # Boxes used word for word in a document: never added to.
 EXPAND = {"origin_story": {"problem", "tension", "resolution"}, "client_brief": {"measured", "worries", "decides", "problem"}, "fee_sheet": {"value_line"},
           "profile_pack": {"result", "future"}, "outlook": {"signal"}, "ninety_days": {"notes"}, "engagement_plan": {"rhythm"}}
@@ -31,7 +31,7 @@ CLOSER = ("\nThe first time, this was left out or said more than the documents d
           "sentences, changed only to the first person, adding nothing. If they don't, leave it out.")
 # Never filled: who this client is and what was found there. A past client in a document is not this one.
 THEIRS = {"client_brief": {"company", "website", "person", "way_in"}, "findings": {"findings", "numbers", "basis"}, "negotiation": {"next_best"},
-          "retainer": {"results"}}
+          "retainer": {"results"}, "profile_pack": {"pronounce"}, "outlook": {"industry"}}
 
 # In the Niche Recommendation for the consultant alone: how they rate themselves, their income, their limits, their own to-do list.
 # Only their private 90-day plan may use the plan and the limits it has to fit.

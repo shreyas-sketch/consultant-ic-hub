@@ -58,7 +58,8 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
         if re.search(r"[.!?]\s+\S", close):          # a sentence before the sign-off: the call line is the last thing said
             close = re.split(r"(?<=[.!?])\s+", close)[-1]
         letter["close"] = close
-    b["alternatives"] = [a for a in b.get("alternatives") or [] if _cite(a, by_id)][:3]
+    # an alternative keeps its line only with a source about that company: a page about another company is never its evidence
+    b["alternatives"] = [a for a in b.get("alternatives") or [] if _cite(a, by_id) and about_company(a.get("company"), by_id[a["source"]])][:3]
     if str((b.get("summary") or {}).get("fit") or "").strip().lower() == "strong":
         b["alternatives"] = []                       # the instructions: skip that part when the fit is strong
     if str(inputs.get("way_in") or "").strip():
@@ -66,6 +67,15 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
     else:
         b["connect"], b["intro"] = "", ""
     return outputs
+
+
+def about_company(company, fact: dict) -> bool:
+    """The fact names the company: its first distinctive word is in the fact's text, title or link."""
+    words = [w for w in re.findall(r"[a-z0-9]+", str(company or "").lower()) if len(w) > 2 and w not in ("the", "and", "ltd", "limited", "pvt", "private", "india", "inc", "company")]
+    if not words:
+        return True
+    hay = re.sub(r"[^a-z0-9]+", "", " ".join(str(fact.get(x) or "") for x in ("text", "title", "url", "publisher")).lower())
+    return "".join(words) in hay
 
 
 def sort_date(when) -> str:

@@ -212,6 +212,9 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .checks .mk.na {{ background: #fff; color: #5A5F78; border: 1pt solid #DCDFEC; line-height: 12pt; }}
 .checks .fix {{ font-size: 9.5pt; color: #454B66; margin-top: 2pt; }}
 table.use td:first-child {{ font-weight: 600; width: 24%; }}
+table.use {{ font-size: 9pt; }} table.use td, table.use th {{ padding: 3pt 4pt; }}
+.kit-tight .checks li {{ padding: 3pt 0; }} .kit-tight .sec {{ margin-bottom: 9pt; }} .keep {{ page-break-inside: avoid; break-inside: avoid; }}
+.checks .fixed {{ font-size: 9.5pt; color: #2F6B4A; margin-top: 2pt; }}
 
 /* ---------- the client brief ---------- */
 .brief-box {{ border: 1.2pt solid {a}; border-radius: 6pt; padding: 12pt 14pt; margin: 0 0 16pt; page-break-inside: avoid; }}
@@ -288,6 +291,7 @@ ol.todo {{ list-style: none; padding-left: 0; }} ol.todo li {{ position: relativ
 ol.todo li::before {{ content: ""; position: absolute; left: 0; top: 3pt; width: 7pt; height: 7pt; border: 1pt solid {deep}; border-radius: 1.5pt; }}
 h2, h3, h3.sub, .sub, .stagehead {{ break-after: avoid; }} table.t tr:first-child {{ break-after: avoid; }}
 .pf-hero {{ display: grid; grid-template-columns: 58mm 1fr; gap: 10mm; align-items: center; margin-bottom: 8mm; }}
+.pf-hero.solo, .sl-me.solo {{ grid-template-columns: 1fr; }}
 .pf-photo img, .pf-photo svg {{ width: 58mm; height: 58mm; object-fit: cover; border-radius: 4pt; display: block; }}
 .pf-photo.big img, .pf-photo.big svg {{ width: 80mm; height: 80mm; }}
 .pf-name {{ font-family: Newsreader, serif; font-size: 22pt; line-height: 1.1; }}
@@ -533,7 +537,8 @@ class Doc:
         return self.k.get("practice") or ""
 
     def contact_line(self) -> str:
-        return "  ·  ".join(x for x in (self.k.get("email"), self.k.get("phone"), self.k.get("website")) if x)
+        from app.domain.event import chain
+        return chain.contact_line(self.k)          # every channel the profile holds, each once
 
     def photo(self):
         return self.img.get("photo")
@@ -756,7 +761,8 @@ def r_origin(d: Doc) -> str:
                      if pg.get(key))
     figure = (f'<div class="figure"><div class="big">{t(pg.get("figure"))}</div><div class="cap">{t(pg.get("caption"))}</div></div>'
               if pg.get("figure") else "")
-    contact = [c for c in (d.k.get("email"), d.k.get("phone"), d.k.get("linkedin"), d.k.get("website"), d.k.get("city")) if c]
+    from app.domain.event import chain
+    contact = [v for _, v in chain.contacts(d.k)]
     page = (f'<section class="doc sheet onepage">'
             f'<div class="op-head"><div><div class="who">{t(d.name)}</div>'
             + (f'<div class="help">{t(pg.get("help_line"))}</div>' if pg.get("help_line") else "") + f'</div>{photo}</div>'
@@ -772,7 +778,7 @@ def r_origin(d: Doc) -> str:
     versions = (f'<section class="doc sheet"><div class="doc-head">{private}</div><div class="sec">{h("C", "Your 20-second version")}<div class="script">{paras(sp.get("short"))}</div></div>'
                 f'<div class="sec">{h("D", "Your one-liner")}<div class="quote">{t(sp.get("oneliner"))}</div></div>'
                 f'<div class="sec">{h("E", "Where to use it, and how")}{table}'
-                f'<h3 style="margin:10pt 0 5pt">When not to use it</h3>{bullets(use.get("not_when"))}</div></section>')
+                f'<div class="keep"><h3 style="margin:8pt 0 4pt">When not to use it</h3>{bullets(use.get("not_when"))}</div></div></section>')
 
     def mark(c):
         met = c.get("met")
@@ -780,11 +786,12 @@ def r_origin(d: Doc) -> str:
     checks = "".join(f'<li>{mark(c)}<div>{t(c.get("point"))}'
                      + (f'<div class="fix"><b>Missing:</b> {t(c["missing"])}</div>' if c.get("missing") else "")
                      + (f'<div class="fix"><b>Ask yourself:</b> {t(c["question"])}</div>' if c.get("question") else "")
+                     + (f'<div class="fixed">{t(c["fixed"])}</div>' if c.get("fixed") and c.get("met") is True else "")
                      + "</div></li>" for c in use.get("checks") or [])
     steps = "".join(f"<li>{t(x)}</li>" for x in use.get("practice") or [])
-    how = (f'<section class="doc sheet"><div class="doc-head">{private}</div><div class="sec">{h("F", "How to say it")}{bullets(use.get("say"))}</div>'
+    how = (f'<section class="doc sheet kit-tight"><div class="doc-head">{private}</div><div class="sec">{h("F", "How to say it")}{bullets(use.get("say"))}</div>'
            f'<div class="sec">{h("G", "The check")}<ul class="checks">{checks}</ul></div>'
-           f'<div class="sec">{h("H", "Your practice for today")}<ol style="margin:0 0 0 14pt">{steps}</ol></div></section>')
+           f'<div class="sec keep">{h("H", "Your practice for today")}<ol style="margin:0 0 0 14pt">{steps}</ol></div></section>')
     return kit + page + versions + how
 
 
@@ -956,7 +963,7 @@ def r_meeting(d: Doc) -> str:
     note = ((f"<p><b>Subject:</b> {t(em.get('subject'))}</p>" if em.get("subject") else "") + f"<p>{t(em.get('thanks'))}</p>"
             + ("<p>What I heard:</p>" + bullets(em.get("heard")) if em.get("heard") else "")
             + f"<p>{t(em.get('next_step'))}</p><p>{t(em.get('others'))}</p>" + (f"<p>{t(em.get('close'))}</p>" if em.get("close") else ""))
-    p9 = h(9, "After the meeting: your follow-up note") + f'<div class="flag-line">{t(b.get("followup_label") or M.FOLLOWUP_LABEL)}</div>' + box("Ready to send the same day", note)
+    p9 = (h("", "Before you go") + '<ol class="tight todo">' + "".join(f"<li>{t(x)}</li>" for x in b["before"]) + "</ol>" if b.get("before") else "") + h(9, "After the meeting: your follow-up note") + f'<div class="flag-line">{t(b.get("followup_label") or M.FOLLOWUP_LABEL)}</div>' + box("Ready to send the same day", note)
     title = f"Meeting Brief: {company}" if company else "Meeting Brief"
     cov = cover(d, title, f"First meeting with {who} · Prepared by the Consultant's Office for {d.name or 'you'}")
     return cov + _inline_cites(d, f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(M.PRIVATE)}</div><h1>{t(title)}</h1>'
@@ -1074,14 +1081,16 @@ def _deck(d: Doc, title: str, sub: str, slides: list) -> str:
 
 
 def _prepared_for(d: Doc) -> str:
-    """"Prepared for [Name], [Role], [Company]": the person the Meeting Brief was written for, else the dream client's."""
-    mb = engine_current_outputs(d.docs.get("meeting_brief")).get("brief") or {}
-    sm = mb.get("summary") or {}
-    # only the person the consultant named: a name the research found may be someone else's, or a namesake company's
-    plain = lambda x: re.sub(r"\s*\([^)]*\)", "", str(x or "")).strip()
-    name = plain(d.dream.get("person"))
-    who = [x for x in (name, plain(d.dream.get("role")) or plain(sm.get("role")), d.dream.get("company")) if x]
+    """"Prepared for [Name], [Role], [Company]": the person the Meeting Brief was written for, by name (review of 16 Dec, fix B)."""
+    from app.domain.event import chain
+    a = chain.addressee(d.docs, d.dream or None)
+    who = [x for x in (a["name"], a["role"], a["company"] or d.dream.get("company")) if x]
     return "Prepared for " + ", ".join(who) if who else ""
+
+
+def check_text(v) -> str:
+    from app.domain.event import check
+    return check.text_of(v if isinstance(v, dict) else {"v": v})
 
 
 def engine_current_outputs(doc) -> dict:
@@ -1105,7 +1114,9 @@ def r_proposal(d: Doc) -> str:
     kick[3] = "What we found" if dk.get("findings_run") else "What we expect to find"
     s2 = h2(sl(2)) + (f'<blockquote class="said-big">“{c(sl(2)["quote"])}”</blockquote>' if sl(2).get("quote") and sl(2).get("told") else "") + pts(sl(2))
     s3 = h2(sl(3)) + big(sl(3)) + pts(sl(3)) + (f'<div class="working">How this is worked out: {c(sl(3)["working"])}</div>' if sl(3).get("working") else "")
-    s4 = h2(sl(4)) + pts(sl(4)) + ("" if dk.get("findings_run") else '<div class="working">The diagnostic will confirm it.</div>')
+    said = check_text(sl(4))
+    s4 = h2(sl(4)) + pts(sl(4)) + ("" if dk.get("findings_run") or re.search(r"diagnos\w*\s+will\s+(?:show|confirm|tell|measure|prove)", said, re.I)
+                                   else '<div class="working">The diagnostic will confirm it.</div>')
     s5 = h2(sl(5)) + big(sl(5)) + pts(sl(5))
     st = sl(6).get("stages") or []
     s6 = (h2(sl(6)) + f'<div style="margin:0 0 6mm">{V.stage_flow([x.get("stage") for x in st], d.pal, w=760, h=80)}</div>'
@@ -1125,7 +1136,8 @@ def r_proposal(d: Doc) -> str:
     lv = [dict(x) for x in sl(9).get("levels") or []]
     feerows = (engine_current_outputs(d.docs.get("fee_sheet")).get("sheet") or {}).get("table") or []
     for x in lv:                                   # the Fee and Answers Sheet's fees, plus GST, once it is made
-        hit = next((r for r in feerows if str(r.get("name") or "").strip().lower() == str(x.get("name") or "").strip().lower()), None)
+        hit = next((r for r in feerows if str(r.get("name") or "").strip().lower() == str(x.get("name") or "").strip().lower()), None) \
+            or next((r for r in feerows if x.get("n") and r.get("n") == x.get("n")), None)
         if hit and hit.get("fee"):
             x["fee"] = hit["fee"]
     s9 = (h2(sl(9)) + '<div class="levels">' + "".join(
@@ -1227,7 +1239,7 @@ def r_engagement(d: Doc) -> str:
            + sub("How we'll measure success")
            + table(["Measure", "Starting point", "Target", "By"], [[f"<b>{c(m.get('measure'))}</b>", c(m.get("start")), c(m.get("target")), c(m.get("by"))] for m in ms])
            + sub("Who does what")
-           + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", "To be named in week 1" if not str(r.get("name") or "").strip() or same_line(r.get("name"), r.get("role")) else c(r.get("name")), c(r.get("does"))]
+           + table(["Role", "Who", "Responsible for"], [[f"<b>{c(r.get('role'))}</b>", "Named in week 1" if not str(r.get("name") or "").strip() or same_line(r.get("name"), r.get("role")) else c(r.get("name")), c(r.get("does"))]
                                                        for r in pl.get("roles") or [] if isinstance(r, dict)])
            + sub("The plan")
            + '<div class="phases" style="grid-template-columns:repeat(' + str(max(1, min(len(pl.get("phases") or []), 4))) + ',1fr)">' + "".join(f'<div class="phase"><div class="k">{c(p.get("weeks"))}</div><b>{c(p.get("name"))}</b>'
@@ -1241,7 +1253,9 @@ def r_engagement(d: Doc) -> str:
     p1c = (sub("How we meet")
            + table(["Meeting", "When", "Who", "What it covers"], [[f"<b>{c(m.get('what'))}</b>", c(m.get("when")), c(m.get("who")), c(m.get("covers"))]
                                                                   for m in pl.get("meet") or [] if isinstance(m, dict)])
-           + sub("How we handle the hard moments") + lst(pl.get("rules"))
+           + sub("How we handle the hard moments") + ('<ul class="clean">' + "".join(
+               "<li>" + (f"<b>{t(x['label'])}:</b> " if isinstance(x, dict) and x.get("label") else "") + f"{c(txt(x))}</li>"
+               for x in pl.get("rules") or [] if str(txt(x)).strip()) + "</ul>" if pl.get("rules") else "")
            + (sub("Payment by phase") + f"<p>{c(pl['payment'])}</p>" if pl.get("payment") else ""))
     part1 = (page("Part 1", "The engagement plan", p1a) + page("Part 1", "The engagement plan, week by week", p1b)
              + page("Part 1", "How we work together", p1c))
@@ -1317,15 +1331,21 @@ def r_profile(d: Doc) -> str:
     c = tclean
     pr, sl, sc, bi, gd = (d.out.get(x, {}) for x in ("profile", "slides", "script", "bios", "guide"))
     h = pr.get("headline") or ""
-    photo = (f'<img src="{d.photo()}" alt="{html.escape(d.name or "")}">' if d.photo() else V.monogram(d.name, d.pal, 200))
+    from app.domain.event import chain
+    # never a silhouette or a stand-in: with no photo the block is left out and the layout closes up (review of 16 Dec, fix A)
+    photo = f'<img src="{d.photo()}" alt="{html.escape(d.name or "")}">' if d.photo() else ""
+    solo = "" if photo else " solo"
+    pic = lambda cls: f'<div class="{cls}">{photo}</div>' if photo else ""
     stages = [x for x in pr.get("framework") or [] if isinstance(x, dict) and x.get("stage")]
     fw_visual = V.stage_flow([x["stage"] for x in stages], d.pal, w=640, h=84) if stages else ""
     case = pr.get("case") or {}
-    contact = [(lab, d.k.get(key)) for lab, key in (("Email", "email"), ("Phone", "phone"), ("LinkedIn", "linkedin"), ("City", "city"), ("Web", "website")) if d.k.get(key)]
+    contact = chain.contacts(d.k)
     nums = "".join(f'<div class="pn"><b>{c(n.get("figure"))}</b><span>{c(n.get("label"))}</span></div>' for n in pr.get("numbers") or [])
-    page1 = (f'<section class="doc sheet fit pf"><div class="pf-hero"><div class="pf-photo">{photo}</div><div>'
+    top = str(pr.get("hero") or "").strip() or h            # the customer story, with the feeling in it
+    under = next((x for x in (pr.get("oneliner"), h) if x and not P.close_lines(x, top)), "")      # beneath it, and saying something else
+    page1 = (f'<section class="doc sheet fit pf"><div class="pf-hero{solo}">{pic("pf-photo")}<div>'
              f'<div class="pf-name">{t(d.name)}</div><div class="pf-practice">{t(d.practice)}</div>'
-             f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") and not same_line(pr["oneliner"], h) else "") + "</div></div>"
+             f'<h1 class="pf-head">{c(top)}</h1>' + (f'<div class="pf-one">{c(under)}</div>' if under else "") + "</div></div>"
              + (f'<div class="pf-nums">{nums}</div>' if nums else "")
              + (f'<h3 class="sub">About</h3>{cparas(pr.get("about") or [])}' if pr.get("about") else "") + "</section>")
     case_html = "" if not any(case.get(x) for x in ("client", "problem", "did", "figure")) else ('<div class="pf-case"><div><div class="k">A client story</div>'
@@ -1354,7 +1374,7 @@ def r_profile(d: Doc) -> str:
     profile = page1 + page2 + page3
     # the intro slides: six, for two minutes
     ps = sl.get("problem") or {}
-    s1 = (f'<div class="sl-me"><div class="pf-photo big">{photo}</div><div><div class="pf-name" style="font-size:30pt">{t(d.name)}</div>'
+    s1 = (f'<div class="sl-me{solo}">{pic("pf-photo big")}<div><div class="pf-name" style="font-size:30pt">{t(d.name)}</div>'
           f'<div class="pf-practice">{t(d.practice)}</div><h2 style="margin-top:8mm">{t(h)}</h2></div></div>')
     s2 = (f'<h2>{c(ps.get("sentence"))}</h2>' + (f'<div class="bignum"><b>{c(ps["figure"])}</b><span>{c(ps.get("label"))}</span></div>' if ps.get("figure") else ""))
     s3 = (f'<h2>How I work</h2><div style="margin:2mm 0 6mm">{V.stage_flow([x["stage"] for x in stages], d.pal, w=900, h=96)}</div>'
@@ -1363,7 +1383,7 @@ def r_profile(d: Doc) -> str:
     s4 = ((f'<div class="bignum" style="margin-top:4mm"><b>{c(case["figure"])}</b><span>{c(case.get("figure_label"))}</span></div>' if case.get("figure") else "")
           + f'<h2 style="font-size:26pt">{c(case.get("client"))}</h2><ul class="clean pts">' + "".join(f"<li>{c(case.get(k))}</li>" for k in ("problem", "did") if case.get(k)) + "</ul>")
     s5 = "<h2>What I speak and write about</h2><ol class='clean pts'>" + "".join(f"<li><b>{c(x.get('title'))}</b></li>" for x in pr.get("talks") or [] if isinstance(x, dict)) + "</ol>"
-    s6 = (f'<div class="sl-me"><div class="pf-photo big">{photo}</div><div><div class="pf-name" style="font-size:28pt">{t(d.name)}</div>'
+    s6 = (f'<div class="sl-me{solo}">{pic("pf-photo big")}<div><div class="pf-name" style="font-size:28pt">{t(d.name)}</div>'
           + (f'<h2 style="font-size:24pt;margin:5mm 0">{c(pr["oneliner"])}</h2>' if pr.get("oneliner") else "")
           + '<div class="deck-contact">' + "<br>".join(t(v) for _, v in contact) + "</div></div></div>")
     shown = [("", s1), ("The problem I solve", s2), ("", s3)] + ([("One result", s4)] if case_html else []) + [("", s5), ("", s6)]
@@ -1716,7 +1736,8 @@ def r_outlook(d: Doc) -> str:
     photo = f'<img src="{d.photo()}" alt="">' if d.photo() else ""
     mail, phone, li = d.k.get("email") or "", d.k.get("phone") or "", d.k.get("linkedin") or ""
     reach = f"write to me at {mail}" if mail else f"call or message me on {phone}" if phone else f"message me on LinkedIn ({li})" if li else ""
-    contact = " · ".join(t(x) for x in (mail, d.k.get("phone"), d.k.get("linkedin")) if x)
+    from app.domain.event import chain
+    contact = " · ".join(t(v) for lab, v in chain.contacts(d.k) if lab != "City")
     about = (f'<div class="ol-bio">{photo}<div>{cparas(pp.get("bio"))}</div></div>'
                + (f'<div class="callout"><p>If you\'d like to talk through where your business stands, {t(reach)}. I set aside a few 30-minute conversations each month for '
                   f'leaders who have read this paper.</p><p>{contact}</p></div>' if reach else f"<p>{contact}</p>") + d.sources())

@@ -34,6 +34,9 @@ def writer_notes(k: dict) -> str:
             "that it is still to be set. They give the figure only if the client asks for it.")
 
 
+MINUTES = re.compile(r"\b(\d{1,2}|two|three|five|seven|ten|fifteen|twenty|twenty-five)(\s*|-)(minutes?|mins?)\b", re.I)
+
+
 def _words(s) -> list:
     return re.findall(r"[a-z0-9]+", str(s or "").lower())
 
@@ -60,8 +63,25 @@ def assemble(outputs: dict, inputs: dict, facts: list) -> dict:
     plan = []
     for i, (name, mins) in enumerate(MOVES):
         row = got[i] if i < len(got) and isinstance(got[i], dict) else {}
-        plan.append({"move": name, "minutes": mins, "do": row.get("do") or "", "say": row.get("say") or (PLAY_BACK if name == "Play it back" else "")})
+        do = MINUTES.sub(f"{mins} minutes", str(row.get("do") or ""))     # one set of numbers: the Minutes column's
+        plan.append({"move": name, "minutes": mins, "do": do, "say": row.get("say") or (PLAY_BACK if name == "Play it back" else "")})
     b["plan"] = plan
+    # what they will ask: an answer only the consultant can give, and hasn't, goes to "Before you go", never a bracket
+    from app.domain.event.proposal import _clean
+    before = []
+    rows = []
+    for x in b.get("asked") or []:
+        if not isinstance(x, dict):
+            continue
+        gone = []
+        ans = _clean(str(x.get("b") or ""), gone)
+        if ans.strip():
+            rows.append({**x, "b": ans})
+        if gone or not ans.strip():
+            before.append(f"Prepare your answer to \"{str(x.get('a') or '').strip()}\" from your own experience"
+                          + (": it is left out of the brief until you do." if not ans.strip() else ", and say it in your own words."))
+    b["asked"] = rows
+    b["before"] = before + [x for x in b.get("before") or [] if str(x).strip()]
     b["finish"] = FINISH
     # the first line: theirs, word for word; a rewrite only when theirs is about the consultant
     fl = b.get("first_line") if isinstance(b.get("first_line"), dict) else {}

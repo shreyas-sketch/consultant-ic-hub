@@ -34,7 +34,7 @@ def test_an_unknown_start_is_measured_in_week_one_and_a_gap_never_reaches_the_cl
     assert ms[1]["start"] == E.WEEK1 and out["plan"]["goal"] == "Plant heads decide in weeks by June."
     assert any("Plant decisions" in x for x in out["kickoff"]["checklist"]) and out["kickoff"]["checklist"][0] == "Send the invites."
     before = " ".join(out["glance"]["before"])
-    assert "We start on [date]" in before and "needs a target and a date" in before and "it needs three" in before
+    assert "We start on …" in before and "needs a target and a date" in before and "it needs three" in before
     assert "Week 7: write what the client's team does" in before   # the sample leaves week 7's team empty
     assert "There is no proposal yet" in before
 

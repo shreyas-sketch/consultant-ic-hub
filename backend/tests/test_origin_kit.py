@@ -17,7 +17,9 @@ async def test_the_kit_has_all_eight_parts_and_renders_them():
     sp, pg, use = out["spoken"], out["page"], out["use"]
     script = " ".join(sp["script"])
     assert script.count("[pause]") == 1 and sp["line"] and sp["line"] in script                     # A
-    assert pg["sentence"] == INPUTS["origin_story"]["sentence"] and pg["help_line"].startswith("I help")  # B
+    # B: the sample's sentence is in a client's voice ("She made our plant run…"): the story and the page carry it in the first person
+    assert pg["sentence"] == sp["line"] and sp["line"].startswith("I ") and not origin.client_voice(sp["line"], {"name": "Meera Iyer"})
+    assert pg["help_line"].startswith("I help")
     assert all(pg.get(x) for x in ("problem", "moment", "why_now", "figure", "caption"))
     assert sp["short"] and sp["oneliner"]                                                            # C, D
     assert use["where"] and len(use["not_when"]) == 3                                                # E
@@ -96,7 +98,13 @@ def test_a_story_without_the_sentence_gets_it_straight_after_the_pause_and_only_
     out = {"spoken": {"script": ["For years I watched it. [pause] Then it changed.", "Today I help owners. [pause] More."], "line": ""}}
     origin.assemble(out, inputs, {"name": "Meera Iyer"})
     script = " ".join(out["spoken"]["script"])
-    assert script.count("[pause]") == 1 and f"[pause] {inputs['sentence']}" in script and out["spoken"]["line"] == inputs["sentence"]
+    mine = origin.first_person_line(inputs["sentence"], {"name": "Meera Iyer"})        # the sample's sentence is in a client's voice
+    assert mine.startswith("I made our plant run")
+    assert script.count("[pause]") == 1 and f"[pause] {mine}" in script and out["spoken"]["line"] == mine == out["page"]["sentence"]
+    own = {"sentence": "Profitable on paper, broke in the bank."}                       # their own line is kept word for word
+    out = {"spoken": {"script": ["For years I watched it. [pause] Then it changed."], "line": ""}}
+    origin.assemble(out, own, {"name": "Meera Iyer"})
+    assert out["spoken"]["line"] == own["sentence"]
 
 
 def test_the_check_judges_length_and_sentence_by_code():
@@ -160,11 +168,11 @@ async def test_missing_profile_details_are_asked_in_the_same_single_round(monkey
     from app.db import get_db
     c, ws = await _participant()
     await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"profile.practice_name": "Meera practice", "profile.linkedin": "",
-                                                                         "profile.city": ""}})
+                                                                         "profile.city": "", "setup.profile_asked": False}})
     inputs = {k: v for k, v in INPUTS["origin_story"].items() if k != "photo"}
     _, g = await _make(c, "origin_story", inputs)
     qs = " ".join(g["questions"])
-    assert g["status"] == "needs_more" and "What is your practice called?" in qs and "photo" in qs and "LinkedIn URL and city" in qs
+    assert g["status"] == "needs_more" and "practice name, LinkedIn URL and city" in qs and "photo" in qs
     assert origin.QUESTIONS["number"] in g["questions"]
     _, g = await _make(c, "origin_story", inputs)                  # asked once: the next press writes the kit
     assert g["status"] == "ready"
@@ -275,15 +283,25 @@ async def test_the_writer_is_told_what_is_missing_and_no_cover_picture_is_drawn(
 
 # ---------------- the second live run (14 Dec 2026) ----------------
 
-def test_a_client_voice_sentence_is_said_plainly_as_a_clients_line():
+def test_a_client_voice_sentence_is_rewritten_into_the_first_person():
+    # review of 16 Dec: "<Name> built the foundation…" is rewritten into the first person, and the check says what changed
+    k = {"name": "Meera Iyer"}
     assert origin.client_voice("He found where our work was waiting and made it stop.")
-    assert origin.client_voice("She made our plant run without my father in every meeting.")
-    assert not origin.client_voice("Profitable on paper, broke in the bank.")
-    note = origin.writer_notes([], "He found where our work was waiting and made it stop.")
-    assert "client's voice" in note and "never invent" in note
-    assert "client's voice" not in origin.writer_notes([], "Profitable on paper, broke in the bank.")
-    line = "That's what an operations head tells their boss: he found where our work was waiting and made it stop."
-    assert origin.woven_span("One Monday a truck waited. [pause] " + line, "He found where our work was waiting and made it stop.") == line
+    assert origin.client_voice("Meera built the foundation that finally made our automation work.", k)
+    assert not origin.client_voice("Profitable on paper, broke in the bank.", k)
+    note = origin.writer_notes([], "Meera built the foundation that finally made our automation work.", k)
+    assert "first person" in note and "`line`" in note
+    assert "first person" not in origin.writer_notes([], "Profitable on paper, broke in the bank.", k)
+    sent = "Meera built the foundation that finally made our automation work."
+    line = "I build the foundation that finally makes automation work."
+    out = {"spoken": {"script": ["One Monday it all stopped. [pause] " + line], "line": line},
+           "use": {"checks": [{"n": i, "met": True, "missing": "", "question": "", "fixed": ""} for i in range(1, 10)]}}
+    origin.assemble(out, {"sentence": sent}, k)
+    assert out["page"]["sentence"] == line == out["spoken"]["line"]
+    c7 = next(x for x in out["use"]["checks"] if x["n"] == 7)
+    assert c7["fixed"].startswith("Fixed: you wrote") and line in c7["fixed"]
+    probs = " ".join(origin.raw_problems({"spoken": {"script": ["x [pause] Meera built it."], "line": "Meera built it."}}, {"sentence": sent}, [], k))
+    assert "first person" in probs
 
 
 def test_the_one_page_paragraphs_never_repeat_the_headline_sentence():

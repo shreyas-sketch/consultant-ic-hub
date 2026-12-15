@@ -9,6 +9,7 @@ import math
 import re
 
 from app.domain.event import check
+from app.domain.event.chain import gap_line
 from app.domain.event.fees import lakh, rupees
 from app.domain.event.proposal import _clean
 
@@ -62,7 +63,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         pr[key] = _clean(pr[key], gone)
     for key in ("email", "flow", "objections"):
         pb[key] = _clean(pb.get(key), [])                    # sent or said as it is: no blanks in it
-    gaps = [f"Left out of the proposal until you can fill it: \"{g[:150]}\"" for g in gone]
+    gaps = [gap_line("Left out of the proposal until you can fill it", g) for g in gone]
     pr["so_far"] = True                                      # the work goes on: these are results so far, never a finished claim
     said = str(inputs.get("results") or "").strip()
     pr["achieved"] = [x for x in pr.get("achieved") or [] if isinstance(x, dict) and str(x.get("after") or "").strip()] if said else []
@@ -79,10 +80,20 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         w = got.get(o) or (list(got.values())[i] if i < len(got) else {})
         # what they get: the fee and the terms have their own place, and are the same for all three
         inc = [x for x in w.get("includes") or [] if str(x).strip() and not TERM_LINE.match(str(x))] or (monthly if o != "Care" else monthly[:max(1, len(monthly) - 1)])
-        if o == "Partner" and not re.search(r"leadership", " ".join(str(x) for x in inc), re.I):      # what sets it apart from Grow
-            inc = [*inc, "A monthly leadership session"]
         opts.append({"name": o, "line": OPTION_LINE[o], "includes": inc, "suits": w.get("suits") or "",
                      "fee": f"{lakh(fees[o])} a month plus GST" if o in fees else "", "recommended": o == rec})
+    # the options differ in what is included, not only in price (review of 16 Dec): Grow adds the improvement each quarter,
+    # Partner is Grow plus the monthly leadership session; Care has neither
+    care, grow, partner = opts
+    has = lambda xs, pat: any(re.search(pat, str(x), re.I) for x in xs)
+    care["includes"] = [x for x in care["includes"] if not re.search(r"leadership|new improvement|each quarter", str(x), re.I)] or care["includes"][:1]
+    grow["includes"] = [x for x in grow["includes"] if not re.search(r"leadership", str(x), re.I)]
+    if not has(grow["includes"], r"improvement"):
+        grow["includes"].append("One new improvement each quarter")
+    pin = [x for x in partner["includes"] if not any(check._norm(x) == check._norm(g) for g in grow["includes"])]
+    partner["includes"] = grow["includes"] + [x for x in pin if not re.search(r"improvement", str(x), re.I)]
+    if not has(partner["includes"], r"leadership"):
+        partner["includes"].append("A monthly leadership session")
         if o not in fees:
             gaps.append(f"The {o} option has no monthly fee: add it under \"The monthly fee for each option\".")
     pr["options"] = opts
@@ -97,7 +108,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     mb = (current(docs.get("meeting_brief")) or {}).get("outputs", {}).get("brief", {}) if docs.get("meeting_brief") else {}
     sm = mb.get("summary") or {}
     cb = ((docs.get("client_brief") or {}).get("inputs")) or {}
-    who = ", ".join(x for x in (str(cb.get("person") or "").strip(), str(cb.get("role") or sm.get("role") or "").strip()) if x)      # only who they named
+    from app.domain.event import chain
+    who = chain.addressee_line(docs) or ", ".join(x for x in (str(cb.get("person") or "").strip(), str(cb.get("role") or sm.get("role") or "").strip()) if x)
     pr["for_whom"] = who
     if not who:
         gaps.append("The cover has no name and role: add the person in the Client Brief.")
@@ -107,14 +119,41 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     pb["journey"] = {"year": f"{lakh(pick)} a month × 12 = {lakh(pick * 12)} a year from one client." if pick else "",
                      "dream": f"Retainers like this that reach your dream number of {lakh(dream)} a year: {math.ceil(dream / (pick * 12))}." if pick and dream else ""}
     pb["moment"], pb["not_now"] = MOMENT, NOT_NOW
+    # "They say" is the client; "You say" is the answer: a row the writer put the wrong way round is turned back
+    for x in pb.get("objections") or []:
+        if isinstance(x, dict) and _answer_like(x.get("a")) and _objection_like(x.get("b")):
+            x["a"], x["b"] = x.get("b"), x.get("a")
+    # the monthly fees agree with Level 3
+    lv3 = next((x for x in k.get("levels") or [] if x.get("n") == 3 and x.get("fee_paise")), None)
+    if lv3 and fees.get(rec):
+        per = lv3["fee_paise"] // 100 if lv3.get("monthly") else (lv3["fee_paise"] // 100 // chain.months_in(lv3.get("how_long")) if chain.months_in(lv3.get("how_long")) else 0)
+        if per and not 0.8 <= fees[rec] / per <= 1.25:
+            gaps.append(f"Your {rec} fee ({lakh(fees[rec])} a month) doesn't match Level 3, {lv3['name']} ({chain.level_meaning(lv3).split('. ')[0]}). "
+                        "Make them match, or say in the proposal why the retainer is priced differently.")
     pb["walkaway"] = f"The lowest option you'll offer is Care{' at ' + lakh(fees['Care']) + ' a month' if 'Care' in fees else ''}. Never a lower fee for the same option."
     pb["before"] = (["The results are filled in.", f"The {rec} option is marked as recommended.", "The terms are correct.",
                      "The client's names are spelled correctly."] + gaps + [x for x in pb.get("before") or [] if str(x).strip()])
     return outputs
 
 
+ANSWER = re.compile(r"^\W*(i\b|i'd|i'm|i’d|i’m|that's|that’s|fair|absolutely|of course|you\b|yes\b|agreed|understood|good point|it is|it's)", re.I)
+OBJECTION = re.compile(r"^\W*(we\b|we're|we’re|our\b|why\b|can\b|can't|isn't|it's too|this is too|how do we|what if|the budget|there's no)", re.I)
+
+
+def _answer_like(s) -> bool:
+    return bool(ANSWER.match(str(s or "")))
+
+
+def _objection_like(s) -> bool:
+    return bool(OBJECTION.match(str(s or "")))
+
+
 def raw_problems(raw: dict, inputs: dict) -> list:
     out = []
+    pb_text = check.text_of({x: (raw.get("playbook") or {}).get(x) for x in ("flow", "email", "three", "why_option")})
+    if re.search(r"\b(each|every|all three|all) (?:of the )?(?:three )?options? (?:includes?|has|have|comes? with)\b|\ball three include", pb_text, re.I):
+        out.append("The playbook says every option includes the same thing: the options differ. Describe each by its own card (Care keeps it running; "
+                   "Grow adds one new improvement each quarter; Partner adds the monthly leadership session).")
     pr = raw.get("proposal") or {}
     if check.BRACKET.search(check.text_of(pr)):
         out.append("The proposal is ready to send: never a placeholder in it. Put gaps in the playbook's before you send.")

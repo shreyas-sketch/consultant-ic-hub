@@ -9,6 +9,7 @@ checklist, which always starts with the five things to take in.
 import re
 
 from app.domain.event import check
+from app.domain.event.chain import gap_line
 from app.domain.event.proposal import _clean
 
 GROUPS = ["Price", "Value and risk", "Scope", "Terms", "Comparison", "Stalling", "This client"]
@@ -74,7 +75,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     gone = []
     for key in [x for x in pk if x != "fees"]:
         pk[key] = _clean(pk[key], gone)
-    gaps = [f"Left out until you can fill it: \"{g[:150]}\"" for g in gone]
+    gaps = [gap_line("Left out until you can fill it", g) for g in gone]
     # the deal: level and fee from the proposal, value and share from the fee sheet, the walk-away point as written
     deal = pk.get("deal") if isinstance(pk.get("deal"), dict) else {}
     out_of = lambda key: ((current(docs.get(key)) or {}).get("outputs") or {}) if docs.get(key) else {}
@@ -140,14 +141,40 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
             f"Your walk-away point: {deal['walkaway']}." if deal["walkaway"] else "Your walk-away point.",
             "The three phrases you will not say" + (": " + "; ".join(f"\"{a.rstrip('.')}\"" for a in avoid) + "." if avoid else ".")]
     pk["take"] = take
+    # the decision-maker is the person the Meeting Brief is for, as the Client Brief's dated facts name them (review of 16 Dec)
+    from app.domain.event import chain
+    a = chain.addressee(docs)
+    who = pk.get("who") if isinstance(pk.get("who"), dict) else {}
+    if a["role"]:
+        who["decider"] = ", ".join(x for x in (a["name"], a["role"]) if x)
+        pk["who"] = who
+    # "count to five", as the Fee and Answers Sheet says it; one full stop
+    def five(v):
+        if isinstance(v, str):
+            return re.sub(r"\bcount(?: slowly| silently)? to (?:ten|10)\b", "count to five", v, flags=re.I)
+        return [five(x) for x in v] if isinstance(v, list) else {a_: five(b) for a_, b in v.items()} if isinstance(v, dict) else v
+    for key in [x for x in pk if x != "fees"]:
+        pk[key] = five(pk[key])
     pk["checklist"] = gaps + [x for x in pk.get("checklist") or [] if str(x).strip()]
     return outputs
+
+
+QUARTER = re.compile(r"\b(last|final|fourth|first|second|third) quarter of (?:the )?(?:FY|financial year|fiscal)|\bQ([1-4])\b(?:\s*(?:of )?FY)?", re.I)
 
 
 def raw_problems(raw: dict, inputs: dict, k: dict | None = None, docs: dict | None = None) -> list:
     out = []
     pk = raw.get("pack") or {}
     text = check.text_of(pk)
+    from app.domain.event.chain import fiscal_quarter
+    now_q = int(fiscal_quarter()[1])
+    said = {"first": 1, "second": 2, "third": 3, "fourth": 4, "last": 4, "final": 4}
+    for m in QUARTER.finditer(check.text_of(pk.get("buying"))):
+        q = int(m.group(2)) if m.group(2) else said[m.group(1).lower()]
+        before = check.text_of(pk.get("buying"))[max(0, m.start() - 30):m.start()].lower()
+        if q != now_q and re.search(r"\b(today|now|current|we are|this is|falls)\b", before + m.group(0).lower()):
+            out.append(f"Today is {fiscal_quarter()} of the Indian financial year, not Q{q}: correct the budget point.")
+            break
     on = the_deal(k or {}, docs or {})
     mail = check.text_of({"e": (pk.get("close") or {}).get("email")}) if isinstance(pk.get("close"), dict) else ""
     if on["name"] and on["others"] & _amounts(mail):

@@ -222,19 +222,43 @@ def seconds(n: int) -> int:
 CLIENT_VOICE = re.compile(r"^\W*(?:he|she|they)\b|\b(?:him|his|her)\b", re.I)
 
 
-def client_voice(sentence: str) -> bool:
-    """A sentence in a client's voice, about the consultant ("He found where our work was waiting…")."""
-    return bool(CLIENT_VOICE.search(sentence or ""))
+def client_voice(sentence: str, k: dict | None = None) -> bool:
+    """A sentence in a client's voice, about the consultant ("He found where our work was waiting…", "Meera built the foundation that
+    finally made our automation work.")."""
+    first = ((k or {}).get("name") or "").split()
+    named = bool(first) and bool(re.search(rf"\b{re.escape(first[0])}\b", sentence or "", re.I))
+    return bool(CLIENT_VOICE.search(sentence or "")) or named
 
 
-def writer_notes(missing: list, sentence: str = "") -> str:
+def first_person_line(sentence: str, k: dict | None = None) -> str:
+    """A plain first-person version of a sentence about the consultant, for when no writer gave one (test mode, or a draft without it):
+    "She makes our plant run…" is "I make our plant run…"."""
+    name = ((k or {}).get("name") or "").strip()
+    subj = "|".join(re.escape(x) for x in (name, name.split()[0] if name else "") if x) or "(?!x)x"
+    m = re.match(rf"\s*(?:he|she|they|{subj})\s+(\w+)(.*)$", sentence or "", re.I | re.S)
+    if not m:
+        return sentence
+    verb = {"was": "was", "has": "have", "is": "am", "does": "do", "goes": "go", "were": "was", "are": "am"}.get(m.group(1).lower())
+    if not verb:
+        v = m.group(1)
+        verb = v[:-2] if re.search(r"(sh|ch|x|ss|z)es$", v) else v[:-3] + "y" if v.endswith("ies") else v[:-1] if v.endswith("s") and not v.endswith("ss") else v
+    rest = re.sub(r"\b(him|them)\b", "me", re.sub(r"\b(his|their)\b", "my", m.group(2)))
+    return f"I {verb}{rest}"
+
+
+def first_person(sentence: str, k: dict | None = None) -> bool:
+    """Their sentence has to be rewritten into the first person before the story can carry it (review of 16 Dec)."""
+    return bool(str(sentence or "").strip()) and client_voice(sentence, k)
+
+
+def writer_notes(missing: list, sentence: str = "", k: dict | None = None) -> str:
     """What the writer must know about the gaps the participant couldn't fill: write around them, never fill them."""
     out = []
-    if client_voice(sentence):
-        out.append("The underlined sentence is in a client's voice, about the consultant. Keep its exact words, introduced plainly as what a "
-                   "client says (for example \"That's what an operations head tells their boss: he found where our work was waiting and made "
-                   "it stop.\"), so no listener thinks someone else in the story said or did it. No quotation marks, and never invent a "
-                   "particular client, day or event to say it.")
+    if first_person(sentence, k):
+        out.append("The underlined sentence is written in a client's voice, about the consultant. Rewrite it into the first person, keeping its "
+                   "meaning and as many of its words as you can (\"Meera found where our work was waiting\" becomes \"I find where the work is "
+                   "waiting\"), and weave that first-person line into the story straight after the moment. Put that line, exactly as the story "
+                   "says it, in `line`. Never their name or he, she or they for the consultant anywhere in the kit.")
     elif sentence.strip():
         out.append("The underlined sentence is the participant's own line. Never write that the client in the story, or anyone else, said it.")
     if "number" in missing:
@@ -251,13 +275,20 @@ def writer_notes(missing: list, sentence: str = "") -> str:
     return "\n".join(out)
 
 
-def raw_problems(raw: dict, inputs: dict, missing: list = ()) -> list:
+def raw_problems(raw: dict, inputs: dict, missing: list = (), k: dict | None = None) -> list:
     """What to ask the writer to fix in its own draft (code would otherwise patch it). None of these stop the kit."""
     out = []
     sp = raw.get("spoken") or {}
     script = " ".join(str(p) for p in sp.get("script") or [])
     sent = (inputs.get("sentence") or "").strip()
-    if sent and not woven_span(script, sent):
+    if first_person(sent, k):
+        line = str(sp.get("line") or "").strip()
+        if not line or line not in " ".join(str(p) for p in sp.get("script") or []):
+            out.append("Rewrite the underlined sentence into the first person, weave it into the 60-second story straight after the moment, and copy "
+                       "that line from the story into `line`, character for character.")
+        elif client_voice(line, k):
+            out.append(f"The line \"{line}\" still speaks about the consultant: write it in the first person (I, my).")
+    elif sent and not woven_span(script, sent):
         out.append(f"The 60-second story should carry the participant's sentence in their own words, as a natural line "
                    f"straight after the moment: \"{sent}\".")
     n = spoken_words(sp.get("script"))
@@ -306,8 +337,14 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     script = [str(p) for p in sp.get("script") or [] if str(p).strip()]
     joined = "\n\n".join(script)
     line = str(sp.get("line") or "").strip()
-    if not (line and line in joined and (not sent or woven_span(line, sent))):
+    rewritten = first_person(sent, k) and bool(line) and (line in joined or line in joined.replace(PAUSE + " ", ""))
+    if rewritten:
+        page["sentence"] = line                    # their sentence, now in the first person: the page's headline too
+        sent = line
+    elif not (line and line in joined and (not sent or woven_span(line, sent))):
         line = woven_span(joined, sent) or ""
+    if sent and not line and first_person(sent, k):
+        sent = page["sentence"] = first_person_line(sent, k)         # never their sentence in a client's voice about them
     if sent and not line:                         # never a story without their sentence: it goes straight after the pause
         at = next((i for i, p in enumerate(script) if PAUSE in p), None)
         if at is None:
@@ -337,7 +374,8 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     n = spoken_words(script)
     first = (k.get("name") or "").split()[0] if (k.get("name") or "").split() else ""
     cue = str(sp.get("moment_cue") or "").strip().rstrip(".")
-    number = page["number"] or str(page.get("figure") or "").strip()
+    number = page["number"]
+    outcome = "" if number else str(page.get("figure") or "").strip()        # with no outcome number: the plain outcome, never years or clients
     use = outputs.setdefault("use", {})
     cols = ["situation", "which version", "how long", "how to lead in", "how to hand over"]
     rows = [r for r in use.get("where") or [] if isinstance(r, list)]
@@ -347,7 +385,9 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     use["not_when"] = list(NOT_WHEN)
     use["practice"] = list(PRACTICE)
     told = not page.get("no_moment")
-    three = [x for x in ((f"the moment ({cue})" if cue else "the moment" if told else "the problem you kept seeing"), (f"the number ({number})" if number else "the number"),
+    three = [x for x in ((f"the moment ({cue})" if cue else "the moment" if told else "the problem you kept seeing"),
+                         (f"the number ({number})" if number else f"what changes for your client ({outcome[0].lower() + outcome[1:]})" if outcome
+                          else "what changes for your client"),
                          (f"your sentence (\"{sent}\")" if sent else "your sentence"))]
     use["say"] = [
         f"Your 60-second story is {n} words. At about {WPM} words a minute, that takes about {seconds(n)} seconds out loud.",
@@ -370,7 +410,7 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
     for i, point in enumerate(CHECK_POINTS, start=1):
         c = by_n.get(i) or {}
         item = {"n": i, "point": point, "met": c.get("met"), "missing": str(c.get("missing") or "").strip(),
-                "question": str(c.get("question") or "").strip()}
+                "question": str(c.get("question") or "").strip(), "fixed": str(c.get("fixed") or "").strip() if c.get("met") is True else ""}
         if i == 7:
             item["met"] = bool(sent and line)
             if item["met"]:
@@ -382,8 +422,12 @@ def assemble(outputs: dict, inputs: dict, k: dict) -> dict:
             item["met"] = 120 <= n <= 160
             item["missing"] = "" if item["met"] else f"It is {n} words; aim for 120 to 160."
             item["question"] = "" if item["met"] else ("Which line can you cut?" if n > 160 else "What else happened in that moment?")
+        if i == 7 and rewritten:
+            item["fixed"] = f"You wrote \"{(inputs.get('sentence') or '').strip()}\"; your story now says \"{line}\"."
         if item["met"] is True:
             item["missing"] = item["question"] = ""
+        if item["fixed"] and not item["fixed"].lower().startswith("fixed"):
+            item["fixed"] = "Fixed: " + item["fixed"][0].lower() + item["fixed"][1:]
         checks.append(item)
     use["checks"] = checks
     return outputs

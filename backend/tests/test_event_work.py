@@ -37,7 +37,8 @@ async def test_origin_story_end_to_end_keeps_the_sentence_word_for_word_and_rend
     _, g = await _make(c, "origin_story")
     assert g["status"] == "ready", g
     v = g["version"]
-    assert INPUTS["origin_story"]["sentence"] in " ".join(v["outputs"]["spoken"]["script"])
+    # the sample's sentence is in a client's voice: the story carries it in the first person (review of 16 Dec)
+    assert v["outputs"]["spoken"]["line"].startswith("I made our plant run") and v["outputs"]["spoken"]["line"] in " ".join(v["outputs"]["spoken"]["script"])
     r = await c.get("/api/event/doc/origin_story/preview")
     assert r.status_code == 200 and "Meera Iyer" in r.text and "Newsreader" in r.text
     assert "default-src 'none'" in r.headers["content-security-policy"]

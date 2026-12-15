@@ -9,6 +9,7 @@ import re
 from datetime import date, timedelta
 
 from app.domain.event import check
+from app.domain.event.chain import gap_line
 from app.domain.event.fees import lakh, rupees
 from app.domain.event.proposal import _clean
 
@@ -102,15 +103,19 @@ def spread(total: int, weights: list) -> list:
 
 
 def numbers(m: dict) -> list:
-    """Each week's numbers: they add up to the 90-day targets. New people every week; conversations follow a week behind."""
+    """Each week's numbers: they add up to the 90-day targets. New people every week; conversations follow a week behind. Diagnostics
+    are proposed up to week 10; in week 11 the next level is proposed, and in week 12 the engagement is won (review of 16 Dec)."""
     sent = spread(m["contacts"], [5, 5, 5, 5, 4, 4, 3, 3, 3, 3, 3, 2, 2])
     talks = spread(m["talks"], [0, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0])
-    prop = spread(m["proposed"], [0, 0, 0, 1, 2, 2, 2, 1, 1, 1, 1, 0, 0])
+    prop = spread(m["proposed"], [0, 0, 0, 1, 2, 2, 2, 1, 1, 2, 0, 0, 0])
     paid = spread(m["paid"], [0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0])
-    return [{"sent": a, "talks": b, "proposed": c, "paid": e} for a, b, c, e in zip(sent, talks, prop, paid)]
+    wins = m.get("wins", 0)
+    nxt = [0] * 10 + [wins, 0, 0]
+    won = [0] * 11 + [wins, 0]
+    return [{"sent": a, "talks": b, "proposed": c, "paid": e, "next": x, "won": w} for a, b, c, e, x, w in zip(sent, talks, prop, paid, nxt, won)]
 
 
-def by_friday(n: dict) -> str:
+def by_friday(n: dict, level2: str = "") -> str:
     s = lambda v, one, many: f"{v} {one if v == 1 else many}"
     parts = [s(n["sent"], "new message sent", "new messages sent")]
     if n["talks"]:
@@ -119,6 +124,10 @@ def by_friday(n: dict) -> str:
         parts.append(s(n["proposed"], "diagnostic proposed", "diagnostics proposed"))
     if n["paid"]:
         parts.append(s(n["paid"], "diagnostic bought", "diagnostics bought"))
+    if n.get("next"):
+        parts.append(s(n["next"], f"proposal for {level2 or 'the next level'} sent", f"proposals for {level2 or 'the next level'} sent"))
+    if n.get("won"):
+        parts.append(s(n["won"], "engagement won", "engagements won"))
     return ", ".join(parts + ["2 posts published"])
 
 
@@ -165,15 +174,21 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, rows: list) -> di
     m = pl["maths"] = maths(inputs, k, docs)
     from app.domain.event import diagnostic
     di = ((docs or {}).get("diagnostic") or {}).get("inputs") or {}
-    pl["diagnostic"] = diagnostic.product_name(di) if di else ((k.get("levels") or [{}])[0].get("name") or "diagnostic")
+    pl["diagnostic"] = k.get("diagnostic") or (diagnostic.product_name(di) if di else ((k.get("levels") or [{}])[0].get("name") or "diagnostic"))
     nums = numbers(m)
+    lv = k.get("levels") or []
+    level2 = lv[1]["name"] if len(lv) > 1 and lv[1].get("name") else ""
     wr = [x for x in pl.get("weeks") or [] if isinstance(x, dict)]
     weeks = []
     for i in range(13):
         b = 0 if i < 4 else 1 if i < 9 else 2
         w = wr[i] if i < len(wr) else {}
         weeks.append({**{x: str(w.get(x) or "").strip() for x in ("focus", "outreach", "conversations", "selling", "visibility", "asset")},
-                      "focus": unlabelled(w.get("focus")), "week": i + 1, "date": rows[i] if rows else "", "friday": by_friday(nums[i]), "hours": split_hours(pl["hours"], b)})
+                      "focus": unlabelled(w.get("focus")), "week": i + 1, "date": rows[i] if rows else "", "friday": by_friday(nums[i], level2), "hours": split_hours(pl["hours"], b)})
+    if m["wins"] and not re.search(r"\b(win|won|sign)", weeks[11]["selling"], re.I):
+        weeks[11]["selling"] = "Win the engagement" + (f": {level2}" if level2 else "") + (f". {weeks[11]['selling']}" if weeks[11]["selling"] else "")
+    if m["wins"] and level2 and not re.search(r"propos", weeks[10]["selling"], re.I):
+        weeks[10]["selling"] = f"Propose {level2}" + (f". {weeks[10]['selling']}" if weeks[10]["selling"] else "")
     pl["weeks"] = weeks
     so = lambda n, key: sum(x[key] for x in nums[:n])
     pl["checks"] = [{"day": d, "sent": so(n, "sent"), "talks": so(n, "talks"), "proposed": so(n, "proposed"), "paid": so(n, "paid"),
@@ -188,18 +203,52 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, rows: list) -> di
     lst = [x for x in pl.get("messages") or [] if isinstance(x, dict)]
     pl["messages"] = [{**x, "name": n} for i, n in enumerate(MESSAGES) for x in [ms.get(n.lower()) or (lst[i] if i < len(lst) else {})] if x.get("body")]
     pl["review"] = [x for x in pl.get("review") or [] if str(x).strip()] or FRIDAY
-    gaps = [f"Left out until you can fill it: \"{g[:150]}\"" for g in gone]
+    hours_gap = fit_hours(pl, pl["hours"])
+    gaps = [gap_line("Left out until you can fill it", g) for g in gone]
     if not m["network"]:
         gaps.append("How many people could you write to? Add the number, and the plan shows how far your network goes.")
     if not m["dream"]:
         gaps.append("Your dream number isn't saved yet: add it in your Fee and Answers Sheet, and the plan shows what these 90 days add to it.")
+    if hours_gap:
+        gaps.append(hours_gap)
     pl["gaps"] = gaps
     return outputs
+
+
+HOURS = re.compile(r"(\d+(?:\.\d+)?|one|two|three|four|five|six)\s*(?:-|–|to)?\s*(?:\d+\s*)?(?:hours?|hrs?|h)\b", re.I)
+WORDH = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
+
+def week_hours(rows: list) -> float:
+    total = 0.0
+    for x in rows:
+        for m in HOURS.finditer(check.text_of(x)):
+            v = m.group(1).lower()
+            total += WORDH.get(v) or float(v)
+    return total
+
+
+def fit_hours(pl: dict, hours: int) -> str:
+    """"When each block happens" adds up to the hours a week they gave: a shortfall gets its own row, never a schedule that adds up to less."""
+    rows = [x for x in pl.get("when") or [] if isinstance(x, dict)]
+    got = week_hours(rows)
+    if not hours or not rows or not got or abs(got - hours) < 0.5:
+        return ""
+    if got < hours:
+        left = hours - got
+        left = int(left) if float(left).is_integer() else left
+        rows.append({"a": "Wherever it fits in the week", "b": f"{left} hour{'s' if left != 1 else ''}: catch-up on follow-ups, notes and the tracker"})
+        pl["when"] = rows
+        return ""
+    return f"Your week as written adds up to {got:g} hours, more than the {hours} you can give: cut a block, or raise the hours."
 
 
 def raw_problems(raw: dict, inputs: dict) -> list:
     out = []
     pl = raw.get("plan") or {}
+    h, got = num(inputs.get("hours")), week_hours([x for x in pl.get("when") or [] if isinstance(x, dict)])
+    if h and got and abs(got - h) >= 0.5:
+        out.append(f"\"When each block happens\" adds up to {got:g} hours, but they give {h} a week: make the rows add up to exactly {h}.")
     if check.BRACKET.search(check.text_of(pl)):
         out.append("No placeholders anywhere in the plan or the messages: write them so they can be sent as they are.")
     wk = [x for x in pl.get("weeks") or [] if isinstance(x, dict)]

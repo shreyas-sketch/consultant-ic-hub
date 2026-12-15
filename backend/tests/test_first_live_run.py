@@ -116,6 +116,9 @@ def test_a_cover_names_only_the_person_the_consultant_named():
     d = lambda dream: render.Doc(BY_KEY["proposal"], {"outputs": {}}, {}, {"name": "Shreyas"}, visuals.palette("#22318C"), {}, dream, mb)
     assert render._prepared_for(d({"company": "X Ltd", "role": "Managing Director"})) == "Prepared for Managing Director, X Ltd"
     assert render._prepared_for(d({"company": "X Ltd", "role": "CFO", "person": "Anita Rao"})) == "Prepared for Anita Rao, CFO, X Ltd"
+    # review of 16 Dec: a Meeting Brief that names its person plainly addresses every document to them
+    mb["meeting_brief"]["versions"][0]["outputs"]["brief"]["summary"] = {"name": "Asha Rao", "role": "Chief Financial Officer"}
+    assert render._prepared_for(d({"company": "X Ltd", "role": "Managing Director"})) == "Prepared for Asha Rao, Chief Financial Officer, X Ltd"
 
 
 def test_the_framework_has_the_same_stages_in_every_document():

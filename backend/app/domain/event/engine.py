@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import autofill, brief, check, diagnostic, engagement, fees, findings, meeting, negotiation, ninety, origin, outlook, proposal, retainer
+from app.domain.event import autofill, brief, chain, check, diagnostic, engagement, fees, findings, meeting, negotiation, ninety, origin, outlook, proposal, retainer
 from app.domain.event import profile as profile_kit
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER, SHAPE_NOW
 from app.integrations import llm
@@ -54,7 +54,7 @@ KIND_SCHEMA = {
     "trends": _arr(_obj({"trend": S, "what": S, "means": S, "facts": _arr(FACT)})),
     "scenarios": _arr(_obj({"name": S, "story": S, "must_be_true": S, "do_now": S})),
     "weeks": _arr(_obj({"week": I, "action": S})),
-    "checks": _arr(_obj({"n": I, "met": B, "missing": S, "question": S})),
+    "checks": _arr(_obj({"n": I, "met": B, "missing": S, "question": S, "fixed": S})),
     # the Client Brief
     "summary": _obj({"fit": {"type": "string", "enum": ["strong", "medium", "stretch"]}, "fit_why": S, "why_now": S, "source": S,
                      "start_with": S, "first_move": S, "worth": S}),
@@ -256,7 +256,7 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "posts6": "six items {about, hook, lines: three to six, question}",
          "talk20": "{title, opening: the words to open with, outline: items {minutes, what}, adding to 20, headlines: eight to ten slide headlines}",
          "fnotes": "one item per slide {slide: title | answer | looked | finding1 | finding2 | finding3 | cost | waiting | recommend | roadmap | decision, say}",
-         "checks": "a list, each {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
+         "checks": "a list, each {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met), fixed: when the notes lacked it but the finished story has it, \"You wrote X; your story now says Y.\" (else empty)}"}
 
 
 # ---------------- what the Office already knows ----------------
@@ -275,7 +275,9 @@ async def known(ctx) -> dict:
     name = p.get("consultant_name") or ""
     return {"name": name, "practice": real_practice(p.get("practice_name") or ws.get("name") or "", name),
             "email": p.get("email") or "", "phone": p.get("phone") or "", "website": p.get("website") or "",
-            "linkedin": p.get("linkedin") or "", "city": p.get("city") or "",
+            "linkedin": p.get("linkedin") or "", "city": p.get("city") or "", "pronouns": p.get("pronouns") or "",
+            "vendor_ties": p.get("vendor_ties") or "", "larger_clients": p.get("larger_clients") or "",
+            "profile_asked": bool(s.get("profile_asked")),
             "niche": niche, "positioning": b.get("positioning") or "", "ideal_client": s.get("ideal_client") or "",
             "buyers": who.get("buyers") or [], "problem": s.get("problem") or "", "tone": (s.get("tone") or "warm but professional").strip(),
             "framework": method.get("name") or "", "framework_stages": [st.get("name") for st in method.get("steps") or [] if st.get("name")],
@@ -403,8 +405,6 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None) -> list:
                       "Add your three levels and their fees (Settings › Levels). The fees are used exactly as you set them."))
     if f["key"] == "ninety_days":
         qs = ninety.name_question(inputs, k) + qs
-    if f["key"] == "profile_pack" and not profile_kit.photo_of(inputs, docs):
-        qs.insert(0, profile_kit.PHOTO_ASK)
     if f.get("reads") and "dream_client" in f["reads"] and not dream_client(docs).get("company"):
         qs.insert(0, "Name your dream client first, in the Client Brief.")
     return qs[:3]
@@ -584,7 +584,8 @@ def system_prompt(k: dict, f: dict) -> str:
             + ("- Never invent a fact, a number, a client, a result or a moment. If something is missing, write around it in plain words; "
                "never a placeholder in square brackets.\n" if f.get("own_gate") else
                "- Never invent a fact, a number, a client name, a testimonial or a result. If something is needed and missing, write a clear "
-               "placeholder in square brackets, such as [add the client's revenue].\n")
+               "placeholder in square brackets, such as [add the client's revenue]; never one for anything <earlier_work> or <profile> gives. "
+               "Every sentence must read well as it is: never a label with nothing after it, and never a sentence that only works once a gap is filled.\n")
             + "- Write that a client, a buyer or anyone else said something, or that the participant hears it from them, only when the participant's "
             "notes or a testimonial give those words as said.\n"
             + "- Plain, confident business English, the way a senior Indian consultant writes. No jargon, no hype, no emojis, no exclamation marks.\n"
@@ -592,7 +593,7 @@ def system_prompt(k: dict, f: dict) -> str:
             "- The profile's wording about their levels and offer may come from another industry. Say the same promise in this document's world: "
             "no trucks, sites, plants or shop floors unless the client or the industry written about has them.\n"
             "- When a person's name or pronouns aren't given, refer to them by their role (\"the founder\", \"the COO\") or as "
-            "\"they\". Never assume he or she.\n"
+            "\"they\". Never assume he or she. The consultant is the exception: " + (chain.refer_note(k) or "use their name.") + "\n"
             "- Every sentence, and every question you reword, must be grammatical English. Read each one back before you finish.\n"
             + (f"- {f['voice']}\n" if f.get("voice") else "- Write in the first person unless a section says otherwise.\n")
             + f"- Tone: {k['tone']}.\n"
@@ -628,7 +629,8 @@ def schema_for(o: dict, first: bool) -> dict:
 
 
 def _profile_for_prompt(k: dict) -> dict:
-    keep = ("name", "practice", "niche", "positioning", "ideal_client", "buyers", "problem", "framework", "framework_stages", "proof")
+    keep = ("name", "practice", "niche", "positioning", "ideal_client", "buyers", "problem", "framework", "framework_stages", "proof",
+            "vendor_ties", "larger_clients")
     out = {x: k[x] for x in keep if k.get(x)}
     guess = ((k.get("brief") or {}).get("problems") or [{}])[0].get("quote")
     if guess and out.get("problem") == guess:             # a line their Niche Recommendation wrote for a client: it became "what I hear from buyers"
@@ -676,8 +678,13 @@ def _fake_section(s: dict, inputs: dict, k: dict, facts: list, f_key: str = ""):
     n = (n if isinstance(n, int) else (n[1] if n else 3))
     if s["key"] == "help_line" and f_key == "origin_story":
         return "I help " + " ".join(str(inputs.get("resolution") or "my clients").split()[:14])
+    said = str(inputs.get("sentence") or "")
+    if f_key == "origin_story" and origin.first_person(said, k):
+        said = origin.first_person_line(said, k)                  # the line in the first person, as the writer is asked to
+    if s["key"] == "line" and f_key == "origin_story":
+        return said
     if s["key"] == "script" and f_key == "origin_story":       # a test story that has the moment, a pause and the sentence
-        return [" ".join(str(inputs.get(x) or "") for x in ("problem", "tension")), "[pause] " + str(inputs.get("sentence") or ""),
+        return [" ".join(str(inputs.get(x) or "") for x in ("problem", "tension")), "[pause] " + said,
                 " ".join(str(inputs.get(x) or "") for x in ("resolution", "number"))]
     if kind == "para":
         return [short] * min(3, (s.get("count") or 1) if isinstance(s.get("count"), int) else 1)
@@ -962,6 +969,27 @@ async def write_output_retrying(*a, **kw):
         return await write_output(*a, **kw)
 
 
+async def write_all(ctx, f, outs, first, k, inputs, docs, facts, settings_doc, instruction, problems, edited, gaps_note) -> list:
+    """Every part of the document, in parallel, except a part that must agree with another (the paper's kit with the paper, the
+    playbook with the proposal's cards, the presenter guide with the deck): it is written once that part is, reading it."""
+    after = f.get("after") or {}
+    wave = [o for o in outs if o["key"] not in after]
+    got = await asyncio.gather(*[write_output_retrying(ctx, f, o, first and i == 0, k, inputs, docs, facts, settings_doc, instruction, problems,
+                                                       keep=edited.get(o["key"]), gaps_note=gaps_note) for i, o in enumerate(wave)])
+    by = {o["key"]: r for o, r in zip(wave, got)}
+    later = [o for o in outs if o["key"] in after]
+    if later and not (first and [q for q in (got[0] or {}).get("needs_more") or [] if str(q).strip()]):
+        def shown(key):
+            part = {a: b for a, b in (by.get(key) or {}).items() if a != "needs_more"}
+            return (f"\n<this_document part=\"{key}\">{json.dumps(part, ensure_ascii=False)[:12000]}</this_document>\n"
+                    f"Above is the {key} of this same document, already written. Agree with it exactly: the same names, options, dates, figures, "
+                    "titles and findings. Cite only what it says.")
+        got2 = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, problems,
+                                                            keep=edited.get(o["key"]), gaps_note=gaps_note + shown(after[o["key"]])) for o in later])
+        by.update({o["key"]: r for o, r in zip(later, got2)})
+    return [by.get(o["key"]) or {} for o in outs]
+
+
 # ---------------- 6. what code adds ----------------
 
 def _launch_weeks(launch: str):
@@ -1021,7 +1049,7 @@ def assemble(f: dict, outputs: dict, inputs: dict, k: dict, facts: list, docs: d
     if f["key"] == "proposal":
         proposal.assemble(outputs, inputs, k, docs)
     if f["key"] == "fee_sheet":
-        fees.assemble(outputs, inputs, k)
+        fees.assemble(outputs, inputs, k, docs)
     if f["key"] == "engagement_plan":
         engagement.assemble(outputs, inputs, k, docs)
     if f["key"] == "retainer":
@@ -1091,6 +1119,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     sid = await trace.step("think", "Reading your notes")
     k = await known(ctx)
     docs = await docs_by_key(ctx)
+    k = chain.apply(k, docs)                       # the diagnostic's name, each level's terms: read from the earlier documents
     for fld in f["fields"]:
         if fld.get("prefill") and not _filled(inputs.get(fld["key"])):
             inputs[fld["key"]] = prefill(fld["prefill"], k)
@@ -1105,6 +1134,9 @@ async def _generate(ctx, trace, f, run) -> dict:
             k["brain"] = False                    # nothing could be read just now: ask as before
         else:
             await ctx.data.event_docs.update({"feature": key}, {"inputs": inputs, "filled": marks})
+    for x in ("pronounce",) if key == "profile_pack" else ("industry",) if key == "outlook" else ():
+        if x in marks and str(inputs.get(x) or "").strip():
+            inputs[x] = prefill("niche", k) if x == "industry" else ""      # theirs to give: a guess from the Brain is not used
     qs = gate(f, inputs, k, docs, only=autofill.still_needed(f, inputs) if k["brain"] else None)
     if key == "retainer" and not qs:              # standard terms: set once, used every time
         terms = {t: str(inputs.get(t) or "").strip() for t in retainer.DEFAULT_TERMS if str(inputs.get(t) or "").strip()}
@@ -1116,7 +1148,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         k["no_moment"] = "moment" in missing and not str(inputs.get("tension") or "").strip()
     if not qs and f.get("own_gate") and not k["brain"] and not doc.get("versions") and not doc.get("gate_asked"):
         # One round only: the questions are asked together, and the next press writes the kit whatever the answers.
-        qs = origin.setup_questions(k, inputs) + origin.questions(missing)
+        qs = origin.questions(missing)
         if qs:
             hint = origin.HINT
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
@@ -1127,6 +1159,19 @@ async def _generate(ctx, trace, f, run) -> dict:
               else profile_kit.questions(inputs))
         if qs:
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
+    if not qs or f.get("own_gate") or key == "profile_pack":
+        # The profile, asked once before the first document (and once more in the Profile Kit if something is still empty):
+        # a document never shows a missing name, practice, contact, photo or pronoun (review of 16 Dec, fix A).
+        again = key == "profile_pack" and not doc.get("versions") and not doc.get("profile_asked")
+        ask = chain.setup_questions(k, bool(profile_kit.photo_of(inputs, docs))) if (not k.get("profile_asked") or again) else []
+        if key == "profile_pack":                                      # its own photo box, asked for once: without one it goes without
+            ask = [profile_kit.PHOTO_ASK if a == chain.PHOTO_ASK else a for a in ask if a != chain.MEETING_ASK]
+        if ask:
+            qs = ask + [q for q in qs if q not in ask]
+            hint = hint or (origin.HINT if f.get("own_gate") else chain.HINT)
+            await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"setup.profile_asked": now()}})
+            if key == "profile_pack":
+                await ctx.data.event_docs.update({"feature": key}, {"profile_asked": True})
     await trace.end(sid)
     if qs:
         await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": qs, "questions_hint": hint,
@@ -1182,10 +1227,10 @@ async def _generate(ctx, trace, f, run) -> dict:
             if v:
                 edited.setdefault(ok, {})[sk] = v
     gaps_note = profile_kit.writer_notes(inputs, k, docs) if key == "profile_pack" else proposal.writer_notes(k) if key == "proposal" \
-        else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "")
-    results = await asyncio.gather(*[write_output_retrying(ctx, f, o, i == 0, k, inputs, docs, facts, settings_doc, instruction,
-                                                           keep=edited.get(o["key"]), gaps_note=gaps_note)
-                                     for i, o in enumerate(outs)])
+        else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "", k) if key == "origin_story" \
+        else engagement.writer_notes(k, docs, inputs) if key == "engagement_plan" else outlook.writer_notes(inputs, k) if key == "outlook" else ""
+    gaps_note = "\n".join(x for x in (gaps_note, chain.notes(f, k, docs)) if x)
+    results = await write_all(ctx, f, outs, True, k, inputs, docs, facts, settings_doc, instruction, (), edited, gaps_note)
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
         await trace.end(sid)
@@ -1204,9 +1249,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         await trace.end(sid, chips=probs[:3])
         sid = await trace.step("think", "Tightening the draft")
         try:
-            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs,
-                                                                keep=edited.get(o["key"]), gaps_note=gaps_note)
-                                          for o in outs])
+            redo = await write_all(ctx, f, outs, False, k, inputs, docs, facts, settings_doc, instruction, probs, edited, gaps_note)
             outputs = {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}
         except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
             log.warning("event redo failed, keeping the first draft", extra={"fields": {"feature": key, "error": type(e).__name__}})
@@ -1218,9 +1261,7 @@ async def _generate(ctx, trace, f, run) -> dict:
         await trace.end(sid, chips=hard[:3])
         sid = await trace.step("think", "Fixing the last details")
         try:
-            redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard,
-                                                                keep=edited.get(o["key"]), gaps_note=gaps_note)
-                                          for o in outs])
+            redo = await write_all(ctx, f, outs, False, k, inputs, docs, facts, settings_doc, instruction, hard, edited, gaps_note)
             built, wrapped, hard = finish(f, {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
         except Exception as e:  # noqa: BLE001
             log.warning("event last fix failed", extra={"fields": {"feature": key, "error": type(e).__name__}})
@@ -1295,7 +1336,7 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
     built = assemble(f, copy.deepcopy(raw), inputs, k, facts, docs)
     probs = [p for p in check.problems(f, built, inputs, allowed, k.get("never_say")) if not p.startswith("These numbers")]
     if f["key"] == "origin_story":
-        probs += origin.raw_problems(raw, inputs, missing)
+        probs += origin.raw_problems(raw, inputs, missing, k)
     if f["key"] == "client_brief":
         probs += brief.raw_problems(raw, inputs, facts)
     if f["key"] == "meeting_brief":
@@ -1307,7 +1348,7 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
     if f["key"] == "fee_sheet":
         probs += fees.raw_problems(raw, inputs)
     if f["key"] == "engagement_plan":
-        probs += engagement.raw_problems(raw, inputs)
+        probs += engagement.raw_problems(raw, inputs, k, docs)
     if f["key"] == "profile_pack":
         probs += profile_kit.raw_problems(raw, inputs, k, docs)
     if f["key"] == "negotiation":
@@ -1339,9 +1380,37 @@ def finish(f, raw: dict, inputs, k, facts, docs, allowed):
         raw.setdefault(ok, {})[sk] = v
     left_out = set() if f["key"] in ("origin_story", "client_brief") else {
         (o["key"], s["key"]) for o in f["outputs"] for s in o["sections"] if (raw.get(o["key"]) or {}).get(s["key"])}
-    outputs = assemble(f, raw, inputs, k, facts, docs)
+    outputs = mended(f, assemble(f, raw, inputs, k, facts, docs))
     hard = [p for p in check.problems(f, outputs, inputs, allowed + "\n" + check.text_of(outputs), k.get("never_say"), left_out) if any(h in p for h in HARD)]
     return outputs, wrapped, hard
+
+
+# Where a document keeps its private "before you send" list: a sentence left out for being unfinished is listed there.
+PRIVATE_LIST = {"proposal": ("note", "gaps"), "fee_sheet": ("sheet", "flags"), "engagement_plan": ("glance", "before"), "profile_pack": ("guide", "before"),
+                "negotiation": ("pack", "checklist"), "retainer": ("playbook", "before"), "findings": ("guide", "before"), "outlook": ("kit", "notes"),
+                "ninety_days": ("plan", "gaps"), "meeting_brief": ("brief", "before")}
+NEVER_MEND = {("origin_story", "use"), ("profile_pack", "guide")}
+
+
+def mended(f: dict, outputs: dict) -> dict:
+    """No broken sentences (review of 16 Dec, fix C): a sentence a missing value left half built ("Level 3:.", "Together we have,
+    and…") is left out of the page, and listed in the private list in plain words, never printed."""
+    gone = []
+    keep = PRIVATE_LIST.get(f["key"])
+    for ok, part in outputs.items():
+        if not isinstance(part, dict) or (f["key"], ok) in NEVER_MEND:
+            continue
+        for sk in list(part):
+            if (ok, sk) == keep:
+                continue
+            part[sk] = chain.mend_all(part[sk], gone)
+    if gone and keep:
+        lst = outputs.setdefault(keep[0], {}).get(keep[1])
+        lst = list(lst) if isinstance(lst, list) else []
+        lst += [chain.gap_line("Left out because it was unfinished; rewrite it with the missing value, or leave it out", g) for g in dict.fromkeys(gone)
+                if check.words(g) > 2]
+        outputs[keep[0]][keep[1]] = lst
+    return outputs
 
 
 def earlier_facts(d) -> list:
