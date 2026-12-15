@@ -164,30 +164,30 @@ KIND_SCHEMA = {
     "talk20": _obj({"title": S, "opening": S, "outline": _arr(_obj({"minutes": S, "what": S})), "headlines": _arr(S)}),
 }
 SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "quote": "one line", "facts": "facts, each {text, source: the fact's id such as S2}",
-         "qa": "items {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "items {a, b}",
-         "steps": "items {title, text}", "rows": "table rows, each a list of cells", "slide": "{headline: a headline that makes the point by itself, points: 2 to 4 short supporting lines}",
-         "lines": "items {label, text}", "dq": "items {stage, q, type: scale | yes_no | short, low: what 1 means (scale only), high: what 5 means (scale only), why: one line on why we ask}",
-         "guide": "items {title, instruction: a short grey instruction on what to write there}", "answers": "items {q: the feared question, story: the story answer, short: the one-line answer}",
+         "qa": "a list, each {q: the question, why: why it is asked, listen: what to listen for}", "pairs": "a list, each {a, b}",
+         "steps": "a list, each {title, text}", "rows": "table rows, each a list of cells", "slide": "{headline: a headline that makes the point by itself, points: 2 to 4 short supporting lines}",
+         "lines": "a list, each {label, text}", "dq": "a list, each {stage, q, type: scale | yes_no | short, low: what 1 means (scale only), high: what 5 means (scale only), why: one line on why we ask}",
+         "guide": "a list, each {title, instruction: a short grey instruction on what to write there}", "answers": "a list, each {q: the feared question, story: the story answer, short: the one-line answer}",
          "findings": "one item per finding {headline: the so-what as a headline, what, why, evidence}", "trends": "one item per trend {trend: as entered, what: what is happening, means: what it means for a company, facts: supporting facts with their ids, or empty}",
          "scenarios": "two items {name, story, must_be_true, do_now}", "weeks": "13 items {week: 1 to 13, action: what to do that week}",
          "summary": "{fit: strong | medium | stretch, fit_why: one line, why_now: one line tied to a dated event, source: that fact's id, start_with, first_move: one sentence, worth: the rough figure, as an estimate}",
-         "events": "items {date: as the fact gives it, text: what happened, means: what it means for the consultant's problem, source: the fact's id}",
+         "events": "a list, each {date: as the fact gives it, text: what happened, means: what it means for the consultant's problem, source: the fact's id}",
          "dialrows": "four items {dial, setting, reason, differs: true or false}",
-         "people": "items {role, name: only if a fact gives it, else empty, why: why they matter, source: the fact's id for the name, else empty}",
-         "hypotheses": "items {where: where the problem likely lives, sign: the public sign behind it, source: the fact's id, or empty}",
+         "people": "a list, each {role, name: only if a fact gives it, else empty, why: why they matter, source: the fact's id for the name, else empty}",
+         "hypotheses": "a list, each {where: where the problem likely lives, sign: the public sign behind it, source: the fact's id, or empty}",
          "value": "{figure: the rough estimate, working: the steps with their numbers (cite fact ids like S3 inline), assumptions: each assumption}",
          "firstlines": "three items {kind: question | observation | experience, line, source: the fact's id for an observation, else empty}",
          "letter": "{greeting: e.g. Dear Ms Rao, why_company, source: the fact's id for its number, why_you, discuss: three short points, close: only the sign-off and the consultant's name, e.g. Warm regards, Meera Iyer (nothing after the next step)}",
-         "alternatives": "items {company, why: one line, source: the fact's id}",
+         "alternatives": "a list, each {company, why: one line, source: the fact's id}",
          "msummary": "{name, role, dials: one line, next_step, insight: one line, listen_for}",
          "moves": "five items {move, do: what you do, say: what you say}",
          "firstline": "{theirs: their line word for word, about_them: true or false, better: the rewrite about the client, or empty}",
          "insight3": "{noticed: I noticed…, source: the fact's id, experience: In my experience…, question: the closing question}",
-         "ladder": "items {rung: context | priority | problem | cost | tried | people | success, q: the question, own: true if it is one of theirs, why, listen: what to listen for, follow_up: If they say X, ask Y}",
+         "ladder": "a list, each {rung: context | priority | problem | cost | tried | people | success, q: the question, own: true if it is one of theirs, why, listen: what to listen for, follow_up: If they say X, ask Y}",
          "short15": "{first_line, insight, questions: three, next_step}",
          "email": "{subject, thanks, heard: three bullets, next_step, others, close}",
-         "dguide": "items {stage, q, own: true for theirs, type: number | process | story | yes_no | rating, stronger: the stronger version or empty, stronger_type: number | process | story or empty, after: true for the after question, why, listen, follow_up: If they say X, ask Y, feeds: the report part it feeds}",
-         "rnums": "items {label, value: the figure or empty, to_confirm: true or false}",
+         "dguide": "a list, each {stage, q, own: true for theirs, type: number | process | story | yes_no | rating, stronger: the stronger version or empty, stronger_type: number | process | story or empty, after: true for the after question, why, listen, follow_up: If they say X, ask Y, feeds: the report part it feeds}",
+         "rnums": "a list, each {label, value: the figure or empty, to_confirm: true or false}",
          "rfound": "one item per stage {stage, score: 0 to 5, evidence: one line, to_confirm: true or false}",
          "rprio": "three items {priority, stage, result}",
          "pslide": "{headline: a full sentence, sub: one line, quote: the client's words or empty, told: true if quoted from the client, points: up to three short lines, big: one large number or empty, big_label, working: how a number is worked out, or empty}",
@@ -200,12 +200,12 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "sayit": "three items {level: the level's name, words: the exact words to say}",
          "answers4": "three items, in the order of the questions {q, acknowledge, story, bridge, check, short: the ten-second version, has_story: true or false}",
          "measures3": "three items {measure, start: the starting point or \"measured in week 1\", target, by: the date}",
-         "roles": "items {role, name: the person's name, or \"\" when not known, does: one line}",
-         "phases": "items {name, weeks: e.g. \"Weeks 1-3\", milestone: what the sponsor signs off at its end}",
+         "roles": "a list, each {role, name: the person's name, or \"\" when not known, does: one line}",
+         "phases": "a list, each {name, weeks: e.g. \"Weeks 1-3\", milestone: what the sponsor signs off at its end}",
          "weekplan": "one item per week entered, in order {i_do, team: what your team does, receive: what you receive}",
          "meetings": "four items {what, when, who, covers}",
-         "agenda": "items {minutes: e.g. \"10\", item, who}, adding up to 60 minutes",
-         "datareq": "items {item: the document, data or access, owner: the client-side owner, by: the date needed}",
+         "agenda": "a list, each {minutes: e.g. \"10\", item, who}, adding up to 60 minutes",
+         "datareq": "a list, each {item: the document, data or access, owner: the client-side owner, by: the date needed}",
          "updemail": "{subject, done: bullets, next: bullets, need: what I need from you, bullets, measures: the measures so far, bullets}",
          "sponsor": "{numbers: three items {measure, now, target}, milestones: items {milestone, status}, decision: the one decision needed, risk}",
          "scopenote": "{asked, why: why it matters, time, fee, outcome: what it changes in each, options: three items {name, what}, decides: who decides, by: by when}",
@@ -214,7 +214,7 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "risks": "five items {risk, sign: the early warning sign, action: what you'll do}",
          "calendar": "one item per week entered, in order {meeting, deliverable, decision}",
          "numbers3": "one to three items {figure: e.g. \"₹21 crore\", label: e.g. \"released from receivables\"}",
-         "fwstages": "items, in the framework's order {stage, line: what happens for the client}",
+         "fwstages": "a list, in the framework's order {stage, line: what happens for the client}",
          "casebox": "{client: named only if allowed, else described, problem, did: what I did, figure: the result as a short number, figure_label}",
          "lvlines": "three items {name, line}",
          "talks": "three items {title, abstract: two lines, for_whom, formats: e.g. [\"Keynote\", \"Boardroom session\"]}",
@@ -222,15 +222,15 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "notes6": "six strings, one per slide",
          "deal": "{level, scope, walkaway_sentence, alternative, protect: three strings}",
          "whoneg": "{decider: who decides, dials: the four dials in one line, style: what that means for how to negotiate, others: items {who, cares, pushes}}",
-         "buying": "items {topic: signoff | procurement | budget | pressure | alternatives, point, source: a fact id or \"\", inferred: true when it is typical for companies like this rather than sourced}",
-         "negq": "items {group: Price | Value and risk | Scope | Terms | Comparison | Stalling | This client, q, why, answer: word for word, trade}",
-         "tradetbl": "items {ask: if they ask for, offer: I can offer, get: in return for, never: what must not move}",
+         "buying": "a list, each {topic: signoff | procurement | budget | pressure | alternatives, point, source: a fact id or \"\", inferred: true when it is typical for companies like this rather than sourced}",
+         "negq": "a list, each {group: Price | Value and risk | Scope | Terms | Comparison | Stalling | This client, q, why, answer: word for word, trade}",
+         "tradetbl": "a list, each {ask: if they ask for, offer: I can offer, get: in return for, never: what must not move}",
          "ladder2": "items in order {give, get}",
          "moves2": "five items {move, words: the guidance with exact words}",
-         "signals": "items {signal, means, do}",
+         "signals": "a list, each {signal, means, do}",
          "phrases": "{use: eight strings, avoid: eight strings}",
          "closing": "{how, email_subject, email: the follow-up email body, no_deal: the graceful exit line, follow_up: when to follow up}",
-         "baresults": "items {measure, before, after}",
+         "baresults": "a list, each {measure, before, after}",
          "slips": "three items {risk, cost: the cost of slipping back, or \"\"}",
          "options3": "three items, Care, Grow, Partner {name, includes: strings, suits: who it suits}",
          "quarters": "four items {quarter: Q1..Q4, improvement}",
@@ -238,7 +238,7 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "email2": "{subject, body}",
          "fanswer": "{message, lines: one per finding with its number, recommendation, decision}",
          "looked": "{title: an action title, scope, data, people, period}",
-         "finding4": "items {title: the finding as a full sentence, what, why, so_what, source, exhibit: {type: bars | waterfall | before_after, label: what is measured, unit, items: {label, value: the number alone, highlight: true for the key bar}}}",
+         "finding4": "a list, each {title: the finding as a full sentence, what, why, so_what, source, exhibit: {type: bars | waterfall | before_after, label: what is measured, unit, items: {label, value: the number alone, highlight: true for the key bar}}}",
          "costsum": "{title: an action title, total: in rupees, total_label, rows: items {item, working: the arithmetic, amount: in rupees}}",
          "fslide": "{title: an action title, points: up to three, big: one figure or \"\", big_label}",
          "recs": "{title: an action title, items: three items {action, fixes: the finding's number, benefit: 1 to 5, effort: 1 to 5}}",
@@ -246,7 +246,7 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "decide": "{title: an action title, decision, owner, date}",
          "blocks3": "three items, in order {goal, done, assets: the main documents used}",
          "launchweeks": "13 items, in order {focus, outreach, conversations, selling: selling or delivery, visibility, asset}",
-         "msgs": "items {name: which message, subject: \"\" for a chat message, body}",
+         "msgs": "a list, each {name: which message, subject: \"\" for a chat message, body}",
          "numcite": "three items {figure: exactly as the source states it, label: one line, source: the fact's id}",
          "trend3": "three items {title, globally: items {text: one sentence, source: the fact's id}, india: the same, exhibit: {type: bars | ranked, label: what is compared, unit, items: {label, value: the number alone, source}}, means, example, watch}",
          "signal1": "{title: an action title, what, why, example, source: the example's fact id if it is public, else \"\", confirm: two or three strings}",
@@ -256,7 +256,7 @@ SHAPE = {"para": "a list of paragraphs", "bullets": "a list of short points", "q
          "posts6": "six items {about, hook, lines: three to six, question}",
          "talk20": "{title, opening: the words to open with, outline: items {minutes, what}, adding to 20, headlines: eight to ten slide headlines}",
          "fnotes": "one item per slide {slide: title | answer | looked | finding1 | finding2 | finding3 | cost | waiting | recommend | roadmap | decision, say}",
-         "checks": "items {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
+         "checks": "a list, each {n: the point number, met: true or false, missing: what is missing (empty if met), question: the one question that would fix it (empty if met)}"}
 
 
 # ---------------- what the Office already knows ----------------
@@ -797,7 +797,8 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
               + (f"The participant asks for this change: \"{instruction[:400]}\"\n" if instruction else "")
               + ("The participant changed these parts themselves. Keep their wording exactly:\n"
                  + "\n".join(f"- {sk}: {json.dumps(v, ensure_ascii=False)}" for sk, v in (keep or {}).items()) + "\n" if keep else "")
-              + ("Your last draft had these problems; fix them:\n- " + "\n- ".join(problems) + "\n" if problems else ""))
+              + ("Your last draft had these problems; fix them, and give every section again in full, not only the ones you change:\n- "
+                 + "\n- ".join(problems) + "\n" if problems else ""))
     fake = {s["key"]: _fake_section(s, inputs, k, facts, f["key"]) for s in o["sections"] if not s.get("code")}
     if first:
         fake = {"needs_more": []} | fake
@@ -817,6 +818,13 @@ async def write_output(ctx, f, o, first, k, inputs, docs, facts, settings_doc, i
     return conform(data, schema)
 
 
+def filled(new: dict, before: dict | None) -> dict:
+    """A rewritten draft, with any section it left out kept from the draft before: asked to fix one part, the model sometimes
+    sends back that part alone."""
+    empty = lambda v: not v or (isinstance(v, dict) and not any(v.values()))
+    return {**(new or {}), **{key: v for key, v in (before or {}).items() if empty((new or {}).get(key)) and not empty(v)}}
+
+
 def unwrap(data: dict, keys: set) -> dict:
     """The sections of an answer, also when the model put them one or two levels down ({"kickoff": {"agenda": …}}), as it
     sometimes does when no strict schema holds it."""
@@ -831,6 +839,20 @@ def unwrap(data: dict, keys: set) -> dict:
     return data
 
 
+def _row(x, schema: dict):
+    """One row of a list, under the schema's own names: also when it came as a plain list of cells, or under the column titles."""
+    props = list(schema.get("properties") or {})
+    if schema.get("type") != "object" or not props:
+        return x
+    if isinstance(x, list):
+        return dict(zip(props, x))
+    if isinstance(x, dict) and x and not set(x) & set(props):
+        plain = lambda s: re.sub(r"[^a-z0-9]", "", str(s).lower())
+        named = {p: val for p in props for key, val in x.items() if plain(key) == plain(p)}
+        return named or dict(zip(props, x.values()))
+    return x
+
+
 def conform(v, schema: dict):
     """Put an answer into the schema's shape: the keys it names (each present), the types it gives, an enum's own values."""
     t = schema.get("type")
@@ -843,9 +865,12 @@ def conform(v, schema: dict):
     if t == "array":
         if v is None or v == "":
             return []
-        items = v if isinstance(v, list) else [v]
         sub = schema.get("items") or {}
-        out = [conform(x, sub) for x in items if x is not None and (sub.get("type") != "string" or str(x).strip())]
+        if isinstance(v, dict) and not set(v) & set(sub.get("properties") or {}):
+            lists = [x for x in v.values() if isinstance(x, list)]        # {"items": [...]}: the prompt's word for a list, taken literally
+            v = max(lists, key=len) if lists else v
+        items = v if isinstance(v, list) else [v]
+        out = [conform(_row(x, sub), sub) for x in items if x is not None and (sub.get("type") != "string" or str(x).strip())]
         return [x for x in out if not isinstance(x, dict) or any(y not in ("", [], False, 0) for y in x.values())]
     if t == "boolean":
         return v if isinstance(v, bool) else str(v).strip().lower() in ("true", "yes", "1")
@@ -1106,7 +1131,7 @@ async def _generate(ctx, trace, f, run) -> dict:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, probs,
                                                                 keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
                                           for o in outs])
-            outputs = {o["key"]: r for o, r in zip(outs, redo)}
+            outputs = {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}
         except Exception as e:  # noqa: BLE001  the first draft stands; finish() still stops it if a hard problem remains
             log.warning("event redo failed, keeping the first draft", extra={"fields": {"feature": key, "error": type(e).__name__}})
     import copy
@@ -1120,7 +1145,7 @@ async def _generate(ctx, trace, f, run) -> dict:
             redo = await asyncio.gather(*[write_output_retrying(ctx, f, o, False, k, inputs, docs, facts, settings_doc, instruction, hard,
                                                                 keep=edited.get(o["key"]), gaps_note=origin.writer_notes(missing, inputs.get("sentence") or ""))
                                           for o in outs])
-            built, wrapped, hard = finish(f, {o["key"]: r for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
+            built, wrapped, hard = finish(f, {o["key"]: filled(r, outputs.get(o["key"])) for o, r in zip(outs, redo)}, inputs, k, facts, docs, allowed)
         except Exception as e:  # noqa: BLE001
             log.warning("event last fix failed", extra={"fields": {"feature": key, "error": type(e).__name__}})
     outputs = built

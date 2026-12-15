@@ -93,7 +93,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     mb = (current(docs.get("meeting_brief")) or {}).get("outputs", {}).get("brief", {}) if docs.get("meeting_brief") else {}
     sm = mb.get("summary") or {}
     cb = ((docs.get("client_brief") or {}).get("inputs")) or {}
-    who = ", ".join(x for x in (sm.get("name") or cb.get("person"), sm.get("role") or cb.get("role")) if x)
+    who = ", ".join(x for x in (str(cb.get("person") or "").strip(), str(cb.get("role") or sm.get("role") or "").strip()) if x)      # only who they named
     pr["for_whom"] = who
     if not who:
         gaps.append("The cover has no name and role: add the person in the Client Brief.")

@@ -123,3 +123,51 @@ def test_the_framework_has_the_same_stages_in_every_document():
     out = {"profile": {"framework": [{"stage": "Map", "line": "a"}, {"stage": "Own", "line": "b"}, {"stage": "Connect", "line": "c"}, {"stage": "Build on top", "line": "d"}]}}
     profile.assemble(out, INPUTS["profile_pack"], {"name": "S"}, {"diagnostic": {"inputs": {"stages": ["Map", "Connect", "Automate", "Scale"]}}})
     assert [x["stage"] for x in out["profile"]["framework"]] == ["Map", "Connect", "Automate", "Scale"]
+
+
+def test_a_list_is_read_however_the_model_wrapped_it():
+    from app.domain.event.engine import KIND_SCHEMA, conform
+    want = [{"a": "Last month's orders", "b": "Map"}, {"a": "Tool invoices", "b": "Automate"}]
+    cells = [list(x.values()) for x in want]
+    titled = [{"Ask for on day one": x["a"], "Stage": x["b"]} for x in want]
+    for got in (want, {"items": want}, cells, {"items": cells}, titled, {"rows": titled}):
+        assert conform(got, KIND_SCHEMA["pairs"]) == want, got
+    agenda = [{"minutes": "10", "item": "Open", "who": "Me"}]
+    for got in (agenda, {"items": agenda}, [["10", "Open", "Me"]], [{"Minutes": "10", "Item": "Open", "Who": "Me"}], {"total": "60", "items": agenda}):
+        assert conform(got, KIND_SCHEMA["agenda"]) == agenda, got
+    assert conform({"a": "one", "b": "row"}, KIND_SCHEMA["pairs"]) == [{"a": "one", "b": "row"}]
+    assert conform({"items": ["x", "y"]}, KIND_SCHEMA["bullets"]) == ["x", "y"]
+
+
+async def test_a_rewrite_that_sends_back_only_the_fixed_part_keeps_the_rest(monkeypatch):
+    from app.domain.event import engine
+    assert engine.filled({"a": "", "b": "new", "c": {"x": ""}}, {"a": "old", "b": "old", "c": {"x": "y"}}) == {"a": "old", "b": "new", "c": {"x": "y"}}
+    c, ws = await _participant()
+    await _make(c, "client_brief")
+    real = engine.write_output
+
+    async def partial(ctx, f, o, first, *a, **kw):
+        got = await real(ctx, f, o, first, *a, **kw)
+        problems = a[6] if len(a) > 6 else kw.get("problems")
+        return {key: ([] if isinstance(v, list) else {} if isinstance(v, dict) else "") if i else v for i, (key, v) in enumerate(got.items())} if problems else got
+    monkeypatch.setattr(engine, "write_output", partial)
+    monkeypatch.setattr(engine, "review", lambda *a, **kw: ["Tighten the goal."])
+    _, g = await _make(c, "engagement_plan")
+    assert g["status"] == "ready", g.get("error")
+    assert g["version"]["outputs"]["kickoff"]["data"] and g["version"]["outputs"]["hard"]["risks"]
+
+
+def test_covers_fit_long_titles_years_are_not_bars_and_a_release_redraws_old_pdfs():
+    from app.domain.event import outlook, pdfs, render, retainer, visuals
+    from app.domain.event.features import BY_KEY
+    d = render.Doc(BY_KEY["outlook"], {"outputs": {}}, {}, {"name": "S"}, visuals.palette("#22318C"), {}, {}, {})
+    assert "<h1 class=l2>" in render.cover(d, "x" * 100, "") and "<h1 class=l1>" in render.cover(d, "x" * 60, "") and "<h1>" in render.cover(d, "Short", "")
+    facts = [{"id": "S1", "url": "https://oecd.org/a", "text": "E-invoicing starts in Belgium in 2026 and the UK in 2029; 94 percent agree."}]
+    out = {"paper": {"numbers": [{"figure": "94 percent", "label": "agree", "source": "S1"}], "trends": [{"title": "t", "exhibit": {"items": [
+        {"label": "Belgium", "value": "2026", "source": "S1"}, {"label": "UK", "value": "2029", "source": "S1"}]}}]}}
+    outlook.assemble(out, INPUTS["outlook"], {}, {}, facts)
+    assert out["paper"]["trends"][0]["exhibit"]["items"] == [] and out["paper"]["numbers"][0]["figure"] == "94%"
+    mb = {"versions": [{"n": 1, "outputs": {"brief": {"summary": {"name": "[add the name]", "role": "Director, reached through a friend"}}}}], "current": 1}
+    got = retainer.assemble({}, INPUTS["retainer"], {}, {"meeting_brief": mb, "client_brief": {"inputs": {"role": "Managing Director"}}})
+    assert got["proposal"]["for_whom"] == "Managing Director"
+    assert len(pdfs._code_tag()) == 10

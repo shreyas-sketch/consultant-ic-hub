@@ -138,6 +138,7 @@ table.t td.wk {{ font-weight: 700; color: {deep}; white-space: nowrap; width: 15
 .cover .body {{ position: absolute; left: 20mm; right: 20mm; top: 184mm; }}
 .cover .for {{ font-size: 10pt; font-weight: 600; color: #6A6F88; }}
 .cover h1 {{ font-size: 40pt; line-height: 1.04; letter-spacing: -0.015em; margin: 6pt 0 10pt; }}
+.cover h1.l1 {{ font-size: 31pt; }} .cover h1.l2 {{ font-size: 24pt; line-height: 1.1; }}
 .cover .sub {{ font-size: 11.5pt; color: #454B66; max-width: 140mm; }}
 .cover .foot {{ position: absolute; left: 20mm; right: 20mm; bottom: 16mm; display: flex; justify-content: space-between; align-items: flex-end; font-size: 9pt; color: #454B66; }}
 .cover .foot b {{ display: block; font-family: Newsreader, serif; font-weight: 600; font-size: 13pt; color: #151B42; }}
@@ -379,7 +380,7 @@ h2, h3, h3.sub, .sub, .stagehead {{ break-after: avoid; }} table.t tr:first-chil
 table.nd-hours td:first-child {{ width: 18mm; font-size: 13pt; }}
 .nd-track {{ font-size: 7.6pt; table-layout: fixed; }} table.nd-track th {{ font-size: 5.8pt; padding: 3pt 1.5pt; vertical-align: bottom; letter-spacing: -0.01em; }}
 .nd-done .muted {{ font-size: 7.6pt; margin-top: 3pt; }}
-table.nd-track td {{ height: 16pt; border: 0.6pt solid {t40}; padding: 2pt 3pt; }} table.nd-track th:first-child {{ width: 15%; }} table.nd-track th:last-child {{ width: 13%; }}
+table.nd-track td {{ height: 16pt; border: 0.6pt solid {t40}; padding: 2pt 3pt; }} table.nd-track th:first-child {{ width: 14%; }} table.nd-track th:nth-child(2) {{ width: 13%; }} table.nd-track th:last-child {{ width: 13%; }}
 table.nd-ck td {{ height: 22pt; }} table.nd-ck th:last-child {{ width: 36%; }}
 .nd-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6pt; font-size: 8.4pt; }}
 .nd-grid > div {{ border-top: 3pt solid {t40}; background: #FAFAFD; padding: 5pt 7pt; }} .nd-grid .b1 {{ border-top-color: {a}; }} .nd-grid .b2 {{ border-top-color: {deep}; }}
@@ -613,7 +614,7 @@ def cover(d: Doc, title: str, sub: str) -> str:
     pic = f'<img src="{art}" alt="">' if art else V.cover_pattern(d.pal, seed=d.f["n"])
     logo = f'<img class="logo" src="{d.img["logo"]}" alt="">' if d.img.get("logo") else ""
     return (f'<section class="cover"><div class="art">{pic}</div><div class="band"></div><div class="body">'
-            f'<div class="for">{t(d.for_line())}</div><h1>{t(title)}</h1><div class="sub">{t(sub)}</div></div>'
+            f'<div class="for">{t(d.for_line())}</div><h1{" class=l2" if len(str(title)) > 90 else " class=l1" if len(str(title)) > 55 else ""}>{t(title)}</h1><div class="sub">{t(sub)}</div></div>'
             f'<div class="foot"><div><b>{t(d.name)}</b>{t(d.practice)}</div><div style="text-align:right">{logo}<div>{made(d)}</div></div></div></section>')
 
 
