@@ -123,3 +123,17 @@ def test_the_framework_has_the_same_stages_in_every_document():
     out = {"profile": {"framework": [{"stage": "Map", "line": "a"}, {"stage": "Own", "line": "b"}, {"stage": "Connect", "line": "c"}, {"stage": "Build on top", "line": "d"}]}}
     profile.assemble(out, INPUTS["profile_pack"], {"name": "S"}, {"diagnostic": {"inputs": {"stages": ["Map", "Connect", "Automate", "Scale"]}}})
     assert [x["stage"] for x in out["profile"]["framework"]] == ["Map", "Connect", "Automate", "Scale"]
+
+
+def test_a_list_is_read_however_the_model_wrapped_it():
+    from app.domain.event.engine import KIND_SCHEMA, conform
+    want = [{"a": "Last month's orders", "b": "Map"}, {"a": "Tool invoices", "b": "Automate"}]
+    cells = [list(x.values()) for x in want]
+    titled = [{"Ask for on day one": x["a"], "Stage": x["b"]} for x in want]
+    for got in (want, {"items": want}, cells, {"items": cells}, titled, {"rows": titled}):
+        assert conform(got, KIND_SCHEMA["pairs"]) == want, got
+    agenda = [{"minutes": "10", "item": "Open", "who": "Me"}]
+    for got in (agenda, {"items": agenda}, [["10", "Open", "Me"]], [{"Minutes": "10", "Item": "Open", "Who": "Me"}], {"total": "60", "items": agenda}):
+        assert conform(got, KIND_SCHEMA["agenda"]) == agenda, got
+    assert conform({"a": "one", "b": "row"}, KIND_SCHEMA["pairs"]) == [{"a": "one", "b": "row"}]
+    assert conform({"items": ["x", "y"]}, KIND_SCHEMA["bullets"]) == ["x", "y"]
