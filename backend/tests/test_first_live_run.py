@@ -95,3 +95,31 @@ def test_a_target_is_never_shown_as_a_result():
     out = retainer.assemble(raw(), dict(INPUTS["retainer"], results=""), {}, {})
     assert out["proposal"]["achieved"] == [] and any("No results yet" in x for x in out["playbook"]["before"])
     assert retainer.assemble(raw(), INPUTS["retainer"], {}, {})["proposal"]["achieved"][0]["after"] == "3"
+
+
+# The full live sweep: an answer wrapped one level down failed whole documents; a name found by research ended on a cover.
+
+def test_an_answer_wrapped_one_or_two_levels_down_is_still_read():
+    from app.domain.event.engine import unwrap
+    keys = {"agenda", "data"}
+    good = {"agenda": [{"item": "Open"}], "data": []}
+    assert unwrap(good, keys) == good
+    assert unwrap({"kickoff": good}, keys) == good and unwrap({"document": {"kickoff": good}}, keys) == good
+    assert unwrap({"needs_more": [], "kickoff": good}, keys) == {"needs_more": [], **good}
+    assert unwrap({"nothing": "here"}, keys) == {"nothing": "here"}
+
+
+def test_a_cover_names_only_the_person_the_consultant_named():
+    from app.domain.event import render, visuals
+    from app.domain.event.features import BY_KEY
+    mb = {"meeting_brief": {"versions": [{"n": 1, "outputs": {"brief": {"summary": {"name": "Mr. Found Online (confirm)", "role": "Manager"}}}}], "current": 1}}
+    d = lambda dream: render.Doc(BY_KEY["proposal"], {"outputs": {}}, {}, {"name": "Shreyas"}, visuals.palette("#22318C"), {}, dream, mb)
+    assert render._prepared_for(d({"company": "X Ltd", "role": "Managing Director"})) == "Prepared for Managing Director, X Ltd"
+    assert render._prepared_for(d({"company": "X Ltd", "role": "CFO", "person": "Anita Rao"})) == "Prepared for Anita Rao, CFO, X Ltd"
+
+
+def test_the_framework_has_the_same_stages_in_every_document():
+    from app.domain.event import profile
+    out = {"profile": {"framework": [{"stage": "Map", "line": "a"}, {"stage": "Own", "line": "b"}, {"stage": "Connect", "line": "c"}, {"stage": "Build on top", "line": "d"}]}}
+    profile.assemble(out, INPUTS["profile_pack"], {"name": "S"}, {"diagnostic": {"inputs": {"stages": ["Map", "Connect", "Automate", "Scale"]}}})
+    assert [x["stage"] for x in out["profile"]["framework"]] == ["Map", "Connect", "Automate", "Scale"]

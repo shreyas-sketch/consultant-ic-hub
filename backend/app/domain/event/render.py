@@ -1070,7 +1070,10 @@ def _prepared_for(d: Doc) -> str:
     """"Prepared for [Name], [Role], [Company]": the person the Meeting Brief was written for, else the dream client's."""
     mb = engine_current_outputs(d.docs.get("meeting_brief")).get("brief") or {}
     sm = mb.get("summary") or {}
-    who = [x for x in (sm.get("name") or d.dream.get("person"), sm.get("role") or d.dream.get("role"), d.dream.get("company")) if x]
+    # only the person the consultant named: a name the research found may be someone else's, or a namesake company's
+    plain = lambda x: re.sub(r"\s*\([^)]*\)", "", str(x or "")).strip()
+    name = plain(d.dream.get("person"))
+    who = [x for x in (name, plain(d.dream.get("role")) or plain(sm.get("role")), d.dream.get("company")) if x]
     return "Prepared for " + ", ".join(who) if who else ""
 
 
@@ -1322,7 +1325,7 @@ def r_profile(d: Doc) -> str:
                  + (f'<p><b>{c(case.get("client"))}.</b> {c(case.get("problem"))}</p>' if case.get("client") or case.get("problem") else "")
                  + (f'<p>{c(case.get("did"))}</p>' if case.get("did") else "") + "</div>"
                  + (f'<div class="pf-big"><b>{c(case["figure"])}</b><span>{c(case.get("figure_label"))}</span></div>' if case.get("figure") else "") + "</div>")
-    page2 = (f'<section class="doc sheet fit pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
+    page2 = (f'<section class="doc sheet fit pf"><div class="pf-top">{t(" · ".join(x for x in (d.name, d.practice) if x))}</div>'
              + (f'<h3 class="sub">How I work</h3><div style="margin:4pt 0 6pt">{fw_visual}</div><div class="pf-stages" style="grid-template-columns:repeat({max(1, min(len(stages), 6))},1fr)">'
                 + "".join(f'<div><b>{c(x["stage"])}</b><p>{c(x.get("line"))}</p></div>' for x in stages) + "</div>" if stages else "")
              + case_html
@@ -1335,7 +1338,7 @@ def r_profile(d: Doc) -> str:
                     + (f'<div class="muted">For {c(x["for_whom"]).rstrip(".")}</div>' if x.get("for_whom") else "")
                     + '<div class="pf-formats">' + "".join(f'<span class="chip">{c(fm)}</span>' for fm in x.get("formats") or []) + "</div></div>"
                     for x in pr.get("talks") or [] if isinstance(x, dict))
-    page3 = (f'<section class="doc sheet fit pf"><div class="pf-top">{t(d.name)} · {t(d.practice)}</div>'
+    page3 = (f'<section class="doc sheet fit pf"><div class="pf-top">{t(" · ".join(x for x in (d.name, d.practice) if x))}</div>'
              f'<h3 class="sub">What I speak and write about</h3><div class="pf-talks">{talks}</div>'
              + (f'<h3 class="sub">What I see coming</h3>{cparas(pr.get("future"))}' if pr.get("future") else "")
              + ('<div class="pf-contact"><div class="pf-cname">' + t(d.name) + (f"<span>{t(d.practice)}</span>" if d.practice else "") + "</div>"
