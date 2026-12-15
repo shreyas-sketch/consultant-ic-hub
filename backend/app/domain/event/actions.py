@@ -105,7 +105,7 @@ async def event_get(ctx, p: KeyIn):
     if k["brain"]:
         knows.insert(0, {"label": "Your Brain", "value": "Anything you leave empty, or answer in a line, is filled from the documents you uploaded.", "edit": "/event"})
     elif is_event(await ctx.ws()):
-        knows.insert(0, {"label": "Your Brain", "value": "Upload your two documents and the boxes are filled for you", "edit": "/event", "missing": True})
+        knows.insert(0, {"label": "Your Brain", "value": "Upload the documents you brought, one or both, and the boxes are filled for you", "edit": "/event", "missing": True})
     v = engine.current(d)
     return {"feature": public(f), "inputs": inputs, "status": _row(f, d, await _open_day(f))["status"], "questions": (d or {}).get("questions") or [],
             "brain": k["brain"], "filled": (d or {}).get("filled") or {},

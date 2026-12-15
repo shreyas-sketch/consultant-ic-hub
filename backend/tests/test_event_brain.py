@@ -9,7 +9,7 @@ from app.db import get_db
 from app.domain.event import autofill, brain_docs, engine
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES
 from app.domain.event.sample import INPUTS
-from tests.conftest import act, run_research
+from tests.conftest import act, login, run_research
 from tests.test_event_work import _make, _participant
 
 NICHE = """# Niche Recommendation for Meera Iyer
@@ -444,3 +444,42 @@ def test_the_launch_plan_prints_no_label_twice_and_asks_for_a_name_not_a_sentenc
     assert ninety.unlabelled("Weekly rhythm: write first") == "Weekly rhythm: write first"
     assert ninety.name_question({"practice": "I help plants run on time."}, {"name": "Meera Iyer"})
     assert ninety.name_question({"practice": "Iyer Operations Advisory"}, {"name": "Meera Iyer"}) == []
+
+
+@pytest.mark.parametrize("kind", ["niche", "credibility"])
+async def test_one_document_is_enough_for_every_feature(kind):
+    """Someone new, with nothing set up and only one of the two documents: every document is made once their fees are in."""
+    phone = "+919800000777"
+    await get_db().invites.insert_one({"_id": "inv-one", "phone": phone, "name": "Meera Iyer", "status": "invited", "via": "event", "event": {"role": "participant", "group": "A"}})
+    c = await login(phone, "Meera Iyer", invited=False)
+    _, after = await _upload(c, kind, {"niche": NICHE, "credibility": SCORE}[kind])
+    assert after["have"] and [d["status"] for d in after["docs"]] == (["ready", "none"] if kind == "niche" else ["none", "ready"])
+    only = {"client_brief": {"company": "Kaveri Auto Components"}, "origin_story": {"problem": "A plant waited for me."}, "profile_pack": {"photo": "sample-photo"},
+            "retainer": {"option_fees": INPUTS["retainer"]["option_fees"]}, "findings": {"findings": INPUTS["findings"]["findings"]},
+            "ninety_days": {"practice": "Iyer Operations Advisory"}}
+    fees = {"proposal", "fee_sheet", "negotiation", "ninety_days"}
+    for f in FEATURES:
+        _, g = await _make(c, f["key"], only.get(f["key"], {}))
+        if f["key"] in fees:                                       # no document gave a fee: only that is asked, never made up
+            assert g["status"] == "needs_more" and len(g["questions"]) == 1 and "fee" in g["questions"][0], (f["key"], g["questions"])
+        else:
+            assert g["status"] == "ready", (f["key"], g["questions"], g["error"])
+    await get_db().workspaces.update_one({}, {"$set": {"levels": [{"n": n, "name": f"Level {n}", "gets": "A review", "fee_paise": n * 300000_00} for n in (1, 2, 3)]}})
+    for key in sorted(fees):
+        _, g = await _make(c, key, only.get(key, {}))
+        assert g["status"] == "ready", (key, g["questions"], g["error"])
+        assert (await c.get(f"/api/event/doc/{key}/preview")).status_code == 200
+
+
+def test_a_line_with_no_amount_is_not_a_fee():
+    fld = next(x for x in BY_KEY["fee_sheet"]["fields"] if x["key"] == "fees")
+    assert autofill.merge(fld, [], ["Ran plants for 22 years", "Level 2: ₹4,00,000", ""], DEFAULT_TACTICS, {})[:2] == ["", "Level 2: ₹4,00,000"]
+    assert autofill.merge(fld, [], ["Not given", "", ""], DEFAULT_TACTICS, {}) is None
+
+
+def test_partner_always_shows_what_sets_it_apart_and_a_blank_to_fill_stays_visible():
+    from app.domain.event import retainer
+    out = retainer.assemble({"proposal": {"options": [{"name": o, "includes": ["A monthly check"], "suits": ""} for o in ("Care", "Grow", "Partner")]}, "playbook": {}},
+                            {"monthly": ["A monthly check"], **INPUTS["retainer"]}, {}, {})
+    by = {o["name"]: o["includes"] for o in out["proposal"]["options"]}
+    assert any("leadership" in x for x in by["Partner"]) and not any("leadership" in x for x in by["Grow"])

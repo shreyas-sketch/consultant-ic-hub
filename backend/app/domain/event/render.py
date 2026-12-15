@@ -868,8 +868,7 @@ def r_client_brief(d: Doc) -> str:
            + "".join(f'<li><b>{t(x.get("company"))}</b>{_src(d, x)}: {t(x.get("why"))}</li>' for x in alts) + "</ul>") if alts else ""
     if not alts and fit and fit != "Strong":
         p10 = (h(10, "If this isn't the right first client") + "<p>No better-fit companies with a public source were found this time. "
-               + ("Make the brief again and the research will look once more.</p>" if d.k.get("niche") else
-                  "Add your niche in Your brief and make the brief again, and the research will look for companies closer to it.</p>"))
+               + "Make the brief again and the research will look once more.</p>")
     cov = cover(d, f"Client Brief: {company}", f"Prepared by the Consultant's Office for {d.name or 'you'}")
     return cov + _inline_cites(d, f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(B.PRIVATE)}</div><h1>Client Brief: {t(company)}</h1></div>'
             + summary + notes + f'<div class="sec">{p2}</div><div class="sec">{p3}</div></section>'
@@ -1270,7 +1269,7 @@ def r_engagement(d: Doc) -> str:
             + (f"<p><b>Risk:</b> {c(sp['risk'])}</p>" if sp.get("risk") else "") + "</div>")
     mid = (f'<div class="grid2"><div>{sub("Agenda")}{lst(rn.get("mid_agenda"))}</div><div>{sub("What will be judged")}{lst(rn.get("mid_judged"))}</div></div>'
            f'<div class="pull" style="font-size:13pt">{t(E.MID_RULE)}</div>')
-    res = (table(["Measure", "Starting point", "Target", "Result"], [[c(m.get("measure")), c(m.get("start")), c(m.get("target")) + (f", by {c(m['by'])}" if m.get("by") else ""), ""]
+    res = (table(["Measure", "Starting point", "Target", "Result"], [[c(m.get("measure")), c(m.get("start")), c(m.get("target")) + (f"<div class='muted'>By: {re.sub(r'^by ', '', c(m['by']), flags=re.I)}</div>" if m.get("by") else ""), ""]
                                                                    for m in ms])
            + sub("What's next") + lst(rn.get("results_next")))
     part3 = (page("Part 3", "Running it: the weekly update", mail + sub("The sponsor update, every two weeks") + spon)
@@ -1281,7 +1280,7 @@ def r_engagement(d: Doc) -> str:
             + "".join(f"<p><b>{lab}</b> {c(sc.get(k))}</p>" for lab, k in (("What's asked:", "asked"), ("Why it matters:", "why"), ("What it changes in time:", "time"),
                                                                            ("In fee:", "fee"), ("In the outcome:", "outcome")) if sc.get(k))
             + "<p><b>Three options</b></p><ol class='tight'>" + "".join(f"<li><b>{t(o['name'])}.</b> {c(o.get('what'))}</li>" for o in sc.get("options") or []) + "</ol>"
-            + (f"<p><b>Who decides:</b> {c(sc.get('decides'))}" + (f", by {c(sc['by'])}" if sc.get("by") else "") + "</p>" if sc.get("decides") else "") + "</div>")
+            + (f"<p><b>Who decides:</b> {c(sc.get('decides'))}</p>" if sc.get("decides") else "") + (f"<p><b>By when:</b> {c(sc['by'])}</p>" if sc.get("by") else "") + "</div>")
     blank = ("".join(f'<div style="margin-bottom:8pt"><b>{t(lab)}</b><div class="lines">' + '<div class="l"></div>' * n + "</div></div>"
                      for lab, n in (("What was asked for", 2), ("Why it matters", 1), ("What it changes in time, fee and outcome", 2)))
              + '<p><b>Options:</b> add it now · park it for later · swap it for something in scope, at no extra fee</p>'
@@ -1548,7 +1547,7 @@ def r_retainer(d: Doc) -> str:
            + sub("How to prepare") + (f"<p><b>Gather the proof</b></p>{cbullets(pb.get('proof'))}" if pb.get("proof") else "")
            + (f"<p><b>The risks of slipping back</b></p>{cbullets(pb.get('slips'))}" if pb.get("slips") else "")
            + (f"<p><b>Why this option:</b> {c(pb['why_option'])}</p>" if pb.get("why_option") else "")
-           + ("<p><b>Rehearse three sentences</b></p><ol class='tight'>" + "".join(f"<li><b>{c(x.get('label'))}.</b> {c(x.get('text'))}</li>" for x in pb.get("three") or [] if isinstance(x, dict)) + "</ol>" if pb.get("three") else "")
+           + ("<p><b>Rehearse three sentences</b></p><ol class='tight'>" + "".join(f"<li><b>{t(x.get('label'))}.</b> {t(x.get('text'))}</li>" for x in pb.get("three") or [] if isinstance(x, dict)) + "</ol>" if pb.get("three") else "")
            + f"<p><b>Your walk-away point:</b> {t(pb.get('walkaway'))}</p>")
     em = pb.get("email") or {}
     pb2 = (sub("How to present it") + "<p class=muted>In the results review or a dedicated 30-minute conversation. Never by email first.</p>"

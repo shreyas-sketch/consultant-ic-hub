@@ -103,6 +103,9 @@ def merge(fld: dict, mine, new, tactics: list, inputs: dict):
             rows = [" ".join(str(x.get("text") or next(iter(x.values()), "")) .split()) if isinstance(x, dict) else " ".join(str(x).split()) for x in rows]
         else:
             rows = [x for x in rows if isinstance(x, dict)]
+        if fld["key"] in ("fees", "option_fees"):             # a line with no amount is not a fee: it would stand where theirs is asked for
+            from app.domain.revenue.levels import money_in
+            rows = [x if money_in(x) else "" for x in rows]
         if t == "choices":
             rows = [x for x in rows if x in tactics]
         if t == "stagepick":

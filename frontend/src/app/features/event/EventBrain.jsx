@@ -10,7 +10,7 @@ import { Button, Skeleton, cx, toast } from "@/app/ui";
 const ACCEPT = ".pdf,.docx,.md,.markdown,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain";
 const MAX_MB = 8;
 
-/** Open until both documents are in; then one quiet line that opens to show what was learned or to replace one. */
+/** One document is enough, and some participants have only one. Open until the first is in; then one quiet line that opens to add the other, see what was learned or replace one. */
 export default function BrainPanel() {
   const qc = useQueryClient();
   const q = useAct("event.brain", {}, { refetchInterval: (query) => (query.state.data?.reading ? 4000 : false) });
@@ -22,7 +22,8 @@ export default function BrainPanel() {
     <p className="mb-8 rounded-frame border border-hairline bg-panel px-5 py-4 text-[14.5px] text-ivory-70">Your Brain didn't load. <button onClick={() => q.refetch()} className="font-medium text-gold hover:underline">Try again</button></p>
   );
   const d = q.data;
-  const settled = d.docs.every((x) => x.status === "ready" && x.in_use);
+  const used = d.docs.filter((x) => x.in_use), missing = d.docs.filter((x) => !x.in_use);
+  const settled = used.length > 0 && d.docs.every((x) => (x.in_use ? x.status === "ready" : x.status === "none"));
   const shown = !settled || open;
   return (
     <section id="brain" aria-label="Brain" className="mb-8 scroll-mt-24 rounded-frame border border-gold/40 bg-gold/[0.05] p-5 sm:p-6">
@@ -30,11 +31,12 @@ export default function BrainPanel() {
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gold/10 text-gold"><Brain size={21} aria-hidden /></span>
         <div className="min-w-0 flex-1">
           <h2 className="display text-[24px] leading-tight">Brain</h2>
-          <p className="mt-1 text-[14.5px] text-ivory-70">{settled ? "Both documents are in. Anything you leave empty, or answer in a line, is filled from them."
-            : "Upload the two documents you brought. Every form is then filled from them, so a one-line answer is enough."}</p>
+          <p className="mt-1 text-[14.5px] text-ivory-70">{!used.length ? "Upload the document you brought. One is enough; with both, more is filled in for you. A one-line answer in a form will then do."
+            : !missing.length ? "Both documents are in. Anything you leave empty, or answer in a line, is filled from them."
+              : `Your ${used[0].label} is in. Anything you leave empty, or answer in a line, is filled from it. If you also have your ${missing[0].label}, add it any time.`}</p>
         </div>
         {settled && <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] px-2.5 text-[14px] font-medium text-gold hover:bg-gold/10">
-          {open ? "Close" : "See or replace"}<ChevronDown size={16} className={cx("transition-transform", open && "rotate-180")} aria-hidden /></button>}
+          {open ? "Close" : missing.length ? "Add the other" : "See or replace"}<ChevronDown size={16} className={cx("transition-transform", open && "rotate-180")} aria-hidden /></button>}
       </div>
       {shown && <>
         <div className="mt-5 grid gap-4 md:grid-cols-2">{d.docs.map((x) => <Slot key={x.kind} d={x} refetch={q.refetch} />)}</div>

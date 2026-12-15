@@ -79,6 +79,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         w = got.get(o) or (list(got.values())[i] if i < len(got) else {})
         # what they get: the fee and the terms have their own place, and are the same for all three
         inc = [x for x in w.get("includes") or [] if str(x).strip() and not TERM_LINE.match(str(x))] or (monthly if o != "Care" else monthly[:max(1, len(monthly) - 1)])
+        if o == "Partner" and not re.search(r"leadership", " ".join(str(x) for x in inc), re.I):      # what sets it apart from Grow
+            inc = [*inc, "A monthly leadership session"]
         opts.append({"name": o, "line": OPTION_LINE[o], "includes": inc, "suits": w.get("suits") or "",
                      "fee": f"{lakh(fees[o])} a month plus GST" if o in fees else "", "recommended": o == rec})
         if o not in fees:
