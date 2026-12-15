@@ -232,6 +232,8 @@ def writer_notes(missing: list, sentence: str = "") -> str:
                    "client says (for example \"That's what an operations head tells their boss: he found where our work was waiting and made "
                    "it stop.\"), so no listener thinks someone else in the story said or did it. No quotation marks, and never invent a "
                    "particular client, day or event to say it.")
+    elif sentence.strip():
+        out.append("The underlined sentence is the participant's own line. Never write that the client in the story, or anyone else, said it.")
     if "number" in missing:
         out.append("The participant gave no outcome number: what is in their number box is years, clients or sites. It may appear once as a "
                    "credential clause, but never as the figure set apart and never called a result. For the figure, set apart a plain outcome in words.")
@@ -253,6 +255,9 @@ def raw_problems(raw: dict, inputs: dict, missing: list = ()) -> list:
     if sent and not woven_span(script, sent):
         out.append(f"The 60-second story should carry the participant's sentence in their own words, as a natural line "
                    f"straight after the moment: \"{sent}\".")
+    n = spoken_words(sp.get("script"))
+    if n > 165:
+        out.append(f"The 60-second story is {n} words. Cut it to 130 to 155: keep the moment, the sentence, the number and who they help.")
     if script.count(PAUSE) != 1:
         out.append(f"Write {PAUSE} once in the 60-second story, right after the moment (it has {script.count(PAUSE)}).")
     help_line = str((raw.get("page") or {}).get("help_line") or "").strip()

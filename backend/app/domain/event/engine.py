@@ -579,6 +579,8 @@ def system_prompt(k: dict, f: dict) -> str:
                "never a placeholder in square brackets.\n" if f.get("own_gate") else
                "- Never invent a fact, a number, a client name, a testimonial or a result. If something is needed and missing, write a clear "
                "placeholder in square brackets, such as [add the client's revenue].\n")
+            + "- Write that a client, a buyer or anyone else said something, or that the participant hears it from them, only when the participant's "
+            "notes or a testimonial give those words as said.\n"
             + "- Plain, confident business English, the way a senior Indian consultant writes. No jargon, no hype, no emojis, no exclamation marks.\n"
             "- Indian formats: ₹, lakh and crore.\n"
             "- The profile's wording about their levels and offer may come from another industry. Say the same promise in this document's world: "
@@ -622,6 +624,9 @@ def schema_for(o: dict, first: bool) -> dict:
 def _profile_for_prompt(k: dict) -> dict:
     keep = ("name", "practice", "niche", "positioning", "ideal_client", "buyers", "problem", "framework", "framework_stages", "proof")
     out = {x: k[x] for x in keep if k.get(x)}
+    guess = ((k.get("brief") or {}).get("problems") or [{}])[0].get("quote")
+    if guess and out.get("problem") == guess:             # a line their Niche Recommendation wrote for a client: it became "what I hear from buyers"
+        out["a problem their clients may have (a guess at their words: nobody has said this, so never quote it or write that anyone said it)"] = out.pop("problem")
     cred = {x: v for x, v in (k.get("credibility") or {}).items() if v and x in ("headline", "years", "summary", "facts", "stories", "strengths")}
     if cred:
         out["facts about them, from an assessment they brought (use the facts; never mention the assessment or a score)"] = cred

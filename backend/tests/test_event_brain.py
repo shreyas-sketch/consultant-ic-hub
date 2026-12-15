@@ -288,3 +288,73 @@ def test_a_hall_on_one_network_can_sign_in_while_the_event_is_on():
         env = {k: v for k, v in os.environ.items() if k not in ("QA_MODE", "OTP_PER_IP_PER_HOUR", "SIGNUP_CODES_PER_HOUR")}
         return subprocess.run([sys.executable, "-c", show], env={**env, "QA_MODE": "false", "EVENT_OPEN_SIGNUP": on}, capture_output=True, text=True).stdout.split()
     assert limits("true") == ["400", "400", "10"] and limits("false") == ["30", "100", "10"]
+
+
+# ---------------- imagined client lines, private notes and empty boxes (all content here is made up) ----------------
+
+GUESS = "Every small change waits for my father, and the plant stands still."
+REAL = {"headline": "Advisor to second-generation plant owners", "problems": [{"label": "Waiting", "quote": GUESS}],
+        "sponsor_sentence": "Our plant heads decide for themselves now, and nobody waits for a signature.",
+        "constraints": ["Works only three days a week"], "self_scores": [{"skill": "Public speaking", "score": 2}], "targets": {"six_months": "₹9 L"},
+        "plan_90": [{"days": "1-30", "focus": "First calls", "items": []}], "first_actions": ["Call five old colleagues"]}
+
+
+def test_a_line_imagined_for_a_client_is_never_told_as_theirs():
+    k = {"brief": REAL, "credibility": {}, "levels": [], "problem": GUESS, "name": "Meera Iyer", "practice": "", "tone": "warm"}
+    f = BY_KEY["origin_story"]
+    for said in (REAL["sponsor_sentence"], GUESS):
+        out, how = autofill.apply(f, {"problem": "x"}, {"sentence": "IDEA"}, {"sentence": said}, {}, k, {}, DEFAULT_TACTICS)
+        assert not out.get("sentence") and not how
+    out, _ = autofill.apply(f, {"problem": "x"}, {"sentence": "IDEA"}, {"sentence": "The plant was ready, the signature was not."}, {}, k, {}, DEFAULT_TACTICS)
+    assert out["sentence"]
+    seen = engine._profile_for_prompt(k)
+    assert "problem" not in seen and any("never quote it" in x for x in seen)
+    from app.domain.event import origin
+    assert "Never write that the client" in origin.writer_notes([], "Ready plant, missing signature.")
+    assert "client's voice" in origin.writer_notes([], "He found where our work was waiting.")
+
+
+def test_what_is_for_the_consultant_alone_stays_out_of_the_forms():
+    seen = autofill.for_fill(REAL, "engagement_plan")
+    assert not {"constraints", "self_scores", "targets", "plan_90", "first_actions", "sponsor_sentence"} & set(seen)
+    assert "quote" not in seen["problems"][0] and GUESS in seen["problems"][0].values()
+    mine = autofill.for_fill(REAL, "ninety_days")                       # their private plan may use the plan and its limits, never the scores
+    assert mine["plan_90"] and mine["constraints"] and "self_scores" not in mine and "targets" not in mine
+
+
+def test_a_box_with_nothing_to_say_is_left_empty_not_filled_with_that():
+    facts = "At a castings company I moved approvals to the plant heads and waiting time dropped sharply across six plants."
+    k = {"brief": {}, "credibility": {"facts": [{"kind": "result", "text": facts}, {"kind": "other", "text": "decision rights common family owned plants example give"}]}, "levels": []}
+    out, _ = autofill.apply(BY_KEY["outlook"], {}, {"examples": "FACT"}, {"examples": [facts, "I have not seen decision rights become common in family owned plants, so I have no example to give."]},
+                            {"examples": facts}, k, {}, DEFAULT_TACTICS)
+    assert out["examples"][0] and not any("no example" in x for x in out["examples"])
+
+
+async def test_story_boxes_left_empty_are_asked_for_again_when_the_documents_tell_stories(monkeypatch):
+    story = "A castings company was about to lose two plant heads because every decision waited for the founder."
+    asked = []
+
+    async def ai(size, system, prompt, fake, **kw):
+        asked.append(prompt)
+        if len(asked) == 1:
+            return {"boxes": {"value_line": "Not counted yet."}, "proof": {}}, {}
+        return {"boxes": {"stories": [story]}, "proof": {"stories": story}}, {}
+    monkeypatch.setattr(autofill.llm, "complete_json", ai)
+
+    async def free(*a):
+        return None
+    monkeypatch.setattr(autofill.limits, "add_ai_cost", free)
+
+    class Ctx:
+        ws_id = "w"
+    inputs = {"fees": ["a", "b", "c"], "fears": ["1?", "2?", "3?"], "fee_sentence": "The fee is fixed.", "dream": "x"}
+    k = {"brief": {}, "credibility": {"stories": [{"situation": story}]}, "levels": []}
+    out, how = await autofill.fill(Ctx(), BY_KEY["fee_sheet"], inputs, k, {}, DEFAULT_TACTICS)
+    assert len(asked) == 2 and out["stories"][0] == story and how["stories"] == "document"
+
+
+def test_a_long_sixty_second_story_is_sent_back_to_be_cut():
+    from app.domain.event import origin
+    raw = {"spoken": {"script": ["word " * 100 + origin.PAUSE, "word " * 82]}}
+    assert any("Cut it to" in x for x in origin.raw_problems(raw, {}))
+    assert not any("Cut it to" in x for x in origin.raw_problems({"spoken": {"script": ["word " * 100 + origin.PAUSE, "word " * 45]}}, {}))

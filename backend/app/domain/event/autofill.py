@@ -28,11 +28,22 @@ ESSENTIAL = {"origin_story": {"problem"}, "client_brief": {"company"}, "findings
 # Never filled: who this client is and what was found there. A past client in a document is not this one.
 THEIRS = {"client_brief": {"company", "website", "person", "way_in"}, "findings": {"findings", "numbers", "basis"}, "negotiation": {"next_best"}}
 
+# In the Niche Recommendation for the consultant alone: how they rate themselves, their income, their limits, their own to-do list.
+# Only their private 90-day plan may use the plan and the limits it has to fit.
+PRIVATE = ("self_scores", "targets", "constraints", "plan_90", "first_actions")
+OWN_PLAN = ("constraints", "plan_90", "first_actions")
+# More to say about a box than its form does, when it is the Brain that fills it.
+ABOUT = {("origin_story", "sentence"): "The consultant's own line, 5 to 14 words, about what went wrong or what it taught them. Never in the client's voice, "
+                                       "and never a line the documents imagine a client saying."}
+NOTHING = re.compile(r"\b(?:no (?:such )?(?:example|story|result|figure|number)s?\b|(?:have not|haven't) (?:seen|had|got|done)\b|not (?:stated|given|available|in the documents)\b)", re.I)
+
 RULES = (
     "You fill in the empty boxes of a form for a consultant at a workshop, from the documents they brought, so they don't have to type it again.\n"
     "- Their own words, in <typed>, always stand. For a box marked ADD, give only what to add after their words, never a repeat of them.\n"
     "- A box marked FACT: only what <niche>, <credibility> or <earlier_work> states, in those words. Give in \"proof\" the exact words it rests on, copied "
-    "from there. If it isn't there, leave the box out. Never invent or estimate a story, a client, a result, a number, a fee or a quote.\n"
+    "from there. If it isn't there, leave the box out; in a list, give \"\" for an item that isn't there, never a sentence saying so. Never invent or "
+    "estimate a story, a client, a result, a number, a fee or a quote.\n"
+    "- What <niche> imagines a client might say is a guess. Never write that a client, a buyer or anyone else said it.\n"
     "- A box marked IDEA: write what this consultant would write, specific to their niche, their method and their dream client, in the first person, in "
     "plain words. Use no figure that isn't in the documents. State nothing about the client as a fact unless <earlier_work> does.\n"
     "- Never mention these documents, a credibility score or a gap in it. Respect everything listed under never_claim and stop_saying.\n"
@@ -193,7 +204,9 @@ async def fill(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list) -
         return inputs, {}
     out, how = await _ask(ctx, f, inputs, k, docs, tactics, want)
     left = still_needed(f, out) - ESSENTIAL.get(f["key"], set())
-    if left:                                      # an idea it left out is asked for once more, on its own
+    if (k.get("credibility") or {}).get("stories"):          # their documents tell stories, so an empty story box is an oversight
+        left |= {x for x in ("stories", "examples") if x in want and _blank_all(out.get(x) or [])}
+    if left:                                      # what it left out is asked for once more, on its own
         more, again = await _ask(ctx, f, out, k, docs, tactics, {x: y for x, y in wanted(f, out).items() if x in left})
         if again:
             out, how = more, {**(how or {}), **again}
@@ -203,14 +216,14 @@ async def fill(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list) -
 async def _ask(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list, want: dict) -> tuple:
     from app.domain.event import engine
     by = {x["key"]: x for x in f["fields"]}
-    brief = k.get("brief") or {}
+    brief = for_fill(k.get("brief") or {}, f["key"])
     cred = {a: b for a, b in (k.get("credibility") or {}).items() if b and a not in ("score", "areas", "gaps")}
     earlier = [f"<earlier_work feature=\"{engine.BY_KEY[key]['name']}\">\n{engine.plain_text(engine.BY_KEY[key], engine.current(d))[:6000]}\n</earlier_work>"
                for key, d in docs.items() if key in engine.BY_KEY and key != f["key"] and engine.current(d)
                and key in ("client_brief", "diagnostic", "origin_story", "proposal", "meeting_brief", "fee_sheet")]
     typed = {x["key"]: inputs[x["key"]] for x in f["fields"] if x["type"] != "photo" and not _blank(inputs.get(x["key"])) and inputs.get(x["key"]) != []}
     dream = engine.dream_client(docs)
-    boxes = "\n".join(f"- {name} ({kind}): {by[name]['label']}. {by[name].get('hint') or ''} Give {shape(by[name], tactics)}."
+    boxes = "\n".join(f"- {name} ({kind}): {by[name]['label']}. {ABOUT.get((f['key'], name)) or by[name].get('hint') or ''} Give {shape(by[name], tactics)}."
                       + (f" For example: {by[name]['example']}" if by[name].get("example") and kind == "IDEA" else "") for name, kind in want.items())
     prompt = (f"The form: {f['name']}. {f['purpose']}\nToday is {date.today().isoformat()}.\n"
               f"<niche>{json.dumps(brief, ensure_ascii=False)[:24000]}</niche>\n<credibility>{json.dumps(cred, ensure_ascii=False)[:16000]}</credibility>\n"
@@ -244,9 +257,11 @@ def apply(f: dict, inputs: dict, want: dict, got: dict, proof: dict, k: dict, do
             if not any(_rests_on(q, text) for q in (given if isinstance(given, list) else [given])):
                 continue
             if isinstance(value, list):                        # each story or example has to be there itself, not only the first
-                value = [x if _share(x, text) >= (0.85 if name == "testimonials" else 0.6) else "" for x in value]
+                value = [x if _share(x, text) >= (0.85 if name == "testimonials" else 0.6) and not NOTHING.search(str(x)) else "" for x in value]
             elif isinstance(value, str) and _share(value, text) < (0.85 if name == "testimonials" else 0.5):
                 continue
+        if f["key"] == "origin_story" and name == "sentence" and _imagined(value, k.get("brief") or {}):      # it would be told as a client's own words
+            continue
         if _names_score(value, k):                             # private to them: never in a box, so never in a document
             continue
         wrapped, _ = check.fix_numbers({"v": value}, allowed)
@@ -261,6 +276,22 @@ def apply(f: dict, inputs: dict, want: dict, got: dict, proof: dict, k: dict, do
     for name, v in plans(f, out).items():
         out[name], how[name] = v, "suggested"
     return out, how
+
+
+def for_fill(brief: dict, key: str) -> dict:
+    """The Niche Recommendation as the forms may use it: without what is for the consultant alone, and with the lines it imagines
+    clients saying marked as guesses."""
+    out = {a: b for a, b in brief.items() if b and a not in ("sources", "sponsor_sentence") and (a not in PRIVATE or (key == "ninety_days" and a in OWN_PLAN))}
+    if out.get("problems"):
+        out["problems"] = [{"label": x.get("label") or "", "a guess at their words, which nobody has said": x.get("quote") or ""} for x in out["problems"]]
+    return out
+
+
+def _imagined(v, brief: dict) -> bool:
+    """One of the lines the Niche Recommendation wrote for a client to say."""
+    said = check._norm(v if isinstance(v, str) else "")
+    lines = [check._norm(str(x or "")) for x in [brief.get("sponsor_sentence"), *(p.get("quote") for p in brief.get("problems") or [])]]
+    return bool(said) and any(x and (said in x or x in said) for x in lines)
 
 
 def _names_score(v, k: dict) -> bool:
