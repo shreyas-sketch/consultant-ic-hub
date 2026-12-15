@@ -38,6 +38,12 @@ export function useDemoBrainData() {
   }), []);
 }
 
+// The same loop with no counts: for a participant whose office is closed, where nothing is waiting for anyone.
+export function useQuietBrainData() {
+  const demo = useDemoBrainData();
+  return useMemo(() => ({ ...demo, waiting: {}, pending: 0, work: demo.work.map((w) => ({ ...w, approvals: 0 })) }), [demo]);
+}
+
 export function useBrainData() {
   const role = useRole();
   const team = useAct("agents.list", {}, { refetchInterval: 60_000 });
@@ -143,13 +149,14 @@ export function BrainCanvas({ data, labels = true, className = "", onPick, onLan
     }
   }, [ready, working]);
 
+  const note = youLabel ? youLabel(pending) : pending ? `${pending} need you` : "All clear";
   return (
     <div ref={stageRef} className={cx("relative", className)}>
       <canvas ref={canvasRef} className="absolute inset-0" aria-hidden />
       <button ref={youRef} onClick={onYou} className="byou" aria-label={pending ? `You: ${plural(pending, "thing")} waiting for your OK` : "You: nothing waiting"}>
         <span className="dot"><User size={16} aria-hidden /></span>
         <span>You</span>
-        <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[12px]">{youLabel ? youLabel(pending) : pending ? `${pending} need you` : "All clear"}</span>
+        {note && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[12px]">{note}</span>}
       </button>
       {PEOPLE.map((p, i) => {
         const a = byKey[p.key];

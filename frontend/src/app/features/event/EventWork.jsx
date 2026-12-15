@@ -131,7 +131,7 @@ function Work({ d }) {
             {fs.filter((f) => f.day === day).map((f) => <Tile key={f.key} f={f} next={next?.key === f.key} />)}
           </motion.ul>
         </AnimatePresence>
-        <p className="mt-10 text-[13px] text-ivory-35">Your office's other screens are under My office. During the event, nothing is sent from it.</p>
+        <p className="mt-10 text-[13px] text-ivory-35">{d.office_locked ? "Your office's brain is under My office. The rest of the office is closed during the event." : "Your office's other screens are under My office."}</p>
       </Desk>
     </div>
   );

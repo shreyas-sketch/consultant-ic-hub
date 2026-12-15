@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap, Mic, NotebookTabs, MonitorPlay, Route } from "lucide-react";
+import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, Lock, CornerDownLeft, Pin, History, Keyboard, Zap, Mic, NotebookTabs, MonitorPlay, Route } from "lucide-react";
 import { ENGINES, employeeName } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
@@ -17,6 +17,8 @@ export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get("/api
 export const useWs = () => useAct("workspace.get", {}, { staleTime: 60_000 });
 // The signed-in person's role in the current practice.
 export const useRole = () => { const me = useMe(); return (me.data?.workspaces || []).find((w) => w.id === me.data?.current)?.role; };
+// An event participant whose office is closed: My office shows the brain, and nothing in it can be used (backend domain/event/mode.py).
+export const useOfficeLocked = () => { const me = useMe(); return !!(me.data?.workspaces || []).find((w) => w.id === me.data?.current)?.office_locked; };
 
 // ---------- what's where ----------
 // Five places you use every day, the three engines (each opens to its screens), and the rest of the office, folded.
@@ -83,6 +85,7 @@ export function AppShell({ children }) {
   const [notes, setNotes] = useState(false);
   const [palette, setPalette] = useState(false);
   const [keys, setKeys] = useState(false);
+  const locked = useOfficeLocked();
   const places = usePlaces();
   const pageKeys = useRef([]);
   pageKeys.current = places.actions;
@@ -97,6 +100,7 @@ export function AppShell({ children }) {
   useEffect(() => { visit(placeOf(loc), whereAmI(loc)[1]); }, [loc.pathname, loc.search, me.data?.current]); // eslint-disable-line
   // ⌘K or / to search, ? for the shortcuts, G then a letter to go to a page.
   useEffect(() => {
+    if (locked) return undefined;      // search and the shortcuts lead to the office's screens
     const k = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); return; }
       if (e.metaKey || e.ctrlKey || e.altKey || typing() || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -114,7 +118,7 @@ export function AppShell({ children }) {
     };
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
-  }, [nav]);
+  }, [nav, locked]);
   const u = me.data?.user;
   const wss = me.data?.workspaces || [];
   const readOnly = ws.data?.read_only;
@@ -132,7 +136,7 @@ export function AppShell({ children }) {
     qc.clear();
     nav("/login");
   }
-  const sidebar = { me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette: () => setPalette(true), places, eventOn, eventMode };
+  const sidebar = { me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette: () => setPalette(true), places, eventOn, eventMode, locked };
   const [area, fallbackPage] = whereAmI(loc);
   const at = placeOf(loc);
   const page = places.title?.to === at ? places.title.label : fallbackPage;
@@ -152,7 +156,7 @@ export function AppShell({ children }) {
             <nav aria-label="You are here" className="flex min-w-0 items-center gap-2 text-[15px]">
               {area && <><span className="text-ivory-70">{area}</span><span className="text-ivory-35" aria-hidden>/</span></>}
               <span className="truncate font-semibold">{page}</span>
-              {at !== "/" && (
+              {at !== "/" && !locked && (
                 <button onClick={() => togglePin(at, page)} aria-pressed={pinned} title={pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}
                   className={cx("grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-panel-raised", pinned ? "text-gold" : "text-ivory-35 hover:text-ivory")}>
                   <Pin size={15} className={pinned ? "fill-current" : ""} aria-hidden /><span className="sr-only">{pinned ? "Unpin" : "Pin"} {page}</span>
@@ -161,27 +165,22 @@ export function AppShell({ children }) {
             </nav>
           ) : <NavLink to="/" className="min-w-0"><Wordmark small name={ws.data?.name} /></NavLink>}
           <div className="flex-1" />
-          {!wide && <button onClick={() => setPalette(true)} className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel-raised" aria-label="Search"><Search size={19} /></button>}
+          {!wide && !locked && <button onClick={() => setPalette(true)} className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel-raised" aria-label="Search"><Search size={19} /></button>}
           {/* The brain answers from the office. On the event pages it would be asked about the event work, so it isn't offered there. */}
-          {!eventMode && <button onClick={() => setChat(true)} className="ai hidden h-10 items-center gap-2 rounded-[12px] border border-teal/40 bg-teal/[0.06] px-4 text-[14px] font-medium text-teal transition-colors hover:bg-teal/[0.12] md:flex"><Sparkles size={15} /> Ask the brain</button>}
+          {!eventMode && !locked && <button onClick={() => setChat(true)} className="ai hidden h-10 items-center gap-2 rounded-[12px] border border-teal/40 bg-teal/[0.06] px-4 text-[14px] font-medium text-teal transition-colors hover:bg-teal/[0.12] md:flex"><Sparkles size={15} /> Ask the brain</button>}
           <button onClick={() => setNotes(true)} className="relative grid h-10 w-10 place-items-center rounded-full text-ivory-70 hover:bg-panel-raised hover:text-ivory" aria-label="Notifications">
             <Bell size={19} />{unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-light ring-2 ring-panel" />}
           </button>
-          {!eventMode && <button onClick={() => setCreate(true)} className="flex h-10 items-center gap-1.5 rounded-[12px] bg-gold px-4 text-[14px] font-semibold text-ink transition hover:shadow-[0_0_24px_rgb(var(--c-gold)/0.25)] hover:brightness-105" aria-label="Create">
+          {!eventMode && !locked && <button onClick={() => setCreate(true)} className="flex h-10 items-center gap-1.5 rounded-[12px] bg-gold px-4 text-[14px] font-semibold text-ink transition hover:shadow-[0_0_24px_rgb(var(--c-gold)/0.25)] hover:brightness-105" aria-label="Create">
             <Plus size={17} /><span className="hidden sm:inline">New</span></button>}
         </header>
-        {eventOn && !eventMode && !loc.pathname.startsWith("/event-room") && ws.data?.office_locked && (
-          <div className="border-b border-hairline bg-gold-light/10 px-4 py-2 text-[14px] text-gold-light md:px-8">
-            Practice mode for the event: nothing is sent from your office. <NavLink to="/event" className="font-bold underline">Back to my event work</NavLink>
-          </div>
-        )}
         {readOnly && <div className="border-b border-hairline bg-panel px-4 py-2 text-[14px] text-ivory-70 md:px-8">Your access is paused, so you can view everything but not change it. Links you've sent to clients still work.</div>}
         {me.data?.qa && <QaBar />}
         {/* The client journey has its own dark page, edge to edge */}
         <main className={loc.pathname === "/event/journey" ? "w-full" : "mx-auto w-full max-w-[1320px] [overflow:clip] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8"}>{children}</main>
       </div>
 
-      {!eventMode && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/40 bg-panel-raised text-teal shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
+      {!eventMode && !locked && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/40 bg-panel-raised text-teal shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
         {(eventOn ? [["/event", "Event work", NotebookTabs], ["/event/journey", "Journey", Route], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
@@ -237,7 +236,7 @@ function whereAmI(loc) {
   return [null, "Home"];
 }
 
-function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette, places, eventOn, eventMode }) {
+function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalette, places, eventOn, eventMode, locked }) {
   const [acct, setAcct] = useState(false);
   const main = outsider ? MAIN.filter(([to]) => !["/payments", "/agents", "/research", "/content", "/speaking"].includes(to)) : MAIN;
   const remember = (office) => { try { sessionStorage.setItem("office", office ? "1" : "0"); } catch { /* ignore */ } };
@@ -255,13 +254,13 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
             {wss.map((w) => <option key={w.id} value={w.id}>{w.label ? `${w.label} · ${w.name}` : w.name}</option>)}
           </select>
         ) : null}
-        <button onClick={openPalette} className="mt-5 flex h-10 w-full items-center gap-2 rounded-[12px] border border-hairline bg-bg px-3.5 text-[14px] text-ivory-70 transition-colors hover:border-ivory/20 hover:text-ivory">
+        {!locked && <button onClick={openPalette} className="mt-5 flex h-10 w-full items-center gap-2 rounded-[12px] border border-hairline bg-bg px-3.5 text-[14px] text-ivory-70 transition-colors hover:border-ivory/20 hover:text-ivory">
           <Search size={15} aria-hidden /><span className="flex-1 text-left">Search or jump to</span>
           <kbd className="rounded border border-hairline bg-panel px-1.5 font-sans text-[11px] text-ivory-70">⌘K</kbd>
-        </button>
+        </button>}
       </div>
       {eventOn && (
-        <div className="px-4 pb-3">
+        <div className={cx("px-4 pb-3", locked && "pt-2")}>
           <div className="relative grid grid-cols-2 rounded-[12px] border border-hairline bg-bg p-1" role="group" aria-label="Event work or my office">
             <NavLink to="/event" onClick={() => remember(false)} className={cx("relative z-10 grid h-9 place-items-center rounded-[9px] text-[13.5px] font-medium transition-colors", eventMode ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
               {eventMode && <motion.span layoutId="mode-pill" className="absolute inset-0 -z-10 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }} />}Event work</NavLink>
@@ -270,7 +269,12 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
           </div>
         </div>
       )}
-      {eventMode ? <EventNav loc={loc} /> : (
+      {eventMode ? <EventNav loc={loc} /> : locked ? (
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3" aria-label="Main">
+          <SideLink to="/" on={loc.pathname === "/"} Icon={Brain} label="Your office's brain" />
+          <p className="flex items-start gap-2 px-3 pt-3 text-[13px] leading-snug text-ivory-35"><Lock size={13} className="mt-0.5 shrink-0" aria-hidden />The rest of the office is closed during the event.</p>
+        </nav>
+      ) : (
       <nav className="thin-scroll flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3" aria-label="Main">
         {main.map(([to, label, Icon]) => (
           <SideLink key={to} to={to} on={under(loc, to)} Icon={Icon} label={label}

@@ -37,6 +37,9 @@ def _via_composio(provider):
 
 @router.get("/{provider}/start")
 async def connect_start(provider: str, go: int = 0, ctx=Depends(get_ctx)):
+    from app.domain.event.mode import LOCKED_LINE, office_locked
+    if await office_locked(await ctx.ws()):
+        raise AppError("practice_mode", LOCKED_LINE, 409)
     if provider == "whatsapp_own":       # the consultant's own number: Unipile's page shows a QR code to scan with WhatsApp
         from app.integrations import unipile
         state = token(16)

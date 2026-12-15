@@ -69,9 +69,10 @@ async def call(ctx, name, args=None):
         raise forbidden()
     if ctx.read_only and a.level != "read":
         raise AppError("read_only", "Your access is paused, so you can view but not change anything.", 403)
-    if a.level in ("external", "money"):
-        # An event practice in practice mode: nothing leaves its office until the event team switches it on (domain/event/mode.py).
-        from app.domain.event.mode import LOCKED_LINE, office_locked
+    from app.domain.event.mode import LOCKED_LINE, office_locked, open_while_locked
+    by_person = ctx.by_hand() or ctx.via == "mcp"
+    if a.level in ("external", "money") or (by_person and a.level != "read" and not open_while_locked(name)):
+        # An event practice whose office is closed: nothing leaves it, and nobody works in it, until the event team opens it (event/mode.py).
         if await office_locked(await ctx.ws()):
             raise AppError("practice_mode", LOCKED_LINE, 409)
     from app.domain import perm

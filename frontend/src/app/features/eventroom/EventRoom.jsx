@@ -189,8 +189,8 @@ function Controls({ me }) {
           </dl>
         ) : <SkeletonList rows={2} />}
       </Panel>
-      <Panel title="My office for participants" line="While it's off, nothing is sent from any participant's office and no paid lookups run. Switch on for everyone, or one participant at a time below.">
-        <Toggle on={!!s.office_unlocked_all} label="Office on for everyone" onChange={(on) => set({ office_unlocked_all: on }, on ? "Offices are on" : "Offices are in practice mode")} />
+      <Panel title="My office for participants" line="While it's closed, a participant sees only the brain under My office, and nothing in it can be used or sent. Open it for one person at a time below, or for everyone here.">
+        <Toggle on={!!s.office_unlocked_all} label="Office open for everyone" onChange={(on) => set({ office_unlocked_all: on }, on ? "Offices are open for everyone" : "Back to who has it open below")} />
       </Panel>
       <Panel title="Negotiation tactics" line="The list participants pick from in the Negotiation Sheet. One per line.">
         <Textarea value={tactics} onChange={(e) => setTactics(e.target.value)} rows={7} />
@@ -250,14 +250,14 @@ function People({ me }) {
   const grid = useQuery({ queryKey: ["event-room", "grid", ""], queryFn: () => get("/api/event-room/grid") });
   const qc = useQueryClient();
   return (
-    <Panel title="Participants" line="Their coach group and whether their office is on. Download anyone's practice book." className="lg:col-span-2">
+    <Panel title="Participants" line="Their coach group and whether their office is open. Download anyone's practice book." className="lg:col-span-2">
       <ul className="divide-y divide-hairline">
         {(grid.data?.participants || []).map((p) => (
           <li key={p.ws_id} className="flex flex-wrap items-center gap-3 py-2.5">
             <span className="min-w-[180px] flex-1"><span className="block text-[15px] font-bold">{p.name}</span><span className="block text-[13px] text-ivory-70">{p.practice} · {p.ready} of 13 ready</span></span>
             <Input aria-label={`Group for ${p.name}`} defaultValue={p.group} className="w-[110px]" placeholder="Group"
               onBlur={async (e) => { if (e.target.value !== p.group) { await post(`/api/event-room/participant/${p.ws_id}`, { group: e.target.value }); qc.invalidateQueries({ queryKey: ["event-room"] }); } }} />
-            <Toggle on={p.office_unlocked} label="Office on" onChange={async (on) => { await post(`/api/event-room/participant/${p.ws_id}`, { office_unlocked: on }); qc.invalidateQueries({ queryKey: ["event-room"] }); }} />
+            <Toggle on={p.office_unlocked} label="Office open" onChange={async (on) => { await post(`/api/event-room/participant/${p.ws_id}`, { office_unlocked: on }); qc.invalidateQueries({ queryKey: ["event-room"] }); }} />
             {p.ready > 0 && <a href={`/api/event-room/book/${p.ws_id}`} className="text-[14px] font-bold text-gold hover:underline">Practice book</a>}
           </li>
         ))}

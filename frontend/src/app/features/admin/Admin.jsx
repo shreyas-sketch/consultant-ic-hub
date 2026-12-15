@@ -9,7 +9,7 @@ import { Brand } from "@/app/features/auth/Login";
 import { Button, Card, Chip, ErrorCard, Field, Input, Kicker, Loadable, Segmented, Select, Sheet, SkeletonList, Stat, Textarea, Toggle, cx, toast } from "@/app/ui";
 
 const useA = (path, opts) => useQuery({ queryKey: ["admin", path], queryFn: () => get(`/api/admin/${path}`), ...opts });
-const TABS = [["", "Overview"], ["invites", "Invites"], ["limits", "Limits"], ["workspaces", "Accounts"], ["usage", "Usage"], ["ai", "AI cost"], ["funnel", "Funnel"], ["health", "Health"], ["jobs", "Jobs"], ["settings", "Settings"]];
+const TABS = [["", "Overview"], ["invites", "Invites"], ["limits", "Limits"], ["workspaces", "Accounts"], ["office", "My office"], ["usage", "Usage"], ["ai", "AI cost"], ["funnel", "Funnel"], ["health", "Health"], ["jobs", "Jobs"], ["settings", "Settings"]];
 
 export default function Admin() {
   const me = useMe();
@@ -41,7 +41,7 @@ export default function Admin() {
       <nav className="scroll-x mb-8 flex gap-1 border-b border-hairline">{TABS.map(([p, l]) => (
         <NavLink key={p} end to={p ? `/admin/${p}` : "/admin"} className={({ isActive }) => cx("relative h-11 shrink-0 whitespace-nowrap px-3 pt-2.5 text-[14.5px] font-medium transition-colors", isActive ? "text-ivory after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full after:bg-gold" : "text-ivory-70 hover:text-ivory")}>{l}</NavLink>))}</nav>
       <Routes>
-        <Route index element={<Overview />} /><Route path="invites" element={<Invites />} /><Route path="limits" element={<Limits />} /><Route path="workspaces" element={<Workspaces />} />
+        <Route index element={<Overview />} /><Route path="invites" element={<Invites />} /><Route path="limits" element={<Limits />} /><Route path="workspaces" element={<Workspaces />} /><Route path="office" element={<OfficeAccess />} />
         <Route path="usage" element={<Usage />} /><Route path="ai" element={<Ai />} /><Route path="funnel" element={<Funnel />} /><Route path="health" element={<Health />} />
         <Route path="jobs" element={<Jobs />} /><Route path="settings" element={<AiSettings />} />
       </Routes>
@@ -155,6 +155,45 @@ function Workspaces() {
       {ov && <OverrideSheet w={ov} limits={lim.data?.limits || []} onClose={() => { setOv(null); q.refetch(); }} />}
       {dom && <DomainSheet w={dom} onClose={() => { setDom(null); q.refetch(); }} />}
     </div>
+  );
+}
+
+/** Who can use My office. Closed: they see the brain there and nothing else. Their event work is the same either way. */
+function OfficeAccess() {
+  const q = useA("office-access");
+  const [qs, setQs] = useState("");
+  const [busy, setBusy] = useState("");
+  async function set(path, open, msg) {
+    setBusy(path);
+    try { await post(`/api/admin/${path}`, { open }); await q.refetch(); toast(msg); } catch (e) { toast(e.message, "error"); } finally { setBusy(""); }
+  }
+  const digits = qs.replace(/\D/g, "");
+  const match = (r) => !qs.trim() || `${r.name} ${r.owner}`.toLowerCase().includes(qs.trim().toLowerCase()) || (digits.length > 1 && r.phone.includes(digits));
+  return (
+    <Loadable q={q}>{(d) => {
+      const rows = d.rows.filter(match).sort((a, b) => b.open - a.open);
+      const open = d.rows.filter((r) => r.open).length;
+      return (
+        <div className="space-y-6">
+          <p className="max-w-[75ch] text-ivory-70">Closed: they see the brain under My office, and can't use or send anything from it. Open: they can use the whole office, and it can really send messages. Event work is the same either way. New event sign-ups start closed.</p>
+          <Card className={cx("flex flex-wrap items-center justify-between gap-4", busy && "pointer-events-none opacity-70")}>
+            <div><b>{d.everyone ? "My office is open for everyone" : `My office is open for ${open} of ${d.rows.length}`}</b>
+              <p className="text-[13.5px] text-ivory-70">{d.everyone ? "Switch this off to go back to the choices below." : "Opening it for everyone leaves the choices below as they are."}</p></div>
+            <Toggle on={d.everyone} label="Open for everyone" onChange={(v) => set("office-access", v, v ? "My office is open for everyone" : "Back to the choices below")} />
+          </Card>
+          <Input className="max-w-xs" placeholder="Search name or number" aria-label="Search name or number" value={qs} onChange={(e) => setQs(e.target.value)} />
+          <ul className="divide-y divide-hairline border-y border-hairline">
+            {rows.map((r) => (
+              <li key={r.id} className={cx("flex flex-wrap items-center gap-x-6 gap-y-1 py-2.5", busy && "pointer-events-none opacity-70")}>
+                <span className="min-w-[200px] flex-1"><b className="block">{r.owner || r.name}</b><span className="block text-[13px] text-ivory-70"><span className="tnum">{r.phone}</span> · {r.name} · joined {r.created}</span></span>
+                {r.event ? <div className="w-[130px]"><Toggle on={r.open} label={r.open ? "Open" : "Closed"} onChange={(v) => set(`office-access/${r.id}`, v, `My office is ${v ? "open" : "closed"} for ${r.owner || r.name}`)} /></div>
+                  : <span className="text-[13.5px] text-ivory-35">Not in the event: always open</span>}
+              </li>
+            ))}
+            {!rows.length && <li className="py-4 text-ivory-70">Nobody matches that.</li>}
+          </ul>
+        </div>);
+    }}</Loadable>
   );
 }
 
