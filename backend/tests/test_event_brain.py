@@ -381,3 +381,20 @@ def test_a_dial_given_as_a_list_of_one_is_that_choice():
     a, b = d[0], d[1]
     out, _ = autofill.apply(f, {}, {"dials": "IDEA"}, {"dials": {a["key"]: [a["options"][0][0]], b["key"]: [o[0] for o in b["options"]]}}, {}, K, {}, DEFAULT_TACTICS)
     assert out["dials"] == {a["key"]: a["options"][0][0]}
+
+
+async def test_a_headline_filled_from_the_one_liner_is_printed_once():
+    from app.core.context import system_ctx
+    from app.domain.event import render
+    c, ws = await _participant()
+    _, g = await _make(c, "origin_story")
+    ctx = system_ctx(ws["_id"])
+    d = await ctx.data.event_docs.find_one({"feature": "origin_story"})
+    line = engine.current(d)["outputs"]["spoken"]["oneliner"]
+    INP = {**INPUTS["profile_pack"], "headline": line.rstrip(".") + "."}
+    r = await act(c, "event.create", {"key": "profile_pack", "inputs": INP})
+    assert r["run_id"]
+    await run_research()
+    page = await render.build(ctx, "profile_pack", "pdf", 1, None)
+    assert 'class="pf-one"' not in page and 'class="pf-head"' in page and ".." not in "".join(
+        x for x in page.split("own words:")[1:2])[:400]

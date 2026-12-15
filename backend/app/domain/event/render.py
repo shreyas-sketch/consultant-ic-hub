@@ -863,7 +863,8 @@ def r_client_brief(d: Doc) -> str:
            + "".join(f'<li><b>{t(x.get("company"))}</b>{_src(d, x)}: {t(x.get("why"))}</li>' for x in alts) + "</ul>") if alts else ""
     if not alts and fit and fit != "Strong":
         p10 = (h(10, "If this isn't the right first client") + "<p>No better-fit companies with a public source were found this time. "
-               "Add your niche in Your brief and make the brief again, and the research will look for companies closer to it.</p>")
+               + ("Make the brief again and the research will look once more.</p>" if d.k.get("niche") else
+                  "Add your niche in Your brief and make the brief again, and the research will look for companies closer to it.</p>"))
     cov = cover(d, f"Client Brief: {company}", f"Prepared by the Consultant's Office for {d.name or 'you'}")
     return cov + _inline_cites(d, f'<section class="doc sheet"><div class="doc-head"><div class="for">{t(B.PRIVATE)}</div><h1>Client Brief: {t(company)}</h1></div>'
             + summary + notes + f'<div class="sec">{p2}</div><div class="sec">{p3}</div></section>'
@@ -1319,7 +1320,7 @@ def r_profile(d: Doc) -> str:
     nums = "".join(f'<div class="pn"><b>{c(n.get("figure"))}</b><span>{c(n.get("label"))}</span></div>' for n in pr.get("numbers") or [])
     page1 = (f'<section class="doc sheet fit pf"><div class="pf-hero"><div class="pf-photo">{photo}</div><div>'
              f'<div class="pf-name">{t(d.name)}</div><div class="pf-practice">{t(d.practice)}</div>'
-             f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") else "") + "</div></div>"
+             f'<h1 class="pf-head">{t(h)}</h1>' + (f'<div class="pf-one">{c(pr["oneliner"])}</div>' if pr.get("oneliner") and not same_line(pr["oneliner"], h) else "") + "</div></div>"
              + (f'<div class="pf-nums">{nums}</div>' if nums else "")
              + (f'<h3 class="sub">About</h3>{cparas(pr.get("about") or [])}' if pr.get("about") else "") + "</section>")
     case_html = ('<div class="pf-case"><div><div class="k">A client story</div>'
@@ -1961,6 +1962,12 @@ async def book(ctx, target="pdf") -> str:
            f'<div class="foot"><div><b>{html.escape(k.get("name") or "")}</b>{html.escape(k.get("practice") or "")}</div></div></section>')
     contents = f'<section class="toc sheet"><h1>Contents</h1>{"".join(toc)}</section>'
     return page(Doc(ready[0], {}, {}, k, pal, {}, {}, docs), cov + contents + "".join(parts), target, "My practice book")
+
+
+def same_line(a, b) -> bool:
+    """The same sentence, whatever its full stop and capitals: never printed twice, one under the other."""
+    from app.domain.event import check
+    return check._norm(str(a or "")) == check._norm(str(b or ""))
 
 
 def slug(s: str) -> str:

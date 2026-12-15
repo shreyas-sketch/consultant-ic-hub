@@ -89,7 +89,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
     text = sc.get("script") or []
     text = [text] if isinstance(text, str) else list(text)
     if h and not check.contains(" ".join(map(str, text)), h):
-        text.append(f"In {(k.get('name') or 'their').split()[0]}'s own words: {h}.")
+        text.append(f"In {(k.get('name') or 'their').split()[0]}'s own words: {h.rstrip('. ')}.")
     joined = " ".join(map(str, text))
     if EVENT not in joined:
         text.insert(0, f"Welcome to {EVENT}.")
