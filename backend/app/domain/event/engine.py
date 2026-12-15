@@ -1260,6 +1260,8 @@ async def _generate(ctx, trace, f, run) -> dict:
         prerender_book(ctx.ws_id)
     await trace.step("found", f"Your {f['doc']} is ready", status="done", lane="result",
                      items=[{"title": o["title"]} for o in f["outputs"]])
+    from app.domain.event import journey
+    await journey.document_saved(ctx)
     return {"summary": f"{f['name']}: ready", "version": n}
 
 

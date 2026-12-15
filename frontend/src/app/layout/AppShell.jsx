@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap, Mic, NotebookTabs, MonitorPlay } from "lucide-react";
+import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, CornerDownLeft, Pin, History, Keyboard, Zap, Mic, NotebookTabs, MonitorPlay, Route } from "lucide-react";
 import { ENGINES, employeeName } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
@@ -176,14 +176,15 @@ export function AppShell({ children }) {
         )}
         {readOnly && <div className="border-b border-hairline bg-panel px-4 py-2 text-[14px] text-ivory-70 md:px-8">Your access is paused, so you can view everything but not change it. Links you've sent to clients still work.</div>}
         {me.data?.qa && <QaBar />}
-        <main className="mx-auto w-full max-w-[1320px] [overflow:clip] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8">{children}</main>
+        {/* The client journey has its own dark page, edge to edge */}
+        <main className={loc.pathname === "/event/journey" ? "w-full" : "mx-auto w-full max-w-[1320px] [overflow:clip] px-4 pb-28 pt-6 md:px-8 md:pb-16 md:pt-8"}>{children}</main>
       </div>
 
       {!eventMode && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/40 bg-panel-raised text-teal shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-        {(eventOn ? [["/event", "Event work", NotebookTabs], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
-          <NavLink key={to} to={to} end={to === "/"} onClick={() => { try { sessionStorage.setItem("office", to === "/" ? "1" : "0"); } catch { /* ignore */ } }} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive ? "text-gold" : "text-ivory-35")}>
+        {(eventOn ? [["/event", "Event work", NotebookTabs], ["/event/journey", "Journey", Route], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
+          <NavLink key={to} to={to} end={to === "/"} onClick={() => { try { sessionStorage.setItem("office", to === "/" ? "1" : "0"); } catch { /* ignore */ } }} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive && !(to === "/event" && loc.pathname === "/event/journey") ? "text-gold" : "text-ivory-35")}>
             <Icon size={21} />{label}{to === "/approvals" && pending > 0 && <span className="absolute right-[26%] top-2 rounded-full bg-gold-light px-1.5 text-[10px] font-bold text-ivory">{pending}</span>}
           </NavLink>
         ))}
@@ -227,6 +228,7 @@ function whereAmI(loc) {
   for (const [to, label] of MAIN) if (to !== "/" && p.startsWith(to)) return [null, label];
   for (const [to, label] of OFFICE) if (p.startsWith(to)) return ["Office", label];
   if (p.startsWith("/event-room")) return [null, "Event room"];
+  if (p === "/event/journey") return ["My event work", "My client journey"];
   if (p.startsWith("/event/")) return ["My event work", p.split("/")[2].replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())];
   if (p === "/event") return [null, "My event work"];
   if (p.startsWith("/settings")) return [null, "Settings"];
@@ -329,6 +331,7 @@ function EventNav({ loc }) {
   return (
     <nav className="thin-scroll flex-1 overflow-y-auto px-2.5 pb-3" aria-label="Event work">
       <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="My event work" />
+      <SideLink to="/event/journey" on={loc.pathname === "/event/journey"} Icon={Route} label="My client journey" />
       {[1, 2, 3, 4].map((d) => (
         <div key={d}>
           <p className="px-3 pb-1.5 pt-5 text-[12.5px] font-medium text-ivory-35">Day {d}</p>
