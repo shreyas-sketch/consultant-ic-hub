@@ -39,7 +39,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Start the web server and the worker
         run: |
-          RUN_JOBS=false nohup uvicorn app.main:app --port 8000 --workers 2 --log-level warning > /tmp/web.log 2>&1 &
+          RUN_JOBS=false nohup uvicorn app.main:app --port 8000 --workers 2 --timeout-keep-alive 75 --log-level warning > /tmp/web.log 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:8000/api/auth/me -o /dev/null -w '%{http_code}' | grep -q 401 && break; curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/auth/me | grep -q 401 && break; sleep 1; done
           RUN_JOBS=true PORT=8100 nohup python -m app.workers > /tmp/worker.log 2>&1 &
           sleep 8
