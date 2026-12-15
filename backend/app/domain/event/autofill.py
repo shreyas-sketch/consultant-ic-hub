@@ -25,6 +25,10 @@ EXPAND = {"origin_story": {"problem", "tension", "resolution"}, "client_brief": 
 ONE_LINER = 14              # words: an answer shorter than this is a one-liner
 # What no document can know, or must never be guessed: still asked, and only these.
 ESSENTIAL = {"origin_story": {"problem"}, "client_brief": {"company"}, "findings": {"findings"}, "retainer": {"option_fees"}, "ninety_days": {"practice"}}
+# Needed, and told in most documents: a first answer that was left out or refused is worth a second look before they are asked.
+TOLD = {"origin_story": {"problem"}}
+CLOSER = ("\nThe first time, this was left out or said more than the documents do: {}. If the documents tell it, give it now almost in their own "
+          "sentences, changed only to the first person, adding nothing. If they don't, leave it out.")
 # Never filled: who this client is and what was found there. A past client in a document is not this one.
 THEIRS = {"client_brief": {"company", "website", "person", "way_in"}, "findings": {"findings", "numbers", "basis"}, "negotiation": {"next_best"},
           "retainer": {"results"}}
@@ -235,14 +239,16 @@ async def fill(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list) -
     left = still_needed(f, out) - ESSENTIAL.get(f["key"], set())
     if (k.get("credibility") or {}).get("stories"):          # their documents tell stories, so an empty story box is an oversight
         left |= {x for x in ("stories", "examples") if x in want and _blank_all(out.get(x) or [])}
+    told = {x for x in TOLD.get(f["key"], ()) if x in want and _blank(out.get(x))}
+    left |= told
     if left:                                      # what it left out is asked for once more, on its own
-        more, again = await _ask(ctx, f, out, k, docs, tactics, {x: y for x, y in wanted(f, out).items() if x in left})
+        more, again = await _ask(ctx, f, out, k, docs, tactics, {x: y for x, y in wanted(f, out).items() if x in left}, CLOSER.format(", ".join(sorted(told))) if told else "")
         if again:
             out, how = more, {**(how or {}), **again}
     return out, how
 
 
-async def _ask(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list, want: dict) -> tuple:
+async def _ask(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list, want: dict, more: str = "") -> tuple:
     from app.domain.event import engine
     by = {x["key"]: x for x in f["fields"]}
     brief = for_fill(k.get("brief") or {}, f["key"])
@@ -257,7 +263,7 @@ async def _ask(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list, w
     prompt = (f"The form: {f['name']}. {f['purpose']}\nToday is {date.today().isoformat()}.\n"
               f"<niche>{json.dumps(brief, ensure_ascii=False)[:24000]}</niche>\n<credibility>{json.dumps(cred, ensure_ascii=False)[:16000]}</credibility>\n"
               + (f"<dream_client>{json.dumps({a: dream[a] for a in ('company', 'role', 'problem', 'measured', 'worries') if dream.get(a)}, ensure_ascii=False)}</dream_client>\n" if dream.get("company") else "")
-              + "\n".join(earlier) + f"\n<typed>{json.dumps(typed, ensure_ascii=False)}</typed>\nFill these boxes:\n{boxes}")
+              + "\n".join(earlier) + f"\n<typed>{json.dumps(typed, ensure_ascii=False)}</typed>\nFill these boxes:\n{boxes}{more}")
     try:
         data, res = await llm.complete_json("large", RULES, prompt, _fake(f, want, inputs, k, tactics), max_tokens=7000, strict=True, effort="low", timeout=150)
     except Exception as e:  # noqa: BLE001  the questions are asked as before

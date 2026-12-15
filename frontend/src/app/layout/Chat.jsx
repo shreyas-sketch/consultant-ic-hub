@@ -4,6 +4,9 @@ import { act, useRefresh } from "@/shared/api";
 import { inr } from "@/shared/lib/format";
 import { Sheet, ThinkingDots } from "@/app/ui";
 
+/** The answer's **bold** shown as bold, not as stars. */
+const bold = (text) => String(text || "").split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <strong key={i} className="font-semibold">{x}</strong> : x));
+
 /** "Ask the brain": a teal-led panel available on every screen. AI output sits on the background, no bubble. */
 export default function Chat({ open, onClose, initial }) {
   const [msgs, setMsgs] = useState([]);
@@ -48,7 +51,7 @@ export default function Chat({ open, onClose, initial }) {
           <div key={i} className="ml-auto max-w-[85%] rounded-[16px_16px_4px_16px] bg-panel-raised px-4 py-2.5 font-mono text-[14px]">{m.text}</div>
         ) : (
           <div key={i} className={`max-w-[95%] border-l-2 pl-3 font-mono text-[14px] leading-relaxed ${m.error ? "border-alert text-ivory-70" : "border-teal"}`}>
-            {m.text}
+            <div className="whitespace-pre-wrap">{m.error ? m.text : bold(m.text)}</div>
             {(m.approvals > 0 || m.cost > 0) && <div className="mt-1 text-[12px] text-ivory-35">{m.approvals ? `${m.approvals} item(s) waiting for your OK · ` : ""}AI cost {inr(m.cost)}</div>}
           </div>
         ))}
