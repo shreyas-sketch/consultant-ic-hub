@@ -197,7 +197,8 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         sponsor = next((r for r in plan.get("roles") or [] if "sponsor" in str((r or {}).get("role") or "").lower()), {})
         cb = ((docs.get("client_brief") or {}).get("inputs")) or {}
         de["owner"] = sponsor.get("name") or cb.get("person") or cb.get("role") or ""
-    if not str(de.get("date") or "").strip() or check.BRACKET.search(str(de.get("date"))):
+    when = str(de.get("date") or "").strip()
+    if not when or check.BRACKET.search(when) or not re.search(r"\d|january|february|march|april|may|june|july|august|september|october|november|december", when, re.I):
         de["date"] = chain.two_weeks_after()
         before.append(f"The decision date is a default: {de['date']}, two weeks after today. Change it to two weeks after your meeting.")
     if not de.get("owner"):

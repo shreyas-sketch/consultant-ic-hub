@@ -172,6 +172,7 @@ def level_meaning(lv: dict) -> str:
         return ""
     long = str(lv.get("how_long") or "").strip().rstrip(".")
     if lv.get("monthly"):
+        long = re.sub(r"^(?:monthly|every month|a month)\s*,?\s*(?:for\s+)?", "", long, flags=re.I)
         months = months_in(long)
         return (f"{lakh(fee)} a month plus GST" + (f", for {long[0].lower() + long[1:]}" if long else "")
                 + (f" ({lakh(fee * months)} in all)" if months else "") + ". It is a monthly fee, never a total.")
@@ -290,7 +291,9 @@ def notes(f: dict, k: dict, docs: dict) -> str:
 
 SENT = re.compile(r"(?<=[.!?])\s+(?=[\"“(]?[A-Z0-9₹])")
 EMPTY_LABEL = re.compile(r"(?:(?<=^)|(?<=[.;!?]\s)|(?<=\n))\s*(?:[A-Z][\w'’&/ -]{0,40}|Level \d)\s*:\s*(?:[.;,]+\s*|$)")
-DANGLING = re.compile(r"\b(?:the|a|an|of|to|for|with|by|from|and|or|our|your|their|my|its)\s*[.,;:!?](?!\w)|\b(?:have|has|had)\s*,"
+# Only what never ends a phrase in good English: an article or "of" before a stop, "and" before a full stop, "have, and". A
+# sentence may end in a preposition ("…what we can point to."), so those are never counted.
+DANGLING = re.compile(r"\b(?:the|a|an|our|your|their|my|its)\s*[.,;:!?](?!\w)|\b(?:of|and|or)\s*[.;:](?!\w)|\b(?:have|has|had),\s+and\b"
                       r"|(?<!\.[a-z])(?<!\s[a-z])[.!?]\s*,|,\s*by\s+(?:At|In|On|The)\s|,\s*,|\(\s*\)")
 ANAPHOR = re.compile(r"^[\"“]?(?:that|this|these|those|it|so|then|if (?:that|this|so)|once (?:that|this))\b", re.I)
 

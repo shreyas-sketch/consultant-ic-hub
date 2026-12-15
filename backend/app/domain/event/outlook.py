@@ -83,6 +83,14 @@ def writer_notes(inputs: dict, k: dict) -> str:
 NOT_USED = re.compile(r"\b(not used|wasn't used|was not used|left out|dropped|excluded|omitted|didn't use|did not use|not included|set aside)\b", re.I)
 
 
+TIME = re.compile(r"\b\d{1,3}[- ](?:minutes?|mins?|hours?|days?|weeks?|months?)\b", re.I)
+
+
+def _figures(text) -> set:
+    """The figures a message cites, without its own asks ("20 minutes", "7 days")."""
+    return _digits(TIME.sub(" ", str(text or "")))
+
+
 def _digits(text) -> set:
     return {re.sub(r"[^\d.]", "", x).strip(".") for x in re.findall(r"\d[\d,]*(?:\.\d+)?", str(text or ""))} - {""}
 
@@ -217,7 +225,7 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict, facts: list) -> d
     # the messages and posts cite only what the paper says
     paper = _digits(check.text_of(pp))
     for x in (kt.get("messages") or []) + (kt.get("posts") or []):
-        extra = sorted(d for d in _digits(check.text_of(x)) - paper if not _small(d) and not (d.isdigit() and int(d) <= 12))
+        extra = sorted(d for d in _figures(check.text_of(x)) - paper if not _small(d) and not (d.isdigit() and int(d) <= 12))
         if extra:
             kt["notes"].append(f"\"{x.get('name') or x.get('about')}\" cites {', '.join(extra[:3])}, which isn't in the paper: use a finding from the "
                                "paper, or add this one to it with its source, before you send it.")
@@ -263,7 +271,7 @@ def raw_problems(raw: dict, inputs: dict, facts: list) -> list:
         out.append("Six messages, ready to send: " + "; ".join(MESSAGES) + ".")
     paper = _digits(text)
     stray = sorted(d for x in (kt.get("messages") or []) + (kt.get("posts") or []) if isinstance(x, dict)
-                   for d in _digits(check.text_of(x)) - paper if not _small(d) and not (d.isdigit() and int(d) <= 12))
+                   for d in _figures(check.text_of(x)) - paper if not _small(d) and not (d.isdigit() and int(d) <= 12))
     if pp and stray:
         out.append(f"The messages and posts cite figures that aren't in the paper ({', '.join(stray[:4])}): cite only findings the paper gives, with their source.")
     if kt and len(kt.get("posts") or []) < 6:

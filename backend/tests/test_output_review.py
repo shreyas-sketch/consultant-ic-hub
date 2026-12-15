@@ -24,7 +24,9 @@ def test_a_half_built_sentence_is_left_out_never_printed():
         s, gone = chain.mend(f"We start in week one. {bad}")
         assert s == "We start in week one." and gone, bad
     assert chain.mend("Budget is set in April.. Plan for it.")[0] == "Budget is set in April. Plan for it."
-    for fine in ("Plan A. Then e.g., the close starts at 10 a.m. on Monday.", "Weeks 1 to 3: we map the process.", "It is what the team can take on."):
+    for fine in ("Plan A. Then e.g., the close starts at 10 a.m. on Monday.", "Weeks 1 to 3: we map the process.", "It is what the team can take on.",
+                 "The cost shows up as waiting, not as a failure anyone can point to.", "Six months is too long to commit to.",
+                 "Ask them to read the paper and, if they can, to score the questions.", "Two posts: what plant heads wait for, and what changes."):
         assert chain.mend(fine) == (fine, []), fine
 
 
@@ -131,7 +133,7 @@ def test_the_documents_are_addressed_to_the_meeting_briefs_person():
     docs = {"client_brief": _doc("client_brief", {}, {"company": "Acme Foods", "role": "Managing Director"}),
             "meeting_brief": _doc("meeting_brief", {"brief": {"summary": {"name": "Asha Rao", "role": "Chief Financial Officer"}}})}
     assert chain.addressee_line(docs) == "Asha Rao, Chief Financial Officer"
-    out = {"deck": {"decision": {"decision": "A yes to the review"}}, "guide": {}}
+    out = {"deck": {"decision": {"decision": "A yes to the review", "date": "At this meeting"}}, "guide": {}}
     findings.assemble(out, {"findings": [{"what": "Close takes 9 days"}], "basis": "Close calendar"}, {}, docs)
     de = out["deck"]["decision"]
     assert de["owner"] == "Asha Rao, Chief Financial Officer" and de["date"] and any("default" in x for x in out["guide"]["before"])
@@ -234,8 +236,9 @@ def test_the_paper_kit_notes_describe_the_paper_as_it_is():
     facts = [{"id": "S1", "url": "https://example.gov.in/a", "text": "42% of plants share one approval log.", "date": "2026-05"}]
     out = {"paper": {"trends": [{"title": "Logs", "globally": [{"text": "42% of plants share one approval log.", "source": "S1"}], "india": []}]},
            "kit": {"notes": ["The approval-log survey was not used.", "One source is a survey."],
-                   "messages": [{"name": "Email to a peer", "body": "Approvals now take 3 hours in 17 plants."}]}}
+                   "messages": [{"name": "Email to a peer", "body": "Approvals now take 3 hours in 17 plants."},
+                                {"name": "Email to a former boss", "body": "Could we talk for 20 minutes next week?"}]}}
     outlook.assemble(out, {"trends": ["Logs"]}, {}, {}, facts)
     notes = out["kit"]["notes"]
     assert "One source is a survey." in notes and not any("not used" in x for x in notes)
-    assert any("isn't in the paper" in x for x in notes)
+    assert any("isn't in the paper" in x and "peer" in x for x in notes) and not any("former boss" in x for x in notes)
