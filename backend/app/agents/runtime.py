@@ -388,6 +388,10 @@ async def _run_agent(ws_id, agent, trigger, project_id, instruction, user_ctx, i
                                   summary=instruction or d.default_instruction)
         await activity.record(ctx, "started", agent, run_id=run_id, project_id=project_id, summary=instruction or d.default_instruction)
     pack = await context_pack(ctx, project_id)
+    if agent == "chat":
+        from app.domain.event.actions import for_chat
+        if event_work := await for_chat(ctx):
+            pack["event_work"] = event_work
     allowed = [a for a in ACTIONS.values() if a.agent_ok and (d.tools == "*" or a.name in d.tools) and ctx.role in a.roles]
     tools = [tool_schema(a) for a in allowed]
     asked_by_hand = (trigger or {}).get("kind") in ("by_hand", "chat") and bool((instruction or "").strip())

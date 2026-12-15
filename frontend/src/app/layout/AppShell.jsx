@@ -162,7 +162,8 @@ export function AppShell({ children }) {
           ) : <NavLink to="/" className="min-w-0"><Wordmark small name={ws.data?.name} /></NavLink>}
           <div className="flex-1" />
           {!wide && <button onClick={() => setPalette(true)} className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel-raised" aria-label="Search"><Search size={19} /></button>}
-          <button onClick={() => setChat(true)} className="ai hidden h-10 items-center gap-2 rounded-[12px] border border-teal/40 bg-teal/[0.06] px-4 text-[14px] font-medium text-teal transition-colors hover:bg-teal/[0.12] md:flex"><Sparkles size={15} /> Ask the brain</button>
+          {/* The brain answers from the office. On the event pages it would be asked about the event work, so it isn't offered there. */}
+          {!eventMode && <button onClick={() => setChat(true)} className="ai hidden h-10 items-center gap-2 rounded-[12px] border border-teal/40 bg-teal/[0.06] px-4 text-[14px] font-medium text-teal transition-colors hover:bg-teal/[0.12] md:flex"><Sparkles size={15} /> Ask the brain</button>}
           <button onClick={() => setNotes(true)} className="relative grid h-10 w-10 place-items-center rounded-full text-ivory-70 hover:bg-panel-raised hover:text-ivory" aria-label="Notifications">
             <Bell size={19} />{unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-light ring-2 ring-panel" />}
           </button>
@@ -201,7 +202,7 @@ export function AppShell({ children }) {
       <CreateMenu open={create} onClose={() => setCreate(false)} />
       <Chat open={chat} onClose={() => setChat(false)} />
       {palette && <CommandPalette open onClose={() => setPalette(false)} outsider={outsider} pageActions={places.actions} onKeys={() => { setPalette(false); setKeys(true); }}
-        onCreate={() => { setPalette(false); setCreate(true); }} onAsk={() => { setPalette(false); setChat(true); }} />}
+        onCreate={() => { setPalette(false); setCreate(true); }} onAsk={eventMode ? null : () => { setPalette(false); setChat(true); }} />}
       <Sheet open={keys} onClose={() => setKeys(false)} title="Keyboard shortcuts"><Shortcuts pageActions={places.actions} /></Sheet>
       <Sheet open={notes} onClose={() => { setNotes(false); act("notifications.read_all").then(() => notif.refetch()); }} title="Notifications">
         {(notif.data || []).length === 0 && <p className="text-ivory-70">Nothing new.</p>}
@@ -457,7 +458,7 @@ function CommandPalette({ open, onClose, outsider, onCreate, onAsk, onKeys, page
       { label: "New lead or project", hint: "Create", Icon: Plus, run: onCreate },
       { label: "Invoice", hint: "Create", Icon: Receipt, run: go("/projects?pick=invoice") },
       { label: "Book a session", hint: "Create", Icon: CalendarDays, run: go("/calendar?book=1") },
-      { label: "Ask the brain a question", hint: "Ask", Icon: Sparkles, run: onAsk },
+      ...(onAsk ? [{ label: "Ask the brain a question", hint: "Ask", Icon: Sparkles, run: onAsk }] : []),
       { label: "Keyboard shortcuts", hint: "?", Icon: Keyboard, run: onKeys },
     ];
     const here = pageActions.map((a) => ({ label: a.label, hint: a.hint || (a.keys ? a.keys.toUpperCase() : "This page"), Icon: a.Icon || Zap, run: () => { onClose(); a.run(); } }));

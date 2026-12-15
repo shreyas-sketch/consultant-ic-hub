@@ -590,3 +590,40 @@ def test_how_i_work_keeps_its_lines_and_every_slide_its_note():
     assert made([], ["me", "problem", "how", "a story", "talks", "contact"])["slides"]["notes"] == ["me", "problem", "how", "", "talks", "contact"]
     assert any("How I work" in g for g in made([{"stage": "Health check", "line": "a"}])["guide"]["before"])
     assert "Measure, Scope, Reset" in profile.writer_notes({"result": "19 days to 3"}, {}, docs)
+
+
+async def test_the_story_is_looked_for_twice_before_it_is_asked_for(monkeypatch):
+    """The first answer said more than the documents do and was refused: 3 of 24 participants were asked for what their document tells."""
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    await _upload(c, "credibility", SCORE)
+    told, asked = "Cut approval time for plant changes from 19 days to 3 days at a castings company with six plant heads.", []
+
+    def fake(f, want, *a):
+        asked.append(set(want))
+        said = "Everywhere, good people quietly gave up hoping somebody upstairs might finally notice." if len(asked) == 1 else told
+        rest = {x: "I help owners let their plants run." for x in want if x in ("resolution", "sentence")}
+        return {"boxes": {**rest, "problem": said}, "proof": {"problem": told}}
+    monkeypatch.setattr(autofill, "_fake", fake)
+    _, g = await _make(c, "origin_story", {})
+    assert g["status"] == "ready" and g["inputs"]["problem"] == told and g["filled"]["problem"] == "document", g["questions"]
+    assert asked[1:] == [{"problem"}]                              # only what is missing, and once
+
+
+async def test_ask_the_brain_knows_how_far_the_event_work_is(monkeypatch):
+    from app.agents.defs import AGENTS
+    c, ws = await _participant()
+    await _upload(c, "niche", NICHE)
+    await _make(c, "origin_story", {"problem": "A plant that waited for me."})
+    await act(c, "event.save_inputs", {"key": "client_brief", "inputs": {"company": "Kaveri Auto Components"}})
+    seen = []
+
+    async def plan(ctx, pack, *a):
+        seen.append(pack.get("event_work"))
+        return [], "ok"
+    monkeypatch.setattr(AGENTS["chat"], "plan", plan)
+    await act(c, "chat.send", {"message": "What have I finished?"})
+    assert seen[0]["finished"] == ["Origin Story"] and seen[0]["started, not finished"] == ["Client Brief"] and seen[0]["next"] == "Client Brief (Day 2)"
+    await get_db().workspaces.update_many({}, {"$set": {"event.on": False}})
+    await act(c, "chat.send", {"message": "What have I finished?"})
+    assert seen[1] is None                                         # an office that isn't at the event is told nothing new
