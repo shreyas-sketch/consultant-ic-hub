@@ -494,3 +494,16 @@ async def test_a_documents_title_is_never_taken_for_the_practice_name(monkeypatc
         await _upload(c, "credibility", SCORE)
         assert (await get_db().workspaces.find_one({"_id": ws["_id"]}))["profile"]["practice_name"] == kept
     assert engine.real_practice("Credibility Code", "Meera Iyer") == "" and engine.real_practice("A Niche & Positioning Document", "") == ""
+
+
+def test_a_fall_is_never_drawn_as_a_rise():
+    from app.domain.event import findings
+    def chart(title, items, unit="% change"):
+        out = {"deck": {"findings": [{"title": title, "what": title, "exhibit": {"type": "bars", "label": "Change", "unit": unit, "items": items}}]}, "guide": {}}
+        done = findings.assemble(out, {"findings": [{"what": title}], "numbers": "11 5 19 3"}, {}, {})
+        return done["deck"]["findings"][0]["exhibit"]["items"]
+    two = [{"label": "Revenue", "value": "11"}, {"label": "Profit", "value": "5"}]
+    assert chart("Profit fell 5% while revenue rose 11%.", two) == []
+    assert chart("Revenue and profit moved apart.", [two[0], {"label": "Profit", "value": "-5"}]) == []
+    assert len(chart("Revenue rose 11% and profit 5%.", two)) == 2
+    assert len(chart("Approval time fell from 19 days to 3 days.", [{"label": "Before", "value": "19"}, {"label": "After", "value": "3"}], "days")) == 2

@@ -885,8 +885,8 @@ FEATURES = [
               {"key": "findings", "title": "Findings", "kind": "finding4", "count": [1, 3],
                "note": "One per finding entered, in order. what: the fact. why: the root cause. so_what: the cost in ₹ or days, or the risk. "
                        "About ten words each. exhibit: one chart built only from the client's numbers (bars: a ranked list; waterfall: where "
-                       "time or money goes, parts that add to a total; before_after: two bars); highlight the key bar. With fewer than two "
-                       "numbers, give no items. source: where the data came from, and the period."},
+                       "time or money goes, parts that add to a total; before_after: two bars); highlight the key bar. Never a rise and a fall "
+                       "in one chart: show the amounts instead. With fewer than two numbers, give no items. source: where the data came from, and the period."},
               {"key": "cost", "title": "What it is costing", "kind": "costsum", "estimate": True, "optional": True,
                "note": "The findings added up into one number for a year. rows: each finding's cost with the working shown from the numbers "
                        "entered. If the numbers don't support a cost, give no rows."},

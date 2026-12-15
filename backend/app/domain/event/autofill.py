@@ -35,7 +35,8 @@ PRIVATE = ("self_scores", "targets", "constraints", "plan_90", "first_actions")
 OWN_PLAN = ("constraints", "plan_90", "first_actions")
 # More to say about a box than its form does, when it is the Brain that fills it.
 ABOUT = {("origin_story", "sentence"): "The consultant's own line, 5 to 14 words, about what went wrong or what it taught them. Never in the client's voice, "
-                                       "and never a line the documents imagine a client saying."}
+                                       "and never a line the documents imagine a client saying.",
+         ("retainer", "monthly"): "What the client receives every month, a line each. It is printed in the client's proposal: the client is \"you\", the consultant \"I\"."}
 NOTHING = re.compile(r"\b(?:no (?:such )?(?:example|story|result|figure|number)s?\b|(?:have not|haven't) (?:seen|had|got|done)\b|not (?:stated|given|available|in the documents)\b)", re.I)
 
 RULES = (

@@ -51,6 +51,16 @@ def value(v) -> float:
     return float(m.group(0).replace(",", "")) if m else 0.0
 
 
+def a_fall(items: list, text: str) -> bool:
+    """A percentage that went down among the bars: "profit fell 5%" beside "revenue rose 11%" was drawn as two rises."""
+    for it in items:
+        raw = str(it.get("value") or "").strip()
+        n = re.escape(f"{value(raw):g}")
+        if re.match(r"[-−–]\s*\d", raw) or re.search(rf"\b(?:fell|fall|falling|fallen|down|drop(?:ped)?|declin\w+|decreas\w+|shrank|lost)\b[^.;,\d]{{0,25}}{n}\s*(?:%|per\s?cent)", text, re.I):
+            return True
+    return False
+
+
 def questions(inputs: dict, docs: dict) -> list:
     """Asked once, in one list, before building."""
     qs = []
@@ -111,7 +121,12 @@ def assemble(outputs: dict, inputs: dict, k: dict, docs: dict) -> dict:
         ex = x.get("exhibit") if isinstance(x.get("exhibit"), dict) else {}
         items = [it for it in ex.get("items") or [] if isinstance(it, dict) and str(it.get("label") or "").strip() and str(it.get("value") or "").strip()]
         bad = [it for it in items if check.BRACKET.search(str(it["value"])) or not _known(it["value"], ok)]
-        if bad or len(items) < 2:
+        share = "%" in str(ex.get("unit") or "") or "percent" in str(ex.get("unit") or "").lower() or all("%" in str(it["value"]) for it in items)
+        if share and not bad and len(items) > 1 and a_fall(items, " ".join(str(x.get(p) or "") for p in ("title", "what", "why", "so_what"))):
+            ex["items"] = []
+            before.append(f"Finding {i + 1} has no chart: one of its percentages is a fall, which bars would show as a rise. Give the amounts before and after "
+                          "under \"The numbers behind them\" and write it again.")
+        elif bad or len(items) < 2:
             ex["items"] = []
             before.append(f"Finding {i + 1} has no chart: " + ("a number in it wasn't in your notes. " if bad else "it needs at least two numbers from the client. ")
                           + "Add them under \"The numbers behind them\" and write it again.")
