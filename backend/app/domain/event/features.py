@@ -372,7 +372,9 @@ FEATURES = [
                "note": "In rupees, per month or per year, only if the Client Brief gives the basis; else empty."},
               {"key": "priorities", "title": "The three priorities", "kind": "rprio", "count": 3,
                "note": "In order of value, each with its stage and the result to expect."},
-              {"key": "owners", "title": "Who owns what, and how we'll know", "kind": "pairs", "count": [2, 4], "cols": ["Owner", "What they own"]},
+              {"key": "owners", "title": "Who owns what", "kind": "pairs", "count": [2, 4], "cols": ["Owner", "What they own"], "optional": True,
+               "note": "a: the role on the client's side (a role, never \"add name\"); b: the one thing they own, in a short line tied to a priority. Never "
+                       "a role with nothing beside it."},
               {"key": "watch", "title": "The three numbers to watch", "kind": "bullets", "count": 3},
               {"key": "next", "title": "The recommended next step", "kind": "quote", "words": [8, 40],
                "note": "Level 2 or Level 3 of their offer, by its name; never Level 1."},
@@ -727,7 +729,8 @@ FEATURES = [
           "sections": [
               {"key": "fees", "title": "My levels", "kind": "levels", "code": True, "hidden": True},
               {"key": "deal", "title": "The deal on one page", "kind": "deal",
-               "note": "level and scope from the proposal; walkaway_sentence: the words to say, word for word; alternative: the best route if "
+               "note": "The deal is the one level the proposal recommends, at its own fee: never mix in another level's scope, length or fee, here or in "
+                       "the follow-up email. walkaway_sentence: the words to say, word for word; alternative: the best route if "
                        "there's no deal (from their next-best route or the Client Brief's alternatives); protect: the three things that must not "
                        "move (e.g. the fee per stage, the outcome, payment before work starts)."},
               {"key": "who", "title": "Who you're negotiating with", "kind": "whoneg",

@@ -425,6 +425,14 @@ def _norm_url(u: str) -> str:
     return (u or "").strip().rstrip("/").replace("http://", "https://")
 
 
+SAME = ("Make sure it is this company, not another with the same or a similar name: its place, trade and size must match what is given. Answer "
+        "\"same_company\": \"yes\" only when they do; otherwise \"unsure\", and give no facts about it and nobody's name. Directory and marketplace "
+        "listings (IndiaMART, TradeIndia, Justdial and the like) are not evidence: use a company's own site, filings, rating reports (CRISIL, ICRA, "
+        "CARE, India Ratings) or the business press.\n")
+DIRECTORY = re.compile(r"(^|\.)(indiamart|tradeindia|justdial|sulekha|exportersindia|dial4trade|yellowpages|getdistributors|aajjo|zaubacorp|tofler|"
+                       r"indiacom|grotal|asklaila|fundoodata|rocketreach|zoominfo|apollo)\.[a-z.]+$", re.I)
+
+
 async def research(ctx, trace, f: dict, inputs: dict, k: dict, docs: dict | None = None) -> dict:
     """{"facts": [{id, text, url, about}], "found": bool}. Only facts whose link a real search returned are kept."""
     from app.domain.authority.research_runs import favicon
@@ -451,8 +459,8 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict, docs: dict | None
                   + (f"- alternative: two or three real companies in India that fit this consultant's niche better or are easier to reach: \"{niche}\".\n" if niche else
                      "- alternative: two or three real, much smaller companies in India (in the same or a nearby industry, a size one independent "
                      f"consultant can serve) that likely have this same problem: \"{inputs.get('problem', '')}\".\n") +
-                  "Spend at least one search on the alternatives: they are a part of the brief, not an extra.\n"
-                  "Answer with JSON only: {\"found\": true or false (false if you could not find this company), \"facts\": [{\"text\": one short factual "
+                  "Spend at least one search on the alternatives: they are a part of the brief, not an extra.\n" + SAME +
+                  "Answer with JSON only: {\"found\": true or false (false if you could not find this company), \"same_company\": \"yes\" or \"unsure\", \"facts\": [{\"text\": one short factual "
                   "sentence, \"url\": the exact page it came from, \"about\": one of glance | recent | person | said | numbers | contact | alternative, "
                   "\"date\": the page's date or the date the fact refers to, as YYYY-MM-DD, YYYY-MM or YYYY (empty if none is shown), \"publisher\": "
                   "who published the page, \"title\": the page title}], \"conflicts\": [one sentence each, where sources disagree on a figure]}. "
@@ -476,8 +484,8 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict, docs: dict | None
                   "example payables to MSME suppliers in its filings);\n"
                   "- budget: its financial year and the timing of its results and budget;\n"
                   "- pressure: cost-cutting, debt, results, leadership changes or deals in the last 12 months, each with its date;\n"
-                  "- alternatives: its group IT company or in-house teams, consulting firms or software vendors it is known to use.\n"
-                  "Answer with JSON only: {\"found\": true or false, \"facts\": [{\"text\": one short factual sentence, \"url\": the exact page, "
+                  "- alternatives: its group IT company or in-house teams, consulting firms or software vendors it is known to use.\n" + SAME +
+                  "Answer with JSON only: {\"found\": true or false, \"same_company\": \"yes\" or \"unsure\", \"facts\": [{\"text\": one short factual sentence, \"url\": the exact page, "
                   "\"about\": one of signoff | procurement | budget | pressure | alternatives, \"date\": YYYY-MM-DD, YYYY-MM or YYYY (empty if none), "
                   "\"publisher\", \"title\"}]}. Up to 16 facts. Every fact must come from a page you actually found. Never guess.")
         fake = {"found": True, "facts": [
@@ -505,9 +513,15 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict, docs: dict | None
     data = llm.read_json(r["text"]) or {}
     seen = {_norm_url(u) for u in r["urls"]}
     facts = []
+    by_company = f["key"] in ("client_brief", "negotiation")
+    site = (inputs.get("website") if f["key"] == "client_brief" else dream_client(docs or {}).get("website")) or ""
+    unsure = by_company and not str(site).strip() and str(data.get("same_company") or "yes").strip().lower() != "yes"       # a namesake is never taken for the client
     for x in data.get("facts") or []:
         u = _norm_url(str((x or {}).get("url") or ""))
         t = " ".join(str((x or {}).get("text") or "").split())
+        about = str((x or {}).get("about") or "").strip().lower()
+        if by_company and (DIRECTORY.search(_host(u)) or (unsure and (f["key"], about) != ("client_brief", "alternative"))):
+            continue
         if f["key"] == "outlook" and outlook.WEAK.search(_host(u)):      # never a blog or a content site in the paper
             continue
         if t and u and u in seen:
@@ -524,10 +538,10 @@ async def research(ctx, trace, f: dict, inputs: dict, k: dict, docs: dict | None
             facts.append({"id": f"S{len(facts) + 1}", "text": "Sources disagree: " + c[:300], "url": "", "about": "conflict", "date": "", "old": False,
                           "publisher": "", "title": "", "wiki": False})
     await trace.end(sid, status="done")
-    found = bool(data.get("found", True)) and bool(facts)
+    found = bool(data.get("found", True)) and bool(facts) and not unsure
     await trace.found(f"{len(facts)} facts with their sources" if facts else "No public information found",
                       [{"title": x["text"], "sub": _host(x["url"]), "image": favicon(_host(x["url"])), "url": x["url"]} for x in facts if x["url"]][:10], lane="result")
-    return {"facts": facts, "found": found}
+    return {"facts": facts, "found": found, "unsure": unsure}
 
 
 # ---------------- 4. write ----------------
@@ -1074,7 +1088,8 @@ async def _generate(ctx, trace, f, run) -> dict:
         if not found and not r.get("failed") and key == "client_brief" and not (inputs.get("website") or "").strip() and company \
                 and (doc.get("asked_site_for") or "").lower() != company.lower():
             # Spec 2.8: say so and ask for its website first; pressed again without one, the brief is written from the notes.
-            q = (f"I couldn't find {company} online. What is its website? Add it in \"Company website\" below and press the button again. "
+            q = ((f"I found a company called {company}, but couldn't tell whether it is yours. What is its website?" if r.get("unsure") else
+                  f"I couldn't find {company} online. What is its website?") + " Add it in \"Company website\" below and press the button again. "
                  "If it has no website, just press the button again and I'll write the brief from your notes.")
             await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": [q], "run_id": run["_id"], "error": "",
                                                                 "asked_site_for": company})
@@ -1084,7 +1099,9 @@ async def _generate(ctx, trace, f, run) -> dict:
             notes.append("The web search didn't answer just now, so this is written from your notes only. "
                          "Press \"Write it again\" in a few minutes to add researched facts with their sources.")
         elif not found:
-            notes.append("No public information was found about this company, so this brief is written from your notes only."
+            notes.append("A company with this name was found online, but it may not be yours, so nothing about it was used. Add its website and write it again."
+                         if key == "client_brief" and r.get("unsure") else
+                         "No public information was found about this company, so this brief is written from your notes only."
                          if key == "client_brief" else
                          "No public sources were found on how this client buys, so that part is marked as typical for companies like this."
                          if key == "negotiation" else "No published sources were found for these trends, so they are shown as your view.")
@@ -1231,7 +1248,7 @@ def review(f, raw: dict, inputs, k, facts, docs, allowed, missing=()) -> list:
     if f["key"] == "profile_pack":
         probs += profile_kit.raw_problems(raw, inputs)
     if f["key"] == "negotiation":
-        probs += negotiation.raw_problems(raw, inputs)
+        probs += negotiation.raw_problems(raw, inputs, k, docs)
     if f["key"] == "retainer":
         probs += retainer.raw_problems(raw, inputs)
     if f["key"] == "findings":
@@ -1268,8 +1285,10 @@ def earlier_facts(d) -> list:
     """The sourced facts an earlier document used (its version's sources), as facts this one may cite by the same ids."""
     v = current(d) if d else None
     out = []
+    brief_ = ((v or {}).get("outputs") or {}).get("brief") or {}
+    other = {a.get("source") for a in brief_.get("alternatives") or [] if isinstance(a, dict)}       # other companies: never facts about this one
     for x in (v or {}).get("sources") or []:
-        if x.get("id") and x.get("url"):
+        if x.get("id") and x.get("url") and x["id"] not in other:
             out.append({"id": x["id"], "text": x.get("text") or "", "url": x["url"], "about": "earlier", "date": x.get("date") or "",
                         "old": bool(x.get("old")), "publisher": x.get("publisher") or "", "title": x.get("title") or "", "wiki": bool(x.get("wiki"))})
     return out
