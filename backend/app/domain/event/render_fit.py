@@ -42,27 +42,48 @@ def scaled_css(css: str, s: float, cls: str) -> str:
     return "\n".join(out)
 
 
-def fit_pages(full_html: str, pages) -> str:
-    """full_html with every one-page section made to fit. pages(html) says how many pages some HTML takes."""
+def page_starts(pages) -> tuple:
+    """({id: the page it starts on}, how many pages) of a laid-out WeasyPrint document."""
+    return {name: i for i, p in reversed(list(enumerate(pages))) for name in p.anchors}, len(pages)
+
+
+def fit_pages(full_html: str, layout) -> str:
+    """full_html with every one-page section made to fit. layout(html) says where each id starts and how many pages there are
+    (page_starts). Every section is measured in one layout, and every smaller size of those that run over in a second, so a long
+    document takes two extra layouts and not one for each section and size (60 people download at once)."""
     head = full_html[:full_html.find("<body>") + 6]
     css = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", head, flags=re.S))
-    out, at, extra = [], 0, {}
-    for m in SECTION.finditer(full_html):
-        end = full_html.find("</section>", m.start()) + 10
-        sec, best = full_html[m.start():end], None
-        for s in SCALES:
-            cls = f"fit{int(round(s * 100))}"
-            html = sec if s == 1 else _smaller(sec, s).replace('class="doc sheet', f'class="doc sheet {cls}', 1)
-            add = "" if s == 1 else extra.get(s) or scaled_css(css, s, cls)
-            if s < 0.85 and "onepage" not in m.group(0):
-                best = (1, sec, "")                    # too long for one page at a readable size: it runs on, at its own size
-                break
-            best = (s, html, add)
-            if pages(head.replace("</style>", add + "</style>", 1) + html + "</body></html>") <= 1:
-                break
-        s, html, add = best
-        if s != 1:
-            extra[s] = add
-        out += [full_html[at:m.start()], html]
-        at = end
-    return ("".join(out) + full_html[at:]).replace("</style>", "\n".join(extra.values()) + "</style>", 1)
+    spots = [(m, m.start(), full_html.find("</section>", m.start()) + 10) for m in SECTION.finditer(full_html)]
+    if not spots:
+        return full_html
+
+    def lengths(items, add="") -> list:
+        """How many pages each section takes, laid out one after another (each starts its own page)."""
+        marked = "".join(x.replace("<section", f'<section id="fit-{i}"', 1) for i, x in enumerate(items))
+        at, total = layout(head.replace("</style>", add + "</style>", 1) + marked + "</body></html>")
+        firsts = [at[f"fit-{i}"] for i in range(len(items))] + [total]
+        return [b - a for a, b in zip(firsts, firsts[1:])]
+    secs = [full_html[a:b] for _, a, b in spots]
+    over = [i for i, n in enumerate(lengths(secs)) if n > 1]
+    if not over:
+        return full_html
+    extra = {s: scaled_css(css, s, f"fit{int(round(s * 100))}") for s in SCALES[1:]}
+
+    def at_size(sec, s):
+        return _smaller(sec, s).replace('class="doc sheet', f'class="doc sheet fit{int(round(s * 100))}', 1)
+    tries = [(i, s) for i in over for s in SCALES[1:] if s >= 0.85 or "onepage" in spots[i][0].group(0)]
+    fits = dict(zip(tries, lengths([at_size(secs[i], s) for i, s in tries], "\n".join(extra.values()))))
+    used = set()
+    for i in over:
+        mine = [s for j, s in tries if j == i]
+        best = next((s for s in mine if fits[(i, s)] <= 1), None)
+        if best is None and "onepage" in spots[i][0].group(0):
+            best = mine[-1]
+        if best is not None:                           # else too long for one page at a readable size: it runs on, at its own size
+            secs[i] = at_size(secs[i], best)
+            used.add(best)
+    out, pos = [], 0
+    for (_, a, b), sec in zip(spots, secs):
+        out += [full_html[pos:a], sec]
+        pos = b
+    return ("".join(out) + full_html[pos:]).replace("</style>", "\n".join(extra[s] for s in SCALES if s in used) + "</style>", 1)

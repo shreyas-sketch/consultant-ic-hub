@@ -31,6 +31,18 @@ async def main():
         t = time.monotonic()
         data = pdf.render_document_sync(page)
         full = time.monotonic() - t
+        if os.getenv("OLD_FIT"):                    # compare with another version of render_fit.py
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("old_fit", os.environ["OLD_FIT"])
+            old = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(old)
+            from app.domain.event import render_fit
+            lay = lambda h: HTML(string=h, url_fetcher=pdf._fetcher()).render().pages       # noqa: E731
+            a, b = old.fit_pages(page, lambda h: len(lay(h))), render_fit.fit_pages(page, lambda h: render_fit.page_starts(lay(h)))
+            import re
+            mark = lambda h: re.findall(r'<section class="(doc sheet[^"]*)"', h)             # noqa: E731
+            diff = [(x, y) for x, y in zip(mark(a), mark(b)) if x != y]
+            print(f"{'':16} same as before: {a == b or not diff}", diff[:6], len(lay(a)), len(lay(b)))
         total += full if key != "book" else 0
         print(f"{key:16} {len(one.pages):3} pages  one layout {plain:5.2f} s   made {full:6.2f} s   {len(data) // 1024:5} KB", flush=True)
     print(f"all 13: {total:.1f} s")

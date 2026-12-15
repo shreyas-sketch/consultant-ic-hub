@@ -53,8 +53,8 @@ def render_document_sync(full_html: str) -> bytes:
     is made to fit on one (render_fit)."""
     from weasyprint import HTML
 
-    from app.domain.event.render_fit import fit_pages
-    full_html = fit_pages(full_html, lambda h: len(HTML(string=h, url_fetcher=_fetcher()).render().pages))
+    from app.domain.event.render_fit import fit_pages, page_starts
+    full_html = fit_pages(full_html, lambda h: page_starts(HTML(string=h, url_fetcher=_fetcher()).render().pages))
     return HTML(string=full_html, url_fetcher=_fetcher()).write_pdf()
 
 
