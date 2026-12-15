@@ -66,7 +66,7 @@ def shape(fld: dict, tactics: list) -> str:
             "weekplan": "a list of 8 to 12 items, one a week {phase, i_do, team: what the client does, see: what they see, number: the number watched}",
             "findings": "a list of 1 to 3 items {what, why, so_what}", "date": "YYYY-MM-DD",
             "choices": f"a list of {n}, each copied exactly from: " + " | ".join(tactics),
-            "dials": "an object " + json.dumps({d["key"]: [o[0] for o in d["options"]] for d in fld.get("dials") or []})}.get(t, "a string")
+            "dials": "an object with one word for each key, chosen from its options: " + "; ".join(f"{d['key']}: one of " + " | ".join(o[0] for o in d["options"]) for d in fld.get("dials") or [])}.get(t, "a string")
 
 
 def wanted(f: dict, inputs: dict) -> dict:
@@ -130,7 +130,8 @@ def merge(fld: dict, mine, new, tactics: list, inputs: dict):
         return out if any(not _blank(x) for x in out) else None
     if t == "dials":
         allowed = {d["key"]: {o[0] for o in d["options"]} for d in fld.get("dials") or []}
-        got = {k: v for k, v in (new or {}).items() if k in allowed and v in allowed[k]} if isinstance(new, dict) else {}
+        one = {k: v[0] if isinstance(v, list) and len(v) == 1 else v for k, v in new.items()} if isinstance(new, dict) else {}
+        got = {k: v for k, v in one.items() if k in allowed and isinstance(v, str) and v in allowed[k]}
         return {**got, **{k: v for k, v in (mine or {}).items() if str(v or "").strip()}} or None
     if t == "number":
         m = re.search(r"\d+", str(new))
@@ -245,37 +246,45 @@ async def _ask(ctx, f: dict, inputs: dict, k: dict, docs: dict, tactics: list, w
 def apply(f: dict, inputs: dict, want: dict, got: dict, proof: dict, k: dict, docs: dict, tactics: list) -> tuple:
     """Keep only what holds: facts with their words in the documents, no figure nobody gave, each value in its box's shape."""
     from app.domain.event import engine
-    from app.domain.event.proposal import _clean
     allowed = engine.allowed_text(inputs, k, docs, []) + "\n" + engine.fixed_text(f, inputs)
     text = source(inputs, k, docs)
     out, how = dict(inputs), {}
     by = {x["key"]: x for x in f["fields"]}
     for name in sorted((x for x in got if x in want), key=lambda x: by[x]["type"] != "stages"):       # the stages first: the questions sit under them
-        fact, value = want[name].startswith("FACT"), got[name]
-        if fact:
-            given = proof.get(name)
-            if not any(_rests_on(q, text) for q in (given if isinstance(given, list) else [given])):
-                continue
-            if isinstance(value, list):                        # each story or example has to be there itself, not only the first
-                value = [x if _share(x, text) >= (0.85 if name == "testimonials" else 0.6) and not NOTHING.search(str(x)) else "" for x in value]
-            elif isinstance(value, str) and _share(value, text) < (0.85 if name == "testimonials" else 0.5):
-                continue
-        if f["key"] == "origin_story" and name == "sentence" and _imagined(value, k.get("brief") or {}):      # it would be told as a client's own words
+        try:
+            new = _box(f, by[name], want[name], got[name], proof.get(name), inputs, out, k, text, allowed, tactics)
+        except Exception as e:  # noqa: BLE001  an answer in a shape nobody expected costs its own box, never the document
+            log.warning("autofill box skipped", extra={"fields": {"feature": f["key"], "box": name, "error": type(e).__name__}})
             continue
-        if _names_score(value, k):                             # private to them: never in a box, so never in a document
-            continue
-        wrapped, _ = check.fix_numbers({"v": value}, allowed)
-        value = _clean(wrapped["v"], []) if not isinstance(value, list) else [_clean(x, []) for x in wrapped["v"]]
-        if isinstance(value, (str, list, dict)) and _blank_all(value):
-            continue
-        new = merge(by[name], inputs.get(name), value, tactics, out)
         if new is None or new == inputs.get(name):
             continue
         out[name] = new
-        how[name] = "added" if want[name].endswith("ADD") else "document" if fact else "suggested"
+        how[name] = "added" if want[name].endswith("ADD") else "document" if want[name].startswith("FACT") else "suggested"
     for name, v in plans(f, out).items():
         out[name], how[name] = v, "suggested"
     return out, how
+
+
+def _box(f: dict, fld: dict, kind: str, value, proof, inputs: dict, out: dict, k: dict, text: str, allowed: str, tactics: list):
+    """One box's new value, or None when the answer doesn't hold."""
+    from app.domain.event.proposal import _clean
+    name, quoted = fld["key"], 0.85 if fld["key"] == "testimonials" else 0
+    if kind.startswith("FACT"):
+        if not any(_rests_on(q, text) for q in (proof if isinstance(proof, list) else [proof])):
+            return None
+        if isinstance(value, list):                        # each story or example has to be there itself, not only the first
+            value = [x if _share(x, text) >= (quoted or 0.6) and not NOTHING.search(str(x)) else "" for x in value]
+        elif isinstance(value, str) and _share(value, text) < (quoted or 0.5):
+            return None
+    if f["key"] == "origin_story" and name == "sentence" and _imagined(value, k.get("brief") or {}):      # it would be told as a client's own words
+        return None
+    if _names_score(value, k):                             # private to them: never in a box, so never in a document
+        return None
+    wrapped, _ = check.fix_numbers({"v": value}, allowed)
+    value = _clean(wrapped["v"], []) if not isinstance(value, list) else [_clean(x, []) for x in wrapped["v"]]
+    if isinstance(value, (str, list, dict)) and _blank_all(value):
+        return None
+    return merge(fld, inputs.get(name), value, tactics, out)
 
 
 def for_fill(brief: dict, key: str) -> dict:
@@ -315,7 +324,7 @@ def _blank_all(v) -> bool:
 
 def _share(x, text: str) -> float:
     """How much of a line's own words (four letters and up) are in the documents."""
-    words = [w for w in check._norm(x if isinstance(x, str) else " ".join(str(y) for y in x.values())).split() if len(w) > 3]
+    words = [w for w in check._norm(" ".join(str(y) for y in x.values()) if isinstance(x, dict) else str(x if x is not None else "")).split() if len(w) > 3]
     t = set(text.split())
     return sum(w in t for w in words) / len(words) if words else 0.0
 

@@ -358,3 +358,26 @@ def test_a_long_sixty_second_story_is_sent_back_to_be_cut():
     raw = {"spoken": {"script": ["word " * 100 + origin.PAUSE, "word " * 82]}}
     assert any("Cut it to" in x for x in origin.raw_problems(raw, {}))
     assert not any("Cut it to" in x for x in origin.raw_problems({"spoken": {"script": ["word " * 100 + origin.PAUSE, "word " * 45]}}, {}))
+
+
+ODD = [None, 0, 2.5, True, [None], [[]], ["a", ["b"]], [1, 2], {"a": {"b": 1}}, {"trust": ["task", "person"], "saying": None}, [{"q": ["x"], "stage": ["y"]}],
+       [{"headline": None, "line": ["a"]}], [{"text": None}], "text"]
+
+
+@pytest.mark.parametrize("key", [f["key"] for f in FEATURES])
+def test_an_answer_in_an_odd_shape_never_fails_the_document(key):
+    """On the live site a list came back for a dial, and the whole Client Brief failed."""
+    f, proof = BY_KEY[key], "Cut approval time from 19 days to 3 days"
+    for fld in f["fields"]:
+        for value in ODD:
+            for kind in ("IDEA", "FACT", "IDEA ADD"):
+                out, how = autofill.apply(f, {}, {fld["key"]: kind}, {fld["key"]: value}, {fld["key"]: proof}, K, {}, DEFAULT_TACTICS)
+                engine.gate(f, out, {**K, "name": "A", "levels": []}, {})          # and what is kept can be read by the form
+
+
+def test_a_dial_given_as_a_list_of_one_is_that_choice():
+    f = BY_KEY["client_brief"]
+    d = next(x for x in f["fields"] if x["type"] == "dials")["dials"]
+    a, b = d[0], d[1]
+    out, _ = autofill.apply(f, {}, {"dials": "IDEA"}, {"dials": {a["key"]: [a["options"][0][0]], b["key"]: [o[0] for o in b["options"]]}}, {}, K, {}, DEFAULT_TACTICS)
+    assert out["dials"] == {a["key"]: a["options"][0][0]}
