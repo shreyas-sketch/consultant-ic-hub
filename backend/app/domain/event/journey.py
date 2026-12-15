@@ -24,7 +24,8 @@ from app.domain.event.fees import rupees
 
 log = logging.getLogger("app.event.journey")
 
-WORDS = 1                                # raise it when the wording below changes: stored lines are then written again
+WORDS = 2                                # raise it when the wording below changes: stored lines are then written again
+PHRASES = 2                              # raise it when what is asked for or accepted changes: each document's phrases are then asked for again
 LAST_DAY = date(2026, 12, 19)            # after it, "Build on Day 3" becomes "Not built yet"
 
 STAGES = ["Be remembered", "Reach out", "Get noticed", "First meeting", "First paid work", "Winning the work", "Delivering",
@@ -160,8 +161,15 @@ def has_fact(s) -> bool:
     return bool(str(s or "").strip()) and not check.BRACKET.search(str(s))
 
 
+UNSURE = re.compile(r"\b(?:not|no figure|unknown|cannot|can't|can’t|couldn't|haven't|to be (?:confirmed|agreed|set))\b", re.I)
+
+
 def _amount(*texts) -> int:
-    return next((rupees(t) for t in texts if has_fact(t) and rupees(t)), 0)
+    """The first figure that is stated: one named in passing ("Not known yet; perhaps ₹5 crore") is not."""
+    return next((rupees(t) for t in texts if has_fact(t) and not UNSURE.search(str(t)) and rupees(t)), 0)
+
+
+RESULT = re.compile(r"[₹$]?(?!0\b(?!\.))\d")          # a real starting point: "0 of 5 received" is a to-do list, not a result
 
 
 def measure_of(rows) -> tuple:
@@ -170,7 +178,7 @@ def measure_of(rows) -> tuple:
         if not isinstance(m, dict):
             continue
         name, a, b = (" ".join(str(m.get(x) or "").split()).strip(" .") for x in ("measure", "start", "target"))
-        if name and len(name) <= 34 and all(re.match(r"[₹$]?\d", x) and len(x) <= 16 for x in (a, b)):
+        if name and len(name) <= 34 and all(RESULT.match(x) and len(x) <= 16 for x in (a, b)):
             return name, a, b
     return "", "", ""
 
@@ -210,7 +218,7 @@ def variables(docs: dict, k: dict) -> dict:
         v = current(docs.get(key))
         if not v or (about_client and (v.get("dream") or {}).get("company") and not _same(v["dream"]["company"], company)):
             return {}, {}, {}                                  # written about another client: none of its numbers are this one's
-        return v.get("outputs") or {}, v.get("inputs") or (docs.get(key) or {}).get("inputs") or {}, v.get("journey") or {}
+        return v.get("outputs") or {}, v.get("inputs") or (docs.get(key) or {}).get("inputs") or {}, (v.get("journey") or {}) if v.get("journey_rules") == PHRASES else {}
 
     def part(outs, name):
         return next((o[name] for o in outs.values() if isinstance(o, dict) and o.get(name)), None)
@@ -256,6 +264,8 @@ def variables(docs: dict, k: dict) -> dict:
     total = _amount(cost.get("total")) if isinstance(cost, dict) else 0
     worth = part(fee, "worth") or {}
     v["value"] = total or _amount((worth if isinstance(worth, dict) else {}).get("figure"), fee_in.get("value_line"))
+    if v["value"] <= (v.get("fee2") or 0) and not total:
+        v["value"] = 0                                         # a line that only names the fee
     phrases = p_find if total else p_fee
     v["value_context"], v["value_verb"] = phrases.get("value_context") or "at stake", phrases.get("value_verb")
     v["annual_cost"] = f"{money(total)} a year" if total and "year" in str(cost.get("total_label") or "").lower() else ""
@@ -379,18 +389,20 @@ WANT = {
     "client_brief": {"client": (20, "What people call this company in conversation: only the first word or words of its name. \"Rathod Precision Castings\" is "
                                     "\"Rathod\"; \"Tata Consumer Products\" is \"Tata Consumer\"."),
                      "industry": (30, "The company's industry, in two or three words, lower case: \"auto components\"."),
-                     "pain_metric": (45, "The company's own main number about the problem, to follow \"your letter is about the company's …\": \"95-day "
-                                         "receivables\". Only a published fact or a number the participant gave, never an estimate."),
+                     "pain_metric": (45, "The company's own main number about the problem named above, to follow \"your letter is about the company's …\": \"95-day "
+                                         "receivables\". Only a published fact or a number the participant gave, never an estimate. General company news (share "
+                                         "price, revenue, size, headcount) is not the problem: then leave it empty."),
                      "cost_metric": (50, "What the problem costs the company, to follow \"starts talking about …\": \"the ₹4.2 crore interest bill\". Never an estimate."),
                      "decider": (28, "The role of the person who signs off there, lower case: \"managing director\".")},
     "meeting_brief": {"insight": (95, "The opening insight about the client's business, as a plain statement to follow \"You open with one insight: …\": \"1 in 4 "
                                       "invoices to their German carmaker is sent back\". No full stop. Not a question."),
                       "cost_metric": (50, "What the problem costs the client, to follow \"starts talking about …\": \"the ₹4.2 crore interest bill\". Never an estimate.")},
-    "fee_sheet": {"value_context": (28, "What the value figure is, to follow the figure: \"stuck in working capital\", \"lost to waiting\"."),
-                  "value_verb": (14, "What the work does to that money, one verb: \"free up\", \"recover\", \"save\".")},
-    "findings": {"value_context": (28, "What the yearly cost is, to follow the figure: \"lost to rework\", \"stuck in working capital\"."),
-                 "value_verb": (14, "What the work does to that money, one verb: \"free up\", \"recover\", \"save\".")},
-    "engagement_plan": {"measure_name": (18, "The main measure of success in one or two words: \"Receivables\", \"Approval time\"."),
+    "fee_sheet": {"value_context": (28, "What the value figure is, to finish \"The CFO sees ₹21 crore …\" as plain English: \"stuck in working capital\", \"lost to waiting\". It starts with a word like stuck, lost, tied up or wasted."),
+                  "value_verb": (14, "What the work does to that money, one plain verb to follow \"to\": \"free up\", \"recover\", \"save\".")},
+    "findings": {"value_context": (28, "What the yearly cost is, to finish \"The CFO sees ₹21 crore …\" as plain English: \"lost to rework\", \"stuck in working capital\". It starts with a word like stuck, lost, tied up or wasted."),
+                 "value_verb": (14, "What the work does to that money, one plain verb to follow \"to\": \"free up\", \"recover\", \"save\".")},
+    "engagement_plan": {"measure_name": (18, "The main business result being measured, in one or two words: \"Receivables\", \"Approval time\". A result the client's board would "
+                                             "care about (days, money, errors), never a count of documents, meetings or tasks: if there is only that, leave all three empty."),
                         "before": (10, "Its starting point as a number with its unit, exactly as in the plan: \"95 days\". Empty if the plan has no number yet."),
                         "after": (10, "Its target as a number with the same unit, exactly as in the plan: \"70 days\". Empty if it has none.")},
     "outlook": {"industry": (30, "The paper's industry, in two or three words, lower case: \"auto components\".")},
@@ -399,6 +411,9 @@ RULES = ("You pick short phrases out of a consultant's own document, to complete
          "Every number you write is in the document, written the same way. If the document doesn't say it, answer with an empty string: never guess, never "
          "estimate, never write a placeholder or brackets. Plain English, no full stop at the end, no dashes. Never say he, she, his or her. "
          "Keep within the length given for each phrase, counted in characters.")
+
+
+STATE = re.compile(r"(?:stuck|lost|tied|locked|trapped|held|blocked|wasted|spent|at|on|in|going|leaking|waiting|sitting|slipping|missing)\b", re.I)
 
 
 def accept(key: str, got: dict, text: str, company: str = "") -> dict:
@@ -413,7 +428,11 @@ def accept(key: str, got: dict, text: str, company: str = "") -> dict:
             continue
         if name == "client" and not (full_name(company) + " ").lower().startswith(s.lower() + " "):
             continue
-        if name in ("before", "after") and not re.match(r"[₹$]?\d", s):
+        if name in ("before", "after") and not (RESULT if name == "before" else re.compile(r"[₹$]?\d")).match(s):
+            continue
+        if name == "value_verb" and re.match(r"\w+(?:ed|ing)\b", s, re.I):
+            continue                                             # "₹9 lakh to released …"
+        if name == "value_context" and (not STATE.match(s) or re.search(r"\d|avoid", s, re.I)):       # "The CFO sees ₹21 crore …" has to read as a sentence
             continue
         if name == "measure_name":
             s = s[:1].upper() + s[1:]
@@ -426,10 +445,10 @@ async def _phrases(ctx, key: str, v: dict) -> dict:
     from app.core import limits
     from app.integrations import llm
     text = "\n".join(check.strings(v.get("outputs") or {}))[:24000]
-    company = str((v.get("dream") or {}).get("company") or "")
+    company, problem = (str((v.get("dream") or {}).get(x) or "") for x in ("company", "problem"))
     want = "\n".join(f"- {n} (at most {limit} characters): {note}" for n, (limit, note) in WANT[key].items())
     schema = {"type": "object", "properties": {n: {"type": "string"} for n in WANT[key]}, "required": list(WANT[key]), "additionalProperties": False}
-    data, res = await llm.complete_json("small", RULES, f"The company: {company or 'not named'}\n\n<document>\n{text}\n</document>\n\nThe phrases:\n{want}",
+    data, res = await llm.complete_json("small", RULES, f"The company: {company or 'not named'}\nTheir problem: {problem or 'not named'}\n\n<document>\n{text}\n</document>\n\nThe phrases:\n{want}",
                                         {}, max_tokens=500, strict=True, schema=schema, timeout=40)
     await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
     return accept(key, data if isinstance(data, dict) else {}, text + "\n" + company, company)
@@ -443,7 +462,7 @@ def _meta(docs: dict, k: dict) -> str:
     rows = []
     for key in sorted(docs):
         v = current(docs[key])
-        rows.append([key, v.get("n"), v.get("rev") or 0, v.get("journey"), (docs[key].get("inputs") or {}).get("dream") if key == "fee_sheet" else None])
+        rows.append([key, v.get("n"), v.get("rev") or 0, v.get("journey"), v.get("journey_rules"), (docs[key].get("inputs") or {}).get("dream") if key == "fee_sheet" else None])
     d = dream_client(docs)
     who = [d.get(x) for x in ("company", "role", "decides")] + [k.get(x) for x in ("name", "practice", "dream_paise")]
     lv = [[x.get("name"), x.get("fee_paise"), x.get("monthly")] for x in k.get("levels") or []]
@@ -476,13 +495,13 @@ async def document_saved(ctx):
     try:
         await refresh(ctx)
         docs = await engine.docs_by_key(ctx)
-        todo = [(key, v) for key in WANT if (v := engine.current(docs.get(key))) and "journey" not in v]
+        todo = [(key, v) for key in WANT if (v := engine.current(docs.get(key))) and v.get("journey_rules") != PHRASES]
         got = await asyncio.gather(*[_phrases(ctx, key, v) for key, v in todo], return_exceptions=True)
         for (key, v), p in zip(todo, got):
             if isinstance(p, BaseException):
                 log.warning("journey phrases not written", extra={"fields": {"feature": key, "error": type(p).__name__}})
                 continue
-            await ctx.data.event_docs.update({"feature": key, "versions.n": v["n"]}, {"versions.$.journey": p})
+            await ctx.data.event_docs.update({"feature": key, "versions.n": v["n"]}, {"versions.$.journey": p, "versions.$.journey_rules": PHRASES})
         if todo:
             await refresh(ctx)
     except Exception:              # the document itself is finished: the map never fails it, and catches up on the next one
