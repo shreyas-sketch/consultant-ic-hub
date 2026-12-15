@@ -114,6 +114,7 @@ function Feature({ data, refetch }) {
         )}
       </header>
 
+      {!hasDoc && !writing && <JourneyStep feature={f.key} version={0} />}
       <AnimatePresence mode="wait" initial={false}>
         {writing ? (
           <motion.div key="writing" initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: 0.3, ease: EASE }}>
@@ -121,7 +122,7 @@ function Feature({ data, refetch }) {
           </motion.div>
         ) : tab === "doc" && hasDoc ? (
           <motion.div key="doc" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: 0.2 }}>
-            <JourneyMoved feature={f.key} version={data.version?.n} />
+            <JourneyStep feature={f.key} version={data.version?.n} />
             <Document data={data} refetch={refetch} onRewrite={(ins) => create(ins)} busy={busy} />
           </motion.div>
         ) : (
@@ -201,22 +202,28 @@ function NeedsMore({ questions, hint }) {
   );
 }
 
-/** What this document lit on their client journey: shown until they have been to see it, then a plain link. */
-function JourneyMoved({ feature, version }) {
+/** What this activity does on their client journey: what it lights up, the impact, and the trust before and after. Before it
+    is done, what will happen; after, what did. */
+function JourneyStep({ feature, version }) {
   const q = useAct("event.journey", {}, { queryKey: ["event.journey", feature, version], staleTime: 0 });
-  const m = q.data?.moves?.[feature];
-  const fresh = m && q.data.new.includes(m.id);
-  if (!fresh) return <p className="mt-6"><Link to="/event/journey" className="inline-flex h-11 items-center gap-2 text-[14.5px] font-medium text-gold hover:underline"><Route size={16} aria-hidden />See your client journey</Link></p>;
+  const s = q.data?.steps?.find((x) => x.key === feature);
+  if (!s) return null;
   return (
-    <section aria-label="Your client journey" className="mt-6 flex flex-col gap-4 rounded-frame border border-gold/45 bg-gold/[0.07] p-5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="display text-[21px] leading-tight">Your journey moved</p>
-        <p className="mt-1.5 text-[15px] text-ivory-70">You built your {m.built}.</p>
-        {m.lit.length > 0 && <p className="mt-1 text-[15px]"><span className="text-gold">Lit up:</span> {m.lit.join(" · ")}</p>}
-        {m.trust.length > 0 && <p className="mt-1 text-[15px]"><span className="text-gold">Trust:</span> {m.trust.join(" · ")}</p>}
+    <section aria-label="Your client journey" className={cx("mt-6 rounded-frame border p-5", s.done ? "border-gold/45 bg-gold/[0.07]" : "border-dashed border-hairline bg-panel")}>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <p className="display text-[21px] leading-tight">{s.done ? "Your client journey moved" : "What this does for your client journey"}</p>
+          <p className="mt-1.5 text-[15px]">{q.data.clients.replace(/^y/, "Y")} trust: <span className="font-semibold text-gold">{s.from} to {s.to} of 7</span>{s.earns.length > 0 && <span className="text-ivory-70"> · {s.earns.join(", ")}</span>}</p>
+        </div>
+        <Link to="/event/journey" className="inline-flex h-11 shrink-0 items-center gap-2 self-start rounded-[12px] border border-gold/50 px-4 text-[14.5px] font-semibold text-gold transition hover:bg-gold/10">
+          See your journey<Route size={16} aria-hidden /></Link>
       </div>
-      <Link to="/event/journey" className="inline-flex h-12 shrink-0 items-center gap-2 self-start rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:brightness-[1.06] sm:self-center">
-        See your journey<Route size={17} aria-hidden /></Link>
+      {s.gains.length > 0 && (
+        <ul className="mt-4 grid gap-4 md:grid-cols-2">
+          {s.gains.map((g) => <li key={g.id}><span className="block text-[15.5px] font-semibold">{g.title}</span><span className="mt-0.5 block text-[14px] leading-relaxed text-ivory-70">{g.impact}</span></li>)}
+        </ul>
+      )}
+      {s.note && <p className="mt-3 text-[14px] text-gold">{s.note}</p>}
     </section>
   );
 }

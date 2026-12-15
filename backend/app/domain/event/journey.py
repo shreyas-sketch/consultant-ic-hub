@@ -533,6 +533,41 @@ def _plus(ids, of="name") -> str:
     return " + ".join(LABEL[b].removeprefix("My ") if of == "yours" else LABEL[b] for b in ids)
 
 
+def trust_of(lit: set) -> list:
+    return [label for label, i, _ in TRUST if i in lit]
+
+
+def story(row: dict, features: set) -> tuple:
+    """The same road told one activity at a time, from zero trust: what each one lights up, the impact, and the trust before
+    and after. The finished ones first, in the order they were finished, then the rest in the programme's order, as what
+    will happen. Every milestone is told once. Also the climb: the trust each day leads to, and how much of it they have."""
+    from app.domain.event.features import FEATURES
+    text, at = row["lines"], row.get("built_at") or {}
+    order = [f["key"] for f in FEATURES]
+    done = sorted((f for f in order if f in features), key=lambda f: at[f].timestamp() if at.get(f) else 0)
+    steps, have = [], set()
+    for f in done + [f for f in order if f not in features]:
+        before, b = lighting(have), BY_FEATURE[f]
+        have.add(f)
+        after = lighting(have)
+        gains = [i for i in ORDER if i in after - before and i in NEEDS]
+        # nothing yet: it works together with documents still to come (in this telling, the later one lights them)
+        partners = [x for x in dict.fromkeys(p for m in LEADS[b] for p in built_for(m)) if x not in after] if not gains else []
+        steps.append({"id": b, "key": f, "name": LABEL[b], "yours": LABEL[b].removeprefix("My "), "day": DAY[b], "done": f in features,
+                      "gains": [{"id": i, **{x: text[i][x] for x in ("title", "impact", "thought", "who")}} for i in gains],
+                      "note": f"It lights up together with your {_plus(partners[:2], 'yours')}." if partners else "",
+                      "from": len(trust_of(before)), "to": len(trust_of(after)), "earns": [t for t in trust_of(after) if t not in trust_of(before)]})
+    climb = [{"day": 0, "goal": 0, "have": 0, "earns": [], "done": 0, "of": 0}]
+    for d in (1, 2, 3, 4):
+        upto = {f for f in order if DAY[BY_FEATURE[f]] <= d}
+        last = {f for f in order if DAY[BY_FEATURE[f]] < d}
+        today = upto - last
+        goal, was = trust_of(lighting(upto)), trust_of(lighting(last))
+        climb.append({"day": d, "goal": len(goal), "have": len(trust_of(lighting(upto & features))), "earns": [t for t in goal if t not in was],
+                      "done": len(today & features), "of": len(today)})
+    return steps, climb
+
+
 def page(row: dict, features: set, during: bool) -> dict:
     """Everything the screen shows, in one answer: the state, the stored lines, and what has lit up since they last looked."""
     lit, text = lighting(features), row["lines"]
@@ -575,7 +610,13 @@ def page(row: dict, features: set, during: bool) -> dict:
         gone = lit - lighting(features - {f}) - {BY_FEATURE.get(f)}
         moves[f] = {"id": BY_FEATURE[f], "built": LABEL[BY_FEATURE[f]].removeprefix("My "), "lit": [text[i]["title"] for i, _, _ in MAP if i in gone],
                     "trust": [label for label, i, _ in TRUST if i in gone]}
-    return {"title": f"{row.get('name') or 'You'} and {row['client_full']}", "client": row["client"],
+    steps, climb = story(row, features)
+    for s in stages:                          # a document's own panel says what it does, not only what it leads to
+        for it in s["items"]:
+            if it["type"] == "built":
+                step = next(x for x in steps if x["id"] == it["id"])
+                it.update({x: step[x] for x in ("gains", "from", "to", "earns")}, note=step["note"])
+    return {"steps": steps, "climb": climb, "title": f"{row.get('name') or 'You'} and {row['client_full']}", "client": row["client"], "Client": row["Client"], "clients": row["clients"],
             "subtitle": f"Every document you build moves {row['client']} one step closer to trusting you, paying you and staying.",
             "stats": [{"n": len(features), "of": 13, "label": "documents built"}, {"n": len(miles), "of": 17, "label": "real-world milestones lit"},
                       {"n": len(earned), "of": 7, "label": f"levels of {row['clients']} trust earned"}],
