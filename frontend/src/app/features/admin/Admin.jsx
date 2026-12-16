@@ -175,7 +175,7 @@ function OfficeAccess() {
       const open = d.rows.filter((r) => r.open).length;
       return (
         <div className="space-y-6">
-          <p className="max-w-[75ch] text-ivory-70">Closed: they see the brain under My office, and can't use or send anything from it. Open: they can use the whole office, and it can really send messages. Event work is the same either way. New event sign-ups start closed.</p>
+          <p className="max-w-[75ch] text-ivory-70">Closed: they see the brain under My office, and can't use or send anything from it. Open: they can use the whole office, and it can really send messages. Event work is the same either way. New event sign-ups start closed. The Niche Expert, under Event work, is only for the accounts switched on here.</p>
           <Card className={cx("flex flex-wrap items-center justify-between gap-4", busy && "pointer-events-none opacity-70")}>
             <div><b>{d.everyone ? "My office is open for everyone" : `My office is open for ${open} of ${d.rows.length}`}</b>
               <p className="text-[13.5px] text-ivory-70">{d.everyone ? "Switch this off to go back to the choices below." : "Opening it for everyone leaves the choices below as they are."}</p></div>
@@ -188,6 +188,8 @@ function OfficeAccess() {
                 <span className="min-w-[200px] flex-1"><b className="block">{r.owner || r.name}</b><span className="block text-[13px] text-ivory-70"><span className="tnum">{r.phone}</span> · {r.name} · joined {r.created}</span></span>
                 {r.event ? <div className="w-[130px]"><Toggle on={r.open} label={r.open ? "Open" : "Closed"} onChange={(v) => set(`office-access/${r.id}`, v, `My office is ${v ? "open" : "closed"} for ${r.owner || r.name}`)} /></div>
                   : <span className="text-[13.5px] text-ivory-35">Not in the event: always open</span>}
+                <div className="w-[170px]">{r.admin ? <span className="text-[13.5px] text-ivory-35">Niche Expert: always (admin)</span>
+                  : <Toggle on={r.expert} label={r.expert ? "Niche Expert on" : "Niche Expert off"} onChange={(v) => set(`expert-access/${r.owner_id}`, v, `The Niche Expert is ${v ? "on" : "off"} for ${r.owner || r.name}`)} />}</div>
               </li>
             ))}
             {!rows.length && <li className="py-4 text-ivory-70">Nobody matches that.</li>}

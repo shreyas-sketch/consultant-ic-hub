@@ -1,6 +1,8 @@
 """My client journey: the road the 13 event documents light up (instructions of 15 Dec 2026, section 11). The example is made up."""
 import re
 
+import pytest
+
 from app.core.context import system_ctx
 from app.db import get_db
 from app.domain.event import journey
@@ -8,6 +10,14 @@ from app.domain.event.sample import INPUTS
 from app.integrations import llm
 from tests.conftest import act
 from tests.test_event_work import _make, _participant
+
+
+@pytest.fixture(autouse=True)
+def _during_the_event(monkeypatch):
+    """The tests run on "a Wednesday at 11:00": from 16 Dec after 11:00 that is 23 Dec, after the event. These tests are about the
+    four days, so the event's last day is kept ahead of the test clock."""
+    from datetime import date
+    monkeypatch.setattr(journey, "LAST_DAY", date(2099, 12, 31))
 
 DAY2 = ["origin_story", "client_brief", "meeting_brief", "diagnostic", "proposal", "fee_sheet", "engagement_plan"]
 DAY3 = ["profile_pack", "findings", "negotiation", "retainer"]
