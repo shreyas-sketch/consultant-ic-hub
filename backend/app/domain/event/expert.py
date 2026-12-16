@@ -8,11 +8,14 @@ its own judgement is said to be judgement; what it doesn't know it says so. Lead
 and the role to approach (a name only if published): never a personal phone number or email. Nothing is sent to anyone.
 """
 import json
+import logging
 import re
 
 from app.core.util import AppError, new_id, now
 from app.db import get_db
 from app.integrations import llm
+
+log = logging.getLogger("app.event.expert")
 
 MAX_TURNS = 12                 # earlier turns the expert reads back
 MAX_DB_SEARCHES = 3            # company-database lookups (treg.to) in one answer
@@ -132,20 +135,128 @@ async def history(user_id: str, ws_id: str) -> list:
     return c.get("messages") or []
 
 
-async def ask(user: dict, ws_id: str, message: str) -> dict:
+_RUNNING = set()                # the runs under way in this process (a reference, so they aren't collected)
+FLUSH_SECONDS = 0.6             # how often the answer being written is saved for the screen
+STALE_MINUTES = 4               # a running task with no news for this long was interrupted
+
+
+class Run:
+    """One task the expert is working on, step by step, saved as it goes (expert_runs) so the screen can show the work live:
+    what it read, each search and what came back, each company-database lookup and the companies found, then the answer
+    being written."""
+
+    def __init__(self, run_id: str):
+        self.id, self.steps, self.text, self._saved = run_id, [], "", 0.0
+
+    async def _save(self, **extra):
+        import time
+        self._saved = time.monotonic()
+        await get_db().expert_runs.update_one({"_id": self.id}, {"$set": {"steps": self.steps, "text": self.text, "updated_at": now(), **extra}})
+
+    async def step(self, kind: str, label: str, detail: str = "", items=None, done=False) -> int:
+        for x in self.steps:                                  # one thing at a time: what was under way is done
+            if x["state"] == "doing" and x["kind"] != "write":
+                x["state"] = "done"
+        self.steps.append({"kind": kind, "label": label, "detail": detail[:200], "items": (items or [])[:12], "state": "done" if done else "doing",
+                           "at": now().isoformat()})
+        await self._save()
+        return len(self.steps) - 1
+
+    async def finish_step(self, i: int, detail: str = None, items=None, label: str = None):
+        if 0 <= i < len(self.steps):
+            self.steps[i]["state"] = "done"
+            if label:
+                self.steps[i]["label"] = label
+            if detail is not None:
+                self.steps[i]["detail"] = detail[:200]
+            if items is not None:
+                self.steps[i]["items"] = items[:12]
+            await self._save()
+
+    async def write(self, delta: str):
+        import time
+        if not any(x["kind"] == "write" for x in self.steps):
+            await self.step("write", "Writing the answer")
+        self.text += delta
+        if time.monotonic() - self._saved > FLUSH_SECONDS:
+            await self._save()
+
+    def new_turn(self):
+        self.text = ""                                         # what it said before looking something up is not the answer
+
+
+def _item(url: str, title: str = "") -> dict:
+    from app.domain.authority.research_runs import favicon
+    host = _host(url) if url else ""
+    return {"title": (title or host)[:90], "sub": host, "url": url or "", "image": favicon(host) if host else ""}
+
+
+async def start(user: dict, ws_id: str, message: str) -> dict:
+    """Start a task: the expert works on it in the background, and the screen watches the run."""
+    import asyncio
     message = (message or "").strip()[:MAX_CHARS]
     if not message:
         raise AppError("invalid", "Type a question or a request.", 400)
     kn = await knowledge(ws_id)
+    run = Run(new_id())
+    await get_db().expert_runs.insert_one({"_id": run.id, "user_id": user["_id"], "ws_id": ws_id, "message": message, "status": "running",
+                                           "steps": [], "text": "", "created_at": now(), "updated_at": now()})
+    k = kn["k"]
+    brain = " and their Brain" if k.get("brain") else ""
+    await run.step("read", f"Reading {(k.get('name') or 'their').split()[0]}'s work",
+                   f"Their profile{brain}, and {len(kn['papers'])} event document{'s' if len(kn['papers']) != 1 else ''}", done=True)
+    task = asyncio.create_task(_work(user, ws_id, message, kn, run))
+    _RUNNING.add(task)
+    task.add_done_callback(_RUNNING.discard)
+    return {"run_id": run.id}
+
+
+async def _work(user, ws_id, message, kn, run: Run):
+    import time
+    t0 = time.monotonic()
+    db = get_db()
+    try:
+        r = await ask(user, ws_id, message, kn=kn, run=run)
+        for x in run.steps:
+            x["state"] = "done"
+        took = round(time.monotonic() - t0)
+        await run.step("done", "Done", f"In {took} seconds · {r['searches']} web search{'es' if r['searches'] != 1 else ''} · "
+                                       f"{len(r['sources'])} source{'s' if len(r['sources']) != 1 else ''}", done=True)
+        await db.expert_runs.update_one({"_id": run.id}, {"$set": {"status": "done", "answer": r["answer"], "sources": r["sources"], "text": r["answer"]}})
+    except Exception as e:  # noqa: BLE001  the person sees a plain line, never a trace
+        log.warning("expert run failed", exc_info=True)
+        msg = e.message if isinstance(e, AppError) else "Something went wrong. Please ask again."
+        await db.expert_runs.update_one({"_id": run.id}, {"$set": {"status": "failed", "error": msg, "steps": run.steps}})
+
+
+async def run_state(user_id: str, run_id: str) -> dict:
+    from datetime import timedelta
+    from app.core.util import aware
+    r = await get_db().expert_runs.find_one({"_id": run_id, "user_id": user_id})
+    if not r:
+        raise AppError("not_found", "That task isn't there any more.", 404)
+    if r.get("status") == "running" and aware(r.get("updated_at") or r["created_at"]) < now() - timedelta(minutes=STALE_MINUTES):
+        # the work stopped (the site restarted mid-task): say so, rather than leave the screen waiting
+        r["status"], r["error"] = "failed", "The task was interrupted. Please run it again."
+        await get_db().expert_runs.update_one({"_id": run_id}, {"$set": {"status": "failed", "error": r["error"]}})
+    return {x: r.get(x) for x in ("status", "steps", "text", "answer", "sources", "error", "message")}
+
+
+async def ask(user: dict, ws_id: str, message: str, kn: dict | None = None, run: Run | None = None) -> dict:
+    message = (message or "").strip()[:MAX_CHARS]
+    if not message:
+        raise AppError("invalid", "Type a question or a request.", 400)
+    kn = kn or await knowledge(ws_id)
     past = await history(user["_id"], ws_id)
     msgs = [{"role": m["role"], "content": m["content"]} for m in past[-MAX_TURNS:] if m.get("role") in ("user", "assistant") and m.get("content")]
     msgs.append({"role": "user", "content": message})
     from app.auth.accounts import default_workspace
     own = await default_workspace(user)
-    answer, urls, cost, searches = await _answer(system(kn), msgs, own, user["_id"])
+    answer, urls, cost, searches = await _answer(system(kn), msgs, own, user["_id"], run)
     stamp = now()
+    steps = [{x: s.get(x) for x in ("kind", "label", "detail")} for s in (run.steps if run else []) if s["kind"] not in ("write",)]
     turn = [{"role": "user", "content": message, "at": stamp},
-            {"role": "assistant", "content": answer, "at": stamp, "sources": sorted(urls)[:40], "searches": searches}]
+            {"role": "assistant", "content": answer, "at": stamp, "sources": sorted(urls)[:40], "searches": searches, "steps": steps}]
     db = get_db()
     await db.expert_chats.update_one({"user_id": user["_id"], "ws_id": ws_id},
                                      {"$push": {"messages": {"$each": turn, "$slice": -60}}, "$set": {"updated_at": stamp},
@@ -156,18 +267,33 @@ async def ask(user: dict, ws_id: str, message: str) -> dict:
     return {"answer": answer, "sources": sorted(urls)[:40], "searches": searches}
 
 
-async def _answer(system_text: str, msgs: list, own_ws=None, user_id=None):
+async def _answer(system_text: str, msgs: list, own_ws=None, user_id=None, run: Run | None = None):
     """One answer, with web search when it needs facts, and the company database (treg.to) when it needs companies. A long
-    turn the API pauses is resumed, and each database lookup is answered, at most eight turns in all."""
+    turn the API pauses is resumed, and each database lookup is answered, at most eight turns in all. With a run, every
+    search, lookup and line written is shown as it happens."""
     tools = [{"type": llm.WEB_SEARCH_TOOL, "name": "web_search", "max_uses": 8}] + ([DB_TOOL] if own_ws else [])
 
     def fake(m):
         q = str(m[-1]["content"])[:120]
         return [{"type": "text", "text": f"(Test answer) You asked: {q}. In a live run, I search the web and answer with links."}]
+    last = {"search": -1}
+
+    async def seen(kind, data):
+        if not run:
+            return
+        if kind == "search":
+            last["search"] = await run.step("search", "Searching the web", data.get("query") or "")
+        elif kind == "results":
+            items = [_item(u, t) for u, t in data.get("urls") or [] if u]
+            await run.finish_step(last["search"], items=items, label=f"Searched the web · {len(items)} result{'s' if len(items) != 1 else ''}")
+        elif kind == "text":
+            await run.write(data.get("delta") or "")
     cost, searches, urls, convo, lookups = 0, 0, set(), list(msgs), 0
     res = {}
     for _ in range(8):
-        res = await llm.messages("large", system_text, convo, tools=tools, max_tokens=8000, fake=fake, timeout=240)
+        if run:
+            run.new_turn()
+        res = await llm.stream_messages("large", system_text, convo, tools=tools, max_tokens=8000, fake=fake, timeout=240, on_event=seen)
         n = int(((res.get("usage") or {}).get("server_tool_use") or {}).get("web_search_requests") or 0) if llm.live() else 0
         searches += n
         cost += res["cost_paise"] + n * llm.WEB_SEARCH_PAISE
@@ -178,8 +304,19 @@ async def _answer(system_text: str, msgs: list, own_ws=None, user_id=None):
             answers = []
             for b in asks:
                 lookups += 1
-                out = await company_search(own_ws, user_id, b.get("input") or {}) if lookups <= MAX_DB_SEARCHES else \
+                q = b.get("input") or {}
+                what = " · ".join(str(x) for x in (q.get("industry") or q.get("query"), q.get("country"), ", ".join(q.get("sizes") or [])) if x)
+                i = await run.step("db", "Searching the company database", what) if run else -1
+                out = await company_search(own_ws, user_id, q) if lookups <= MAX_DB_SEARCHES else \
                     {"error": f"At most {MAX_DB_SEARCHES} database searches in one answer: use what you have and web search."}
+                if run:
+                    found = out.get("companies") or []
+                    await run.finish_step(i, None if found else (out.get("error") or "Nothing found there"),
+                                          label=(f"Found {len(found)} compan{'y' if len(found) == 1 else 'ies'} in the company database" if found
+                                                 else "Searched the company database"),
+                                          items=
+                                          [_item(f"https://{c['domain']}" if c.get("domain") else "", c["name"]) | {"sub": " · ".join(
+                                              x for x in (c.get("industry"), c.get("size"), c.get("location")) if x)} for c in found])
                 urls |= {f"https://{c['domain']}" for c in out.get("companies") or [] if c.get("domain")}
                 answers.append({"type": "tool_result", "tool_use_id": b["id"], "content": json.dumps(out, ensure_ascii=False)[:12000],
                                 **({"is_error": True} if out.get("error") else {})})

@@ -174,6 +174,103 @@ async def messages(size, system, msgs, tools=None, max_tokens=2000, fake=None, e
     raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
 
 
+async def stream_messages(size, system, msgs, tools=None, max_tokens=2000, fake=None, timeout=240, on_event=None):
+    """messages(), streamed: the same result, and on_event(kind, data) is awaited as the turn unfolds, so a person can watch it work:
+    ("search", {"query"}) when a web search starts, ("results", {"urls": [(url, title)]}) when it returns, ("tool", {"name", "input"})
+    for a tool of ours, ("text", {"delta"}) as the answer is written. Fake mode replays messages()' fake answer as events."""
+    async def emit(kind, data):
+        if on_event:
+            try:
+                await on_event(kind, data)
+            except Exception:               # watching never breaks the work
+                log.warning("stream event failed", exc_info=True)
+    if not live():
+        res = await messages(size, system, msgs, tools=tools, max_tokens=max_tokens, fake=fake, timeout=timeout)
+        for b in res["content"]:
+            if b.get("type") == "text":
+                await emit("text", {"delta": b.get("text", "")})
+            elif b.get("type") == "tool_use":
+                await emit("tool", {"name": b.get("name"), "input": b.get("input") or {}})
+        return res
+    model, price = await model_for(size)
+    body = {"model": model, "max_tokens": max_tokens + 4000, "system": system, "messages": msgs, "stream": True}
+    if tools:
+        body["tools"] = tools
+    headers = {"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"}
+    if model in _FALLBACK_MODELS:
+        body["fallbacks"] = "default"
+        headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
+    try:
+        await asyncio.wait_for(_sem.acquire(), timeout=settings.LLM_WAIT_SECONDS)
+    except asyncio.TimeoutError:
+        raise AppError("busy", "Busy, try again in a minute.", 503)
+    blocks, partial, usage, stop = {}, {}, {}, None
+    try:
+        async with _http().stream("POST", "https://api.anthropic.com/v1/messages", json=body, headers=headers, timeout=timeout) as r:
+            if r.status_code >= 300:
+                text = (await r.aread()).decode("utf-8", "replace")
+                log.warning("ai refused", extra={"fields": {"status": r.status_code, "model": model, "reply": text[:300]}})
+                raise AppError("busy" if r.status_code in RETRY_STATUS else "ai_failed", "The AI could not answer right now. Please try again.", 502)
+            async for line in r.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    ev = json.loads(line[5:].strip())
+                except ValueError:
+                    continue
+                t = ev.get("type")
+                if t == "message_start":
+                    usage.update((ev.get("message") or {}).get("usage") or {})
+                elif t == "content_block_start":
+                    i, b = ev["index"], dict(ev.get("content_block") or {})
+                    blocks[i] = b
+                    if b.get("type") in ("tool_use", "server_tool_use"):
+                        partial[i] = ""
+                    if b.get("type") == "web_search_tool_result" and isinstance(b.get("content"), list):
+                        await emit("results", {"urls": [(x.get("url"), x.get("title")) for x in b["content"] if x.get("url")]})
+                elif t == "content_block_delta":
+                    i, d = ev["index"], ev.get("delta") or {}
+                    b = blocks.setdefault(i, {})
+                    dt = d.get("type")
+                    if dt == "text_delta":
+                        b["text"] = b.get("text", "") + d.get("text", "")
+                        await emit("text", {"delta": d.get("text", "")})
+                    elif dt == "input_json_delta":
+                        partial[i] = partial.get(i, "") + d.get("partial_json", "")
+                    elif dt == "thinking_delta":
+                        b["thinking"] = b.get("thinking", "") + d.get("thinking", "")
+                    elif dt == "signature_delta":
+                        b["signature"] = b.get("signature", "") + d.get("signature", "")
+                    elif dt == "citations_delta":
+                        if not isinstance(b.get("citations"), list):
+                            b["citations"] = []
+                        b["citations"].append(d.get("citation"))
+                elif t == "content_block_stop":
+                    i = ev["index"]
+                    b = blocks.get(i) or {}
+                    if i in partial:
+                        try:
+                            b["input"] = json.loads(partial.pop(i) or "{}")
+                        except ValueError:
+                            b["input"] = {}
+                        if b.get("type") == "server_tool_use" and b.get("name") == "web_search":
+                            await emit("search", {"query": str((b.get("input") or {}).get("query") or "")})
+                        elif b.get("type") == "tool_use":
+                            await emit("tool", {"name": b.get("name"), "input": b.get("input") or {}})
+                elif t == "message_delta":
+                    stop = (ev.get("delta") or {}).get("stop_reason") or stop
+                    usage.update(ev.get("usage") or {})
+                elif t == "error":
+                    raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
+    except httpx.HTTPError as e:
+        log.warning("ai stream failed", extra={"fields": {"model": model, "error": type(e).__name__}})
+        raise AppError("ai_failed", "The AI could not answer right now. Please try again.", 502)
+    finally:
+        _sem.release()
+    content = [blocks[i] for i in sorted(blocks)]
+    return {"content": content, "usage": usage, "cost_paise": cost_paise(usage, price), "stop_reason": stop, "model": model}
+
+
 def read_json(text: str):
     """The JSON object in a model's answer: bare, in a ``` block, or with a sentence around it. None if there isn't one."""
     text = (text or "").strip()

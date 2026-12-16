@@ -7,6 +7,20 @@ from tests.conftest import login
 from tests.test_event_work import _make, _participant
 
 
+async def _task(c, ws_id, message):
+    """Start a task and watch it to the end, as the screen does."""
+    import asyncio
+    r = await c.post("/api/expert/ask", json={"ws_id": ws_id, "message": message})
+    assert r.status_code == 200, r.text
+    rid = r.json()["run_id"]
+    for _ in range(300):
+        st = (await c.get(f"/api/expert/run/{rid}")).json()
+        if st["status"] != "running":
+            return st
+        await asyncio.sleep(0.02)
+    raise AssertionError("the task never finished")
+
+
 async def test_a_participant_never_reaches_the_expert():
     c, ws = await _participant()
     assert (await c.get("/api/auth/me")).json()["user"]["niche_expert"] is False
@@ -29,10 +43,14 @@ async def test_the_admin_picks_a_participant_and_the_expert_knows_their_niche(mo
     sysp = expert.system(kn)
     assert "Meera Iyer" in sysp and "Origin Story" in sysp and "web search" in sysp and "personal phone number" in sysp
     assert "₹" in sysp and "plus GST" in sysp and "meera@iyerops.in" in sysp           # her own fees and contacts, for a ready draft
-    r = await admin.post("/api/expert/ask", json={"ws_id": ws["_id"], "message": "Find me five leads in Pune."})
-    assert r.status_code == 200 and "Find me five leads" in r.json()["answer"]
+    st = await _task(admin, ws["_id"], "Find me five leads in Pune.")
+    assert st["status"] == "done" and "Find me five leads" in st["answer"]
+    kinds = [x["kind"] for x in st["steps"]]
+    assert kinds[0] == "read" and "write" in kinds and kinds[-1] == "done" and all(x["state"] == "done" for x in st["steps"])
+    assert "1 event document" in st["steps"][0]["detail"]
     chat = (await admin.get(f"/api/expert/chat/{ws['_id']}")).json()
-    assert [m["role"] for m in chat["messages"]] == ["user", "assistant"]
+    assert [m["role"] for m in chat["messages"]] == ["user", "assistant"] and chat["messages"][1]["steps"][0]["kind"] == "read"
+    assert (await c.get(f"/api/expert/run/x")).status_code == 403                            # a participant never watches one
     before = await get_db().event_docs.count_documents({"workspace_id": ws["_id"]})
     assert before == 1                                                     # read, never changed
     assert (await admin.post(f"/api/expert/clear/{ws['_id']}")).status_code == 200
@@ -84,7 +102,9 @@ async def test_leads_come_from_the_company_database_then_the_web(monkeypatch):
         return {"content": [{"type": "text", "text": "Here are five companies from the company database."}], "usage": {}, "cost_paise": 1,
                 "stop_reason": "end_turn"}
     monkeypatch.setattr(llm, "messages", fake_messages)
-    r = (await admin.post("/api/expert/ask", json={"ws_id": ws["_id"], "message": "Find me five leads."})).json()
+    r = await _task(admin, ws["_id"], "Find me five leads.")
+    db_step = next(x for x in r["steps"] if x["kind"] == "db")
+    assert db_step["detail"].startswith("Automotive") and "Found 5 companies" in db_step["label"] and db_step["items"][0]["title"] == "Test Automotive 1"
     assert "company_database_search" in calls[0] and "web_search" in calls[0]
     res = seen["result"]
     assert res["type"] == "tool_result" and res["tool_use_id"] == "t1" and "Test Automotive 1" in res["content"]
@@ -94,3 +114,12 @@ async def test_leads_come_from_the_company_database_then_the_web(monkeypatch):
     assert await get_db().tool_usage.count_documents({"workspace_id": admin_ws, "feature": "event_expert"}) >= 1
     assert await get_db().tool_usage.count_documents({"workspace_id": ws["_id"]}) == 0          # never the participant's
     monkeypatch.setattr(llm, "messages", real)
+
+
+async def test_a_task_interrupted_by_a_restart_says_so():
+    from datetime import timedelta
+    from app.core.util import now
+    await get_db().expert_runs.insert_one({"_id": "r1", "user_id": "u1", "ws_id": "w", "status": "running", "steps": [], "text": "",
+                                           "created_at": now() - timedelta(minutes=10), "updated_at": now() - timedelta(minutes=10)})
+    st = await expert.run_state("u1", "r1")
+    assert st["status"] == "failed" and "interrupted" in st["error"]
