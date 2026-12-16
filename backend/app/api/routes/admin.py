@@ -385,12 +385,13 @@ async def office_access():
     db = get_db()
     everyone = bool((await event_settings()).get("office_unlocked_all"))
     wss = await db.workspaces.find({}, {"name": 1, "owner_id": 1, "event": 1, "created_at": 1}).sort("created_at", -1).to_list(2000)
-    owners = {u["_id"]: u for u in await db.users.find({"_id": {"$in": [w["owner_id"] for w in wss]}}, {"name": 1, "phone": 1}).to_list(None)}
+    owners = {u["_id"]: u for u in await db.users.find({"_id": {"$in": [w["owner_id"] for w in wss]}}, {"name": 1, "phone": 1, "niche_expert": 1, "is_admin": 1}).to_list(None)}
     rows = []
     for w in wss:
         ev, u = w.get("event") or {}, owners.get(w["owner_id"]) or {}
         rows.append({"id": w["_id"], "name": w["name"], "owner": u.get("name") or "", "phone": u.get("phone") or "", "created": fmt_date(w["created_at"]),
-                     "event": bool(ev.get("on")), "open": not ev.get("on") or bool(ev.get("office_unlocked"))})
+                     "event": bool(ev.get("on")), "open": not ev.get("on") or bool(ev.get("office_unlocked")),
+                     "owner_id": w["owner_id"], "expert": bool(u.get("niche_expert") or u.get("is_admin")), "admin": bool(u.get("is_admin"))})
     return {"everyone": everyone, "rows": rows}
 
 
@@ -411,6 +412,18 @@ async def office_access_one(ws_id: str, body: OfficeAccess, who=Depends(get_admi
         raise AppError("not_found", "That account isn't in the event, so its office is always open.", 404)
     await db.workspaces.update_one({"_id": ws_id}, {"$set": {"event.office_unlocked": body.open}})
     await change(who, f"My office for {w['name']}", "open" if w["event"].get("office_unlocked") else "closed", "open" if body.open else "closed")
+    return {"ok": True}
+
+
+@router.post("/expert-access/{user_id}")
+async def expert_access(user_id: str, body: OfficeAccess, who=Depends(get_admin)):
+    """The Niche Expert, for one account (an admin always has it). Participants never do unless switched on here."""
+    db = get_db()
+    u = await db.users.find_one({"_id": user_id}, {"name": 1, "phone": 1, "niche_expert": 1})
+    if not u:
+        raise AppError("not_found", "That account doesn't exist.", 404)
+    await db.users.update_one({"_id": user_id}, {"$set": {"niche_expert": body.open}})
+    await change(who, f"Niche Expert for {u.get('name') or u['phone'][-4:]}", "on" if u.get("niche_expert") else "off", "on" if body.open else "off")
     return {"ok": True}
 
 

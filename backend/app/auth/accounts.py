@@ -49,7 +49,8 @@ async def default_workspace(user):
 
 def public_user(u):
     return {"id": u["_id"], "phone": u["phone"], "name": u.get("name", ""), "email": u.get("email", ""),
-            "is_admin": bool(u.get("is_admin")), "event_role": ("host" if u.get("is_admin") else u.get("event_role")) or None}
+            "is_admin": bool(u.get("is_admin")), "event_role": ("host" if u.get("is_admin") else u.get("event_role")) or None,
+            "niche_expert": bool(u.get("is_admin") or u.get("staff") or u.get("niche_expert"))}
 
 
 async def apply_event_invite(user, ev: dict):

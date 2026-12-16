@@ -4,12 +4,13 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowRight, Check, Download, Lock, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, Download, Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { useAct } from "@/shared/api";
 import { ErrorCard, Skeleton, cx } from "@/app/ui";
 import BrainPanel from "./EventBrain";
 import { DocThumb, EASE, ProgressRing, StatusChip } from "./shared";
 import { Desk, Dot, Lamp, MarginBlock, PageHead } from "@/app/ui/lamp";
+import { useMe } from "@/app/layout/AppShell";
 
 export default function EventWork() {
   const q = useAct("event.list", {}, { refetchInterval: (query) => (query.state.data?.features || []).some((f) => f.status === "writing") ? 3000 : 20000 });
@@ -37,6 +38,7 @@ function Work({ d }) {
   const reduce = useReducedMotion();
   const writing = fs.filter((f) => f.status === "writing").length;
   const more = fs.filter((f) => f.status === "needs_more").length;
+  const expert = !!useMe().data?.user?.niche_expert;
   return (
     <div className="rise">
       <PageHead title="My event work"
@@ -52,6 +54,11 @@ function Work({ d }) {
             </div>
           </div>
         </MarginBlock>
+        {expert && <MarginBlock title="Niche Expert">
+          <p className="text-[14.5px] text-ivory-70">Pick a participant: the expert in their niche, with every fact sourced.</p>
+          <Link to="/event/expert" className="mt-3 inline-flex h-11 items-center gap-2 rounded-[12px] bg-gold px-4 text-[14.5px] font-semibold text-ink transition hover:brightness-[1.06]">
+            <Sparkles size={16} aria-hidden />Open the Niche Expert</Link>
+        </MarginBlock>}
         <MarginBlock title="My client journey">
           <p className="text-[14.5px] text-ivory-70">See what each document makes possible, from first contact to a monthly retainer.</p>
           <Link to="/event/journey" className="mt-3 inline-flex h-11 items-center gap-2 rounded-[12px] border border-gold/50 px-4 text-[14.5px] font-semibold text-gold transition hover:bg-gold/10">

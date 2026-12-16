@@ -94,7 +94,7 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestContextMiddleware, https=settings.APP_URL.startswith("https://"))
     errors.install(app)
 
-    from app.api.routes import (actions, admin, akshat, auth, connections, event, files, frontend, mcp, oauth, public, system)
+    from app.api.routes import (actions, admin, akshat, auth, connections, event, expert, files, frontend, mcp, oauth, public, system)
     app.include_router(system.router)
     app.include_router(auth.router)
     app.include_router(actions.router)
@@ -106,6 +106,7 @@ def create_app() -> FastAPI:
     app.include_router(akshat.router)
     app.include_router(event.router)
     app.include_router(admin.router)
+    app.include_router(expert.router)
     app.include_router(mcp.router)
     app.include_router(oauth.router)
     if settings.QA_MODE:

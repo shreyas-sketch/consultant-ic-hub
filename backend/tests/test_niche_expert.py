@@ -1,0 +1,63 @@
+"""The Niche Expert: only an admin and the accounts an admin switches on; the expert reads a participant's niche and work, never
+changes it; the conversation is kept per person and participant. Made-up data only."""
+from app.core import settings
+from app.db import get_db
+from app.domain.event import expert
+from tests.conftest import login
+from tests.test_event_work import _make, _participant
+
+
+async def test_a_participant_never_reaches_the_expert():
+    c, ws = await _participant()
+    assert (await c.get("/api/auth/me")).json()["user"]["niche_expert"] is False
+    assert (await c.get("/api/expert/participants")).status_code == 403
+    assert (await c.post("/api/expert/ask", json={"ws_id": ws["_id"], "message": "Hello"})).status_code == 403
+
+
+async def test_the_admin_picks_a_participant_and_the_expert_knows_their_niche(monkeypatch):
+    c, ws = await _participant()
+    await _make(c, "origin_story")
+    monkeypatch.setattr(settings, "ADMIN_PHONES", ["+919800000900"])
+    admin = await login("+919800000900", "Admin")
+    assert (await admin.get("/api/auth/me")).json()["user"]["niche_expert"] is True
+    ps = (await admin.get("/api/expert/participants")).json()["participants"]
+    me = next(p for p in ps if p["id"] == ws["_id"])
+    assert me["name"] == "Meera Iyer" and me["niche"] and me["documents"] == 1
+    chat = (await admin.get(f"/api/expert/chat/{ws['_id']}")).json()
+    assert chat["messages"] == [] and chat["who"]["name"] == "Meera Iyer" and chat["who"]["documents"] == 1
+    kn = await expert.knowledge(ws["_id"])
+    sysp = expert.system(kn)
+    assert "Meera Iyer" in sysp and "Origin Story" in sysp and "web search" in sysp and "personal phone number" in sysp
+    r = await admin.post("/api/expert/ask", json={"ws_id": ws["_id"], "message": "Find me five leads in Pune."})
+    assert r.status_code == 200 and "Find me five leads" in r.json()["answer"]
+    chat = (await admin.get(f"/api/expert/chat/{ws['_id']}")).json()
+    assert [m["role"] for m in chat["messages"]] == ["user", "assistant"]
+    before = await get_db().event_docs.count_documents({"workspace_id": ws["_id"]})
+    assert before == 1                                                     # read, never changed
+    assert (await admin.post(f"/api/expert/clear/{ws['_id']}")).status_code == 200
+    assert (await admin.get(f"/api/expert/chat/{ws['_id']}")).json()["messages"] == []
+
+
+async def test_the_admin_switches_it_on_for_one_account(monkeypatch):
+    c, ws = await _participant(phone="+919800002500", name="Speaker")
+    monkeypatch.setattr(settings, "ADMIN_PHONES", ["+919800000900"])
+    admin = await login("+919800000900", "Admin")
+    row = next(r for r in (await admin.get("/api/admin/office-access")).json()["rows"] if r["id"] == ws["_id"])
+    assert row["expert"] is False
+    assert (await admin.post(f"/api/admin/expert-access/{row['owner_id']}", json={"open": True})).status_code == 200
+    assert (await c.get("/api/auth/me")).json()["user"]["niche_expert"] is True
+    assert (await c.get("/api/expert/participants")).status_code == 200
+    log = await get_db().admin_changes.find_one({"what": {"$regex": "^Niche Expert"}})
+    assert log and log["new"] == "on"
+    assert (await c.post(f"/api/admin/expert-access/{row['owner_id']}", json={"open": False})).status_code == 403     # only an admin switches it
+
+
+async def test_an_account_outside_the_event_is_never_read():
+    from app.core.util import AppError
+    c = await login("+919800000333", "Not in the event")
+    ws = await get_db().workspaces.find_one({})
+    try:
+        await expert.knowledge(ws["_id"])
+        assert False
+    except AppError as e:
+        assert e.code == "not_found"
