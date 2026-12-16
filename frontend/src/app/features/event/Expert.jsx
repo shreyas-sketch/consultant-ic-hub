@@ -66,7 +66,7 @@ function People({ ps, pick, setPick }) {
     return f ? ps.filter((p) => `${p.name} ${p.practice} ${p.niche}`.toLowerCase().includes(f)) : ps;
   }, [ps, find]);
   return (
-    <aside className="rounded-frame border border-hairline bg-panel p-3">
+    <aside className="self-start rounded-frame border border-hairline bg-panel p-3 lg:sticky lg:top-20">
       <label className="flex items-center gap-2 rounded-input border border-hairline bg-bg px-3">
         <Search size={15} className="text-ivory-35" aria-hidden />
         <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Find among ${ps.length} participants`} aria-label="Find a participant"

@@ -85,7 +85,8 @@ def system(kn: dict) -> str:
         "source), why they fit this niche now (a dated, sourced reason), the role to approach first, a name only if a public source "
         "publishes it in that role, and the source link. Never a personal phone number or a personal email. Say how sure you are of the fit.\n"
         "Drafts (a proposal, an email, a LinkedIn post, a script): write them in the consultant's own first-person voice, ready to use, built "
-        "from their work below; mark anything they must check. You never send anything to anyone.\n"
+        "from their work below and their own levels and fees exactly as given (never another fee); mark anything they must check. You never "
+        "send anything to anyone.\n"
         "Style: plain, confident business English as a senior Indian consultant speaks it; ₹, lakh and crore; short paragraphs, headings "
         "and lists where they help; no hype, no emojis. Answer the question first, then the detail.\n"
         f"<their_profile>{json.dumps(profile, ensure_ascii=False)}</their_profile>\n"
@@ -96,8 +97,16 @@ def system(kn: dict) -> str:
 
 def engine_profile(k: dict) -> dict:
     from app.domain.event.engine import _profile_for_prompt
+    from app.domain.event.chain import level_meaning
     out = _profile_for_prompt(k)
+    from app.domain.event.chain import contacts
     out.update({x: k[x] for x in ("city", "pronouns") if k.get(x)})
+    if contacts(k):
+        out["contact"] = {lab: v for lab, v in contacts(k)}           # every channel once, for a draft's sign-off
+    if k.get("levels"):                       # their levels with their fees, exactly as set: a proposal never leaves them blank
+        out["levels"] = [{"n": lv["n"], "name": lv.get("name"), "what the client gets": lv.get("gets"), "fee": level_meaning(lv) or "not set yet",
+                          **({"how long": lv["how_long"]} if lv.get("how_long") else {}), **({"payment": lv["terms"]} if lv.get("terms") else {})}
+                         for lv in k["levels"]]
     return out
 
 
@@ -161,12 +170,14 @@ def _with_links(blocks: list) -> str:
         if b.get("type") != "text":
             continue
         out.append(b.get("text", ""))
-        for c in b.get("citations") or []:
-            u = c.get("url")
-            if u and u not in seen and u not in b.get("text", ""):
+        cited = [c.get("url") for c in b.get("citations") or [] if c.get("url")]
+        for u in dict.fromkeys(cited):
+            if u not in seen and u not in "".join(out[-3:]):       # once, and never beside the same link the answer already gives
                 seen.add(u)
                 out.append(f" [{_host(u)}]({u})")
-    return re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
+    text = re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
+    # the same link twice in a row ("[a](u) [a](u)") is shown once
+    return re.sub(r"(\[[^\]]+\]\((https?://[^)\s]+)\))(?:\s*\[[^\]]+\]\(\2\))+", r"\1", text)
 
 
 def _host(u: str) -> str:

@@ -28,6 +28,7 @@ async def test_the_admin_picks_a_participant_and_the_expert_knows_their_niche(mo
     kn = await expert.knowledge(ws["_id"])
     sysp = expert.system(kn)
     assert "Meera Iyer" in sysp and "Origin Story" in sysp and "web search" in sysp and "personal phone number" in sysp
+    assert "₹" in sysp and "plus GST" in sysp and "meera@iyerops.in" in sysp           # her own fees and contacts, for a ready draft
     r = await admin.post("/api/expert/ask", json={"ws_id": ws["_id"], "message": "Find me five leads in Pune."})
     assert r.status_code == 200 and "Find me five leads" in r.json()["answer"]
     chat = (await admin.get(f"/api/expert/chat/{ws['_id']}")).json()
