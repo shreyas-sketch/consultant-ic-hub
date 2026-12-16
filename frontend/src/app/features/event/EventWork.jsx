@@ -54,11 +54,17 @@ function Work({ d }) {
             </div>
           </div>
         </MarginBlock>
-        {expert && <MarginBlock title="Niche Expert">
-          <p className="text-[14.5px] text-ivory-70">Pick a participant: the expert in their niche, with every fact sourced.</p>
-          <Link to="/event/expert" className="mt-3 inline-flex h-11 items-center gap-2 rounded-[12px] bg-gold px-4 text-[14.5px] font-semibold text-ink transition hover:brightness-[1.06]">
-            <Sparkles size={16} aria-hidden />Open the Niche Expert</Link>
-        </MarginBlock>}
+        <MarginBlock title="Niche Expert" right={!expert && <span className="inline-flex items-center gap-1 text-[12.5px] text-ivory-35"><Lock size={13} aria-hidden />Locked</span>}>
+          {expert ? <>
+            <p className="text-[14.5px] text-ivory-70">Pick a participant: the expert in their niche, with every fact sourced.</p>
+            <Link to="/event/expert" className="mt-3 inline-flex h-11 items-center gap-2 rounded-[12px] bg-gold px-4 text-[14.5px] font-semibold text-ink transition hover:brightness-[1.06]">
+              <Sparkles size={16} aria-hidden />Open the Niche Expert</Link>
+          </> : <>
+            <p className="text-[14.5px] text-ivory-70">An expert in your niche: leads, proposals, pricing and the market, with every fact sourced.</p>
+            <Link to="/event/expert" className="mt-3 inline-flex h-11 items-center gap-2 rounded-[12px] border border-hairline px-4 text-[14.5px] font-semibold text-ivory-70 transition hover:border-gold/40 hover:text-ivory">
+              <Lock size={15} aria-hidden />See what it does</Link>
+          </>}
+        </MarginBlock>
         <MarginBlock title="My client journey">
           <p className="text-[14.5px] text-ivory-70">See what each document makes possible, from first contact to a monthly retainer.</p>
           <Link to="/event/journey" className="mt-3 inline-flex h-11 items-center gap-2 rounded-[12px] border border-gold/50 px-4 text-[14.5px] font-semibold text-gold transition hover:bg-gold/10">
