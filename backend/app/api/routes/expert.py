@@ -32,9 +32,10 @@ async def chat(ws_id: str, request: Request, response: Response):
     user = await _user(request, response)
     kn = await expert.knowledge(ws_id)
     k = kn["k"]
-    return {"messages": [{x: m.get(x) for x in ("role", "content", "sources", "at", "steps", "searches")} for m in await expert.history(user["_id"], ws_id)],
+    return {"messages": [{x: m.get(x) for x in ("role", "content", "sources", "at", "steps", "searches", "plan", "started", "took")} for m in await expert.history(user["_id"], ws_id)],
             "who": {"name": k.get("name") or "", "practice": k.get("practice") or "", "niche": k.get("niche") or k.get("ideal_client") or "",
-                    "documents": len(kn["papers"]), "brain": bool(k.get("brain"))}}
+                    "documents": len(kn["papers"]), "brain": bool(k.get("brain")),
+                    "niche_doc": bool(k.get("niche_doc")), "cred_doc": bool(k.get("cred_doc"))}}
 
 
 @router.post("/ask")

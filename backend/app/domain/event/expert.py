@@ -10,8 +10,9 @@ and the role to approach (a name only if published): never a personal phone numb
 import json
 import logging
 import re
+from datetime import datetime
 
-from app.core.util import AppError, new_id, now
+from app.core.util import AppError, aware, new_id, now
 from app.db import get_db
 from app.integrations import llm
 
@@ -23,8 +24,8 @@ DB_TOOL = {
     "name": "company_database_search",
     "description": ("Search a business database of real companies (through treg.to) by industry and country, or by plain words. Returns "
                     "companies with their website, industry, employee band, location and a short description. Use it first when asked for "
-                    "leads or companies in a niche, then use web search to find why each one fits now. It never returns people or their "
-                    "contact details."),
+                    "leads or companies in a niche, then use web search to find why each one fits now. At most three searches per task, so "
+                    "make each one count. It never returns people or their contact details."),
     "input_schema": {"type": "object", "additionalProperties": False, "properties": {
         "industry": {"type": "string", "description": "A database industry in English, e.g. \"Automotive\", \"Industrial Machinery Manufacturing\", "
                                                        "\"Hospitals and Health Care\". Leave empty to search by plain words."},
@@ -42,21 +43,25 @@ async def allowed(user: dict) -> bool:
 
 
 async def participants() -> list:
-    """The event practices, for the picker: who, their practice and niche, and how far their work is."""
+    """Every event practice, for the picker (an admin's own practice too: it may be the one used for the demo): who, their
+    practice and niche, which of their two Brain documents are in use, and how many of the thirteen event documents are made."""
     from app.core.context import system_ctx
+    from app.domain.event.features import FEATURES
     db = get_db()
     out = []
     async for w in db.workspaces.find({"event.on": True}, {"name": 1, "owner_id": 1, "profile": 1, "setup": 1, "created_at": 1}).sort("created_at", 1):
-        u = await db.users.find_one({"_id": w["owner_id"]}, {"name": 1, "is_admin": 1}) or {}
-        if u.get("is_admin"):
-            continue
+        u = await db.users.find_one({"_id": w["owner_id"]}, {"name": 1}) or {}
         p, s = w.get("profile") or {}, w.get("setup") or {}
         niche = ((s.get("brief") or {}).get("headline") or s.get("ideal_client") or "").strip()
         data = system_ctx(w["_id"]).data
-        docs = await data.event_docs.count({"status": "ready"})
-        brain = await data.brain_docs.count({"status": "ready"})
+        docs = await data.event_docs.count({"status": "ready", "versions.0": {"$exists": True}})
+        # in use, as the Brain screen counts it (brain_docs.state): read from an upload, or set up before the event
+        niche_doc = bool(s.get("brief") and s.get("brief_version"))
+        cred_doc = bool(s.get("credibility"))
         out.append({"id": w["_id"], "name": p.get("consultant_name") or u.get("name") or "", "practice": p.get("practice_name") or w.get("name") or "",
-                    "niche": niche[:160], "documents": docs, "brain": brain})
+                    "niche": niche[:160], "documents": docs, "of": len(FEATURES), "niche_doc": niche_doc, "cred_doc": cred_doc,
+                    "brain": niche_doc or cred_doc})
+    out.sort(key=lambda x: (-(x["brain"] + (x["documents"] > 0)), -x["documents"]))      # the ones with something to show first
     return out
 
 
@@ -146,7 +151,7 @@ class Run:
     being written."""
 
     def __init__(self, run_id: str):
-        self.id, self.steps, self.text, self._saved = run_id, [], "", 0.0
+        self.id, self.steps, self.text, self._saved, self.plan = run_id, [], "", 0.0, []
 
     async def _save(self, **extra):
         import time
@@ -205,10 +210,30 @@ async def start(user: dict, ws_id: str, message: str) -> dict:
     brain = " and their Brain" if k.get("brain") else ""
     await run.step("read", f"Reading {(k.get('name') or 'their').split()[0]}'s work",
                    f"Their profile{brain}, and {len(kn['papers'])} event document{'s' if len(kn['papers']) != 1 else ''}", done=True)
+    await run.step("plan", "Planning the work")
     task = asyncio.create_task(_work(user, ws_id, message, kn, run))
     _RUNNING.add(task)
     task.add_done_callback(_RUNNING.discard)
     return {"run_id": run.id}
+
+
+PLAN_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["plan"],
+               "properties": {"plan": {"type": "array", "items": {"type": "string"}}}}
+
+
+async def plan(kn: dict, message: str) -> list:
+    """Three to five short steps the expert will take, said before it starts: what it will look up and what it will deliver."""
+    fake = {"plan": ["Read their niche, Brain and documents", "Research the facts this task needs, with sources", "Weigh what was found",
+                     "Write the deliverable"]}
+    k = kn["k"]
+    data, _ = await llm.complete_json(
+        "small", "You plan a research task for an expert consultant's assistant that has web search and a company database. Give three to five "
+                 "short steps (at most nine words each, starting with a verb) it will take, in order, ending with what it will deliver. "
+                 "Plain words, no numbering.",
+        f"<niche>{k.get('niche') or k.get('ideal_client') or ''}</niche>\n<task>{message[:600]}</task>", fake, max_tokens=300, schema=PLAN_SCHEMA,
+        effort="low", timeout=30)
+    out = [str(x).strip().rstrip(".")[:90] for x in (data or fake).get("plan") or [] if str(x).strip()][:5]
+    return out if len(out) >= 2 else fake["plan"]
 
 
 async def _work(user, ws_id, message, kn, run: Run):
@@ -216,6 +241,13 @@ async def _work(user, ws_id, message, kn, run: Run):
     t0 = time.monotonic()
     db = get_db()
     try:
+        try:
+            steps = await plan(kn, message)
+        except Exception:  # noqa: BLE001  a plan is a courtesy: the work goes on without one
+            steps = []
+        await get_db().expert_runs.update_one({"_id": run.id}, {"$set": {"plan": steps}})
+        run.plan = steps
+        await run.finish_step(len(run.steps) - 1, " · ".join(steps[:2]) + ("…" if len(steps) > 2 else "") if steps else "")
         r = await ask(user, ws_id, message, kn=kn, run=run)
         for x in run.steps:
             x["state"] = "done"
@@ -239,7 +271,8 @@ async def run_state(user_id: str, run_id: str) -> dict:
         # the work stopped (the site restarted mid-task): say so, rather than leave the screen waiting
         r["status"], r["error"] = "failed", "The task was interrupted. Please run it again."
         await get_db().expert_runs.update_one({"_id": run_id}, {"$set": {"status": "failed", "error": r["error"]}})
-    return {x: r.get(x) for x in ("status", "steps", "text", "answer", "sources", "error", "message")}
+    return {x: r.get(x) for x in ("status", "steps", "text", "answer", "sources", "error", "message", "plan")} | {
+        "started": aware(r["created_at"]).isoformat(), "now": now().isoformat()}
 
 
 async def ask(user: dict, ws_id: str, message: str, kn: dict | None = None, run: Run | None = None) -> dict:
@@ -254,9 +287,11 @@ async def ask(user: dict, ws_id: str, message: str, kn: dict | None = None, run:
     own = await default_workspace(user)
     answer, urls, cost, searches = await _answer(system(kn), msgs, own, user["_id"], run)
     stamp = now()
-    steps = [{x: s.get(x) for x in ("kind", "label", "detail")} for s in (run.steps if run else []) if s["kind"] not in ("write",)]
+    steps = [{x: s.get(x) for x in ("kind", "label", "detail", "items", "at")} for s in (run.steps if run else []) if s["kind"] not in ("write",)]
     turn = [{"role": "user", "content": message, "at": stamp},
-            {"role": "assistant", "content": answer, "at": stamp, "sources": sorted(urls)[:40], "searches": searches, "steps": steps}]
+            {"role": "assistant", "content": answer, "at": stamp, "sources": sorted(urls)[:40], "searches": searches, "steps": steps,
+             "plan": run.plan if run else [], "started": run.steps[0]["at"] if run and run.steps else stamp.isoformat(),
+             "took": round((stamp - aware(datetime.fromisoformat(run.steps[0]["at"]))).total_seconds()) if run and run.steps else 0}]
     db = get_db()
     await db.expert_chats.update_one({"user_id": user["_id"], "ws_id": ws_id},
                                      {"$push": {"messages": {"$each": turn, "$slice": -60}}, "$set": {"updated_at": stamp},
@@ -306,10 +341,11 @@ async def _answer(system_text: str, msgs: list, own_ws=None, user_id=None, run: 
                 lookups += 1
                 q = b.get("input") or {}
                 what = " · ".join(str(x) for x in (q.get("industry") or q.get("query"), q.get("country"), ", ".join(q.get("sizes") or [])) if x)
-                i = await run.step("db", "Searching the company database", what) if run else -1
-                out = await company_search(own_ws, user_id, q) if lookups <= MAX_DB_SEARCHES else \
+                over = lookups > MAX_DB_SEARCHES
+                i = await run.step("db", "Searching the company database", what) if run and not over else -1
+                out = await company_search(own_ws, user_id, q) if not over else \
                     {"error": f"At most {MAX_DB_SEARCHES} database searches in one answer: use what you have and web search."}
-                if run:
+                if run and not over:                       # a lookup past the limit is refused quietly: it never shows as work
                     found = out.get("companies") or []
                     await run.finish_step(i, None if found else (out.get("error") or "Nothing found there"),
                                           label=(f"Found {len(found)} compan{'y' if len(found) == 1 else 'ies'} in the company database" if found

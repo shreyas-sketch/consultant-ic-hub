@@ -46,10 +46,12 @@ async def test_the_admin_picks_a_participant_and_the_expert_knows_their_niche(mo
     st = await _task(admin, ws["_id"], "Find me five leads in Pune.")
     assert st["status"] == "done" and "Find me five leads" in st["answer"]
     kinds = [x["kind"] for x in st["steps"]]
-    assert kinds[0] == "read" and "write" in kinds and kinds[-1] == "done" and all(x["state"] == "done" for x in st["steps"])
+    assert kinds[:2] == ["read", "plan"] and "write" in kinds and kinds[-1] == "done" and all(x["state"] == "done" for x in st["steps"])
+    assert 2 <= len(st["plan"]) <= 5 and st["started"]                                       # it says its plan before it starts
     assert "1 event document" in st["steps"][0]["detail"]
     chat = (await admin.get(f"/api/expert/chat/{ws['_id']}")).json()
     assert [m["role"] for m in chat["messages"]] == ["user", "assistant"] and chat["messages"][1]["steps"][0]["kind"] == "read"
+    assert chat["messages"][1]["plan"] and chat["messages"][1]["started"] and chat["messages"][1]["took"] >= 0
     assert (await c.get(f"/api/expert/run/x")).status_code == 403                            # a participant never watches one
     before = await get_db().event_docs.count_documents({"workspace_id": ws["_id"]})
     assert before == 1                                                     # read, never changed
@@ -93,6 +95,9 @@ async def test_leads_come_from_the_company_database_then_the_web(monkeypatch):
     real = llm.messages
 
     async def fake_messages(size, system, msgs, tools=None, **kw):
+        if not tools:                                       # the plan, said before the work starts
+            return {"content": [{"type": "text", "text": '{"plan": ["Search the company database", "Write the list"]}'}], "usage": {},
+                    "cost_paise": 1, "stop_reason": "end_turn"}
         calls.append([t.get("name") for t in tools or []])
         if len(calls) == 1:
             return {"content": [{"type": "tool_use", "id": "t1", "name": "company_database_search",
@@ -123,3 +128,25 @@ async def test_a_task_interrupted_by_a_restart_says_so():
                                            "created_at": now() - timedelta(minutes=10), "updated_at": now() - timedelta(minutes=10)})
     st = await expert.run_state("u1", "r1")
     assert st["status"] == "failed" and "interrupted" in st["error"]
+
+
+async def test_every_event_practice_is_listed_with_its_brain_and_documents(monkeypatch):
+    """Found on 16 Dec: the admin's own practice (with both Brain documents and all its event documents) was left off the list,
+    and a practice with only its two Brain documents read "0 documents"."""
+    from app.core.util import now
+    c, ws = await _participant()
+    await _make(c, "origin_story")
+    await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"setup.brief_version": 1, "setup.credibility": {"headline": "x"}}})
+    await get_db().event_docs.insert_one({"_id": "gone", "workspace_id": ws["_id"], "feature": "client_brief", "status": "ready",
+                                          "versions": [{"n": 1}], "deleted_at": now()})                                # a cleared one never counts
+    monkeypatch.setattr(settings, "ADMIN_PHONES", ["+919800000900"])
+    admin = await login("+919800000900", "Admin")
+    a_ws = await get_db().workspaces.find_one({"owner_id": (await get_db().users.find_one({"phone": "+919800000900"}))["_id"]})
+    await get_db().workspaces.update_one({"_id": a_ws["_id"]}, {"$set": {"event": {"on": True, "group": "A", "office_unlocked": True},
+                                                                         "setup.credibility": {"headline": "y"}}})
+    ps = {p["id"]: p for p in (await admin.get("/api/expert/participants")).json()["participants"]}
+    me = ps[ws["_id"]]
+    assert me["niche_doc"] and me["cred_doc"] and me["brain"] and me["documents"] == 1 and me["of"] == 13
+    assert a_ws["_id"] in ps and ps[a_ws["_id"]]["cred_doc"] and not ps[a_ws["_id"]]["niche_doc"]           # the admin's own practice too
+    who = (await admin.get(f"/api/expert/chat/{ws['_id']}")).json()["who"]
+    assert who["niche_doc"] and who["cred_doc"] and who["documents"] == 1
