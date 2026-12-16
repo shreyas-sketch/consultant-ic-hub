@@ -43,6 +43,15 @@ async def office_live(ws_id) -> bool:
     return not await office_locked(ws)
 
 
+def open_days(ws, cfg: dict):
+    """The days this participant may write: their own setting when an admin set one for them (event.days), else everyone's."""
+    own = ((ws or {}).get("event") or {}).get("days")
+    if own is not None:
+        own = {int(x) for x in own}
+        return None if own >= {1, 2, 3, 4} else own
+    return unlocked_days(cfg)
+
+
 def unlocked_days(cfg: dict):
     """The days open to participants; None means every day (the default until a host locks some)."""
     d = cfg.get("unlocked_days")

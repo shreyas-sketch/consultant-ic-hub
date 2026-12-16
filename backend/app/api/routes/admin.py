@@ -415,6 +415,71 @@ async def office_access_one(ws_id: str, body: OfficeAccess, who=Depends(get_admi
     return {"ok": True}
 
 
+# ---------------- the four days: which a participant may write ----------------
+
+class DaysIn(BaseModel):
+    days: Optional[list] = None        # [1, 2, …] the days open; null: every day (for everyone) or "as everyone" (for one participant)
+
+
+def _days(v) -> Optional[list]:
+    if v is None:
+        return None
+    return sorted({int(x) for x in v if str(x).isdigit() and 1 <= int(x) <= 4})
+
+
+def _days_word(v) -> str:
+    return "every day" if v is None else ("no day" if not v else "Day " + ", ".join(map(str, v)))
+
+
+@router.get("/days")
+async def days_get():
+    """The days open to everyone, and every participant with their own days when an admin set them (null: as everyone)."""
+    from app.domain.event.mode import open_days, settings as event_settings, unlocked_days
+    db = get_db()
+    cfg = await event_settings()
+    every = unlocked_days(cfg)
+    wss = await db.workspaces.find({"event.on": True}, {"name": 1, "owner_id": 1, "event": 1, "profile": 1, "created_at": 1}).sort("created_at", 1).to_list(2000)
+    owners = {u["_id"]: u for u in await db.users.find({"_id": {"$in": [w["owner_id"] for w in wss]}}, {"name": 1, "phone": 1}).to_list(None)}
+    rows = []
+    for w in wss:
+        u = owners.get(w["owner_id"]) or {}
+        own = (w.get("event") or {}).get("days")
+        now_open = open_days(w, cfg)
+        rows.append({"id": w["_id"], "name": (w.get("profile") or {}).get("consultant_name") or u.get("name") or w["name"], "practice": w["name"],
+                     "phone": u.get("phone") or "", "own": None if own is None else sorted(int(x) for x in own),
+                     "open": [1, 2, 3, 4] if now_open is None else sorted(now_open)})
+    return {"everyone": [1, 2, 3, 4] if every is None else sorted(every), "rows": rows}
+
+
+@router.post("/days")
+async def days_everyone(body: DaysIn, who=Depends(get_admin)):
+    """The days open to every participant (those without their own setting)."""
+    db = get_db()
+    old = (await db.admin_settings.find_one({"_id": "event"}) or {}).get("unlocked_days")
+    new = _days(body.days)
+    new = None if new is not None and new == [1, 2, 3, 4] else new
+    await db.admin_settings.update_one({"_id": "event"}, {"$set": {"unlocked_days": new, "updated_at": now(), "updated_by": who["_id"]}}, upsert=True)
+    await change(who, "Days open to everyone", _days_word(old), _days_word(new))
+    return {"ok": True}
+
+
+@router.post("/days/{ws_id}")
+async def days_one(ws_id: str, body: DaysIn, who=Depends(get_admin)):
+    """One participant's own days; null puts them back on everyone's."""
+    db = get_db()
+    w = await db.workspaces.find_one({"_id": ws_id, "event.on": True}, {"name": 1, "event": 1})
+    if not w:
+        raise AppError("not_found", "That account isn't in the event.", 404)
+    new = _days(body.days)
+    if new is None:
+        await db.workspaces.update_one({"_id": ws_id}, {"$unset": {"event.days": ""}})
+    else:
+        await db.workspaces.update_one({"_id": ws_id}, {"$set": {"event.days": new}})
+    old = (w.get("event") or {}).get("days")
+    await change(who, f"Days for {w['name']}", "as everyone" if old is None else _days_word(old), "as everyone" if new is None else _days_word(new))
+    return {"ok": True}
+
+
 @router.post("/expert-access/{user_id}")
 async def expert_access(user_id: str, body: OfficeAccess, who=Depends(get_admin)):
     """The Niche Expert, for one account (an admin always has it). Participants never do unless switched on here."""

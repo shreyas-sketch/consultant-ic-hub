@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, LogOut, Undo2 } from "lucide-react";
+import { ArrowLeft, Lock, LogOut, Undo2, Unlock } from "lucide-react";
 import { get, post, req } from "@/shared/api";
 import { date, dt, inr, titleCase } from "@/shared/lib/format";
 import { useMe } from "@/app/layout/AppShell";
@@ -9,7 +9,7 @@ import { Brand } from "@/app/features/auth/Login";
 import { Button, Card, Chip, ErrorCard, Field, Input, Kicker, Loadable, Segmented, Select, Sheet, SkeletonList, Stat, Textarea, Toggle, cx, toast } from "@/app/ui";
 
 const useA = (path, opts) => useQuery({ queryKey: ["admin", path], queryFn: () => get(`/api/admin/${path}`), ...opts });
-const TABS = [["", "Overview"], ["invites", "Invites"], ["limits", "Limits"], ["workspaces", "Accounts"], ["office", "My office"], ["usage", "Usage"], ["ai", "AI cost"], ["funnel", "Funnel"], ["health", "Health"], ["jobs", "Jobs"], ["settings", "Settings"]];
+const TABS = [["", "Overview"], ["invites", "Invites"], ["limits", "Limits"], ["workspaces", "Accounts"], ["office", "My office"], ["days", "Days"], ["usage", "Usage"], ["ai", "AI cost"], ["funnel", "Funnel"], ["health", "Health"], ["jobs", "Jobs"], ["settings", "Settings"]];
 
 export default function Admin() {
   const me = useMe();
@@ -41,7 +41,7 @@ export default function Admin() {
       <nav className="scroll-x mb-8 flex gap-1 border-b border-hairline">{TABS.map(([p, l]) => (
         <NavLink key={p} end to={p ? `/admin/${p}` : "/admin"} className={({ isActive }) => cx("relative h-11 shrink-0 whitespace-nowrap px-3 pt-2.5 text-[14.5px] font-medium transition-colors", isActive ? "text-ivory after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full after:bg-gold" : "text-ivory-70 hover:text-ivory")}>{l}</NavLink>))}</nav>
       <Routes>
-        <Route index element={<Overview />} /><Route path="invites" element={<Invites />} /><Route path="limits" element={<Limits />} /><Route path="workspaces" element={<Workspaces />} /><Route path="office" element={<OfficeAccess />} />
+        <Route index element={<Overview />} /><Route path="invites" element={<Invites />} /><Route path="limits" element={<Limits />} /><Route path="workspaces" element={<Workspaces />} /><Route path="office" element={<OfficeAccess />} /><Route path="days" element={<Days />} />
         <Route path="usage" element={<Usage />} /><Route path="ai" element={<Ai />} /><Route path="funnel" element={<Funnel />} /><Route path="health" element={<Health />} />
         <Route path="jobs" element={<Jobs />} /><Route path="settings" element={<AiSettings />} />
       </Routes>
@@ -192,6 +192,66 @@ function OfficeAccess() {
                   : <Toggle on={r.expert} label={r.expert ? "Niche Expert on" : "Niche Expert off"} onChange={(v) => set(`expert-access/${r.owner_id}`, v, `The Niche Expert is ${v ? "on" : "off"} for ${r.owner || r.name}`)} />}</div>
               </li>
             ))}
+            {!rows.length && <li className="py-4 text-ivory-70">Nobody matches that.</li>}
+          </ul>
+        </div>);
+    }}</Loadable>
+  );
+}
+
+/** Which of the four days a participant may write: everyone's days, and one participant's own when they need different ones. */
+function Days() {
+  const q = useA("days");
+  const [qs, setQs] = useState("");
+  const [busy, setBusy] = useState("");
+  async function save(path, days, msg) {
+    setBusy(path);
+    try { await post(`/api/admin/${path}`, { days }); await q.refetch(); toast(msg); } catch (e) { toast(e.message, "error"); } finally { setBusy(""); }
+  }
+  const toggle = (cur, n, on) => (on ? [...new Set([...cur, n])] : cur.filter((x) => x !== n)).sort();
+  const digits = qs.replace(/\D/g, "");
+  const match = (r) => !qs.trim() || `${r.name} ${r.practice}`.toLowerCase().includes(qs.trim().toLowerCase()) || (digits.length > 1 && r.phone.includes(digits));
+  return (
+    <Loadable q={q}>{(d) => {
+      const rows = d.rows.filter(match);
+      const custom = d.rows.filter((r) => r.own !== null).length;
+      return (
+        <div className="space-y-6">
+          <p className="max-w-[75ch] text-ivory-70">A day's documents can be written only while that day is open. Locking a day keeps everything already written; it opens again the moment you switch it back. Every participant sees the change at once, with no deploy.</p>
+          <Card className={cx("space-y-3", busy === "days" && "pointer-events-none opacity-70")}>
+            <div><b>Days open to everyone</b><p className="text-[13.5px] text-ivory-70">{custom ? `Everyone follows these, apart from ${custom} participant${custom === 1 ? "" : "s"} with their own days below.` : "Every participant follows these."}</p></div>
+            <div className="flex flex-wrap gap-2">
+              {[1, 2, 3, 4].map((n) => {
+                const on = d.everyone.includes(n);
+                return (
+                  <button key={n} onClick={() => save("days", toggle(d.everyone, n, !on), `Day ${n} is ${on ? "locked" : "open"} for everyone`)} aria-pressed={on}
+                    className={cx("inline-flex h-11 min-w-[128px] items-center justify-center gap-2 rounded-[12px] border px-4 text-[14.5px] font-medium transition",
+                      on ? "border-teal/50 bg-teal/10 text-ivory" : "border-hairline text-ivory-35")}>
+                    {on ? <Unlock size={16} className="text-teal" aria-hidden /> : <Lock size={16} aria-hidden />}Day {n} · {on ? "Open" : "Locked"}</button>);
+              })}
+            </div>
+          </Card>
+          <Input className="max-w-xs" placeholder="Search name or number" aria-label="Search name or number" value={qs} onChange={(e) => setQs(e.target.value)} />
+          <ul className="divide-y divide-hairline border-y border-hairline">
+            {rows.map((r) => {
+              const own = r.own !== null;
+              const path = `days/${r.id}`;
+              return (
+                <li key={r.id} className={cx("flex flex-wrap items-center gap-x-6 gap-y-2 py-3", busy === path && "pointer-events-none opacity-70")}>
+                  <span className="min-w-[200px] flex-1"><b className="block">{r.name}</b>
+                    <span className="block text-[13px] text-ivory-70"><span className="tnum">{r.phone}</span> · {own ? "Own days" : "As everyone"}</span></span>
+                  <span className="flex flex-wrap gap-1.5">
+                    {[1, 2, 3, 4].map((n) => {
+                      const on = r.open.includes(n);
+                      return (
+                        <button key={n} onClick={() => save(path, toggle(r.open, n, !on), `Day ${n} ${on ? "locked" : "opened"} for ${r.name}`)} aria-pressed={on} aria-label={`Day ${n} for ${r.name}: ${on ? "open" : "locked"}`}
+                          className={cx("inline-flex h-9 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] transition", on ? "border-teal/50 text-ivory" : "border-hairline text-ivory-35")}>
+                          {on ? <Unlock size={13} className="text-teal" aria-hidden /> : <Lock size={13} aria-hidden />}Day {n}</button>);
+                    })}
+                  </span>
+                  <span className="w-[150px] text-right">{own ? <button onClick={() => save(path, null, `${r.name} follows everyone's days again`)} className="text-[13px] text-gold hover:underline">Back to everyone's</button> : null}</span>
+                </li>);
+            })}
             {!rows.length && <li className="py-4 text-ivory-70">Nobody matches that.</li>}
           </ul>
         </div>);

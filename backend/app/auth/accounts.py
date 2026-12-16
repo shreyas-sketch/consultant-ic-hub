@@ -64,5 +64,5 @@ async def apply_event_invite(user, ev: dict):
     if m:
         ws = await db.workspaces.find_one({"_id": m["workspace_id"]}, {"event": 1})
         cur = (ws or {}).get("event") or {}
-        await db.workspaces.update_one({"_id": m["workspace_id"]}, {"$set": {"event": {"on": True, "group": ev.get("group") or cur.get("group") or "",
-                                                                                       "office_unlocked": bool(cur.get("office_unlocked"))}}})
+        await db.workspaces.update_one({"_id": m["workspace_id"]}, {"$set": {"event": {**cur, "on": True, "group": ev.get("group") or cur.get("group") or "",
+                                                                                       "office_unlocked": bool(cur.get("office_unlocked"))}}})      # anything else set for them (their days) stays
