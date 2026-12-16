@@ -67,12 +67,12 @@ async def for_chat(ctx) -> dict | None:
     docs = {d["feature"]: d for d in await ctx.data.event_docs.find({}, projection={"versions.outputs": 0, "versions.sources": 0})}
     rows = [_row(f, docs.get(f["key"]), True) for f in FEATURES]
     left = [r for r in rows if r["status"] != "ready"]
-    return {"what it is": f"The {len(rows)} documents the consultant writes at the four-day event, on the page \"My event work\". Not speaking, talks or other events.",
+    return {"what it is": f"The {len(rows)} documents the consultant writes at the four-day event, on the page \"1.5Cr Consultant Blueprint\". Not speaking, talks or other events.",
             "finished": [r["name"] for r in rows if r["status"] == "ready"],
             "started, not finished": [r["name"] for r in left if r["status"] != "not_started"],
             "next": f"{left[0]['name']} (Day {left[0]['day']})" if left else "All done",
             "what you can do": "Say how far they are. You can't open, write or change these documents, so never say what is in one or missing from it "
-                               "(the Client Brief is about their dream client, not the practice's own brief). For that, send them to \"My event work\"."}
+                               "(the Client Brief is about their dream client, not the practice's own brief). For that, send them to \"1.5Cr Consultant Blueprint\"."}
 
 
 @action("event.list", "read", roles=STAFF, agent_ok=False, desc="My Event Work: the 13 features, by day, with each one's state.")

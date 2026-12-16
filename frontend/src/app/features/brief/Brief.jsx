@@ -150,8 +150,8 @@ export default function BriefScreen() {
       {(d) => !d.brief ? (
         <Card ai className="space-y-3">
           <Kicker ai>Practice brief</Kicker>
-          <p className="text-[15px]">{event ? "Upload your Niche Recommendation in the Brain, on your Event work page." : "Upload the niche document from your coach."} Your AI team reads it and works from it: who you serve, the problems in your clients' words, your offers, your method and what you never say.</p>
-          {event ? <Link to="/event" className="inline-block font-medium text-gold hover:underline">Go to my event work</Link>
+          <p className="text-[15px]">{event ? "Upload your Niche Recommendation in the Brain, on your 1.5Cr Consultant Blueprint page." : "Upload the niche document from your coach."} Your AI team reads it and works from it: who you serve, the problems in your clients' words, your offers, your method and what you never say.</p>
+          {event ? <Link to="/event" className="inline-block font-medium text-gold hover:underline">Go to the 1.5Cr Consultant Blueprint</Link>
             : <UploadDoc onRead={() => toast("Finish setting up from the setup page.", "ai")} />}
         </Card>
       ) : (

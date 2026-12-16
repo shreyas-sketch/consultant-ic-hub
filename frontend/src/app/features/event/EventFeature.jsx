@@ -92,7 +92,7 @@ function Feature({ data, refetch }) {
   const n = f.fields.length;
   return (
     <div className="mx-auto max-w-[1180px]">
-      <Link to="/event" className="inline-flex h-10 items-center gap-1.5 text-[14px] font-bold text-ivory-70 hover:text-ivory"><ArrowLeft size={16} aria-hidden />My event work</Link>
+      <Link to="/event" className="inline-flex h-10 items-center gap-1.5 text-[14px] font-bold text-ivory-70 hover:text-ivory"><ArrowLeft size={16} aria-hidden />1.5Cr Consultant Blueprint</Link>
       <header className="mt-3 flex flex-wrap items-end justify-between gap-5">
         <div className="min-w-0">
           <p className="text-[13.5px] text-ivory-70">Day {f.day}, by {f.by} · {f.n} of 13{f.private ? " · Private: for your eyes only" : ""}</p>

@@ -41,7 +41,7 @@ function Work({ d }) {
   const expert = !!useMe().data?.user?.niche_expert;
   return (
     <div className="rise">
-      <PageHead title="My event work"
+      <PageHead title="1.5Cr Consultant Blueprint"
         line="Gandhinagar, 16 to 19 December. Write it in your workbook, type it here, press one button. Every document is yours, in your name. Nothing here is sent to anyone."
         action={d.ready > 0 && d.ready < fs.length && <a href="/api/event/book" className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:brightness-[1.06] hover:shadow-[0_0_24px_rgb(var(--c-gold)/0.25)]"><Download size={17} aria-hidden />Download my practice book</a>} />
       <Desk margin={<>
