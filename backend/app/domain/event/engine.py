@@ -277,7 +277,6 @@ async def known(ctx) -> dict:
             "email": p.get("email") or "", "phone": p.get("phone") or "", "website": p.get("website") or "",
             "linkedin": p.get("linkedin") or "", "city": p.get("city") or "", "pronouns": p.get("pronouns") or "",
             "vendor_ties": p.get("vendor_ties") or "", "larger_clients": p.get("larger_clients") or "",
-            "profile_asked": bool(s.get("profile_asked")),
             "niche": niche, "positioning": b.get("positioning") or "", "ideal_client": s.get("ideal_client") or "",
             "buyers": who.get("buyers") or [], "problem": s.get("problem") or "", "tone": (s.get("tone") or "warm but professional").strip(),
             "framework": method.get("name") or "", "framework_stages": [st.get("name") for st in method.get("steps") or [] if st.get("name")],
@@ -1160,19 +1159,16 @@ async def _generate(ctx, trace, f, run) -> dict:
               else profile_kit.questions(inputs))
         if qs:
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
-    if not qs or f.get("own_gate") or key == "profile_pack":
-        # The profile, asked once before the first document (and once more in the Profile Kit if something is still empty):
-        # a document never shows a missing name, practice, contact, photo or pronoun (review of 16 Dec, fix A).
-        again = key == "profile_pack" and not doc.get("versions") and not doc.get("profile_asked")
-        ask = chain.setup_questions(k, bool(profile_kit.photo_of(inputs, docs))) if (not k.get("profile_asked") or again) else []
-        if key == "profile_pack":                                      # its own photo box, asked for once: without one it goes without
-            ask = [profile_kit.PHOTO_ASK if a == chain.PHOTO_ASK else a for a in ask if a != chain.MEETING_ASK]
+    if key == "profile_pack" and not doc.get("versions") and not doc.get("profile_asked"):
+        # The profile (name, practice, contacts, photo, pronoun) is asked for in the Profile Kit alone, once, when something its pages
+        # show is still empty. No other document stops for it (asked for on 16 Dec, during the Origin Story session): each is written
+        # with what is there, and its private list says what is missing.
+        ask = [profile_kit.PHOTO_ASK if a == chain.PHOTO_ASK else a
+               for a in chain.setup_questions(k, bool(profile_kit.photo_of(inputs, docs)))]
         if ask:
             qs = ask + [q for q in qs if q not in ask]
-            hint = hint or (origin.HINT if f.get("own_gate") else chain.HINT)
-            await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"setup.profile_asked": now()}})
-            if key == "profile_pack":
-                await ctx.data.event_docs.update({"feature": key}, {"profile_asked": True})
+            hint = hint or chain.HINT
+            await ctx.data.event_docs.update({"feature": key}, {"profile_asked": True})
     await trace.end(sid)
     if qs:
         await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": qs, "questions_hint": hint,

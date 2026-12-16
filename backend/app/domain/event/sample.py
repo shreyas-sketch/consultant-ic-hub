@@ -117,5 +117,4 @@ async def seed(ws_id):
                                                                      "profile.linkedin": PROFILE["linkedin"], "profile.city": PROFILE["city"],
                                                                      "profile.pronouns": PROFILE["pronouns"], "profile.vendor_ties": PROFILE["vendor_ties"],
                                                                      "profile.larger_clients": PROFILE["larger_clients"],
-                                                                     # the one round of profile questions counts as asked: the sample has a profile
-                                                                     "setup": {**SETUP, "profile_asked": True}, "levels": LEVELS}})
+                                                                     "setup": SETUP, "levels": LEVELS}})

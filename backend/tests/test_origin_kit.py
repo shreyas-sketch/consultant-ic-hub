@@ -161,19 +161,17 @@ def test_a_stand_in_practice_name_is_never_used():
     assert engine.real_practice("Iyer Operations Advisory", "Meera Iyer") == "Iyer Operations Advisory"
 
 
-async def test_missing_profile_details_are_asked_in_the_same_single_round(monkeypatch):
+async def test_missing_profile_details_never_stop_the_kit_only_the_story_is_asked_about(monkeypatch):
     async def gaps(inputs):
         return ["number"]
     monkeypatch.setattr(origin, "gaps", gaps)
     from app.db import get_db
     c, ws = await _participant()
     await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"profile.practice_name": "Meera practice", "profile.linkedin": "",
-                                                                         "profile.city": "", "setup.profile_asked": False}})
+                                                                         "profile.city": "", "profile.pronouns": ""}})
     inputs = {k: v for k, v in INPUTS["origin_story"].items() if k != "photo"}
     _, g = await _make(c, "origin_story", inputs)
-    qs = " ".join(g["questions"])
-    assert g["status"] == "needs_more" and "practice name, LinkedIn URL and city" in qs and "photo" in qs
-    assert origin.QUESTIONS["number"] in g["questions"]
+    assert g["status"] == "needs_more" and g["questions"] == [origin.QUESTIONS["number"]]        # the story's own gap, nothing about the profile
     _, g = await _make(c, "origin_story", inputs)                  # asked once: the next press writes the kit
     assert g["status"] == "ready"
     html = (await c.get("/api/event/doc/origin_story/preview")).text
