@@ -175,7 +175,7 @@ function OfficeAccess() {
       const open = d.rows.filter((r) => r.open).length;
       return (
         <div className="space-y-6">
-          <p className="max-w-[75ch] text-ivory-70">Closed: they see the brain under My office, and can't use or send anything from it. Open: they can use the whole office, and it can really send messages. Event work is the same either way. New event sign-ups start closed. The Niche Expert, under Event work, is only for the accounts switched on here.</p>
+          <p className="max-w-[75ch] text-ivory-70">Closed: they see the brain under My office, and can't use or send anything from it. Open: they can use the whole office, and it can really send messages. The 1.5Cr Consultant Blueprint is the same either way. New event sign-ups start closed. The Niche Expert, under the 1.5Cr Consultant Blueprint, is only for the accounts switched on here.</p>
           <Card className={cx("flex flex-wrap items-center justify-between gap-4", busy && "pointer-events-none opacity-70")}>
             <div><b>{d.everyone ? "My office is open for everyone" : `My office is open for ${open} of ${d.rows.length}`}</b>
               <p className="text-[13.5px] text-ivory-70">{d.everyone ? "Switch this off to go back to the choices below." : "Opening it for everyone leaves the choices below as they are."}</p></div>

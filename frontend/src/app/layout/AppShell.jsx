@@ -183,7 +183,7 @@ export function AppShell({ children }) {
       {!eventMode && !locked && <button onClick={() => setChat(true)} className="ai fixed bottom-[88px] right-4 z-30 grid h-14 w-14 place-items-center rounded-full border border-teal/40 bg-panel-raised text-teal shadow-float md:hidden" aria-label="Ask the brain"><Sparkles size={22} /></button>}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-stretch border-t border-hairline bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-        {(eventOn ? [["/event", "Event work", NotebookTabs], ["/event/journey", "Journey", Route], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
+        {(eventOn ? [["/event", "1.5Cr Blueprint", NotebookTabs], ["/event/journey", "Journey", Route], ["/", "My office", Brain]] : PHONE).map(([to, label, Icon]) => (
           <NavLink key={to} to={to} end={to === "/"} onClick={() => { try { sessionStorage.setItem("office", to === "/" ? "1" : "0"); } catch { /* ignore */ } }} className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-bold", isActive && !(to === "/event" && loc.pathname === "/event/journey") ? "text-gold" : "text-ivory-35")}>
             <Icon size={21} />{label}{to === "/approvals" && pending > 0 && <span className="absolute right-[26%] top-2 rounded-full bg-gold-light px-1.5 text-[10px] font-bold text-ivory">{pending}</span>}
           </NavLink>
@@ -228,10 +228,10 @@ function whereAmI(loc) {
   for (const [to, label] of MAIN) if (to !== "/" && p.startsWith(to)) return [null, label];
   for (const [to, label] of OFFICE) if (p.startsWith(to)) return ["Office", label];
   if (p.startsWith("/event-room")) return [null, "Event room"];
-  if (p === "/event/journey") return ["My event work", "My client journey"];
-  if (p === "/event/expert") return ["My event work", "Niche Expert"];
-  if (p.startsWith("/event/")) return ["My event work", p.split("/")[2].replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())];
-  if (p === "/event") return [null, "My event work"];
+  if (p === "/event/journey") return ["1.5Cr Consultant Blueprint", "My client journey"];
+  if (p === "/event/expert") return ["1.5Cr Consultant Blueprint", "Niche Expert"];
+  if (p.startsWith("/event/")) return ["1.5Cr Consultant Blueprint", p.split("/")[2].replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())];
+  if (p === "/event") return [null, "1.5Cr Consultant Blueprint"];
   if (p.startsWith("/settings")) return [null, "Settings"];
   if (p.startsWith("/admin")) return [null, "Admin"];
   return [null, "Home"];
@@ -262,9 +262,9 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
       </div>
       {eventOn && (
         <div className={cx("px-4 pb-3", locked && "pt-2")}>
-          <div className="relative grid grid-cols-2 rounded-[12px] border border-hairline bg-bg p-1" role="group" aria-label="Event work or my office">
+          <div className="relative grid grid-cols-2 rounded-[12px] border border-hairline bg-bg p-1" role="group" aria-label="1.5Cr Consultant Blueprint or my office">
             <NavLink to="/event" onClick={() => remember(false)} className={cx("relative z-10 grid h-9 place-items-center rounded-[9px] text-[13.5px] font-medium transition-colors", eventMode ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
-              {eventMode && <motion.span layoutId="mode-pill" className="absolute inset-0 -z-10 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }} />}Event work</NavLink>
+              {eventMode && <motion.span layoutId="mode-pill" className="absolute inset-0 -z-10 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }} />}1.5Cr Blueprint</NavLink>
             <NavLink to="/" onClick={() => remember(true)} className={cx("relative z-10 grid h-9 place-items-center rounded-[9px] text-[13.5px] font-medium transition-colors", !eventMode && !loc.pathname.startsWith("/event-room") ? "text-ivory" : "text-ivory-70 hover:text-ivory")}>
               {!eventMode && !loc.pathname.startsWith("/event-room") && <motion.span layoutId="mode-pill" className="absolute inset-0 -z-10 rounded-[9px] bg-panel-raised ring-1 ring-hairline" transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }} />}My office</NavLink>
           </div>
@@ -336,8 +336,8 @@ function EventNav({ loc }) {
   const fs = q.data?.features || [];
   const dot = { ready: "bg-gold", writing: "bg-teal", needs_more: "bg-gold-light", failed: "bg-alert" };
   return (
-    <nav className="thin-scroll flex-1 overflow-y-auto px-2.5 pb-3" aria-label="Event work">
-      <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="My event work" />
+    <nav className="thin-scroll flex-1 overflow-y-auto px-2.5 pb-3" aria-label="1.5Cr Consultant Blueprint">
+      <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="1.5Cr Consultant Blueprint" />
       <SideLink to="/event/journey" on={loc.pathname === "/event/journey"} Icon={Route} label="My client journey" />
       <SideLink to="/event/expert" on={loc.pathname === "/event/expert"} Icon={Sparkles} label="Niche Expert" locked={!expert} />
       {[1, 2, 3, 4].map((d) => (

@@ -230,7 +230,7 @@ function LockedOffice() {
         </ul>
       </section>
       <p className="sr-only">The employees: {PEOPLE.map((p) => data.byKey[p.key].label).join(", ")}.</p>
-      <div className="mt-8 flex justify-center"><Link to="/event" className="inline-flex h-11 items-center rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:brightness-105">Back to my event work</Link></div>
+      <div className="mt-8 flex justify-center"><Link to="/event" className="inline-flex h-11 items-center rounded-[12px] bg-gold px-5 text-[15px] font-semibold text-ink transition hover:brightness-105">Back to the 1.5Cr Consultant Blueprint</Link></div>
     </div>
   );
 }

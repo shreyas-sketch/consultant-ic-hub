@@ -28,7 +28,7 @@ const CAN = [
 function Locked() {
   return (
     <div className="rise mx-auto max-w-[920px]">
-      <Link to="/event" className="mb-2 inline-flex items-center gap-1.5 text-[13.5px] text-ivory-70 hover:text-ivory"><ArrowLeft size={14} aria-hidden />My event work</Link>
+      <Link to="/event" className="mb-2 inline-flex items-center gap-1.5 text-[13.5px] text-ivory-70 hover:text-ivory"><ArrowLeft size={14} aria-hidden />1.5Cr Consultant Blueprint</Link>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="display flex items-center gap-2 text-[32px] leading-tight"><Sparkles size={24} className="text-gold" aria-hidden />Niche Expert</h1>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline px-3 py-1 text-[13px] text-ivory-70"><Lock size={13} aria-hidden />Locked</span>
@@ -63,7 +63,7 @@ function Page() {
   const chosen = ps.find((p) => p.id === pick);
   return (
     <div className="rise mx-auto max-w-[1320px]">
-      <Link to="/event" className="mb-3 inline-flex items-center gap-1.5 text-[13.5px] text-ivory-70 hover:text-ivory"><ArrowLeft size={14} aria-hidden />My event work</Link>
+      <Link to="/event" className="mb-3 inline-flex items-center gap-1.5 text-[13.5px] text-ivory-70 hover:text-ivory"><ArrowLeft size={14} aria-hidden />1.5Cr Consultant Blueprint</Link>
       {chosen ? <Workspace key={chosen.id} p={chosen} ps={ps} setPick={setPick} /> : <Choose ps={ps} setPick={setPick} />}
     </div>
   );
