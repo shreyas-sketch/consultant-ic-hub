@@ -32,15 +32,22 @@ async def chat(ws_id: str, request: Request, response: Response):
     user = await _user(request, response)
     kn = await expert.knowledge(ws_id)
     k = kn["k"]
-    return {"messages": [{x: m.get(x) for x in ("role", "content", "sources", "at")} for m in await expert.history(user["_id"], ws_id)],
+    return {"messages": [{x: m.get(x) for x in ("role", "content", "sources", "at", "steps", "searches")} for m in await expert.history(user["_id"], ws_id)],
             "who": {"name": k.get("name") or "", "practice": k.get("practice") or "", "niche": k.get("niche") or k.get("ideal_client") or "",
                     "documents": len(kn["papers"]), "brain": bool(k.get("brain"))}}
 
 
 @router.post("/ask")
 async def ask(body: AskIn, request: Request, response: Response):
+    """Starts the task; the screen watches it at /run/{id}."""
     user = await _user(request, response)
-    return await expert.ask(user, body.ws_id, body.message)
+    return await expert.start(user, body.ws_id, body.message)
+
+
+@router.get("/run/{run_id}")
+async def run(run_id: str, request: Request, response: Response):
+    user = await _user(request, response)
+    return await expert.run_state(user["_id"], run_id)
 
 
 @router.post("/clear/{ws_id}")
