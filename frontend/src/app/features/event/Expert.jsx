@@ -3,7 +3,7 @@
 // Data: /api/expert (backend/app/domain/event/expert.py). It reads a participant's work; it never changes or sends anything.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ArrowLeft, ExternalLink, Search, Send, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Lock, Search, Send, Sparkles, Trash2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "@/shared/api";
 import { ErrorCard, Skeleton, ThinkingDots, cx, toast } from "@/app/ui";
@@ -19,15 +19,45 @@ const STARTERS = [
 export default function Expert() {
   const me = useMe();
   if (me.isLoading) return <Skeleton className="h-[300px] rounded-frame" />;
-  if (!me.data?.user?.niche_expert) {
-    return (
-      <div className="mx-auto max-w-[640px] py-16 text-center">
-        <p className="display text-[26px]">The Niche Expert isn't open for this account</p>
-        <Link to="/event" className="mt-4 inline-flex items-center gap-2 text-gold"><ArrowLeft size={16} aria-hidden />Back to my event work</Link>
-      </div>
-    );
-  }
+  if (!me.data?.user?.niche_expert) return <Locked />;
   return <Page />;
+}
+
+const CAN = [
+  ["Knows your niche end to end", "From the basics to MBA level: how your clients make money, who decides, the numbers, the rules and where the sector is going."],
+  ["Finds real leads", "Companies that fit now, why now, and who to approach, each with its source."],
+  ["Drafts what you send", "Proposals, first emails, LinkedIn posts and talks, in your voice and with your fees."],
+  ["Prepares the hard moments", "Pricing, objections and negotiation: the exact words to say."],
+  ["Never guesses", "Every fact comes from a live search with its link. What it can't find, it says so."],
+];
+
+/** What a participant sees: the expert, with a lock on it. Nothing here calls the expert (the server refuses them too). */
+function Locked() {
+  return (
+    <div className="rise mx-auto max-w-[920px]">
+      <Link to="/event" className="mb-2 inline-flex items-center gap-1.5 text-[13.5px] text-ivory-70 hover:text-ivory"><ArrowLeft size={14} aria-hidden />My event work</Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="display flex items-center gap-2 text-[32px] leading-tight"><Sparkles size={24} className="text-gold" aria-hidden />Niche Expert</h1>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline px-3 py-1 text-[13px] text-ivory-70"><Lock size={13} aria-hidden />Locked</span>
+      </div>
+      <p className="mt-2 max-w-[70ch] text-[15.5px] text-ivory-70">An expert in your niche who works for you: the market, your buyers, leads, proposals and pricing, all built on your Brain and your event documents.</p>
+      <div className="relative mt-8 overflow-hidden rounded-frame border border-hairline bg-panel">
+        <ul className="grid gap-px bg-hairline sm:grid-cols-2">
+          {CAN.map(([t, d]) => (
+            <li key={t} className="bg-panel p-5">
+              <p className="text-[16px] font-medium">{t}</p>
+              <p className="mt-1 text-[14px] text-ivory-70">{d}</p>
+            </li>
+          ))}
+          <li className="grid place-items-center bg-panel p-5 text-center">
+            <span className="grid h-12 w-12 place-items-center rounded-full border border-gold/40 text-gold"><Lock size={20} aria-hidden /></span>
+            <p className="mt-3 text-[15px] font-medium">Locked during the event</p>
+            <p className="mt-1 text-[13.5px] text-ivory-70">Your event team can open it for you.</p>
+          </li>
+        </ul>
+      </div>
+    </div>
+  );
 }
 
 function Page() {

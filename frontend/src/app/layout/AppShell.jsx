@@ -229,6 +229,7 @@ function whereAmI(loc) {
   for (const [to, label] of OFFICE) if (p.startsWith(to)) return ["Office", label];
   if (p.startsWith("/event-room")) return [null, "Event room"];
   if (p === "/event/journey") return ["My event work", "My client journey"];
+  if (p === "/event/expert") return ["My event work", "Niche Expert"];
   if (p.startsWith("/event/")) return ["My event work", p.split("/")[2].replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())];
   if (p === "/event") return [null, "My event work"];
   if (p.startsWith("/settings")) return [null, "Settings"];
@@ -331,12 +332,14 @@ function ThemeChoice() {
 /** In event work: the thirteen, by day, so any of them is one click away. */
 function EventNav({ loc }) {
   const q = useAct("event.list", {}, { staleTime: 15_000 });
+  const expert = !!useMe().data?.user?.niche_expert;          // open for an admin and the accounts switched on; locked for everyone else
   const fs = q.data?.features || [];
   const dot = { ready: "bg-gold", writing: "bg-teal", needs_more: "bg-gold-light", failed: "bg-alert" };
   return (
     <nav className="thin-scroll flex-1 overflow-y-auto px-2.5 pb-3" aria-label="Event work">
       <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="My event work" />
       <SideLink to="/event/journey" on={loc.pathname === "/event/journey"} Icon={Route} label="My client journey" />
+      <SideLink to="/event/expert" on={loc.pathname === "/event/expert"} Icon={Sparkles} label="Niche Expert" locked={!expert} />
       {[1, 2, 3, 4].map((d) => (
         <div key={d}>
           <p className="px-3 pb-1.5 pt-5 text-[12.5px] font-medium text-ivory-35">Day {d}</p>
@@ -420,7 +423,7 @@ function Shortcuts({ pageActions }) {
   );
 }
 
-function SideLink({ to, on, Icon, label, count }) {
+function SideLink({ to, on, Icon, label, count, locked }) {
   return (
     <NavLink to={to} end={to === "/"} aria-current={on ? "page" : undefined}
       className={cx("relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-[14.5px] font-medium transition-colors", on ? "bg-gold/[0.1] text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
@@ -428,6 +431,7 @@ function SideLink({ to, on, Icon, label, count }) {
       <span className="grid h-5 w-5 place-items-center"><Icon size={18} strokeWidth={1.8} aria-hidden /></span>
       <span className="flex-1 truncate">{label}</span>
       {count ? <span className="tnum min-w-[22px] rounded-full bg-gold px-1.5 text-center text-[12px] font-semibold leading-5 text-ink">{count}</span> : null}
+      {locked ? <Lock size={14} className="text-ivory-35" aria-label="Locked" /> : null}
     </NavLink>
   );
 }
