@@ -287,6 +287,7 @@ async def known(ctx) -> dict:
             "proof": [{"title": x.get("title"), "story": x.get("story"), "figures": x.get("figures")} for x in (b.get("proof") or [])[:3]],
             # their Brain: the documents they brought (event/brain_docs.py)
             "brief": b, "credibility": s.get("credibility") or {}, "brain": bool(s.get("brief_version") or s.get("credibility")),
+            "niche_doc": bool(b and s.get("brief_version")), "cred_doc": bool(s.get("credibility")),
             "never_claim": [x for x in b.get("never_claim") or [] if x]}
 
 
