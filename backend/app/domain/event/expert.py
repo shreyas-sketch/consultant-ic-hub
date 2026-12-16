@@ -15,6 +15,21 @@ from app.db import get_db
 from app.integrations import llm
 
 MAX_TURNS = 12                 # earlier turns the expert reads back
+MAX_DB_SEARCHES = 3            # company-database lookups (treg.to) in one answer
+DB_TOOL = {
+    "name": "company_database_search",
+    "description": ("Search a business database of real companies (through treg.to) by industry and country, or by plain words. Returns "
+                    "companies with their website, industry, employee band, location and a short description. Use it first when asked for "
+                    "leads or companies in a niche, then use web search to find why each one fits now. It never returns people or their "
+                    "contact details."),
+    "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+        "industry": {"type": "string", "description": "A database industry in English, e.g. \"Automotive\", \"Industrial Machinery Manufacturing\", "
+                                                       "\"Hospitals and Health Care\". Leave empty to search by plain words."},
+        "country": {"type": "string", "description": "Two-letter country code, e.g. IN."},
+        "query": {"type": "string", "description": "Plain words, e.g. \"auto component makers in Pune\"; used when there is no industry."},
+        "sizes": {"type": "array", "items": {"type": "string", "enum": ["20 - 99", "100 - 249", "250 - 499", "500 - 999", "1000 - 4999", "5000 - 9999", ">10000"]},
+                  "description": "Employee bands to keep."}},
+        "required": []}}
 MAX_CHARS = 4000               # a message, at most
 DOC_CHARS = 1400               # each of the participant's documents, as the expert reads it
 
@@ -81,9 +96,11 @@ def system(kn: dict) -> str:
         "- Never invent a client, a result, a testimonial, a number or a quote, for the consultant or anyone else. Their own facts come only "
         "from <their_profile> and <their_work>.\n"
         "- If a question is outside this niche, answer it briefly and well, and say how it bears on the niche.\n"
-        "Leads: when asked for leads, give real companies you found with a search, each with: what they do and their size (from the "
-        "source), why they fit this niche now (a dated, sourced reason), the role to approach first, a name only if a public source "
-        "publishes it in that role, and the source link. Never a personal phone number or a personal email. Say how sure you are of the fit.\n"
+        "Leads: when asked for leads or companies, search the company database (company_database_search) first, in this niche's industry "
+        "and country and the size of company they serve, then use web search on the best of them to find why they fit now. Give real "
+        "companies only, each with: what they do and their size (say when it is from the company database), why they fit this niche now "
+        "(a dated, sourced reason), the role to approach first, a name only if a public source publishes it in that role, and the "
+        "company's website and source links. Never a personal phone number or a personal email. Say how sure you are of the fit.\n"
         "Drafts (a proposal, an email, a LinkedIn post, a script): write them in the consultant's own first-person voice, ready to use, built "
         "from their work below and their own levels and fees exactly as given (never another fee); mark anything they must check. You never "
         "send anything to anyone.\n"
@@ -123,7 +140,9 @@ async def ask(user: dict, ws_id: str, message: str) -> dict:
     past = await history(user["_id"], ws_id)
     msgs = [{"role": m["role"], "content": m["content"]} for m in past[-MAX_TURNS:] if m.get("role") in ("user", "assistant") and m.get("content")]
     msgs.append({"role": "user", "content": message})
-    answer, urls, cost, searches = await _answer(system(kn), msgs)
+    from app.auth.accounts import default_workspace
+    own = await default_workspace(user)
+    answer, urls, cost, searches = await _answer(system(kn), msgs, own, user["_id"])
     stamp = now()
     turn = [{"role": "user", "content": message, "at": stamp},
             {"role": "assistant", "content": answer, "at": stamp, "sources": sorted(urls)[:40], "searches": searches}]
@@ -132,28 +151,40 @@ async def ask(user: dict, ws_id: str, message: str) -> dict:
                                      {"$push": {"messages": {"$each": turn, "$slice": -60}}, "$set": {"updated_at": stamp},
                                       "$setOnInsert": {"_id": new_id(), "created_at": stamp}}, upsert=True)
     from app.core import limits
-    from app.auth.accounts import default_workspace
-    own = await default_workspace(user)
     if own:
         await limits.add_ai_cost(own, user["_id"], cost)          # the one who asks pays, never the participant
     return {"answer": answer, "sources": sorted(urls)[:40], "searches": searches}
 
 
-async def _answer(system_text: str, msgs: list):
-    """One answer, with web search when it needs facts. A long turn the API pauses is resumed, at most three times."""
-    tools = [{"type": llm.WEB_SEARCH_TOOL, "name": "web_search", "max_uses": 8}]
+async def _answer(system_text: str, msgs: list, own_ws=None, user_id=None):
+    """One answer, with web search when it needs facts, and the company database (treg.to) when it needs companies. A long
+    turn the API pauses is resumed, and each database lookup is answered, at most eight turns in all."""
+    tools = [{"type": llm.WEB_SEARCH_TOOL, "name": "web_search", "max_uses": 8}] + ([DB_TOOL] if own_ws else [])
 
     def fake(m):
         q = str(m[-1]["content"])[:120]
         return [{"type": "text", "text": f"(Test answer) You asked: {q}. In a live run, I search the web and answer with links."}]
-    cost, searches, urls, convo = 0, 0, set(), list(msgs)
+    cost, searches, urls, convo, lookups = 0, 0, set(), list(msgs), 0
     res = {}
-    for _ in range(4):
+    for _ in range(8):
         res = await llm.messages("large", system_text, convo, tools=tools, max_tokens=8000, fake=fake, timeout=240)
         n = int(((res.get("usage") or {}).get("server_tool_use") or {}).get("web_search_requests") or 0) if llm.live() else 0
         searches += n
         cost += res["cost_paise"] + n * llm.WEB_SEARCH_PAISE
         urls |= llm._search_urls(res["content"])
+        asks = [b for b in res.get("content") or [] if b.get("type") == "tool_use" and b.get("name") == DB_TOOL["name"]]
+        if res.get("stop_reason") == "tool_use" and asks:
+            convo.append({"role": "assistant", "content": res["content"]})
+            answers = []
+            for b in asks:
+                lookups += 1
+                out = await company_search(own_ws, user_id, b.get("input") or {}) if lookups <= MAX_DB_SEARCHES else \
+                    {"error": f"At most {MAX_DB_SEARCHES} database searches in one answer: use what you have and web search."}
+                urls |= {f"https://{c['domain']}" for c in out.get("companies") or [] if c.get("domain")}
+                answers.append({"type": "tool_result", "tool_use_id": b["id"], "content": json.dumps(out, ensure_ascii=False)[:12000],
+                                **({"is_error": True} if out.get("error") else {})})
+            convo.append({"role": "user", "content": answers})
+            continue
         if res.get("stop_reason") != "pause_turn":
             break
         convo.append({"role": "assistant", "content": res["content"]})
@@ -161,6 +192,44 @@ async def _answer(system_text: str, msgs: list):
     if not text.strip():
         raise AppError("ai_failed", "The answer didn't come back. Please ask again.", 502)
     return text, urls, cost, searches
+
+
+async def company_search(ws_id: str, user_id, q: dict) -> dict:
+    """One company-database lookup through treg.to, charged to the asker's own practice (feature event_expert, so a closed office
+    doesn't stop it). Companies only: never people or contact details. A refusal (a spending cap, a provider down) comes back as an
+    error the expert reads and works around with web search."""
+    from app.domain.authority.prospecting import _rows, company_row
+    from app.integrations import treg
+    industry = str(q.get("industry") or "").strip()[:80]
+    country = str(q.get("country") or "IN").strip().upper()[:2] or "IN"
+    words = str(q.get("query") or "").strip()[:120]
+    sizes = [x for x in q.get("sizes") or [] if x in DB_TOOL["input_schema"]["properties"]["sizes"]["items"]["enum"]]
+    common = dict(feature="event_expert", user_id=user_id, max_cost_usd=0.1)
+    fake = {"companies": [{"name": f"Test {industry or words or 'company'} {i + 1}", "domain": f"test{i + 1}.example", "country": country,
+                           "industry": industry or "Test", "employee_count": "100 - 249"} for i in range(5)]}
+    try:
+        rows = []
+        if industry:
+            body = {"industry": {"include": [industry], "exclude": []}, "country_code": {"include": [country], "exclude": []}, "per_page": 15, "page": 1}
+            if sizes:
+                body["number_of_employees"] = {"include": sizes, "exclude": []}
+            try:
+                rows = _rows((await treg.call(ws_id, "quickenrich.companies.search", body, fake=fake, **common))["output"])
+            except AppError as e:
+                if e.code == "limit":
+                    raise
+            if not rows:
+                rows = _rows((await treg.call(ws_id, "treg.companies.search", {"industry": industry, "country": country, "limit": 15},
+                                              fake=fake, route={"Strict-Filters": "1"}, **common))["output"])
+        if not rows and (words or industry):
+            rows = _rows((await treg.call(ws_id, "treg.companies.search", {"q": words or f"{industry} companies", "country": country, "limit": 15},
+                                          fake=fake, **common))["output"])
+    except AppError as e:
+        return {"error": e.message, "companies": []}
+    keep = ("name", "domain", "industry", "size", "location", "about", "linkedin")
+    companies = [{k: c[k] for k in keep if c.get(k)} for c in (company_row(r) for r in rows) if c.get("name")]
+    return {"source": "company database (treg.to)", "companies": companies[:15],
+            "note": "Facts here are from the database: say so where you use them, and check anything important on the web."}
 
 
 def _with_links(blocks: list) -> str:

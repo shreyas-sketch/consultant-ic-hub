@@ -62,3 +62,35 @@ async def test_an_account_outside_the_event_is_never_read():
         assert False
     except AppError as e:
         assert e.code == "not_found"
+
+
+async def test_leads_come_from_the_company_database_then_the_web(monkeypatch):
+    """The expert asks the company database (treg.to) for companies; the lookup is charged to the asker's own practice, never the
+    participant's, and returns companies only (no people or contacts)."""
+    from app.integrations import llm
+    c, ws = await _participant()
+    monkeypatch.setattr(settings, "ADMIN_PHONES", ["+919800000900"])
+    admin = await login("+919800000900", "Admin")
+    seen, calls = {}, []
+    real = llm.messages
+
+    async def fake_messages(size, system, msgs, tools=None, **kw):
+        calls.append([t.get("name") for t in tools or []])
+        if len(calls) == 1:
+            return {"content": [{"type": "tool_use", "id": "t1", "name": "company_database_search",
+                                 "input": {"industry": "Automotive", "country": "IN", "sizes": ["100 - 249"]}}],
+                    "usage": {}, "cost_paise": 1, "stop_reason": "tool_use"}
+        seen["result"] = msgs[-1]["content"][0]
+        return {"content": [{"type": "text", "text": "Here are five companies from the company database."}], "usage": {}, "cost_paise": 1,
+                "stop_reason": "end_turn"}
+    monkeypatch.setattr(llm, "messages", fake_messages)
+    r = (await admin.post("/api/expert/ask", json={"ws_id": ws["_id"], "message": "Find me five leads."})).json()
+    assert "company_database_search" in calls[0] and "web_search" in calls[0]
+    res = seen["result"]
+    assert res["type"] == "tool_result" and res["tool_use_id"] == "t1" and "Test Automotive 1" in res["content"]
+    assert "email" not in res["content"] and "people" not in res["content"]
+    assert "https://test1.example" in r["sources"]
+    admin_ws = (await get_db().memberships.find_one({"user_id": (await get_db().users.find_one({"phone": "+919800000900"}))["_id"]}))["workspace_id"]
+    assert await get_db().tool_usage.count_documents({"workspace_id": admin_ws, "feature": "event_expert"}) >= 1
+    assert await get_db().tool_usage.count_documents({"workspace_id": ws["_id"]}) == 0          # never the participant's
+    monkeypatch.setattr(llm, "messages", real)
