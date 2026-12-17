@@ -358,7 +358,12 @@ function Document({ data, refetch, onRewrite, busy }) {
 
       <div className="mt-6 grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-5">
-          {(v.notes || []).map((n) => <p key={n} className="rounded-frame border border-gold/30 bg-gold/[0.06] px-5 py-3.5 text-[14.5px] text-gold">{n}</p>)}
+          {(v.notes || []).map((n) => (
+            <div key={n} className="rounded-frame border border-gold/30 bg-gold/[0.06] px-5 py-3.5 text-[14.5px] text-gold">
+              <p>{n}</p>
+              {n.includes("Settings › Levels") && (
+                <Link to="/settings/levels" className="mt-2 inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-gold/50 px-3.5 text-[14px] font-semibold hover:bg-gold/10">Check my levels</Link>)}
+            </div>))}
           {spoken.map((x) => <Spoken key={x.key} title={x.title} text={x.text} line={x.line} copy={x.copy} />)}
           <motion.div initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE }}>
             <div className="lamp"><div className="relative"><PageStage key={frameKey} src={src} title={`${f.name} preview`} /></div></div>

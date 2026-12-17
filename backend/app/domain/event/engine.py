@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from app.core import limits, settings
 from app.core.util import AppError, inr, now
-from app.domain.event import autofill, brief, chain, check, diagnostic, engagement, fees, findings, meeting, negotiation, ninety, origin, outlook, proposal, retainer
+from app.domain.event import autofill, brief, chain, check, diagnostic, engagement, fees, findings, levels_suggest, meeting, negotiation, ninety, origin, outlook, proposal, retainer
 from app.domain.event import profile as profile_kit
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES, REMEMBER, SHAPE_NOW
 from app.integrations import llm
@@ -268,7 +268,8 @@ async def known(ctx) -> dict:
     b = s.get("brief") or {}
     from app.domain.revenue.levels import practice_levels
     levels = [{"n": lv["n"], "name": lv.get("name", ""), "gets": lv.get("gets", ""), "fee": inr(lv.get("fee_paise") or 0) if lv.get("fee_paise") else "",
-               "fee_paise": lv.get("fee_paise") or 0, "monthly": bool(lv.get("monthly"))} for lv in practice_levels(ws)]
+               "fee_paise": lv.get("fee_paise") or 0, "monthly": bool(lv.get("monthly")), "suggested": bool(lv.get("suggested"))}
+              for lv in practice_levels(ws)]
     method = b.get("method") or {}
     who = b.get("who") or {}
     niche = (b.get("headline") or s.get("ideal_client") or "").strip()
@@ -1124,6 +1125,13 @@ async def _generate(ctx, trace, f, run) -> dict:
     k = await known(ctx)
     docs = await docs_by_key(ctx)
     k = chain.apply(k, docs)                       # the diagnostic's name, each level's terms: read from the earlier documents
+    typed_fees = key == "fee_sheet" and any(str(x or "").strip() for x in inputs.get("fees") or [])
+    if (f.get("levels") or "levels_ready" in f.get("musts", ())) and not typed_fees and not any(x.get("fee_paise") for x in k["levels"]):
+        # No levels set: the AI suggests three, with fees, from what they already gave (17 Dec), marked as suggestions to check.
+        await trace.end(sid)
+        sid = await trace.step("think", "Suggesting your three levels and fees")
+        if await levels_suggest.suggest(ctx, k, docs):
+            k = chain.apply(await known(ctx), docs)
     for fld in f["fields"]:
         if fld.get("prefill") and not _filled(inputs.get(fld["key"])):
             inputs[fld["key"]] = prefill(fld["prefill"], k)
@@ -1210,6 +1218,8 @@ async def _generate(ctx, trace, f, run) -> dict:
                          if key == "client_brief" else
                          "No public sources were found on how this client buys, so that part is marked as typical for companies like this."
                          if key == "negotiation" else "No published sources were found for these trends, so they are shown as your view.")
+    if levels_suggest.note(k) and (f.get("levels") or "levels_ready" in f.get("musts", ())):
+        notes.append(levels_suggest.note(k))
     if f.get("facts_from") and not facts:
         facts = earlier_facts(docs.get(f["facts_from"]))      # the Client Brief's researched facts, with their sources and ids
     prev = current(doc)
@@ -1232,7 +1242,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     gaps_note = profile_kit.writer_notes(inputs, k, docs) if key == "profile_pack" else proposal.writer_notes(k) if key == "proposal" \
         else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "", k) if key == "origin_story" \
         else engagement.writer_notes(k, docs, inputs) if key == "engagement_plan" else outlook.writer_notes(inputs, k) if key == "outlook" else ""
-    gaps_note = "\n".join(x for x in (gaps_note, chain.notes(f, k, docs)) if x)
+    gaps_note = "\n".join(x for x in (gaps_note, chain.notes(f, k, docs), levels_suggest.writer_note(k)) if x)
     # The writer never asks questions of its own: the boxes were accepted above, so this press writes (17 Dec: someone without Brain
     # documents was asked for a website, pressed again as told, and got three more questions instead of their Client Brief).
     results = await write_all(ctx, f, outs, False, k, inputs, docs, facts, settings_doc, instruction, (), edited, gaps_note)

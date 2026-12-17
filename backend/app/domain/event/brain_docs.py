@@ -103,7 +103,8 @@ async def _apply(ctx, kind: str, read: dict, source: dict):
     if kind == "niche":
         mine = ws.get("levels") or []
         before = brief.levels_from((ws.get("setup") or {}).get("brief") or {})
-        own = any(x.get("fee_paise") for x in mine) and mine != before          # typed or changed by hand
+        own = any(x.get("fee_paise") for x in mine) and mine != before and not any(x.get("suggested") for x in mine)   # typed or changed by hand
+        # (the AI's suggested levels give way to three prices a niche recommendation writes; otherwise they stay)
         await brief.save_version(ctx, read, "From your Niche Recommendation", source)
         if own:
             ch["levels"] = mine
