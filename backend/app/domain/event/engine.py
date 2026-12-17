@@ -277,7 +277,6 @@ async def known(ctx) -> dict:
             "email": p.get("email") or "", "phone": p.get("phone") or "", "website": p.get("website") or "",
             "linkedin": p.get("linkedin") or "", "city": p.get("city") or "", "pronouns": p.get("pronouns") or "",
             "vendor_ties": p.get("vendor_ties") or "", "larger_clients": p.get("larger_clients") or "",
-            "profile_asked": bool(s.get("profile_asked")),
             "niche": niche, "positioning": b.get("positioning") or "", "ideal_client": s.get("ideal_client") or "",
             "buyers": who.get("buyers") or [], "problem": s.get("problem") or "", "tone": (s.get("tone") or "warm but professional").strip(),
             "framework": method.get("name") or "", "framework_stages": [st.get("name") for st in method.get("steps") or [] if st.get("name")],
@@ -366,11 +365,14 @@ def _filled(v) -> bool:
     return bool(str(v or "").strip())
 
 
-def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None) -> list:
-    """Up to three plain questions when the notes can't be written from yet; empty when they can.
-    only: the boxes still worth asking for, once the rest has been filled from their Brain."""
+def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None, asked=False) -> list:
+    """Plain questions when the notes can't be written from yet, all in one go; empty when they can.
+    only: the boxes still worth asking for, once the rest has been filled from their Brain.
+    asked: they were asked once already, so a short answer, or fewer questions than the workbook has, is written from as it is
+    (in the Client Brief and the Meeting Brief, always: research and the writer's own suggestions make up for it)."""
     qs = []
-    least = lambda fld, n: 1 if only is not None else (fld.get("words") or n)         # with a Brain, a short answer is an answer
+    asked = asked or f["key"] in ("client_brief", "meeting_brief")
+    least = lambda fld, n: 1 if only is not None or asked else (fld.get("words") or n)         # with a Brain, a short answer is an answer
     for fld in f["fields"]:
         if not fld.get("need") or (only is not None and fld["key"] not in only):
             continue
@@ -378,6 +380,7 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None) -> list:
         if fld["type"] in ("list", "weeks", "choices"):
             vals = [x for x in (v or []) if str(x or "").strip()]
             want = {"list": fld.get("n"), "choices": fld.get("n")}.get(fld["type"]) if fld["key"] in ("questions", "fears", "stories", "trends", "scenarios", "tactics", "option_fees") else 1
+            want = 1 if asked and f["key"] == "meeting_brief" else want          # the writer adds the questions the ladder still lacks
             ok = len(vals) >= (want or 1) and all(check.words(x) >= least(fld, 0) for x in vals)
         elif fld["type"] == "stages":
             ok = len([x for x in (v or []) if str(x or "").strip()]) >= 3
@@ -408,7 +411,7 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None) -> list:
         qs = ninety.name_question(inputs, k) + qs
     if f.get("reads") and "dream_client" in f["reads"] and not dream_client(docs).get("company"):
         qs.insert(0, "Name your dream client first, in the Client Brief.")
-    return qs[:3]
+    return qs[:5]
 
 
 # ---------------- 3. research ----------------
@@ -1138,7 +1141,9 @@ async def _generate(ctx, trace, f, run) -> dict:
     for x in ("pronounce",) if key == "profile_pack" else ("industry",) if key == "outlook" else ():
         if x in marks and str(inputs.get(x) or "").strip():
             inputs[x] = prefill("niche", k) if x == "industry" else ""      # theirs to give: a guess from the Brain is not used
-    qs = gate(f, inputs, k, docs, only=autofill.still_needed(f, inputs) if k["brain"] else None)
+    qs = gate(f, inputs, k, docs, only=autofill.still_needed(f, inputs) if k["brain"] else None, asked=bool(doc.get("boxes_asked")))
+    if qs and not doc.get("boxes_asked"):
+        await ctx.data.event_docs.update({"feature": key}, {"boxes_asked": True})
     if key == "retainer" and not qs:              # standard terms: set once, used every time
         terms = {t: str(inputs.get(t) or "").strip() for t in retainer.DEFAULT_TERMS if str(inputs.get(t) or "").strip()}
         if terms and terms != k.get("terms"):
@@ -1160,19 +1165,16 @@ async def _generate(ctx, trace, f, run) -> dict:
               else profile_kit.questions(inputs))
         if qs:
             await ctx.data.event_docs.update({"feature": key}, {"gate_asked": True})
-    if not qs or f.get("own_gate") or key == "profile_pack":
-        # The profile, asked once before the first document (and once more in the Profile Kit if something is still empty):
-        # a document never shows a missing name, practice, contact, photo or pronoun (review of 16 Dec, fix A).
-        again = key == "profile_pack" and not doc.get("versions") and not doc.get("profile_asked")
-        ask = chain.setup_questions(k, bool(profile_kit.photo_of(inputs, docs))) if (not k.get("profile_asked") or again) else []
-        if key == "profile_pack":                                      # its own photo box, asked for once: without one it goes without
-            ask = [profile_kit.PHOTO_ASK if a == chain.PHOTO_ASK else a for a in ask if a != chain.MEETING_ASK]
+    if key == "profile_pack" and not doc.get("versions") and not doc.get("profile_asked"):
+        # The profile (name, practice, contacts, photo, pronoun) is asked for in the Profile Kit alone, once, when something its pages
+        # show is still empty. No other document stops for it (asked for on 16 Dec, during the Origin Story session): each is written
+        # with what is there, and its private list says what is missing.
+        ask = [profile_kit.PHOTO_ASK if a == chain.PHOTO_ASK else a
+               for a in chain.setup_questions(k, bool(profile_kit.photo_of(inputs, docs)))]
         if ask:
             qs = ask + [q for q in qs if q not in ask]
-            hint = hint or (origin.HINT if f.get("own_gate") else chain.HINT)
-            await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"setup.profile_asked": now()}})
-            if key == "profile_pack":
-                await ctx.data.event_docs.update({"feature": key}, {"profile_asked": True})
+            hint = hint or chain.HINT
+            await ctx.data.event_docs.update({"feature": key}, {"profile_asked": True})
     await trace.end(sid)
     if qs:
         await ctx.data.event_docs.update({"feature": key}, {"status": "needs_more", "questions": qs, "questions_hint": hint,
@@ -1231,7 +1233,9 @@ async def _generate(ctx, trace, f, run) -> dict:
         else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "", k) if key == "origin_story" \
         else engagement.writer_notes(k, docs, inputs) if key == "engagement_plan" else outlook.writer_notes(inputs, k) if key == "outlook" else ""
     gaps_note = "\n".join(x for x in (gaps_note, chain.notes(f, k, docs)) if x)
-    results = await write_all(ctx, f, outs, True, k, inputs, docs, facts, settings_doc, instruction, (), edited, gaps_note)
+    # The writer never asks questions of its own: the boxes were accepted above, so this press writes (17 Dec: someone without Brain
+    # documents was asked for a website, pressed again as told, and got three more questions instead of their Client Brief).
+    results = await write_all(ctx, f, outs, False, k, inputs, docs, facts, settings_doc, instruction, (), edited, gaps_note)
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
         await trace.end(sid)

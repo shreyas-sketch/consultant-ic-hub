@@ -1,7 +1,7 @@
 """One set of facts for the whole chain, and the consultant as the documents show them (output review of 16 Dec 2026).
 
 - The consultant: their contact channels, each once; how a document refers to them (their name, or the pronoun they chose,
-  never "they"); the one round of profile questions before the first document.
+  never "they"); the one round of profile questions, in the Profile Kit.
 - The chain: a later document reads what an earlier one set, never works it out again: the diagnostic's name and scope,
   each level's name, length, fee and payment terms, who the documents are addressed to, the value estimate, the Outlook
   Paper's title, and today's quarter of the Indian financial year.
@@ -16,12 +16,10 @@ from app.domain.event import check
 
 PRONOUNS = {"she": ("she", "her", "her"), "he": ("he", "him", "his"), "they": ("they", "them", "their")}
 PROFILE_FIELDS = (("name", "full name"), ("practice", "practice name"), ("email", "email"), ("linkedin", "LinkedIn URL"), ("city", "city"))
-PROFILE_ASK = "Before your first document: please add your {0} in Settings › Profile. Every document uses them, and nothing is made up for you."
+PROFILE_ASK = "For your Profile Kit: please add your {0} in Settings › Profile. Every document uses them, and nothing is made up for you."
 PRONOUN_ASK = "How should your documents refer to you: she, he, or they? Add it under \"Pronouns\" in Settings › Profile (your name is used until you do)."
-BOTH_ASK = ("Before your first document: please add your {0} in Settings › Profile, and under \"Pronouns\" say how your documents should refer to "
+BOTH_ASK = ("For your Profile Kit: please add your {0} in Settings › Profile, and under \"Pronouns\" say how your documents should refer to "
             "you (she, he or they; your name is used until you do). Nothing is made up for you.")
-MEETING_ASK = ("Two answers only you can give, for your first meetings: are you tied to any software vendor, and what are the largest companies "
-               "you have worked with or for? Add them in Settings › Profile (\"Vendor ties\" and \"Largest companies\").")
 HINT = "Add what you can, then press the button again: your document is written on the next press, whatever is still empty."
 PHOTO_ASK = "Add a professional photo in \"Your photo\" in your Origin Story. Your one-page story, profile and paper use it; without one they go without a picture."
 
@@ -89,7 +87,7 @@ def profile_gaps(k: dict) -> list:
 
 
 def setup_questions(k: dict, has_photo: bool) -> list:
-    """The one round of profile questions before the first document: the details, the photo, the pronoun."""
+    """The profile questions, asked once in the Profile Kit: the details, the photo, the pronoun."""
     qs = []
     gaps = profile_gaps(k)
     if gaps and not pronoun(k):
@@ -100,8 +98,6 @@ def setup_questions(k: dict, has_photo: bool) -> list:
         qs.append(PRONOUN_ASK)
     if not has_photo:
         qs.append(PHOTO_ASK)
-    if not str((k or {}).get("vendor_ties") or "").strip() or not str((k or {}).get("larger_clients") or "").strip():
-        qs.append(MEETING_ASK)
     return qs
 
 

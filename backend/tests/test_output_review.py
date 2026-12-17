@@ -68,19 +68,22 @@ def test_the_consultant_is_their_name_or_their_pronoun_never_they():
 def test_the_profile_questions_are_asked_once():
     k = {"name": "Meera", "practice": "", "email": "", "linkedin": "", "city": ""}
     qs = chain.setup_questions(k, has_photo=False)
-    assert len(qs) == 3 and "full name, practice name, email, LinkedIn URL and city" in qs[0] and "she, he or they" in qs[0] and "photo" in qs[1]
-    assert "software vendor" in qs[2]
+    assert len(qs) == 2 and "full name, practice name, email, LinkedIn URL and city" in qs[0] and "she, he or they" in qs[0] and "photo" in qs[1]
     done = K | {"email": "a", "linkedin": "b", "city": "c", "name": "Meera Iyer", "vendor_ties": "No", "larger_clients": "A large group"}
     assert chain.setup_questions(done, True) == []
 
 
-async def test_the_first_document_asks_for_the_profile_once_then_writes():
+async def test_only_the_profile_kit_asks_for_the_profile_and_once():
+    """Asked for on 16 Dec, during the Origin Story session: an empty profile never stops the Origin Story, or any other document."""
     from app.db import get_db
     c, ws = await _participant()
-    await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"setup.profile_asked": False, "profile.pronouns": ""}})
-    _, g = await _make(c, "client_brief")
+    await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"profile": {"consultant_name": "Meera", "practice_name": "Meera practice"}}})
+    for key in ("origin_story", "client_brief", "meeting_brief"):
+        _, g = await _make(c, key, {a: b for a, b in INPUTS[key].items() if a != "photo"})
+        assert g["status"] == "ready", (key, g["questions"])
+    _, g = await _make(c, "profile_pack")
     assert g["status"] == "needs_more" and any("Pronouns" in q for q in g["questions"])
-    _, g = await _make(c, "client_brief")
+    _, g = await _make(c, "profile_pack")
     assert g["status"] == "ready"
 
 

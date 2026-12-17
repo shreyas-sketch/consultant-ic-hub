@@ -47,7 +47,7 @@ async def test_origin_story_end_to_end_keeps_the_sentence_word_for_word_and_rend
 async def test_thin_input_asks_questions_and_writes_nothing():
     c, ws = await _participant()
     _, g = await _make(c, "origin_story", {"problem": "bad bosses", "tension": "it hurt", "resolution": "I help", "number": "", "sentence": "good"})
-    assert g["status"] == "needs_more" and 1 <= len(g["questions"]) <= 3 and g["version"] is None
+    assert g["status"] == "needs_more" and 1 <= len(g["questions"]) <= 5 and g["version"] is None
     assert g["inputs"]["problem"] == "bad bosses"            # what they typed is kept
 
 
