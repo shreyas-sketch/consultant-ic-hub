@@ -458,6 +458,7 @@ async def test_one_document_is_enough_for_every_feature(kind):
             "retainer": {"option_fees": INPUTS["retainer"]["option_fees"]}, "findings": {"findings": INPUTS["findings"]["findings"]},
             "ninety_days": {"practice": "Iyer Operations Advisory"}}
     fees = {"proposal", "fee_sheet", "negotiation", "ninety_days"}
+    await get_db().admin_settings.update_one({"_id": "event"}, {"$set": {"write_once": []}}, upsert=True)     # written twice here on purpose
     for f in FEATURES:
         _, g = await _make(c, f["key"], only.get(f["key"], {}))
         if g["status"] == "needs_more" and any("Settings › Profile" in q or "Your photo" in q for q in g["questions"]):

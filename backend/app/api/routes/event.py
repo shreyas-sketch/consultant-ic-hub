@@ -21,6 +21,7 @@ from app.core.util import AppError, aware, month_key, new_id, now
 from app.db import get_db
 from app.domain.event import engine, render
 from app.domain.event.features import BY_KEY, DEFAULT_TACTICS, FEATURES
+from app.domain.event.mode import write_once
 from app.services.uploads import content_disposition
 
 router = APIRouter(tags=["event"])
@@ -135,7 +136,8 @@ async def room_me(who=Depends(staff)):
     return {"role": who["role"], "group": who["group"], "name": who["user"].get("name") or "",
             "features": [{"key": f["key"], "n": f["n"], "name": f["name"], "day": f["day"], "by": f["by"]} for f in FEATURES],
             "settings": {"unlocked_days": cfg.get("unlocked_days"), "tactics": cfg.get("tactics") or DEFAULT_TACTICS,
-                         "office_unlocked_all": bool(cfg.get("office_unlocked_all")), "shortlist": cfg.get("shortlist") or []}}
+                         "office_unlocked_all": bool(cfg.get("office_unlocked_all")), "shortlist": cfg.get("shortlist") or [],
+                         "write_once": write_once(cfg)}}
 
 
 @router.get("/api/event-room/grid")
@@ -247,6 +249,7 @@ class SettingsIn(BaseModel):
     tactics: Optional[list] = None
     office_unlocked_all: Optional[bool] = None
     shortlist: Optional[list] = None            # [{ws_id, key}]
+    write_once: Optional[list] = None           # feature keys a participant may write once only
 
 
 @router.post("/api/event-room/settings")
@@ -262,6 +265,8 @@ async def room_settings(body: SettingsIn, who=Depends(host)):
         ch["office_unlocked_all"] = bool(body.office_unlocked_all)
     if body.shortlist is not None:
         ch["shortlist"] = [{"ws_id": str(x.get("ws_id")), "key": str(x.get("key"))} for x in body.shortlist if isinstance(x, dict) and x.get("key") in BY_KEY][:60]
+    if body.write_once is not None:
+        ch["write_once"] = [k for k in dict.fromkeys(str(x) for x in body.write_once) if k in BY_KEY]
     ch["updated_at"] = now()
     ch["updated_by"] = who["user"]["_id"]
     await get_db().admin_settings.update_one({"_id": "event"}, {"$set": ch}, upsert=True)
@@ -271,6 +276,7 @@ async def room_settings(body: SettingsIn, who=Depends(host)):
 class ParticipantIn(BaseModel):
     group: Optional[str] = None
     office_unlocked: Optional[bool] = None
+    allow_rewrite: Optional[str] = None         # a feature key: let this participant write it one more time
 
 
 @router.post("/api/event-room/participant/{ws_id}")
@@ -281,8 +287,13 @@ async def room_participant(ws_id: str, body: ParticipantIn, who=Depends(host)):
         ch["event.group"] = body.group.strip()[:40]
     if body.office_unlocked is not None:
         ch["event.office_unlocked"] = bool(body.office_unlocked)
-    if ch:
-        await get_db().workspaces.update_one({"_id": ws_id}, {"$set": ch})
+    inc = {}
+    if body.allow_rewrite is not None:
+        if body.allow_rewrite not in BY_KEY:
+            raise AppError("invalid", "There is no such document.", 400)
+        inc[f"event.extra_writes.{body.allow_rewrite}"] = 1
+    if ch or inc:
+        await get_db().workspaces.update_one({"_id": ws_id}, {k: v for k, v in (("$set", ch), ("$inc", inc)) if v})
     return {"ok": True}
 
 

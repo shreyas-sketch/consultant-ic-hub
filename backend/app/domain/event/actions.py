@@ -7,7 +7,7 @@ from typing import Any, Optional
 from app.core.util import AppError, aware, now
 from app.domain.event import engine, journey
 from app.domain.event.features import BY_KEY, DAYS, DEFAULT_TACTICS, FEATURES, public
-from app.domain.event.mode import is_event, office_locked, open_days, settings
+from app.domain.event.mode import is_event, office_locked, open_days, settings, writes_left
 from app.domain.registry import STAFF, P, action
 
 # Who in the team does each piece (their page and the Brain show the work).
@@ -142,6 +142,7 @@ async def event_get(ctx, p: KeyIn):
             "brain": k["brain"], "filled": (d or {}).get("filled") or {},
             "questions_hint": (d or {}).get("questions_hint") or "", "error": (d or {}).get("error") or "", "run_id": (d or {}).get("run_id"), "knows": knows,
             "tactics": cfg.get("tactics") or DEFAULT_TACTICS, "open": await _open_day(f, ctx),
+            "writes_left": writes_left(await ctx.ws(), cfg, f["key"], d),
             "version": _version_out(v) if v else None, "versions": [{"n": x["n"], "made_at": x.get("made_at"), "instruction": x.get("instruction")}
                                                                     for x in (d or {}).get("versions") or []],
             "practice": {x: k.get(x) for x in ("name", "practice", "email", "phone", "website")}, "updated_at": (d or {}).get("updated_at")}
@@ -264,6 +265,9 @@ async def _start(ctx, f, instruction=""):
         d = await _reconcile(ctx, d)
         if d.get("status") == "writing":
             return {"run_id": d["run_id"], "status": "writing"}
+    if writes_left(await ctx.ws(), await settings(), f["key"], d) == 0:
+        raise AppError("written_once", f"Your {f['doc']} is written, and it can be written once. You can still change any part of it with "
+                                       "\"Edit the text\". If it needs writing again, ask your coach.", 409)
     if not d:
         d = await ctx.data.event_docs.insert({"feature": f["key"], "inputs": {}, "versions": [], "current": None})
     run_id = await research_runs.start(ctx, BY_AGENT[f["key"]], f"Writing your {f['doc']}", "event_doc", key=f["key"],

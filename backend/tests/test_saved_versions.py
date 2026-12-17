@@ -22,6 +22,7 @@ async def test_every_older_document_still_shows_what_it_says_and_feeds_the_new_o
     c, ws = await _participant()
     await _make(c, "client_brief")
     db = get_db()
+    await db.admin_settings.update_one({"_id": "event"}, {"$set": {"write_once": []}}, upsert=True)            # written twice here on purpose
     for key in OLD:
         await _make(c, key)                                     # a saved document, then its contents put back as they used to be
         await db.event_docs.update_one({"feature": key}, {"$set": {"versions": [{"n": 1, "outputs": OLD[key], "sources": [], "inputs": {}, "rev": 0}], "current": 1}})

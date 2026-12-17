@@ -132,6 +132,7 @@ function Feature({ data, refetch }) {
               {data.status === "needs_more" && data.questions.length > 0 && <NeedsMore questions={data.questions} hint={data.questions_hint} />}
               {data.status === "failed" && <Failed error={data.error} onRetry={() => create()} busy={busy} />}
               {!data.open && <p className="mb-4 rounded-card border border-hairline bg-panel px-5 py-4 text-[15px] text-ivory-70">This opens on Day {f.day}. You can write your notes now; the button works once it opens.</p>}
+              {data.open && data.writes_left != null && <WriteOnce left={data.writes_left} doc={f.doc} />}
               <div className="space-y-4">
                 {f.fields.map((fld, i) => (
                   <FieldBlock key={fld.key} n={i + 1} f={fld} value={inputs[fld.key]} all={inputs} tactics={data.tactics} mark={marks[fld.key]}
@@ -139,8 +140,8 @@ function Feature({ data, refetch }) {
                 ))}
               </div>
               <div className="sticky bottom-[76px] z-20 mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-frame border border-hairline bg-panel/90 px-4 py-3 shadow-float backdrop-blur-xl md:bottom-5">
-                <Button variant="primary" size="lg" busy={busy} disabled={!data.open || filling} onClick={() => create()} icon={Sparkles}>
-                  {hasDoc ? `Create my ${f.doc} again` : `Create my ${f.doc}`}</Button>
+                <Button variant="primary" size="lg" busy={busy} disabled={!data.open || filling || data.writes_left === 0} onClick={() => create()} icon={Sparkles}>
+                  {data.writes_left === 0 ? `Your ${f.doc} is written` : hasDoc ? `Create my ${f.doc} again` : `Create my ${f.doc}`}</Button>
                 {data.brain && <Button variant="quiet" size="lg" busy={filling} disabled={busy} onClick={fill} icon={Brain}>{filling ? "Filling…" : "Fill from my Brain"}</Button>}
                 <SaveState state={save} />
                 <span className="ml-auto hidden text-[13px] text-ivory-35 sm:inline">{n} {n === 1 ? "box" : "boxes"} · about two minutes{f.research ? " (a little longer: it reads public sources)" : ""}</span>
@@ -225,6 +226,15 @@ function JourneyStep({ feature, version }) {
       )}
       {s.note && <p className="mt-3 text-[14px] text-gold">{s.note}</p>}
     </section>
+  );
+}
+
+function WriteOnce({ left, doc }) {
+  return (
+    <p className="mb-4 rounded-card border border-hairline bg-panel px-5 py-4 text-[15px] text-ivory-70">
+      {left === 0 ? `Your ${doc} is written, and it can be written once. Change any part of it with "Edit the text" on the document. If it needs writing again, ask your coach.`
+        : `Your ${doc} can be written once${left > 1 ? ` (${left} times now, your coach allowed more)` : ""}, so check your notes before you press the button.`}
+    </p>
   );
 }
 
@@ -352,7 +362,7 @@ function Document({ data, refetch, onRewrite, busy }) {
         {Object.entries(f.parts || {}).map(([part, title]) => (
           <Button key={part} icon={Download} onClick={() => { location.href = `/api/event/doc/${f.key}/pdf?part=${part}`; }}>{title.startsWith("Private") ? `Download the ${title.toLowerCase()}` : `Download the ${title.toLowerCase()} to send`}</Button>))}
         <Button icon={PenLine} onClick={() => setEdit(true)}>Edit the text</Button>
-        <Button icon={RotateCcw} onClick={() => setAgain(true)}>Write it again</Button>
+        {data.writes_left !== 0 && <Button icon={RotateCcw} onClick={() => setAgain(true)}>Write it again</Button>}
         <a href={src} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-11 items-center gap-1.5 px-2 text-[14px] font-medium text-gold hover:underline"><ExternalLink size={15} aria-hidden />Full size</a>
       </div>
 

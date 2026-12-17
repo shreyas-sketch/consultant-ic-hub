@@ -1319,7 +1319,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     # Add it on the server: edits and PDFs made to earlier versions while this one was being written are kept.
     await ctx.data.event_docs.update({"feature": key}, {"status": "ready", "current": n, "questions": [], "run_id": run["_id"], "error": "",
                                                         "ready_at": now()},
-                                     raw={"$push": {"versions": {"$each": [version], "$slice": -KEEP_VERSIONS}}})
+                                     raw={"$push": {"versions": {"$each": [version], "$slice": -KEEP_VERSIONS}}, "$inc": {"writes": 1}})
     if settings.EVENT_PDF_PRERENDER:
         from app.domain.event.pdfs import prerender, prerender_book
         prerender(ctx, key, n)
