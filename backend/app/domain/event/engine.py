@@ -365,11 +365,12 @@ def _filled(v) -> bool:
     return bool(str(v or "").strip())
 
 
-def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None) -> list:
-    """Up to three plain questions when the notes can't be written from yet; empty when they can.
-    only: the boxes still worth asking for, once the rest has been filled from their Brain."""
+def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None, asked=False) -> list:
+    """Plain questions when the notes can't be written from yet, all in one go; empty when they can.
+    only: the boxes still worth asking for, once the rest has been filled from their Brain.
+    asked: they were asked once already, so a short answer, or fewer questions than the workbook has, is written from as it is."""
     qs = []
-    least = lambda fld, n: 1 if only is not None else (fld.get("words") or n)         # with a Brain, a short answer is an answer
+    least = lambda fld, n: 1 if only is not None or asked else (fld.get("words") or n)         # with a Brain, a short answer is an answer
     for fld in f["fields"]:
         if not fld.get("need") or (only is not None and fld["key"] not in only):
             continue
@@ -377,6 +378,7 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None) -> list:
         if fld["type"] in ("list", "weeks", "choices"):
             vals = [x for x in (v or []) if str(x or "").strip()]
             want = {"list": fld.get("n"), "choices": fld.get("n")}.get(fld["type"]) if fld["key"] in ("questions", "fears", "stories", "trends", "scenarios", "tactics", "option_fees") else 1
+            want = 1 if asked and f["key"] == "meeting_brief" else want          # the writer adds the questions the ladder still lacks
             ok = len(vals) >= (want or 1) and all(check.words(x) >= least(fld, 0) for x in vals)
         elif fld["type"] == "stages":
             ok = len([x for x in (v or []) if str(x or "").strip()]) >= 3
@@ -407,7 +409,7 @@ def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None) -> list:
         qs = ninety.name_question(inputs, k) + qs
     if f.get("reads") and "dream_client" in f["reads"] and not dream_client(docs).get("company"):
         qs.insert(0, "Name your dream client first, in the Client Brief.")
-    return qs[:3]
+    return qs[:5]
 
 
 # ---------------- 3. research ----------------
@@ -1137,7 +1139,9 @@ async def _generate(ctx, trace, f, run) -> dict:
     for x in ("pronounce",) if key == "profile_pack" else ("industry",) if key == "outlook" else ():
         if x in marks and str(inputs.get(x) or "").strip():
             inputs[x] = prefill("niche", k) if x == "industry" else ""      # theirs to give: a guess from the Brain is not used
-    qs = gate(f, inputs, k, docs, only=autofill.still_needed(f, inputs) if k["brain"] else None)
+    qs = gate(f, inputs, k, docs, only=autofill.still_needed(f, inputs) if k["brain"] else None, asked=bool(doc.get("boxes_asked")))
+    if qs and not doc.get("boxes_asked"):
+        await ctx.data.event_docs.update({"feature": key}, {"boxes_asked": True})
     if key == "retainer" and not qs:              # standard terms: set once, used every time
         terms = {t: str(inputs.get(t) or "").strip() for t in retainer.DEFAULT_TERMS if str(inputs.get(t) or "").strip()}
         if terms and terms != k.get("terms"):
@@ -1227,7 +1231,9 @@ async def _generate(ctx, trace, f, run) -> dict:
         else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "", k) if key == "origin_story" \
         else engagement.writer_notes(k, docs, inputs) if key == "engagement_plan" else outlook.writer_notes(inputs, k) if key == "outlook" else ""
     gaps_note = "\n".join(x for x in (gaps_note, chain.notes(f, k, docs)) if x)
-    results = await write_all(ctx, f, outs, True, k, inputs, docs, facts, settings_doc, instruction, (), edited, gaps_note)
+    # The writer never asks questions of its own: the boxes were accepted above, so this press writes (17 Dec: someone without Brain
+    # documents was asked for a website, pressed again as told, and got three more questions instead of their Client Brief).
+    results = await write_all(ctx, f, outs, False, k, inputs, docs, facts, settings_doc, instruction, (), edited, gaps_note)
     first = results[0]
     if [q for q in first.get("needs_more") or [] if str(q).strip()]:
         await trace.end(sid)

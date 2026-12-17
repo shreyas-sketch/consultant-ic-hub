@@ -41,21 +41,20 @@ def test_our_own_papers_are_never_a_source_and_the_guide_skips_a_cost_slide_that
     assert not any("costing" in r["a"] for r in raw["guide"]["run"])
 
 
-async def test_the_writer_asks_in_one_round_only(monkeypatch):
+async def test_the_writer_never_asks_questions_of_its_own(monkeypatch):
+    """17 Dec: once the boxes are accepted, the press writes."""
     from app.domain.event import engine
     c, ws = await _participant()
     seen = []
     real = engine.write_output
 
-    async def ask(ctx, f, o, first, *a, **kw):
+    async def spy(ctx, f, o, first, *a, **kw):
         got = await real(ctx, f, o, first, *a, **kw)
-        seen.append("needs_more" in got)
-        return {**got, "needs_more": ["What is your framework?"]} if "needs_more" in got else got
-    monkeypatch.setattr(engine, "write_output", ask)
+        seen.append(first or "needs_more" in got)
+        return got
+    monkeypatch.setattr(engine, "write_output", spy)
     _, g = await _make(c, "outlook")
-    assert g["status"] == "needs_more" and g["questions"] == ["What is your framework?"]
-    _, g = await _make(c, "outlook")
-    assert g["status"] == "ready" and True in seen and not any(seen[-2:])
+    assert g["status"] == "ready" and seen and not any(seen)
 
 
 async def test_an_email_is_signed_once_and_a_footer_never_starts_with_a_dot():

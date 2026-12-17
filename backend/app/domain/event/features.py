@@ -224,6 +224,7 @@ FEATURES = [
      "purpose": "A plan to hold before you walk into the first meeting: what to say, what to ask, what to listen for, what they will ask you, "
                 "how to close and what to send afterwards. Private: it is never sent to the company.",
      "reads": ["profile", "levels", "dream_client", "client_brief", "origin_story"], "max_tokens": 12000, "loose_schema": True, "facts_from": "client_brief",
+     "allow_numbers": "70% 30%",              # they talk seventy percent, you talk thirty: the session's own rule, not a claim
      "audience": "This is a private preparation document for the consultant's first meeting. It is never sent to the company.",
      "voice": "Speak to the consultant as \"you\" in all guidance. Write anything they will say or send in their own first-person voice.",
      "fields": [
@@ -947,7 +948,7 @@ FEATURES = [
      "rules": [
          "Find the thesis: one argument, in one sentence, that the three trends make together. It becomes the title.",
          "The trends, the signal and the scenarios are the author's: support them, never replace them. Each trend is a separate force. If two make the same "
-         "point, ask for a third in needs_more.",
+         "point, keep both and draw out how they differ.",
          "Every figure is exactly as its source states it: never subtract, add or convert to get a new one. Cite with the fact's id in source, never in the text.",
          "No doubts about sources in the paper. If a source is weak, drop the claim; put the doubt in the kit's notes.",
          "Use the author's own examples as given. With none, use a public example from a fact, with its source. Never invent an example or a quote.",
