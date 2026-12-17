@@ -24,6 +24,26 @@ async def settings() -> dict:
     return await get_db().admin_settings.find_one({"_id": "event"}) or {}
 
 
+# The documents a participant may have written once only (the AI cost of the event): the host changes the list in the Event room.
+WRITE_ONCE_DEFAULT = ["meeting_brief", "diagnostic", "proposal"]
+
+
+def write_once(cfg: dict) -> list:
+    v = (cfg or {}).get("write_once")
+    return list(WRITE_ONCE_DEFAULT if v is None else v)
+
+
+def writes_left(ws, cfg: dict, key: str, doc: dict | None):
+    """None when this document isn't limited; otherwise how many more times it may be written. A document written before the
+    count was kept counts as written once. A host can allow one more (event.extra_writes)."""
+    if key not in write_once(cfg):
+        return None
+    d = doc or {}
+    done = max(int(d.get("writes") or 0), 1 if d.get("versions") else 0)
+    extra = int((((ws or {}).get("event") or {}).get("extra_writes") or {}).get(key) or 0)
+    return max(0, 1 + extra - done)
+
+
 def is_event(ws) -> bool:
     return bool(((ws or {}).get("event") or {}).get("on"))
 

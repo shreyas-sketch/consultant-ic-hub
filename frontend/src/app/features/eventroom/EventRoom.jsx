@@ -192,6 +192,15 @@ function Controls({ me }) {
       <Panel title="My office for participants" line="While it's closed, a participant sees only the brain under My office, and nothing in it can be used or sent. Open it for one person at a time below, or for everyone here.">
         <Toggle on={!!s.office_unlocked_all} label="Office open for everyone" onChange={(on) => set({ office_unlocked_all: on }, on ? "Offices are open for everyone" : "Back to who has it open below")} />
       </Panel>
+      <Panel title="Written once only" line="A participant can write these documents once. They can still edit the text by hand, and you can allow one more for someone below.">
+        <div className="grid gap-x-6 sm:grid-cols-2">
+          {me.features.map((f) => {
+            const once = s.write_once || [];
+            return <Toggle key={f.key} on={once.includes(f.key)} label={f.name} onChange={(on) => set({ write_once: on ? [...once, f.key] : once.filter((k) => k !== f.key) },
+              on ? `${f.name} can be written once` : `${f.name} can be written again`)} />;
+          })}
+        </div>
+      </Panel>
       <Panel title="Negotiation tactics" line="The list participants pick from in the Negotiation Sheet. One per line.">
         <Textarea value={tactics} onChange={(e) => setTactics(e.target.value)} rows={7} />
         <Button className="mt-3" onClick={() => set({ tactics: tactics.split("\n") }, "Tactics saved")}>Save tactics</Button>
@@ -258,6 +267,15 @@ function People({ me }) {
             <Input aria-label={`Group for ${p.name}`} defaultValue={p.group} className="w-[110px]" placeholder="Group"
               onBlur={async (e) => { if (e.target.value !== p.group) { await post(`/api/event-room/participant/${p.ws_id}`, { group: e.target.value }); qc.invalidateQueries({ queryKey: ["event-room"] }); } }} />
             <Toggle on={p.office_unlocked} label="Office open" onChange={async (on) => { await post(`/api/event-room/participant/${p.ws_id}`, { office_unlocked: on }); qc.invalidateQueries({ queryKey: ["event-room"] }); }} />
+            {(me.settings.write_once || []).length > 0 && (
+              <Select aria-label={`Allow ${p.name} another write`} value="" className="w-[210px]" onChange={async (e) => {
+                const k = e.target.value; if (!k) return;
+                const f = me.features.find((x) => x.key === k);
+                try { await post(`/api/event-room/participant/${p.ws_id}`, { allow_rewrite: k }); toast(`${p.name} can write the ${f.name} once more`); }
+                catch (err) { toast(err.message, "error"); }
+              }} options={[{ value: "", label: "Allow another write…" },
+                ...me.features.filter((f) => me.settings.write_once.includes(f.key)).map((f) => ({ value: f.key, label: f.name }))]} />
+            )}
             {p.ready > 0 && <a href={`/api/event-room/book/${p.ws_id}`} className="text-[14px] font-bold text-gold hover:underline">Practice book</a>}
           </li>
         ))}

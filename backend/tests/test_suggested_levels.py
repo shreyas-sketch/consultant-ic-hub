@@ -56,6 +56,7 @@ async def test_with_no_documents_at_all_a_plain_ladder_is_suggested():
 
 async def test_saving_the_levels_makes_them_theirs_and_the_note_goes():
     c, ws = await _no_levels(OFFERS)
+    await get_db().admin_settings.update_one({"_id": "event"}, {"$set": {"write_once": []}}, upsert=True)     # the proposal is written twice here
     await _make(c, "client_brief")
     await _make(c, "proposal")
     lv = (await act(c, "levels.get"))["levels"]
