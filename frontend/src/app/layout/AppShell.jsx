@@ -252,7 +252,7 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
         </NavLink>
         {wss.length > 1 ? (
           <select aria-label="Practice" className="mt-3 w-full rounded-input border border-hairline bg-panel px-2 py-1.5 text-[14px] font-semibold" value={me.data.current || ""}
-            onChange={async (e) => { await post("/api/auth/switch", { workspace_id: e.target.value }); setTabWorkspace(e.target.value); qc.clear(); location.href = `${BASE}/`; }}>
+            onChange={async (e) => { const id = e.target.value; await post("/api/auth/switch", { workspace_id: id }); setTabWorkspace(id); qc.clear(); location.href = `${BASE}/`; }}>
             {wss.map((w) => <option key={w.id} value={w.id}>{w.label ? `${w.label} · ${w.name}` : w.name}</option>)}
           </select>
         ) : null}
