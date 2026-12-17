@@ -7,7 +7,7 @@ from typing import Any, Optional
 from app.core.util import AppError, aware, now
 from app.domain.event import engine, journey
 from app.domain.event.features import BY_KEY, DAYS, DEFAULT_TACTICS, FEATURES, public
-from app.domain.event.mode import is_event, office_locked, settings, unlocked_days
+from app.domain.event.mode import is_event, office_locked, open_days, settings
 from app.domain.registry import STAFF, P, action
 
 # Who in the team does each piece (their page and the Brain show the work).
@@ -24,8 +24,8 @@ def _feature(key: str) -> dict:
     return f
 
 
-async def _open_day(f) -> bool:
-    days = unlocked_days(await settings())
+async def _open_day(f, ctx=None) -> bool:
+    days = open_days(await ctx.ws() if ctx else None, await settings())
     return days is None or f["day"] in days
 
 
@@ -79,7 +79,7 @@ async def for_chat(ctx) -> dict | None:
 async def event_list(ctx, p):
     ws = await ctx.ws()
     cfg = await settings()
-    days = unlocked_days(cfg)
+    days = open_days(ws, cfg)                    # their own days, when an admin set them, else everyone's
     docs = {d["feature"]: d for d in await ctx.data.event_docs.find({}, projection={"versions.outputs": 0, "versions.sources": 0})}
     rows = []
     for f in FEATURES:
@@ -137,10 +137,10 @@ async def event_get(ctx, p: KeyIn):
     elif is_event(await ctx.ws()):
         knows.insert(0, {"label": "Your Brain", "value": "Upload the documents you brought, one or both, and the boxes are filled for you", "edit": "/event", "missing": True})
     v = engine.current(d)
-    return {"feature": public(f), "inputs": inputs, "status": _row(f, d, await _open_day(f))["status"], "questions": (d or {}).get("questions") or [],
+    return {"feature": public(f), "inputs": inputs, "status": _row(f, d, await _open_day(f, ctx))["status"], "questions": (d or {}).get("questions") or [],
             "brain": k["brain"], "filled": (d or {}).get("filled") or {},
             "questions_hint": (d or {}).get("questions_hint") or "", "error": (d or {}).get("error") or "", "run_id": (d or {}).get("run_id"), "knows": knows,
-            "tactics": cfg.get("tactics") or DEFAULT_TACTICS, "open": await _open_day(f),
+            "tactics": cfg.get("tactics") or DEFAULT_TACTICS, "open": await _open_day(f, ctx),
             "version": _version_out(v) if v else None, "versions": [{"n": x["n"], "made_at": x.get("made_at"), "instruction": x.get("instruction")}
                                                                     for x in (d or {}).get("versions") or []],
             "practice": {x: k.get(x) for x in ("name", "practice", "email", "phone", "website")}, "updated_at": (d or {}).get("updated_at")}
@@ -256,7 +256,7 @@ async def event_fill(ctx, p: CreateIn):
 
 async def _start(ctx, f, instruction=""):
     from app.domain.authority import research_runs
-    if not await _open_day(f):
+    if not await _open_day(f, ctx):
         raise AppError("locked", f"{f['name']} opens on Day {f['day']}.", 409)
     d = await ctx.data.event_docs.find_one({"feature": f["key"]})
     if d and d.get("status") == "writing":
