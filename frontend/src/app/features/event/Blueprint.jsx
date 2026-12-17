@@ -12,12 +12,13 @@ import { ErrorCard, Skeleton, cx } from "@/app/ui";
 import { useMe } from "@/app/layout/AppShell";
 import { Orb } from "./Expert";
 
+// What the agent read: its short name, and what it is doing while it reads it.
 const READ = [
-  [Linkedin, "Your LinkedIn profile and posts"],
-  [BookOpen, "Your Niche Recommendation"],
-  [FileText, "Your Credibility Code"],
-  [UserRound, "Your onboarding answers and client profile"],
-  [Search, "Research on your buyers and on LinkedIn Ads"],
+  [Linkedin, "LinkedIn profile and posts", "Reading their LinkedIn profile and posts"],
+  [BookOpen, "Niche Recommendation", "Reading their Niche Recommendation"],
+  [FileText, "Credibility Code", "Reading their Credibility Code"],
+  [UserRound, "Onboarding answers", "Reading their onboarding answers and client profile"],
+  [Search, "Buyer and ads research", "Researching their buyers and LinkedIn Ads"],
 ];
 
 // What the agent did in each section of the Blueprint, by the section's label (two sections are both "STEP BY STEP").
@@ -67,7 +68,15 @@ function Mine() {
   if (q.isLoading) return <Skeleton className="h-[300px] rounded-frame" />;
   if (q.error) return <ErrorCard error={q.error} retry={q.refetch} />;
   if (!q.data.open) return <Locked ready={q.data.exists} />;
-  return <Shell><Workspace b={q.data.blueprint} who={me.data?.user?.name} /></Shell>;
+  return <Shell><FirstLook b={q.data.blueprint} who={me.data?.user?.name} /></Shell>;
+}
+
+// A participant sees the run play the first time they open theirs in a session; after that, the result.
+function FirstLook({ b, who }) {
+  const k = `bp-run-${b.id}`;
+  const [play] = useState(() => { try { return !sessionStorage.getItem(k); } catch { return true; } });
+  useEffect(() => { try { sessionStorage.setItem(k, "1"); } catch { /* storage blocked */ } }, [k]);
+  return <Workspace b={b} who={who} play={play} />;
 }
 
 function Shell({ children }) {
@@ -161,101 +170,175 @@ function One({ id, rows, back }) {
   return <Workspace key={id} b={q.data} who={row?.name || q.data.name} back={back} />;
 }
 
-/** The agent's work for one participant: what it read, each step it took, and what it made. */
-function Workspace({ b, who, back }) {
+/** The agent's work for one participant, told as a run: what it read, each part it wrote, what it built, and then the handover
+ * of what it made. The run plays when the Blueprint is opened (it can be skipped, and replayed); with reduced motion it is shown
+ * finished. */
+function Workspace({ b, who, back, play = true }) {
   const steps = useMemo(() => stepsOf(b), [b]);
   const reduce = useReducedMotion();
-  const [done, setDone] = useState(steps.length);              // the run as finished; "Replay" walks through it again
-  const [view, setView] = useState({ tab: b.pdf ? "pdf" : "page", page: 1 });
-  const running = done < steps.length;
+  const adsReady = b.ads?.status === "ready" && !!b.ads.view;
+  const adsBusy = !adsReady && ["queued", "building"].includes(b.ads?.status);
+  const sections = steps.filter((s) => !s.landing);
+  const built = [
+    ...(adsReady ? [{ key: "ads", did: "Drew your LinkedIn Ads", title: "Audiences, budget, setup and every ad", ads: "", out: "LinkedIn Ads" }] : []),
+    ...steps.filter((s) => s.landing).map((s) => ({ ...s, out: "Landing page" })),
+  ];
+  // The run, tick by tick: each source read, each section written, each thing built, then the handover.
+  const ticks = READ.length + sections.length + built.length;
+  const [done, setDone] = useState(play && !reduce ? 0 : ticks);
+  const running = done < ticks;
   useEffect(() => {
     if (!running) return undefined;
-    const t = setTimeout(() => setDone((n) => n + 1), reduce ? 0 : 650);
+    const t = setTimeout(() => setDone((n) => n + 1), done < READ.length ? 260 : done < READ.length + sections.length ? 430 : 650);
     return () => clearTimeout(t);
-  }, [done, running, reduce]);
-  const open = (s) => setView(s.landing ? { tab: "page", page: 1 } : s.ads ? { tab: "ads", page: view.page, anchor: s.ads, at: Date.now() } : { tab: "pdf", page: s.page || 1 });
+  }, [done, running, sections.length]);
+  const replay = () => setDone(reduce ? ticks : 0);
+
+  const [view, setView] = useState({ tab: b.pdf ? "pdf" : adsReady ? "ads" : "page", page: 1 });
+  const open = (s) => setView(s.landing ? { tab: "page", page: 1 } : s.ads != null && adsReady ? { tab: "ads", page: view.page, anchor: s.ads || null, at: Date.now() } : { tab: "pdf", page: s.page || 1 });
   const adsBox = useRef(null);
-  const adsReady = b.ads?.status === "ready" && !!b.ads.view;
   useEffect(() => {
     if (view.tab !== "ads" || !adsBox.current) return;
     const el = view.anchor && adsBox.current.querySelector(`#${view.anchor}`);
     adsBox.current.scrollTo({ top: el ? el.offsetTop - 8 : 0, behavior: reduce ? "auto" : "smooth" });
   }, [view, reduce]);
+
   const v = encodeURIComponent(b.updated_at || "");
   const pdf = `/api/blueprint/${b.id}/pdf?v=${v}`;
   const page = `/api/blueprint/${b.id}/page`;
   const name = who || b.name;
+  const first = (name || "").split(" ")[0] || "them";
+  const when = b.updated_at ? new Date(b.updated_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+  const read = Math.min(done, READ.length);
+  const latest = [...sections, ...built].slice(0, Math.max(0, done - READ.length)).slice(-3).reverse();
+  const wrote = Math.max(0, Math.min(done - READ.length, sections.length));
+  const made = Math.max(0, done - READ.length - sections.length);
+  const now = done < READ.length ? READ[done][2]
+    : wrote < sections.length ? sections[wrote].did.replace(/^(\w+)/, (w) => ({ Read: "Reading", Found: "Finding", Mapped: "Mapping", Wrote: "Writing", Planned: "Planning",
+      Designed: "Designing", Set: "Setting", Built: "Building" }[w] || w)) : built[made] ? built[made].did.replace(/^Drew/, "Drawing").replace(/^Built/, "Building") : "Handing it over";
+
   return (
     <div>
-      <div className="flex flex-wrap items-start gap-4">
-        <Orb working={running} />
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <span className="hidden sm:block"><Orb working={running} /></span>
+        <div className="min-w-0 flex-1 basis-[260px]">
           <p className="flex flex-wrap items-center gap-2 text-[13.5px] text-ivory-70">
             {back ? <button onClick={back} className="hover:text-ivory">LinkedIn Agent</button> : "LinkedIn Agent"}<span aria-hidden>›</span><span className="text-ivory">{name}</span>
             {b.coach && <span className="rounded-full border border-hairline px-2 py-0.5 text-[12px]">Coach · {b.coach}</span>}
           </p>
-          <h1 className="display mt-1 text-[30px] leading-tight md:text-[34px]">{b.read?.headline || "LinkedIn Client Blueprint"}</h1>
-          {b.read?.subtitle && <p className="mt-1.5 max-w-[80ch] text-[15px] text-ivory-70">{b.read.subtitle}</p>}
+          <h1 className="display mt-0.5 text-[26px] leading-tight md:text-[30px]">{running ? `Working on ${first}'s Blueprint` : `${first}'s LinkedIn Client Blueprint`}</h1>
         </div>
-        <button onClick={() => setDone(0)} disabled={running} className="inline-flex h-11 items-center gap-2 rounded-[12px] border border-gold/50 px-4 text-[14.5px] font-semibold text-gold transition hover:bg-gold/10 disabled:opacity-50">
-          {running ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Play size={16} aria-hidden />}{running ? "Working" : "Replay the run"}</button>
+        {running
+          ? <button onClick={() => setDone(ticks)} className="inline-flex h-11 items-center justify-center gap-2 max-sm:w-full rounded-[12px] border border-hairline px-4 text-[14.5px] font-medium text-ivory-70 transition hover:text-ivory">Skip to the result</button>
+          : <button onClick={replay} className="inline-flex h-11 items-center justify-center gap-2 max-sm:w-full rounded-[12px] border border-teal/45 px-4 text-[14.5px] font-semibold text-teal transition hover:bg-teal/10"><Play size={16} aria-hidden />Replay the run</button>}
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
-        <aside className="space-y-5">
-          <section className="rounded-frame border border-hairline bg-panel p-4">
-            <p className="text-[12.5px] font-medium uppercase tracking-wide text-ivory-35">What it read</p>
-            <ul className="mt-2 space-y-1.5">
-              {READ.map(([Icon, t]) => (
-                <li key={t} className="flex items-center gap-2.5 text-[14px]"><Icon size={15} className="text-teal" aria-hidden />{t}</li>))}
-            </ul>
-          </section>
-          <section className="rounded-frame border border-hairline bg-panel p-2">
-            <p className="px-2 pb-1 pt-2 text-[12.5px] font-medium uppercase tracking-wide text-ivory-35">What it did · {Math.min(done, steps.length)} of {steps.length}</p>
-            <ol className="space-y-0.5" aria-live="polite">
-              {steps.map((s, i) => {
-                const state = i < done ? "done" : i === done ? "working" : "waiting";
-                const on = (s.landing && view.tab === "page") || (s.ads && view.tab === "ads" && view.anchor === s.ads) || (!s.landing && !s.ads && view.tab === "pdf" && view.page === s.page);
-                return (
-                  <li key={s.key}>
-                    <button onClick={() => state === "done" && open(s)} disabled={state !== "done"}
-                      className={cx("flex w-full items-start gap-3 rounded-[10px] px-2.5 py-2 text-left transition", on ? "bg-gold/[0.08]" : "hover:bg-panel-raised", state === "waiting" && "opacity-35")}>
-                      <span className="mt-0.5 shrink-0">
-                        {state === "done" ? <CheckCircle2 size={17} className="text-teal" aria-hidden /> : state === "working" ? <Loader2 size={17} className="animate-spin text-gold" aria-hidden /> : <span className="block h-[17px] w-[17px] rounded-full border border-hairline" aria-hidden />}
-                      </span>
-                      <span className="min-w-0">
-                        <span className={cx("block text-[14.5px] font-medium", on && "text-gold")}>{s.did}</span>
-                        {state === "done" && <span className="block text-[13px] text-ivory-70">{s.title}</span>}
-                      </span>
-                    </button>
-                  </li>);
-              })}
-              {!steps.length && <li className="px-2.5 py-2 text-[14px] text-ivory-70">The Blueprint's sections couldn't be read; it is shown on the right.</li>}
-            </ol>
-          </section>
+      <div className="mt-6 grid gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
+        <aside className="ai order-2 self-start rounded-frame xl:order-none border border-hairline bg-panel" aria-label="What the agent did">
+          <div className="flex items-baseline justify-between gap-3 border-b border-hairline px-5 py-4">
+            <p className="text-[15px] font-semibold">The run</p>
+            <p className="text-[13px] text-ivory-70" aria-live="polite">{running ? `${done} of ${ticks}` : `Finished${when ? ` ${when}` : ""}`}</p>
+          </div>
+          <ol className="relative px-5 py-4">
+            <span className="absolute bottom-6 left-[29px] top-6 w-px bg-hairline" aria-hidden />
+            <span className="absolute left-[29px] top-6 w-px bg-teal transition-[height] duration-500 ease-state" style={{ height: `calc((100% - 48px) * ${Math.min(1, done / ticks)})` }} aria-hidden />
+
+            <Phase state={read === READ.length ? "done" : "working"} title={read === READ.length ? `Read ${READ.length} sources` : "Reading what it was given"}>
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {READ.map(([Icon, t], i) => (
+                  <li key={t} className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px] transition", i < read ? "border-teal/35 text-ivory" : "border-hairline text-ivory-35")}>
+                    <Icon size={12} className={i < read ? "text-teal" : ""} aria-hidden />{t}</li>))}
+              </ul>
+            </Phase>
+
+            <Phase state={wrote === sections.length && read === READ.length ? "done" : read < READ.length ? "waiting" : "working"}
+              title={sections.length ? `Wrote the Blueprint, ${sections.length} parts` : "Wrote the Blueprint"}>
+              <ol className="mt-1.5 space-y-0.5">
+                {sections.map((s, i) => (
+                  <Step key={s.key} s={s} state={i < wrote ? "done" : i === wrote && read === READ.length ? "working" : "waiting"} out={s.ads != null && adsReady ? "Ads" : `p. ${s.page}`}
+                    on={(s.ads != null && adsReady) ? view.tab === "ads" && view.anchor === s.ads : view.tab === "pdf" && view.page === s.page} open={() => open(s)} />))}
+                {!sections.length && <li className="py-1 text-[13.5px] text-ivory-70">Its parts couldn't be read from the PDF. The whole Blueprint is on the right.</li>}
+              </ol>
+            </Phase>
+
+            {(built.length > 0 || adsBusy) && (
+              <Phase state={made >= built.length && wrote === sections.length ? "done" : wrote < sections.length ? "waiting" : "working"} title="Built what goes with it">
+                <ol className="mt-1.5 space-y-0.5">
+                  {built.map((s, i) => (
+                    <Step key={s.key} s={s} state={i < made ? "done" : i === made && wrote === sections.length ? "working" : "waiting"} out={s.out}
+                      on={s.landing ? view.tab === "page" : view.tab === "ads" && !view.anchor} open={() => open(s)} />))}
+                  {adsBusy && <li className="flex items-center gap-2.5 py-1.5 pl-0.5 text-[13.5px] text-ivory-70"><Loader2 size={15} className="animate-spin text-teal" aria-hidden />Still drawing the LinkedIn Ads</li>}
+                </ol>
+              </Phase>
+            )}
+
+            <Phase state={running ? "waiting" : "handed"} title={running ? "Hand it over" : `Handed over to ${first}`} last />
+          </ol>
         </aside>
 
-        <section className="min-w-0 rounded-frame border border-hairline bg-panel">
-          <div className="flex flex-wrap items-center gap-1 border-b border-hairline p-2">
-            {b.pdf && <Tab on={view.tab === "pdf"} onClick={() => setView({ tab: "pdf", page: view.page || 1 })} Icon={FileText}>Blueprint</Tab>}
-            {adsReady && <Tab on={view.tab === "ads"} onClick={() => setView({ tab: "ads", page: view.page, anchor: null, at: Date.now() })} Icon={MousePointerClick}>LinkedIn Ads</Tab>}
-            {!adsReady && ["queued", "building"].includes(b.ads?.status) && <span className="inline-flex h-9 items-center gap-1.5 px-3 text-[13.5px] text-ivory-35"><Loader2 size={14} className="animate-spin" aria-hidden />Drawing the ads</span>}
-            {b.page && <Tab on={view.tab === "page"} onClick={() => setView({ tab: "page", page: view.page })} Icon={Globe}>Landing page</Tab>}
-            <span className="ml-auto flex items-center gap-1">
-              {view.tab === "pdf" && b.pdf && <a href={`${pdf}&download=1`} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-medium text-gold hover:bg-gold/10"><Download size={15} aria-hidden />Download</a>}
-              {view.tab !== "ads" && <a href={view.tab === "pdf" ? `${pdf}#page=${view.page}` : page} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-medium text-gold hover:bg-gold/10"><ExternalLink size={15} aria-hidden />Full size</a>}
-            </span>
-          </div>
-          {(() => {
-            if (view.tab === "ads") return null;
-            const s = steps.find((x) => (view.tab === "page" ? x.landing : x.page === view.page));
-            return s && !s.landing && s.line ? <p className="border-b border-hairline px-5 py-3 text-[14px] text-ivory-70"><b className="text-ivory">{s.title}.</b> {s.line}</p> : null;
-          })()}
-          {view.tab === "ads" && adsReady
-            ? <div ref={adsBox} className="relative h-[78vh] overflow-y-auto rounded-b-frame"><BlueprintAds v={b.ads.view} name={name} /></div>
-            : view.tab === "pdf"
-            ? <iframe key={`pdf-${view.page}`} src={`${pdf}#page=${view.page}&view=FitH`} title={`${name}: LinkedIn Client Blueprint`} className="h-[78vh] w-full rounded-b-frame bg-white" />
-            : <iframe key="page" src={page} title={`${name}: LinkedIn Ads landing page`} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" className="h-[78vh] w-full rounded-b-frame bg-white" />}
+        <section className="order-1 min-w-0 overflow-hidden rounded-frame border border-hairline bg-panel xl:order-none" aria-live="polite">
+          {running ? (
+            <div className="ai grid min-h-[70vh] place-items-center px-6 py-12">
+              <div className="w-full max-w-[520px]">
+                <p className="kicker kicker-ai">The LinkedIn Agent is working</p>
+                <p className="display mt-2 text-[26px] leading-snug md:text-[30px]">{now}<span className="pulse-dot">…</span></p>
+                <div className="mt-6 h-1.5 overflow-hidden rounded-full bg-hairline" role="progressbar" aria-valuemin={0} aria-valuemax={ticks} aria-valuenow={done} aria-label="The run so far">
+                  <div className="h-full rounded-full bg-teal transition-[width] duration-500 ease-state" style={{ width: `${(done / ticks) * 100}%` }} />
+                </div>
+                <ul className="mt-6 divide-y divide-hairline rounded-card border border-hairline">
+                  {[[FileText, "LinkedIn Client Blueprint", wrote === sections.length && read === READ.length ? "done" : read === READ.length ? "working" : "waiting",
+                    read < READ.length ? "Waiting for the reading" : `Part ${Math.min(wrote + 1, sections.length || 1)} of ${sections.length || 1}`],
+                    ...(adsReady ? [[MousePointerClick, "LinkedIn Ads", made > 0 ? "done" : wrote === sections.length && made === 0 ? "working" : "waiting", "Audiences, budget and ads"]] : []),
+                    ...(b.page ? [[Globe, "Landing page", made >= built.length ? "done" : made === built.length - 1 && wrote === sections.length ? "working" : "waiting", "Where the ads send people"]] : []),
+                  ].map(([Icon, t, st, line]) => (
+                    <li key={t} className="flex items-center gap-3 px-4 py-3">
+                      <Icon size={17} className={st === "waiting" ? "text-ivory-35" : "text-teal"} aria-hidden />
+                      <span className="min-w-0 flex-1"><span className={cx("block text-[14.5px] font-medium", st === "waiting" && "text-ivory-35")}>{t}</span>
+                        <span className="block text-[12.5px] text-ivory-70">{st === "done" ? "Made" : line}</span></span>
+                      <State state={st} />
+                    </li>))}
+                </ul>
+                {latest.length > 0 && (
+                  <div className="mt-6">
+                    <p className="text-[13px] text-ivory-70">Just made</p>
+                    <ul className="mt-2 space-y-1.5">
+                      {latest.map((x) => (
+                        <li key={x.key} className="rise flex items-start gap-2.5 text-[14px]"><CheckCircle2 size={15} className="mt-0.5 shrink-0 text-teal" aria-hidden />
+                          <span className="min-w-0"><span className="text-ivory">{x.title || x.did}</span>{x.page ? <span className="text-ivory-35">, page {x.page}</span> : null}</span></li>))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="rise">
+              <div className="border-b border-hairline px-5 pb-5 pt-5 md:px-6">
+                <p className="flex items-center gap-2 text-[13.5px] text-ivory-70"><CheckCircle2 size={15} className="text-gold" aria-hidden />
+                  Made for {first} from {READ.length} sources{when ? `, ${when}` : ""}</p>
+                <h2 className="display mt-2 max-w-[34ch] text-[24px] leading-[1.15] md:text-[28px]">{b.read?.headline || `${first}'s plan for winning clients on LinkedIn`}</h2>
+                {b.read?.subtitle && <p className="mt-2 max-w-[70ch] text-[15px] text-ivory-70">{b.read.subtitle}</p>}
+                <div className="mt-5 grid gap-2 sm:grid-cols-3" role="group" aria-label="What it made">
+                  {b.pdf && <Made on={view.tab === "pdf"} onClick={() => setView({ tab: "pdf", page: view.page || 1 })} Icon={FileText} title="Blueprint" line={b.read?.pages ? `${b.read.pages} pages` : "The full plan"} />}
+                  {adsReady && <Made on={view.tab === "ads"} onClick={() => setView({ tab: "ads", page: view.page, anchor: null, at: Date.now() })} Icon={MousePointerClick} title="LinkedIn Ads" line="Audiences and ads" />}
+                  {!adsReady && adsBusy && <span className="flex items-center gap-3 rounded-card border border-dashed border-hairline px-3.5 py-3 text-[13.5px] text-ivory-70"><Loader2 size={16} className="animate-spin text-teal" aria-hidden />Drawing the ads</span>}
+                  {b.page && <Made on={view.tab === "page"} onClick={() => setView({ tab: "page", page: view.page })} Icon={Globe} title="Landing page" line="Where ads lead" />}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-5 py-2.5 md:px-6">
+                {(() => {
+                  const s = view.tab === "pdf" ? sections.find((x) => x.page === view.page) : null;
+                  return <p className="min-w-0 flex-1 truncate text-[13.5px] text-ivory-70">{s ? <><b className="font-medium text-ivory">{s.title}.</b> {s.line}</> : view.tab === "ads" ? "The LinkedIn Ads, as the agent drew them." : view.tab === "page" ? "A preview of the landing page. Nothing is published." : "The whole Blueprint."}</p>;
+                })()}
+                {view.tab === "pdf" && b.pdf && <a href={`${pdf}&download=1`} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-medium text-gold hover:bg-gold/10"><Download size={15} aria-hidden />Download</a>}
+                {view.tab !== "ads" && <a href={view.tab === "pdf" ? `${pdf}#page=${view.page}` : page} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-medium text-gold hover:bg-gold/10"><ExternalLink size={15} aria-hidden />Full size</a>}
+              </div>
+              {view.tab === "ads" && adsReady
+                ? <div ref={adsBox} className="relative h-[76vh] overflow-y-auto"><BlueprintAds v={b.ads.view} name={name} /></div>
+                : view.tab === "pdf"
+                ? <iframe key={`pdf-${view.page}`} src={`${pdf}#page=${view.page}&view=FitH`} title={`${name}: LinkedIn Client Blueprint`} className="h-[76vh] w-full bg-white" />
+                : <iframe key="page" src={page} title={`${name}: LinkedIn Ads landing page`} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" className="h-[76vh] w-full bg-white" />}
+            </div>
+          )}
         </section>
       </div>
       <p className="mt-4 flex items-center gap-2 text-[13px] text-ivory-35"><Megaphone size={14} aria-hidden />Nothing here is sent or published: the landing page is shown as a preview, and the ads run only when the participant sets them up.</p>
@@ -263,10 +346,48 @@ function Workspace({ b, who, back }) {
   );
 }
 
-function Tab({ on, onClick, Icon, children }) {
+/** One stage of the run on the timeline. */
+function Phase({ state, title, last, children }) {
+  return (
+    <li className={cx("relative pl-9", !last && "pb-5")}>
+      <span className="absolute left-0 top-0 grid h-[18px] w-[18px] place-items-center rounded-full bg-panel"><State state={state} /></span>
+      <p className={cx("text-[14.5px] font-semibold leading-[18px]", state === "waiting" && "text-ivory-35", state === "handed" && "text-gold")}>{title}</p>
+      {children}
+    </li>
+  );
+}
+
+/** One thing the agent did, with what it made; once done it opens that on the right. */
+function Step({ s, state, out, on, open }) {
+  return (
+    <li>
+      <button onClick={open} disabled={state !== "done"}
+        className={cx("group -mx-2 flex w-[calc(100%+16px)] items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition", on ? "bg-gold/[0.08]" : "enabled:hover:bg-panel-raised", state === "waiting" && "opacity-40")}>
+        <span className="mt-[3px] shrink-0">{state === "working" ? <Loader2 size={13} className="animate-spin text-teal" aria-hidden /> : <span className={cx("block h-[13px] w-[13px] rounded-full border", state === "done" ? "border-teal bg-teal/20" : "border-hairline")} aria-hidden />}</span>
+        <span className="min-w-0 flex-1">
+          <span className={cx("block text-[14px] leading-snug", on ? "text-gold" : state === "waiting" ? "text-ivory-70" : "text-ivory")}>{s.did}</span>
+          {state === "done" && s.title && <span className="block truncate text-[12.5px] text-ivory-70">{s.title}</span>}
+        </span>
+        {state === "done" && <span className={cx("mt-px shrink-0 rounded-full border px-2 py-px text-[11.5px]", on ? "border-gold/50 text-gold" : "border-hairline text-ivory-70 group-hover:text-ivory")}>{out}</span>}
+      </button>
+    </li>
+  );
+}
+
+function State({ state }) {
+  if (state === "done") return <CheckCircle2 size={18} className="text-teal" aria-label="Done" />;
+  if (state === "handed") return <CheckCircle2 size={18} className="text-gold" aria-label="Handed over" />;
+  if (state === "working") return <Loader2 size={18} className="animate-spin text-teal" aria-label="Working" />;
+  return <span className="block h-[18px] w-[18px] rounded-full border border-hairline" aria-label="Waiting" />;
+}
+
+/** One thing the agent made: choosing it shows it below. */
+function Made({ on, onClick, Icon, title, line }) {
   return (
     <button onClick={onClick} aria-pressed={on}
-      className={cx("inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[14px] font-medium transition", on ? "bg-gold/[0.1] text-gold" : "text-ivory-70 hover:bg-panel-raised hover:text-ivory")}>
-      <Icon size={15} aria-hidden />{children}</button>
+      className={cx("flex items-center gap-3 rounded-card border px-3.5 py-3 text-left transition", on ? "border-gold/60 bg-gold/[0.07]" : "border-hairline hover:border-ivory-35 hover:bg-panel-raised")}>
+      <span className={cx("grid h-9 w-9 shrink-0 place-items-center rounded-[10px]", on ? "bg-gold text-ink" : "bg-panel-raised text-ivory-70")}><Icon size={17} aria-hidden /></span>
+      <span className="min-w-0"><span className={cx("block text-[14.5px] font-semibold", on && "text-gold")}>{title}</span><span className="block truncate text-[12.5px] text-ivory-70">{line}</span></span>
+    </button>
   );
 }
