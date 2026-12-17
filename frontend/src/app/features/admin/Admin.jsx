@@ -2,14 +2,14 @@ import { useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Lock, LogOut, Undo2, Unlock } from "lucide-react";
-import { get, post, req } from "@/shared/api";
+import { fileToDataUrl, get, post, req } from "@/shared/api";
 import { date, dt, inr, titleCase } from "@/shared/lib/format";
 import { useMe } from "@/app/layout/AppShell";
 import { Brand } from "@/app/features/auth/Login";
 import { Button, Card, Chip, ErrorCard, Field, Input, Kicker, Loadable, Segmented, Select, Sheet, SkeletonList, Stat, Textarea, Toggle, cx, toast } from "@/app/ui";
 
 const useA = (path, opts) => useQuery({ queryKey: ["admin", path], queryFn: () => get(`/api/admin/${path}`), ...opts });
-const TABS = [["", "Overview"], ["invites", "Invites"], ["limits", "Limits"], ["workspaces", "Accounts"], ["office", "My office"], ["days", "Days"], ["usage", "Usage"], ["ai", "AI cost"], ["funnel", "Funnel"], ["health", "Health"], ["jobs", "Jobs"], ["settings", "Settings"]];
+const TABS = [["", "Overview"], ["invites", "Invites"], ["limits", "Limits"], ["workspaces", "Accounts"], ["office", "My office"], ["days", "Days"], ["linkedin", "LinkedIn"], ["usage", "Usage"], ["ai", "AI cost"], ["funnel", "Funnel"], ["health", "Health"], ["jobs", "Jobs"], ["settings", "Settings"]];
 
 export default function Admin() {
   const me = useMe();
@@ -41,7 +41,7 @@ export default function Admin() {
       <nav className="scroll-x mb-8 flex gap-1 border-b border-hairline">{TABS.map(([p, l]) => (
         <NavLink key={p} end to={p ? `/admin/${p}` : "/admin"} className={({ isActive }) => cx("relative h-11 shrink-0 whitespace-nowrap px-3 pt-2.5 text-[14.5px] font-medium transition-colors", isActive ? "text-ivory after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full after:bg-gold" : "text-ivory-70 hover:text-ivory")}>{l}</NavLink>))}</nav>
       <Routes>
-        <Route index element={<Overview />} /><Route path="invites" element={<Invites />} /><Route path="limits" element={<Limits />} /><Route path="workspaces" element={<Workspaces />} /><Route path="office" element={<OfficeAccess />} /><Route path="days" element={<Days />} />
+        <Route index element={<Overview />} /><Route path="invites" element={<Invites />} /><Route path="limits" element={<Limits />} /><Route path="workspaces" element={<Workspaces />} /><Route path="office" element={<OfficeAccess />} /><Route path="days" element={<Days />} /><Route path="linkedin" element={<Blueprints />} />
         <Route path="usage" element={<Usage />} /><Route path="ai" element={<Ai />} /><Route path="funnel" element={<Funnel />} /><Route path="health" element={<Health />} />
         <Route path="jobs" element={<Jobs />} /><Route path="settings" element={<AiSettings />} />
       </Routes>
@@ -256,6 +256,117 @@ function Days() {
           </ul>
         </div>);
     }}</Loadable>
+  );
+}
+
+/** LinkedIn Client Blueprints: one per participant (the PDF and its landing page), added one at a time or from the whole zip. */
+function Blueprints() {
+  const q = useA("blueprints");
+  const qc = useQueryClient();
+  const [qs, setQs] = useState("");
+  const [busy, setBusy] = useState("");
+  const [sure, setSure] = useState("");
+  const [imp, setImp] = useState(null);
+  async function run(key, fn, msg) {
+    setBusy(key);
+    try { await fn(); await q.refetch(); qc.invalidateQueries({ queryKey: ["blueprint"] }); if (msg) toast(msg); } catch (e) { toast(e.message, "error"); } finally { setBusy(""); setSure(""); }
+  }
+  async function upload(r, files) {
+    const pdf = [...files].find((f) => /\.pdf$/i.test(f.name));
+    const html = [...files].find((f) => /\.html?$/i.test(f.name));
+    if (!pdf && !html) return toast("Choose the Blueprint PDF, the landing page (.html), or both.", "error");
+    await run(r.id, async () => post(`/api/admin/blueprints/${r.id}`, { pdf: pdf ? await fileToDataUrl(pdf) : null, html: html ? await fileToDataUrl(html) : null }),
+      `Added for ${r.name}`);
+  }
+  async function zip(file) {
+    setBusy("zip");
+    try {
+      const r = await fetch("/api/admin/blueprints/import", { method: "POST", credentials: "include", headers: { "Content-Type": "application/zip" }, body: file });
+      const d = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(d?.error?.message || "That zip couldn't be read.");
+      setImp({ ...d, pairs: Object.fromEntries(d.rows.map((x) => [x.folder, x.match || ""])) });
+    } catch (e) { toast(e.message, "error"); } finally { setBusy(""); }
+  }
+  const digits = qs.replace(/\D/g, "");
+  const match = (r) => !qs.trim() || `${r.name} ${r.practice} ${r.coach}`.toLowerCase().includes(qs.trim().toLowerCase()) || (digits.length > 1 && r.phone.includes(digits));
+  return (
+    <Loadable q={q}>{(d) => {
+      const rows = d.rows.filter(match);
+      const have = d.rows.filter((r) => r.has).length;
+      return (
+        <div className="space-y-6">
+          <p className="max-w-[75ch] text-ivory-70">Each participant's LinkedIn Client Blueprint (the PDF) and the landing page that goes with it. You and the speaker can show anyone's from <b>LinkedIn Blueprint</b> in the event sidebar. Participants see theirs locked until you open it for them here.</p>
+          {imp ? <ImportCheck imp={imp} setImp={setImp} done={async (n) => { setImp(null); await q.refetch(); qc.invalidateQueries({ queryKey: ["blueprint"] }); toast(`${n} Blueprint${n === 1 ? "" : "s"} added`); }} /> : (
+            <Card className={cx("flex flex-wrap items-center gap-4", busy === "zip" && "pointer-events-none opacity-70")}>
+              <div className="min-w-[240px] flex-1"><b>Add them all from the zip</b>
+                <p className="text-[13.5px] text-ivory-70">One folder per participant, each with "LinkedIn Client Blueprint - name.pdf" and "name - LinkedIn Ads Landing Page.html". You check who each one is for before anything is saved.</p></div>
+              <label className="inline-flex h-11 cursor-pointer items-center rounded-[12px] border border-gold/50 px-4 text-[14.5px] font-semibold text-gold hover:bg-gold/10">
+                {busy === "zip" ? "Reading the zip…" : "Choose the zip"}
+                <input type="file" accept=".zip,application/zip" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) zip(f); }} /></label>
+            </Card>)}
+          <div className="flex flex-wrap items-center gap-3">
+            <Input className="max-w-xs" placeholder="Search name, number or coach" aria-label="Search name, number or coach" value={qs} onChange={(e) => setQs(e.target.value)} />
+            <span className="text-[13.5px] text-ivory-70">{have} of {d.rows.length} participants have one</span>
+          </div>
+          <ul className="divide-y divide-hairline border-y border-hairline">
+            {rows.map((r) => (
+              <li key={r.id} className={cx("flex flex-wrap items-center gap-x-6 gap-y-2 py-3", busy === r.id && "pointer-events-none opacity-70")}>
+                <span className="min-w-[220px] flex-1"><b className="block">{r.name}</b>
+                  <span className="block text-[13px] text-ivory-70"><span className="tnum">…{r.phone}</span>{r.coach ? ` · Coach ${r.coach}` : ""}
+                    {r.has ? ` · ${[r.pdf && `Blueprint${r.sections ? ` (${r.sections} steps)` : ""}`, r.page && "landing page"].filter(Boolean).join(" and ")}` : " · None yet"}</span></span>
+                {r.has && (
+                  <button onClick={() => run(r.id, () => post(`/api/admin/blueprints/${r.id}/open`, { open: !r.open }), r.open ? `Locked for ${r.name}` : `Opened for ${r.name}`)} aria-pressed={r.open}
+                    className={cx("inline-flex h-9 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] transition", r.open ? "border-teal/50 text-ivory" : "border-hairline text-ivory-70")}>
+                    {r.open ? <Unlock size={13} className="text-teal" aria-hidden /> : <Lock size={13} aria-hidden />}{r.open ? "Open to them" : "Locked for them"}</button>)}
+                {r.has && <a href={`/event/linkedin?for=${r.id}`} className="text-[13.5px] text-gold hover:underline">View</a>}
+                <label className="cursor-pointer text-[13.5px] text-gold hover:underline">{r.has ? "Replace" : "Add"}
+                  <input type="file" multiple accept=".pdf,.html,.htm,application/pdf,text/html" className="sr-only" onChange={(e) => { const fs = e.target.files; if (fs?.length) upload(r, fs); e.target.value = ""; }} /></label>
+                {r.has && (sure === r.id
+                  ? <span className="flex items-center gap-2 text-[13.5px]"><button onClick={() => run(r.id, () => req("DELETE", `/api/admin/blueprints/${r.id}`), `Removed for ${r.name}`)} className="font-medium text-alert hover:underline">Remove it</button><button onClick={() => setSure("")} className="text-ivory-70 hover:underline">Keep</button></span>
+                  : <button onClick={() => setSure(r.id)} className="text-[13.5px] text-ivory-70 hover:text-ivory hover:underline">Remove</button>)}
+              </li>))}
+            {!rows.length && <li className="py-4 text-ivory-70">Nobody matches that.</li>}
+          </ul>
+        </div>);
+    }}</Loadable>
+  );
+}
+
+/** The zip, folder by folder, with who each one is for. Nothing is saved until "Add". */
+function ImportCheck({ imp, setImp, done }) {
+  const [busy, setBusy] = useState(false);
+  const set = (folder, id) => setImp({ ...imp, pairs: { ...imp.pairs, [folder]: id } });
+  const chosen = Object.values(imp.pairs).filter(Boolean);
+  const twice = chosen.filter((id, i) => chosen.indexOf(id) !== i);
+  async function add() {
+    setBusy(true);
+    try { const r = await post(`/api/admin/blueprints/import/${imp.token}`, { pairs: imp.pairs }); await done(r.saved); } catch (e) { toast(e.message, "error"); } finally { setBusy(false); }
+  }
+  return (
+    <Card className={cx("space-y-4", busy && "pointer-events-none opacity-70")}>
+      <div><b>Check who each one is for</b>
+        <p className="text-[13.5px] text-ivory-70">{imp.rows.length} in the zip. Matched by name where it's clear; choose the rest, or leave them out. A participant who already has one gets the new one.</p></div>
+      <ul className="divide-y divide-hairline border-y border-hairline">
+        {imp.rows.map((x) => {
+          const id = imp.pairs[x.folder] || "";
+          return (
+            <li key={x.folder} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+              <span className="min-w-[220px] flex-1"><b className="block text-[14.5px]">{x.name}</b>
+                <span className="block text-[12.5px] text-ivory-70">{x.coach ? `Coach ${x.coach} · ` : ""}{[x.pdf && "PDF", x.page && "landing page"].filter(Boolean).join(" and ")}{x.match ? " · matched by name" : ""}</span></span>
+              <Select className="w-[280px]" value={id} onChange={(e) => set(x.folder, e.target.value)} aria-label={`Who ${x.name}'s Blueprint is for`}>
+                <option value="">Leave out</option>
+                {imp.people.map((p) => <option key={p.id} value={p.id}>{p.name} · …{p.phone}</option>)}
+              </Select>
+              {twice.includes(id) && id ? <span className="text-[12.5px] text-alert">Chosen twice</span> : null}
+            </li>);
+        })}
+      </ul>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="primary" busy={busy} disabled={!chosen.length || twice.length > 0} onClick={add}>Add {chosen.length} Blueprint{chosen.length === 1 ? "" : "s"}</Button>
+        <Button variant="secondary" onClick={() => setImp(null)}>Cancel</Button>
+        <span className="text-[13.5px] text-ivory-70">{imp.rows.length - chosen.length} left out</span>
+      </div>
+    </Card>
   );
 }
 

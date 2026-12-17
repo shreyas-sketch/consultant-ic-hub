@@ -111,7 +111,7 @@ function Has({ p }) {
   );
 }
 
-function Orb({ working, size = 52 }) {
+export function Orb({ working, size = 52 }) {
   return (
     <span className="relative grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }} aria-hidden>
       <span className={cx("absolute inset-0 rounded-full", working ? "bg-teal/15" : "bg-gold/10")} />

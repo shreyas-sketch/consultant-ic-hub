@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, Lock, CornerDownLeft, Pin, History, Keyboard, Zap, Mic, NotebookTabs, MonitorPlay, Route } from "lucide-react";
+import { Bell, Brain, CalendarDays, CheckCircle2, CheckSquare, ChevronDown, FileText, Inbox as InboxIcon, LayoutGrid, LogOut, Menu as MenuIcon, Plus, Receipt, Search, Settings as Cog, Shield, Sparkles, Users, Workflow, BarChart3, ImagePlus, Clock, Repeat, Calculator, NotebookPen, Handshake, Lock, CornerDownLeft, Pin, History, Keyboard, Zap, Mic, NotebookTabs, MonitorPlay, Route, Linkedin } from "lucide-react";
 import { ENGINES, employeeName } from "@/app/lib/office";
 import { BRAND } from "@/shared/brand";
 import { act, fileToDataUrl, get, post, setTabWorkspace, useAct } from "@/shared/api";
@@ -230,6 +230,7 @@ function whereAmI(loc) {
   if (p.startsWith("/event-room")) return [null, "Event room"];
   if (p === "/event/journey") return ["1.5Cr Consultant Blueprint", "My client journey"];
   if (p === "/event/expert") return ["1.5Cr Consultant Blueprint", "Niche Expert"];
+  if (p === "/event/linkedin") return ["1.5Cr Consultant Blueprint", "LinkedIn Blueprint"];
   if (p.startsWith("/event/")) return ["1.5Cr Consultant Blueprint", p.split("/")[2].replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())];
   if (p === "/event") return [null, "1.5Cr Consultant Blueprint"];
   if (p.startsWith("/settings")) return [null, "Settings"];
@@ -333,6 +334,8 @@ function ThemeChoice() {
 function EventNav({ loc }) {
   const q = useAct("event.list", {}, { staleTime: 15_000 });
   const expert = !!useMe().data?.user?.niche_expert;          // open for an admin and the accounts switched on; locked for everyone else
+  const mine = useQuery({ queryKey: ["blueprint", "mine"], queryFn: () => get("/api/blueprint/mine"), enabled: !expert, staleTime: 60_000 });
+  const linkedinOpen = expert || !!mine.data?.open;           // a participant's own Blueprint, once an admin opens it
   const fs = q.data?.features || [];
   const dot = { ready: "bg-gold", writing: "bg-teal", needs_more: "bg-gold-light", failed: "bg-alert" };
   return (
@@ -340,6 +343,7 @@ function EventNav({ loc }) {
       <SideLink to="/event" on={loc.pathname === "/event"} Icon={NotebookTabs} label="1.5Cr Consultant Blueprint" />
       <SideLink to="/event/journey" on={loc.pathname === "/event/journey"} Icon={Route} label="My client journey" />
       <SideLink to="/event/expert" on={loc.pathname === "/event/expert"} Icon={Sparkles} label="Niche Expert" locked={!expert} />
+      <SideLink to="/event/linkedin" on={loc.pathname === "/event/linkedin"} Icon={Linkedin} label="LinkedIn Blueprint" locked={!linkedinOpen} />
       {[1, 2, 3, 4].map((d) => (
         <div key={d}>
           <p className="px-3 pb-1.5 pt-5 text-[12.5px] font-medium text-ivory-35">Day {d}</p>
