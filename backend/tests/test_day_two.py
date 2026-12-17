@@ -19,17 +19,20 @@ async def test_a_new_account_gets_both_briefs_on_the_first_press():
         assert g["status"] == "ready", (key, g["questions"])
 
 
-async def test_short_answers_are_asked_about_once_then_written_from():
+async def test_a_short_answer_never_stops_either_brief():
     c, _ = await _bare()
-    short = {**INPUTS["client_brief"], "problem": "Late decisions"}
-    _, g = await _make(c, "client_brief", short)
+    _, g = await _make(c, "client_brief", {**INPUTS["client_brief"], "problem": "Late decisions"})
+    assert g["status"] == "ready", g["questions"]
+    _, g = await _make(c, "meeting_brief", {**INPUTS["meeting_brief"], "insight": "Approvals are slow", "questions": INPUTS["meeting_brief"]["questions"][:4]})
+    assert g["status"] == "ready", g["questions"]
+
+
+async def test_elsewhere_a_short_answer_is_asked_about_once_then_written_from():
+    c, _ = await _participant()
+    short = {**INPUTS["origin_story"], "tension": "It cost us people"}
+    _, g = await _make(c, "origin_story", short)
     assert g["status"] == "needs_more" and len(g["questions"]) == 1
-    _, g = await _make(c, "client_brief", short)
-    assert g["status"] == "ready"
-    few = {**INPUTS["meeting_brief"], "insight": "Approvals are slow", "questions": INPUTS["meeting_brief"]["questions"][:4]}
-    _, g = await _make(c, "meeting_brief", few)
-    assert g["status"] == "needs_more" and len(g["questions"]) == 2
-    _, g = await _make(c, "meeting_brief", few)
+    _, g = await _make(c, "origin_story", short)
     assert g["status"] == "ready"
 
 

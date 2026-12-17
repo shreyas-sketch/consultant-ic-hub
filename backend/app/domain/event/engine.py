@@ -368,8 +368,10 @@ def _filled(v) -> bool:
 def gate(f: dict, inputs: dict, k: dict, docs: dict, only=None, asked=False) -> list:
     """Plain questions when the notes can't be written from yet, all in one go; empty when they can.
     only: the boxes still worth asking for, once the rest has been filled from their Brain.
-    asked: they were asked once already, so a short answer, or fewer questions than the workbook has, is written from as it is."""
+    asked: they were asked once already, so a short answer, or fewer questions than the workbook has, is written from as it is
+    (in the Client Brief and the Meeting Brief, always: research and the writer's own suggestions make up for it)."""
     qs = []
+    asked = asked or f["key"] in ("client_brief", "meeting_brief")
     least = lambda fld, n: 1 if only is not None or asked else (fld.get("words") or n)         # with a Brain, a short answer is an answer
     for fld in f["fields"]:
         if not fld.get("need") or (only is not None and fld["key"] not in only):
