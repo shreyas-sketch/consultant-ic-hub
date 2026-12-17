@@ -649,3 +649,18 @@ async def test_create_waits_for_a_slow_read_when_the_whole_hall_uploads(monkeypa
     from app.core.context import system_ctx
     await brain_docs.wait(system_ctx(ws["_id"]))
     assert not await get_db().brain_docs.find_one({"status": "reading"}) and slept[0] < 400
+
+
+def test_questions_with_only_their_stage_picked_are_written_from_the_brain():
+    f, stages = BY_KEY["diagnostic"], ["Look", "Weigh", "Decide"]
+    picked = [{"q": "", "stage": stages[i % 3]} for i in range(10)]
+    inputs = {"framework": "The Clear Plant", "stages": stages, "questions": picked}
+    assert autofill.wanted(f, inputs).get("questions") == "IDEA"           # a stage alone is not a question
+    rows = [{"q": f"Which {s.lower()} question number {i} matters most to the plant?", "stage": s} for i, s in enumerate(reversed(stages * 4))][:10]
+    out, how = _apply("diagnostic", inputs, {"questions": rows})
+    assert how["questions"] == "suggested"
+    assert len(out["questions"]) == 10 and all(x["q"] for x in out["questions"])
+    assert [x["stage"] for x in out["questions"]][:3] == stages              # each keeps the stage they picked
+    typed = [{"q": "Who signs off on a new press?", "stage": "Decide"}] + picked[1:]
+    out, _ = _apply("diagnostic", {**inputs, "questions": typed}, {"questions": rows})
+    assert out["questions"][0] == typed[0] and all(x["q"] for x in out["questions"])     # what they typed stands

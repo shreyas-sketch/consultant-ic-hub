@@ -40,7 +40,12 @@ OWN_PLAN = ("constraints", "plan_90", "first_actions")
 # More to say about a box than its form does, when it is the Brain that fills it.
 ABOUT = {("origin_story", "sentence"): "The consultant's own line, 5 to 14 words, about what went wrong or what it taught them. Never in the client's voice, "
                                        "and never a line the documents imagine a client saying.",
-         ("retainer", "monthly"): "What the client receives every month, a line each. It is printed in the client's proposal: the client is \"you\", the consultant \"I\"."}
+         ("retainer", "monthly"): "What the client receives every month, a line each. It is printed in the client's proposal: the client is \"you\", the consultant \"I\".",
+         ("diagnostic", "questions"): "The questions this consultant would ask their dream client in the diagnostic, in their own voice: each one built on what "
+                                      "<earlier_work> says about this client (the Client Brief and the Meeting Brief: their problem, what they measure, what "
+                                      "worries them, who decides) and on the niche, never a question the documents already answer. Each sits under the stage "
+                                      "of the framework it belongs to, spread across the stages. Where a row of <typed> has a stage and no question, write "
+                                      "that row's question for that stage."}
 NOTHING = re.compile(r"\b(?:no (?:such )?(?:example|story|result|figure|number)s?\b|(?:have not|haven't) (?:seen|had|got|done)\b|not (?:stated|given|available|in the documents)\b)", re.I)
 
 RULES = (
@@ -58,6 +63,8 @@ RULES = (
 
 
 def _blank(v) -> bool:
+    if isinstance(v, dict) and "q" in v:                  # a question with only its stage picked is still to be written
+        return not str(v.get("q") or "").strip()
     if isinstance(v, dict):
         return not any(str(x or "").strip() for x in v.values())
     return not str(v if v is not None else "").strip()
@@ -138,7 +145,8 @@ def merge(fld: dict, mine, new, tactics: list, inputs: dict):
             elif positional:
                 out.append(rows[i] if i < len(rows) else ("" if t == "list" else {"headline": "", "line": ""}))
             elif spare:
-                out.append(spare.pop(0))
+                same = [j for j, x in enumerate(spare) if t == "stagepick" and isinstance(old, dict) and old.get("stage") and x.get("stage") == old.get("stage")]
+                out.append(spare.pop(same[0] if same else 0))
         return out if any(not _blank(x) for x in out) else None
     if t == "dials":
         allowed = {d["key"]: {o[0] for o in d["options"]} for d in fld.get("dials") or []}
