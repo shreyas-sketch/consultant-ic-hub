@@ -7,6 +7,10 @@ typing them took too long in the room).
 - Saved as their levels, each marked "suggested", and every document written from them says so on screen until the participant
   saves their levels themselves (Settings › Levels), which clears the mark. Never presented to a client as anything but their fee,
   never shown as their decision to them.
+- Industry standard: priced the way the market prices independent consulting, effort days times a day rate for the size of client
+  and the consultant's seniority. The AI picks the tier and the days; every fee it gives is then kept inside that tier's usual range
+  (BANDS), so no suggestion is far above or below the market. Prices they wrote themselves are theirs and are never moved.
+- Level names they set without fees are kept: only the fees are suggested.
 - If the AI can't answer, nothing is saved and the document asks for the levels as before.
 """
 import logging
@@ -19,9 +23,28 @@ from app.integrations import llm
 log = logging.getLogger(__name__)
 
 S, I, B = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
-SCHEMA = {"type": "object", "additionalProperties": False, "required": ["levels"], "properties": {"levels": {"type": "array", "items": {
-    "type": "object", "additionalProperties": False, "required": ["name", "gets", "fee_rupees", "monthly", "why"],
-    "properties": {"name": S, "gets": S, "fee_rupees": I, "monthly": B, "why": S}}}}}
+TIERS = ("small", "mid", "large")
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["tier", "levels"], "properties": {
+    "tier": {"type": "string", "enum": list(TIERS)},
+    "levels": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["name", "gets", "days", "fee_rupees", "monthly", "why"],
+        "properties": {"name": S, "gets": S, "days": I, "fee_rupees": I, "monthly": B, "why": S}}}}}
+
+# The usual Indian market for independent consultants, as a day rate (rupees, low to high) by tier, and the consultant days in each
+# level (Level 3 is days a month). Anchored on published ranges: specialist independents at ₹25,000 to ₹50,000 a day, the Big Four
+# at ₹1.5 to ₹3 lakh a day per consultant (a firm's rate, so above any individual), fractional CFOs at ₹0.5 to ₹4 lakh a month.
+DAY_RATE = {"small": (10_000, 25_000), "mid": (25_000, 60_000), "large": (60_000, 1_50_000)}
+DAYS = ((5, 10), (20, 50), (2, 4))
+TIER_LINE = {"small": "small businesses and owner-run firms (under ₹50 crore a year), or a consultant early in their own practice",
+             "mid": "mid-sized companies (₹50 to ₹1,000 crore a year) with a consultant of ten or more years in the work",
+             "large": "large companies (over ₹1,000 crore a year) with a consultant who has run that function at a senior level"}
+
+
+def band(tier: str, n: int) -> tuple:
+    """The usual range for Level n in a tier, in rupees: days times day rate, low to high."""
+    lo_rate, hi_rate = DAY_RATE.get(tier, DAY_RATE["mid"])
+    lo_days, hi_days = DAYS[n - 1]
+    return lo_days * lo_rate, hi_days * hi_rate
 
 RULES = """You set three service levels, with fees, for an independent consultant in India who has not set them yet. They will check
 and change them; until then their proposal and fee sheet use what you give.
@@ -34,15 +57,20 @@ The three levels, in the order a client buys them:
 Use what the consultant already wrote:
 - When their niche recommendation lists offers, keep them: their names, what each includes, their order. Fill only what is missing.
 - A price written there is theirs: use it (for a range, a figure inside it). Follow every pricing rule written there.
-- Otherwise judge the fee from who they sell to (company size, industry, the buyer's role), their seniority and record in their
-  documents, and what the problem is worth to the client where an estimate is given. A Level 2 fee is a small part of a year's value
-  to the client. Their programme aims at a practice earning ₹1.5 crore a year: fees should make that reachable with a realistic
-  number of clients, without being out of reach for the companies they serve.
+- Otherwise price at the going industry rate for independent consultants in India, as the market prices it: the consultant days
+  the work takes, times a day rate for the size of client and the consultant's seniority. First pick the tier (by the clients they
+  serve first, then their seniority):
+  small: """ + TIER_LINE["small"] + """, about ₹10,000 to ₹25,000 a day;
+  mid: """ + TIER_LINE["mid"] + """, about ₹25,000 to ₹60,000 a day;
+  large: """ + TIER_LINE["large"] + """, about ₹60,000 to ₹1,50,000 a day.
+  Usual days: Level 1, five to ten; Level 2, twenty to fifty; Level 3, two to four a month. Price in the middle of the market for
+  the tier, not at its top or bottom, unless their documents show a reason (a strong record, a pricing rule). days is your estimate
+  of consultant days for the level (a month, for a monthly level).
 - Fees are whole rupees, round figures (to ₹5,000 below one lakh, to ₹25,000 above).
 
 name: the plain name of the work, at most six words, without "Level". gets: one or two sentences on what the client gets, with how
 long it takes; never a result, a client or a credential that isn't in their documents. why: one short sentence for the consultant on
-what the fee is based on (never shown to a client), with no sums or client counts in it."""
+what the fee is based on (never shown to a client): the tier and the days, with no sums or client counts in it."""
 
 
 def _short(v, n=900) -> str:
@@ -107,11 +135,13 @@ def _written(b: dict) -> dict:
     return out
 
 
-def clean(got, brief: dict) -> list:
-    """Three usable levels, or [] (then nothing is saved and the document asks, as before)."""
+def clean(got, brief: dict, theirs=()) -> list:
+    """Three usable levels, or [] (then nothing is saved and the document asks, as before).
+    theirs: the levels they named without fees; their names, what the client gets and monthly are kept."""
     rows = (got or {}).get("levels") if isinstance(got, dict) else None
     if not isinstance(rows, list) or len(rows) < 3:
         return []
+    tier = got.get("tier") if got.get("tier") in TIERS else "mid"
     written, out = _written(brief), []
     for i, x in enumerate(rows[:3]):
         if not isinstance(x, dict):
@@ -121,14 +151,23 @@ def clean(got, brief: dict) -> list:
             fee = float(x.get("fee_rupees") or 0)
         except (TypeError, ValueError):
             fee = 0
+        mine = next((t for t in theirs if t.get("n") == i + 1 and str(t.get("name") or "").strip()), None)
+        gets = " ".join(str(x.get("gets") or "").split())[:400]
+        monthly, why = bool(x.get("monthly")), " ".join(str(x.get("why") or "").split())[:300]
+        if mine:
+            name, gets, monthly = str(mine["name"]).strip()[:80], str(mine.get("gets") or "").strip()[:400] or gets, bool(mine.get("monthly"))
         price = written.get(name.lower())
         if price:
             fee = fee if price[0] <= fee <= price[1] else price[0]       # their own price, or a figure inside their range
+        elif fee:
+            lo, hi = band(tier, i + 1)                                    # the market's usual range for this level
+            if not lo <= fee <= hi:
+                fee = min(max(fee, lo), hi)
+                why = f"Set within the usual market range for {TIER_LINE[tier].split(' with ')[0].split(', or ')[0]}."
         if not name or not 1_000 <= fee <= 10_00_00_000:
             return []
-        out.append({"n": i + 1, "name": name, "gets": " ".join(str(x.get("gets") or "").split())[:400],
-                    "fee_paise": int(fee if price else _round(fee)) * 100, "monthly": bool(x.get("monthly")),
-                    "pay_full": False, "suggested": True, "why": " ".join(str(x.get("why") or "").split())[:300]})
+        out.append({"n": i + 1, "name": name, "gets": gets, "fee_paise": int(fee if price else _round(fee)) * 100, "monthly": monthly,
+                    "pay_full": False, "suggested": True, "why": why})
     if out[1]["fee_paise"] <= out[0]["fee_paise"]:
         return []                                  # a main engagement cheaper than its diagnostic: not a ladder
     return out
@@ -143,39 +182,41 @@ def _fake(brief: dict) -> dict:
     rows = []
     for i, (n, g, fee, m) in enumerate(plain):
         o = offers[i] if i < len(offers) else {}
-        rows.append({"name": o.get("name") or n, "gets": o.get("what") or g, "fee_rupees": o.get("fee_low_rupees") or o.get("fee_high_rupees") or fee,
+        rows.append({"name": o.get("name") or n, "gets": o.get("what") or g, "days": DAYS[i][0], "fee_rupees": o.get("fee_low_rupees") or o.get("fee_high_rupees") or fee,
                      "monthly": bool(o.get("monthly")) if o else m, "why": "A starting point, set offline."})
-    return {"levels": rows}
+    return {"tier": "mid", "levels": rows}
 
 
-def sources(k: dict, docs: dict) -> str:
-    from app.domain.event.engine import dream_client
-    got = [x for x, ok in (("niche recommendation", k.get("niche_doc")), ("credibility document", k.get("cred_doc")),
-                           ("Origin Story", ((docs.get("origin_story") or {}).get("inputs") or {}).get("problem")),
-                           ("Client Brief", dream_client(docs).get("company"))) if ok]
-    return (", ".join(got[:-1]) + " and " + got[-1]) if len(got) > 1 else (got[0] if got else "your notes")
+def _theirs(levels) -> str:
+    named = [x for x in levels or [] if str(x.get("name") or "").strip()]
+    if not named:
+        return ""
+    return ("\n<their_levels>\nThey named these levels but set no fees: keep each name, what it gives and its order, and suggest its fee.\n"
+            + "\n".join(f"Level {x.get('n')}: {_short(x.get('name'), 80)} | {_short(x.get('gets'), 300)}{' | monthly' if x.get('monthly') else ''}" for x in named)
+            + "\n</their_levels>")
 
 
 async def suggest(ctx, k: dict, docs: dict) -> list:
     """Ask once and save. Returns the saved levels, or [] when nothing could be suggested (or they set their own meanwhile)."""
     from app.db import get_db
     brief = k.get("brief") or {}
+    theirs = (await get_db().workspaces.find_one({"_id": ctx.ws_id}, {"levels": 1}) or {}).get("levels") or []
     try:
-        data, res = await llm.complete_json("large", RULES, _context(k, docs) + "\n\nSet the three levels.", _fake(brief),
+        data, res = await llm.complete_json("large", RULES, _context(k, docs) + _theirs(theirs) + "\n\nSet the three levels.", _fake(brief),
                                             max_tokens=2500, strict=True, schema=SCHEMA, effort="low", timeout=90)
         await limits.add_ai_cost(ctx.ws_id, getattr(ctx, "user_id", None), res.get("cost_paise", 0))
     except Exception:
         log.warning("levels could not be suggested", exc_info=True)
         return []
-    levels = clean(data, brief)
+    levels = clean(data, brief, theirs)
     if not levels:
         return []
-    ws = await get_db().workspaces.find_one({"_id": ctx.ws_id}, {"levels": 1}) or {}
-    if any(lv.get("fee_paise") for lv in ws.get("levels") or []):
-        return []                                  # set meanwhile (by them, or by another document pressed at the same moment)
-    await get_db().workspaces.update_one({"_id": ctx.ws_id}, {"$set": {"levels": levels, "setup.levels_suggested_at": now()}})
+    # Only while no fee is set, in one step: two documents pressed at the same moment never give two different sets of fees,
+    # and fees they saved meanwhile are never overwritten.
+    r = await get_db().workspaces.update_one({"_id": ctx.ws_id, "$nor": [{"levels.fee_paise": {"$gt": 0}}]},
+                                             {"$set": {"levels": levels, "setup.levels_suggested_at": now()}})
     ctx._ws = None
-    return levels
+    return levels if r.modified_count else []
 
 
 def note(k: dict) -> str:

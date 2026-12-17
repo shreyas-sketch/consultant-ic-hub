@@ -503,9 +503,13 @@ function LevelsForm({ d, onSaved }) {
   const [t, setT] = useState({ 1: d.targets["1"] || 0, 2: d.targets["2"] || 0, 3: d.targets["3"] || 0 });
   const set = (i, k, v) => setLv(lv.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   async function save() {
-    try { await act("levels.save", { levels: lv, targets: t }); toast("Levels saved"); onSaved(); } catch (e) { toast(e.message, "error"); }
+    try {
+      await act("levels.save", { levels: lv, targets: t });
+      setLv(lv.map(({ suggested, why, ...x }) => x));       // saved: they're theirs now, no longer marked as suggestions
+      toast("Levels saved"); onSaved();
+    } catch (e) { toast(e.message, "error"); }
   }
-  const suggested = d.levels.some((x) => x.suggested);
+  const suggested = lv.some((x) => x.suggested);
   return (
     <div className="space-y-4">
       {suggested && (

@@ -1125,16 +1125,26 @@ async def _generate(ctx, trace, f, run) -> dict:
     k = await known(ctx)
     docs = await docs_by_key(ctx)
     k = chain.apply(k, docs)                       # the diagnostic's name, each level's terms: read from the earlier documents
+    # Fees copied from the levels last time are not typed: they follow the levels as they are now (a fee changed in Settings ›
+    # Levels reaches the Fee Sheet on its next press). Only fees typed by hand stay as typed.
+    copied = dict(doc.get("prefilled") or {})
+    for fld in f["fields"]:
+        if fld.get("prefill") == "level_fees" and fld["key"] in copied and inputs.get(fld["key"]) == copied[fld["key"]]:
+            inputs[fld["key"]] = []
     typed_fees = key == "fee_sheet" and any(str(x or "").strip() for x in inputs.get("fees") or [])
     if (f.get("levels") or "levels_ready" in f.get("musts", ())) and not typed_fees and not any(x.get("fee_paise") for x in k["levels"]):
         # No levels set: the AI suggests three, with fees, from what they already gave (17 Dec), marked as suggestions to check.
         await trace.end(sid)
         sid = await trace.step("think", "Suggesting your three levels and fees")
-        if await levels_suggest.suggest(ctx, k, docs):
-            k = chain.apply(await known(ctx), docs)
+        await levels_suggest.suggest(ctx, k, docs)
+        k = chain.apply(await known(ctx), docs)    # what was saved: these, or the set another document saved a moment before
     for fld in f["fields"]:
         if fld.get("prefill") and not _filled(inputs.get(fld["key"])):
             inputs[fld["key"]] = prefill(fld["prefill"], k)
+            if fld["prefill"] == "level_fees":
+                copied[fld["key"]] = inputs[fld["key"]]
+    if copied != (doc.get("prefilled") or {}):
+        await ctx.data.event_docs.update({"feature": key}, {"prefilled": copied})
     settings_doc = await get_db().admin_settings.find_one({"_id": "event"}) or {}
     marks = dict(doc.get("filled") or {})         # the boxes filled for them so far (event.save_inputs clears one they change)
     if k["brain"] and autofill.worth_it(f, inputs, doc.get("filled")):      # what they left empty, or answered in a line, comes from the documents they brought
@@ -1218,7 +1228,7 @@ async def _generate(ctx, trace, f, run) -> dict:
                          if key == "client_brief" else
                          "No public sources were found on how this client buys, so that part is marked as typical for companies like this."
                          if key == "negotiation" else "No published sources were found for these trends, so they are shown as your view.")
-    if levels_suggest.note(k) and (f.get("levels") or "levels_ready" in f.get("musts", ())):
+    if levels_suggest.note(k) and (f.get("levels") or "levels_ready" in f.get("musts", ())) and not typed_fees:
         notes.append(levels_suggest.note(k))
     if f.get("facts_from") and not facts:
         facts = earlier_facts(docs.get(f["facts_from"]))      # the Client Brief's researched facts, with their sources and ids
@@ -1242,7 +1252,7 @@ async def _generate(ctx, trace, f, run) -> dict:
     gaps_note = profile_kit.writer_notes(inputs, k, docs) if key == "profile_pack" else proposal.writer_notes(k) if key == "proposal" \
         else meeting.writer_notes(k) if key == "meeting_brief" else origin.writer_notes(missing, inputs.get("sentence") or "", k) if key == "origin_story" \
         else engagement.writer_notes(k, docs, inputs) if key == "engagement_plan" else outlook.writer_notes(inputs, k) if key == "outlook" else ""
-    gaps_note = "\n".join(x for x in (gaps_note, chain.notes(f, k, docs), levels_suggest.writer_note(k)) if x)
+    gaps_note = "\n".join(x for x in (gaps_note, chain.notes(f, k, docs), "" if typed_fees else levels_suggest.writer_note(k)) if x)
     # The writer never asks questions of its own: the boxes were accepted above, so this press writes (17 Dec: someone without Brain
     # documents was asked for a website, pressed again as told, and got three more questions instead of their Client Brief).
     results = await write_all(ctx, f, outs, False, k, inputs, docs, facts, settings_doc, instruction, (), edited, gaps_note)
