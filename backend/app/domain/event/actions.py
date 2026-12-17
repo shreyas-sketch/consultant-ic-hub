@@ -89,6 +89,7 @@ async def event_list(ctx, p):
     return {"days": [{"n": n, "label": DAYS[n]} for n in DAYS], "features": rows, "event": bool((ws.get("event") or {}).get("on")),
             "office_locked": await office_locked(ws, cfg), "dream_client": {k: dream.get(k) for k in ("company", "role", "person", "problem") if dream.get(k)},
             "ready": sum(1 for r in rows if r["status"] == "ready"), "levels_ready": levels_ready(ws),
+            "levels_suggested": any(lv.get("suggested") for lv in ws.get("levels") or []),
             "needs_levels": [f["name"] for f in FEATURES if f.get("levels")]}
 
 

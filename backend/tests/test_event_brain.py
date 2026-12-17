@@ -448,7 +448,7 @@ def test_the_launch_plan_prints_no_label_twice_and_asks_for_a_name_not_a_sentenc
 
 @pytest.mark.parametrize("kind", ["niche", "credibility"])
 async def test_one_document_is_enough_for_every_feature(kind):
-    """Someone new, with nothing set up and only one of the two documents: every document is made once their fees are in."""
+    """Someone new, with nothing set up and only one of the two documents: every document is made, the fees suggested (17 Dec)."""
     phone = "+919800000777"
     await get_db().invites.insert_one({"_id": "inv-one", "phone": phone, "name": "Meera Iyer", "status": "invited", "via": "event", "event": {"role": "participant", "group": "A"}})
     c = await login(phone, "Meera Iyer", invited=False)
@@ -462,10 +462,9 @@ async def test_one_document_is_enough_for_every_feature(kind):
         _, g = await _make(c, f["key"], only.get(f["key"], {}))
         if g["status"] == "needs_more" and any("Settings › Profile" in q or "Your photo" in q for q in g["questions"]):
             _, g = await _make(c, f["key"], only.get(f["key"], {}))       # the one round of profile questions (review of 16 Dec), then written
-        if f["key"] in fees:                                       # no document gave a fee: only that is asked, never made up
-            assert g["status"] == "needs_more" and len(g["questions"]) == 1 and "fee" in g["questions"][0], (f["key"], g["questions"])
-        else:
-            assert g["status"] == "ready", (f["key"], g["questions"], g["error"])
+        assert g["status"] == "ready", (f["key"], g["questions"], g["error"])
+        if f["key"] in fees:                                       # no document gave a fee: suggested, and said so on screen
+            assert any("suggestions from the AI" in n for n in g["version"]["notes"]), f["key"]
     await get_db().workspaces.update_one({}, {"$set": {"levels": [{"n": n, "name": f"Level {n}", "gets": "A review", "fee_paise": n * 300000_00} for n in (1, 2, 3)]}})
     for key in sorted(fees):
         _, g = await _make(c, key, only.get(key, {}))

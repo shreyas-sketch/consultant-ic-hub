@@ -94,8 +94,7 @@ async def test_with_no_levels_the_fee_sheet_works_from_typed_fees_and_everyone_i
     await _make(c, "client_brief")
     _, g = await _make(c, "fee_sheet", dict(INPUTS["fee_sheet"], fees=["Diagnostic: ₹2,00,000", "", ""]))
     assert g["status"] == "ready" and g["version"]["outputs"]["sheet"]["fees"][0]["fee"] == "₹2,00,000"
-    _, g = await _make(c, "fee_sheet", dict(INPUTS["fee_sheet"], fees=[]))
-    assert g["status"] == "needs_more" and "My fee" in g["questions"][0]
+    assert lst["levels_ready"] is False                   # typed fees are the sheet's own: the levels were not suggested for them
     # the host sees it in "who needs help", before Day 2
     from tests.conftest import login
     h = await login("+919811111111", "Host")

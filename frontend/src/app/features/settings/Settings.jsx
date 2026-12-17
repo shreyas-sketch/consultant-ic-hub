@@ -503,19 +503,28 @@ function LevelsForm({ d, onSaved }) {
   const [t, setT] = useState({ 1: d.targets["1"] || 0, 2: d.targets["2"] || 0, 3: d.targets["3"] || 0 });
   const set = (i, k, v) => setLv(lv.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   async function save() {
-    try { await act("levels.save", { levels: lv, targets: t }); toast("Levels saved"); onSaved(); } catch (e) { toast(e.message, "error"); }
+    try {
+      await act("levels.save", { levels: lv, targets: t });
+      setLv(lv.map(({ suggested, why, ...x }) => x));       // saved: they're theirs now, no longer marked as suggestions
+      toast("Levels saved"); onSaved();
+    } catch (e) { toast(e.message, "error"); }
   }
+  const suggested = lv.some((x) => x.suggested);
   return (
     <div className="space-y-4">
+      {suggested && (
+        <p className="rounded-frame border border-gold/30 bg-gold/[0.06] px-5 py-3.5 text-[14.5px] text-gold">
+          These levels and fees were suggested by the AI from your documents, because you hadn't set any. They're a starting point: change anything, then press Save levels. A document already written keeps its fees until you press Write it again.</p>)}
       <p className="text-[14px] text-ivory-70">Every proposal presents all three. Each client has a current level, and your Client Growth Manager takes them to the next one at the right moment. The seat target is how many clients you want at each level.</p>
       {lv.map((x, i) => (
         <Card key={i} className="space-y-2">
-          <Kicker>Level {i + 1}</Kicker>
+          <Kicker>Level {i + 1}{x.suggested ? " · Suggested" : ""}</Kicker>
           <div className="grid gap-2 md:grid-cols-[1fr_180px]">
             <Field label="Name"><Input value={x.name} onChange={(e) => set(i, "name", e.target.value)} placeholder={["Business health audit", "Growth programme", "Advisory retainer"][i]} /></Field>
             <Field label="Fee"><MoneyInput paise={x.fee_paise} onChange={(v) => set(i, "fee_paise", v || 0)} /></Field>
           </div>
           <Field label="What the client gets"><Input value={x.gets} onChange={(e) => set(i, "gets", e.target.value)} /></Field>
+          {x.suggested && x.why && <p className="text-[13.5px] text-ivory-70">Why this fee: {x.why}</p>}
           <div className="flex flex-wrap items-center gap-4">
             <Toggle on={x.monthly} onChange={(v) => set(i, "monthly", v)} label="Charged monthly" />
             <Toggle on={!!x.pay_full} onChange={(v) => set(i, "pay_full", v)} label="Paid in full before the work starts" />

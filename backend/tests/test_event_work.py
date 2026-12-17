@@ -150,15 +150,15 @@ async def test_unknown_company_says_nothing_was_found_and_still_writes_the_rest(
     assert v["outputs"]["brief"]["opening"] and v["outputs"]["brief"]["find_out"]
 
 
-async def test_fees_come_from_levels_exactly_and_no_levels_means_needs_more():
+async def test_fees_come_from_levels_exactly_and_no_levels_are_suggested():
     c, ws = await _participant()
     await _make(c, "client_brief")
     _, g = await _make(c, "proposal")
     lv = g["version"]["outputs"]["deck"]["s9"]["levels"]        # slide 9: the consultant's own fees, plus GST
     assert [x["fee"] for x in lv] == ["₹4,50,000 plus GST", "₹18,00,000 plus GST", "₹3,00,000 plus GST"]
     await get_db().workspaces.update_one({"_id": ws["_id"]}, {"$set": {"levels": []}})
-    _, g = await _make(c, "fee_sheet")
-    assert g["status"] == "needs_more" and "levels" in g["questions"][0]
+    _, g = await _make(c, "fee_sheet", dict(INPUTS["fee_sheet"], fees=[]))
+    assert g["status"] == "ready" and any("suggestions from the AI" in n for n in g["version"]["notes"])
 
 
 async def test_engagement_plan_has_one_row_per_week_entered():
