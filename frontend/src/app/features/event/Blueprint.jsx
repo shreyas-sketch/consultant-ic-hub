@@ -1,11 +1,12 @@
 // The LinkedIn Client Blueprint: what the LinkedIn Agent made for one participant (their plan for winning clients through their own
 // network, with LinkedIn Ads, and the landing page those ads send people to). The admin and the speaker open anyone's; a participant
 // sees theirs locked until an admin opens it. Data: /api/blueprint (backend/app/domain/event/blueprint.py).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Download, ExternalLink, FileText, Globe, Linkedin, Loader2, Lock, Megaphone, Play, Search, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Download, ExternalLink, FileText, Globe, Linkedin, Loader2, Lock, Megaphone, MousePointerClick, Play, Search, UserRound } from "lucide-react";
+import BlueprintAds from "./BlueprintAds";
 import { get } from "@/shared/api";
 import { ErrorCard, Skeleton, cx } from "@/app/ui";
 import { useMe } from "@/app/layout/AppShell";
@@ -35,13 +36,19 @@ const DID = {
 const GENERIC = ["Read your LinkedIn the way your buyer would", "Mapped your network into warm pools", "Wrote your first messages",
   "Designed how your LinkedIn Ads will work", "Set your ad budget, month by month", "Built your LinkedIn Ads landing page"];
 
+// With the ads view ready, the ads sections open it (where they are) instead of the PDF page.
+const ADS_ANCHOR = { "LINKEDIN ADS": "ads-how", "BUDGET": "ads-budget", "STEP BY STEP": [null, "ads-setup"], "THE ADS": "ads-ads" };
+
 function stepsOf(b) {
+  const adsReady = b.ads?.status === "ready" && !!b.ads.view;
   const seen = {};
   const out = (b.read?.sections || []).map((s) => {
     const d = DID[s.label.toUpperCase()];
     const i = (seen[s.label] = (seen[s.label] || 0) + 1) - 1;
     const did = Array.isArray(d) ? d[Math.min(i, d.length - 1)] : d || s.label.charAt(0) + s.label.slice(1).toLowerCase();
-    return { key: `s${s.n}-${s.page}`, did, title: s.title, line: s.line, page: s.page, n: s.n };
+    const anchor = adsReady ? ADS_ANCHOR[s.label.toUpperCase()] : null;
+    const ads = Array.isArray(anchor) ? anchor[Math.min(i, anchor.length - 1)] : anchor;
+    return { key: `s${s.n}-${s.page}`, did, title: s.title, line: s.line, page: s.page, n: s.n, ads: ads || null };
   });
   if (b.page) out.push({ key: "page", did: "Built your LinkedIn Ads landing page", title: "The page your ads send people to", line: "One page that turns a click into a booked conversation.", landing: true });
   return out;
@@ -146,7 +153,8 @@ function Choose({ rows, setPick }) {
 }
 
 function One({ id, rows, back }) {
-  const q = useQuery({ queryKey: ["blueprint", id], queryFn: () => get(`/api/blueprint/${id}`) });
+  const q = useQuery({ queryKey: ["blueprint", id], queryFn: () => get(`/api/blueprint/${id}`),
+    refetchInterval: (qq) => (["queued", "building"].includes(qq.state.data?.ads?.status) ? 15000 : false) });
   const row = rows.find((r) => r.id === id);
   if (q.isLoading) return <Skeleton className="h-[300px] rounded-frame" />;
   if (q.error) return <ErrorCard error={q.error} retry={q.refetch} />;
@@ -165,7 +173,14 @@ function Workspace({ b, who, back }) {
     const t = setTimeout(() => setDone((n) => n + 1), reduce ? 0 : 650);
     return () => clearTimeout(t);
   }, [done, running, reduce]);
-  const open = (s) => setView(s.landing ? { tab: "page", page: 1 } : { tab: "pdf", page: s.page || 1 });
+  const open = (s) => setView(s.landing ? { tab: "page", page: 1 } : s.ads ? { tab: "ads", page: view.page, anchor: s.ads, at: Date.now() } : { tab: "pdf", page: s.page || 1 });
+  const adsBox = useRef(null);
+  const adsReady = b.ads?.status === "ready" && !!b.ads.view;
+  useEffect(() => {
+    if (view.tab !== "ads" || !adsBox.current) return;
+    const el = view.anchor && adsBox.current.querySelector(`#${view.anchor}`);
+    adsBox.current.scrollTo({ top: el ? el.offsetTop - 8 : 0, behavior: reduce ? "auto" : "smooth" });
+  }, [view, reduce]);
   const v = encodeURIComponent(b.updated_at || "");
   const pdf = `/api/blueprint/${b.id}/pdf?v=${v}`;
   const page = `/api/blueprint/${b.id}/page`;
@@ -200,7 +215,7 @@ function Workspace({ b, who, back }) {
             <ol className="space-y-0.5" aria-live="polite">
               {steps.map((s, i) => {
                 const state = i < done ? "done" : i === done ? "working" : "waiting";
-                const on = (s.landing && view.tab === "page") || (!s.landing && view.tab === "pdf" && view.page === s.page);
+                const on = (s.landing && view.tab === "page") || (s.ads && view.tab === "ads" && view.anchor === s.ads) || (!s.landing && !s.ads && view.tab === "pdf" && view.page === s.page);
                 return (
                   <li key={s.key}>
                     <button onClick={() => state === "done" && open(s)} disabled={state !== "done"}
@@ -223,17 +238,22 @@ function Workspace({ b, who, back }) {
         <section className="min-w-0 rounded-frame border border-hairline bg-panel">
           <div className="flex flex-wrap items-center gap-1 border-b border-hairline p-2">
             {b.pdf && <Tab on={view.tab === "pdf"} onClick={() => setView({ tab: "pdf", page: view.page || 1 })} Icon={FileText}>Blueprint</Tab>}
+            {adsReady && <Tab on={view.tab === "ads"} onClick={() => setView({ tab: "ads", page: view.page, anchor: null, at: Date.now() })} Icon={MousePointerClick}>LinkedIn Ads</Tab>}
+            {!adsReady && ["queued", "building"].includes(b.ads?.status) && <span className="inline-flex h-9 items-center gap-1.5 px-3 text-[13.5px] text-ivory-35"><Loader2 size={14} className="animate-spin" aria-hidden />Drawing the ads</span>}
             {b.page && <Tab on={view.tab === "page"} onClick={() => setView({ tab: "page", page: view.page })} Icon={Globe}>Landing page</Tab>}
             <span className="ml-auto flex items-center gap-1">
               {view.tab === "pdf" && b.pdf && <a href={`${pdf}&download=1`} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-medium text-gold hover:bg-gold/10"><Download size={15} aria-hidden />Download</a>}
-              <a href={view.tab === "pdf" ? `${pdf}#page=${view.page}` : page} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-medium text-gold hover:bg-gold/10"><ExternalLink size={15} aria-hidden />Full size</a>
+              {view.tab !== "ads" && <a href={view.tab === "pdf" ? `${pdf}#page=${view.page}` : page} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-medium text-gold hover:bg-gold/10"><ExternalLink size={15} aria-hidden />Full size</a>}
             </span>
           </div>
           {(() => {
+            if (view.tab === "ads") return null;
             const s = steps.find((x) => (view.tab === "page" ? x.landing : x.page === view.page));
             return s && !s.landing && s.line ? <p className="border-b border-hairline px-5 py-3 text-[14px] text-ivory-70"><b className="text-ivory">{s.title}.</b> {s.line}</p> : null;
           })()}
-          {view.tab === "pdf"
+          {view.tab === "ads" && adsReady
+            ? <div ref={adsBox} className="relative h-[78vh] overflow-y-auto rounded-b-frame"><BlueprintAds v={b.ads.view} name={name} /></div>
+            : view.tab === "pdf"
             ? <iframe key={`pdf-${view.page}`} src={`${pdf}#page=${view.page}&view=FitH`} title={`${name}: LinkedIn Client Blueprint`} className="h-[78vh] w-full rounded-b-frame bg-white" />
             : <iframe key="page" src={page} title={`${name}: LinkedIn Ads landing page`} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" className="h-[78vh] w-full rounded-b-frame bg-white" />}
         </section>

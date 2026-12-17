@@ -140,6 +140,16 @@ async def upload(ws_id: str, body: FilesIn, who=Depends(get_admin)):
     return b
 
 
+@admin.post("/{ws_id}/ads")
+async def rebuild_ads(ws_id: str, who=Depends(get_admin)):
+    """Build the LinkedIn Ads view again (the worker picks it up within a minute)."""
+    from app.db import get_db
+    r = await get_db().linkedin_blueprints.update_one({"_id": ws_id, "pdf_key": {"$exists": True}}, {"$set": {"ads": {"status": "queued"}}})
+    if not r.matched_count:
+        raise AppError("not_found", "There's no Blueprint PDF for that participant.", 404)
+    return {"ok": True}
+
+
 @admin.post("/{ws_id}/open")
 async def open_(ws_id: str, body: OpenIn, who=Depends(get_admin)):
     from app.api.routes.admin import change
