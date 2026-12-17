@@ -143,7 +143,14 @@ async def me(request: Request, response: Response):
     tab = request.headers.get("x-workspace")
     here = tab if tab and any(w["id"] == tab for w in wss) else sess.get("ws_id")
     return {"user": public_user(user), "workspaces": wss, "current": here, "qa": settings.QA_MODE,
-            "brand": settings.BRAND_NAME}
+            "brand": settings.BRAND_NAME, "display_name": await display_name(user, here)}
+
+
+async def display_name(user, ws_id):
+    """The name to greet this person by in this practice: in a practice they own, its "Your name" (Settings), so someone
+    with two practices under one login is called by the right name in each; anywhere else, their own name."""
+    w = await get_db().workspaces.find_one({"_id": ws_id, "owner_id": user["_id"]}, {"profile.consultant_name": 1}) if ws_id else None
+    return ((w or {}).get("profile") or {}).get("consultant_name") or user.get("name") or ""
 
 
 class SwitchReq(BaseModel):

@@ -293,7 +293,7 @@ function Sidebar({ me, wss, ws, u, pending, outsider, loc, logout, qc, openPalet
         <div className="relative mt-1">
           <button onClick={() => setAcct(!acct)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-panel-raised" aria-expanded={acct}>
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gold text-[13px] font-semibold text-ink">{(u?.name || "?").split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
-            <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{u?.name || u?.phone}</span><span className="block truncate text-[12px] text-ivory-70">{ws.data?.name}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{me.data?.display_name || u?.name || u?.phone}</span><span className="block truncate text-[12px] text-ivory-70">{ws.data?.name}</span></span>
             <ChevronDown size={15} className={cx("text-ivory-35 transition", acct && "rotate-180")} aria-hidden />
           </button>
           {acct && (

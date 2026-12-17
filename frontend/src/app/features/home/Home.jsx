@@ -75,7 +75,7 @@ function NeelHome({ d, setupCard, role }) {
   const [latest, setLatest] = useState(null);
   const activity = useAgentActivity();
   const name = (k) => data.byKey[k]?.label || PERSON[k]?.label || "An employee";
-  const first = (me.data?.user?.name || "").split(" ")[0];
+  const first = (me.data?.display_name || me.data?.user?.name || "").split(" ")[0];
   const tray = data.appr.data || [];
   const others = (d?.attention || []).filter((a) => a.kind !== "approvals");
   const money = useAct("payments.list_due", {}, { enabled: !!role && role !== "member", staleTime: 60_000 });
@@ -248,7 +248,7 @@ function OpenHome() {
   const setup = useAct("onboarding.questions", {}, { enabled: role === "owner", staleTime: 300_000 });
   const needsSetup = role === "owner" && setup.data && !Object.keys(setup.data.answers || {}).length;
   const outsider = role === "collaborator";
-  const name = (me.data?.user?.name || "").split(" ")[0];
+  const name = (me.data?.display_name || me.data?.user?.name || "").split(" ")[0];
   const d = q.data;
   const needs = d?.attention.length || 0;
   const setupCard = needsSetup && (
