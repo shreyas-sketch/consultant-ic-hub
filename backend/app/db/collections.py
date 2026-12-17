@@ -37,4 +37,6 @@ GLOBAL_COLLECTIONS = [
     "domains", "oauth_clients", "oauth_requests", "oauth_codes", "oauth_tokens", "oauth_states",
     "schema_migrations", "login_failures",
     "send_pacing",      # the next send time per own WhatsApp number, shared by every process (integrations/unipile.py)
+    # LinkedIn Client Blueprints, one per event participant (_id is their workspace), and zips waiting for the admin's check
+    "linkedin_blueprints", "blueprint_imports",
 ]
