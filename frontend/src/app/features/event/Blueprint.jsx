@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Download, ExternalLink, FileText, Globe, Linkedin, Loader2, Lock, Megaphone, MousePointerClick, Play, Search, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Download, ExternalLink, FileText, Globe, Linkedin, Loader2, Lock, Megaphone, MousePointerClick, Search, UserRound } from "lucide-react";
 import BlueprintAds from "./BlueprintAds";
 import { get } from "@/shared/api";
 import { ErrorCard, Skeleton, cx } from "@/app/ui";
@@ -71,8 +71,7 @@ function Mine() {
   return <Shell><FirstLook b={q.data.blueprint} who={me.data?.user?.name} /></Shell>;
 }
 
-// The run plays the first time a Blueprint is opened in a session (it takes about a minute); after that, the result, and
-// "Replay the run" shows it again.
+// The run plays the first time a Blueprint is opened in a session (it takes about a minute and a half); after that, the result.
 function FirstLook({ b, who, back }) {
   const k = `bp-run-${b.id}`;
   const [play] = useState(() => { try { return !sessionStorage.getItem(k); } catch { return true; } });
@@ -192,7 +191,7 @@ function runOf(b, sections, adsReady) {
 }
 
 /** The agent's work for one participant: first its run, step by step at the pace a real run takes, then what it made.
- * The run can be skipped and replayed; with reduced motion it is shown finished. */
+ * With reduced motion it is shown finished. */
 function Workspace({ b, who, back, play = true }) {
   const steps = useMemo(() => stepsOf(b), [b]);
   const reduce = useReducedMotion();
@@ -238,9 +237,6 @@ function Workspace({ b, who, back, play = true }) {
           </p>
           <h1 className="display mt-0.5 text-[26px] leading-tight md:text-[30px]">{first}'s LinkedIn Client Blueprint</h1>
         </div>
-        {running
-          ? <button onClick={() => setBeat(run.length * BEATS)} className="inline-flex h-11 items-center justify-center gap-2 rounded-[12px] border border-hairline px-4 text-[14.5px] font-medium text-ivory-70 transition hover:text-ivory max-sm:w-full">Skip to the result</button>
-          : <button onClick={() => { setLog(false); setBeat(reduce ? run.length * BEATS : 0); }} className="inline-flex h-11 items-center justify-center gap-2 rounded-[12px] border border-teal/45 px-4 text-[14.5px] font-semibold text-teal transition hover:bg-teal/10 max-sm:w-full"><Play size={16} aria-hidden />Replay the run</button>}
       </div>
 
       {running
