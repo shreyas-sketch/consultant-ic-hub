@@ -493,6 +493,11 @@ async def build_export(ex):
 
 
 
+async def j_blueprint_ads():
+    from app.domain.event import blueprint_ads
+    return await blueprint_ads.run_queued()
+
+
 async def j_exports():
     n = 0
     for ex in await get_db().exports.find({"status": "queued", "deleted_at": None}).to_list(50):
@@ -749,6 +754,7 @@ JOBS = {
     "recurring_tasks": (j_recurring_tasks, "hourly", "Next occurrence of repeating tasks"),
     "client_tasks": (j_client_tasks, "hourly", "Client task reminders and overdue"),
     "exports": (j_exports, "every 1 min", "Build invoice ZIPs"),
+    "blueprint_ads": (j_blueprint_ads, "every 1 min", "Build the LinkedIn Ads view of newly added LinkedIn Client Blueprints"),
     "journey": (j_journey, "every 15 min", "Client journey moves and once-only alerts"),
     "weekly_updates": (j_weekly_updates, "Fridays 16:00 IST (Saturday catch-up), once a week", "Reporting Analyst: weekly client updates"),
     "content_weekly": (j_content_weekly, "Mondays 09:30 IST (to Wednesday as catch-up), once a week", "Content Strategist: this week's piece"),
@@ -800,7 +806,7 @@ def start_scheduler():
             "followup": CronTrigger(hour=8, minute=0), "collections": CronTrigger(hour=10, minute=0),
             "inbox_finder": IntervalTrigger(minutes=1), "notetaker": IntervalTrigger(minutes=2), "inbound": IntervalTrigger(seconds=15), "research_stale": IntervalTrigger(minutes=2), "connection_health": IntervalTrigger(minutes=15), "book_sweep": IntervalTrigger(minutes=15), "housekeeping": IntervalTrigger(hours=1),
             "budgets": IntervalTrigger(hours=1), "retainers": IntervalTrigger(hours=1), "recurring_tasks": IntervalTrigger(hours=1),
-            "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1),
+            "client_tasks": IntervalTrigger(hours=1), "exports": IntervalTrigger(minutes=1), "blueprint_ads": IntervalTrigger(minutes=1),
             "journey": IntervalTrigger(minutes=15), "weekly_updates": CronTrigger(day_of_week="fri,sat", hour=16, minute=0),
             "content_weekly": CronTrigger(day_of_week="mon-wed", hour=9, minute=30), "book_monthly": CronTrigger(day="1-7", hour=10, minute=30),
             "revive_quarterly": CronTrigger(hour=9, minute=40)}

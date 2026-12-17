@@ -261,7 +261,7 @@ function Days() {
 
 /** LinkedIn Client Blueprints: one per participant (the PDF and its landing page), added one at a time or from the whole zip. */
 function Blueprints() {
-  const q = useA("blueprints");
+  const q = useA("blueprints", { refetchInterval: (qq) => (qq.state.data?.rows || []).some((r) => ["queued", "building"].includes(r.ads)) ? 20000 : false });
   const qc = useQueryClient();
   const [qs, setQs] = useState("");
   const [busy, setBusy] = useState("");
@@ -318,6 +318,8 @@ function Blueprints() {
                   <button onClick={() => run(r.id, () => post(`/api/admin/blueprints/${r.id}/open`, { open: !r.open }), r.open ? `Locked for ${r.name}` : `Opened for ${r.name}`)} aria-pressed={r.open}
                     className={cx("inline-flex h-9 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] transition", r.open ? "border-teal/50 text-ivory" : "border-hairline text-ivory-70")}>
                     {r.open ? <Unlock size={13} className="text-teal" aria-hidden /> : <Lock size={13} aria-hidden />}{r.open ? "Open to them" : "Locked for them"}</button>)}
+                {r.has && r.pdf && <span className="text-[12.5px] text-ivory-70">{{ ready: "Ads view ready", queued: "Drawing the ads…", building: "Drawing the ads…", failed: "Ads view failed", none: "No ads view" }[r.ads] || ""}</span>}
+                {r.has && r.pdf && ["failed", "none", "ready"].includes(r.ads) && <button onClick={() => run(r.id, () => post(`/api/admin/blueprints/${r.id}/ads`), `Drawing the ads again for ${r.name}`)} className="text-[13.5px] text-gold hover:underline">Draw ads again</button>}
                 {r.has && <a href={`/event/linkedin?for=${r.id}`} className="text-[13.5px] text-gold hover:underline">View</a>}
                 <label className="cursor-pointer text-[13.5px] text-gold hover:underline">{r.has ? "Replace" : "Add"}
                   <input type="file" multiple accept=".pdf,.html,.htm,application/pdf,text/html" className="sr-only" onChange={(e) => { const fs = e.target.files; if (fs?.length) upload(r, fs); e.target.value = ""; }} /></label>

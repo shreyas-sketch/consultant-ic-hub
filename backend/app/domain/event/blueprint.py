@@ -157,7 +157,7 @@ async def save(ws_id: str, by: dict, pdf: bytes = None, html: bytes = None, name
     if pdf is not None:
         _check_pdf(pdf)
         ch.update({"pdf_key": await vendors.storage_put(ws_id, "linkedin-blueprint.pdf", pdf, "application/pdf", count=False),
-                   "pdf_size": len(pdf), "read": read_pdf(pdf)})
+                   "pdf_size": len(pdf), "read": read_pdf(pdf), "ads": {"status": "queued", "at": now()}})   # blueprint_ads builds the ads view
     if html is not None:
         _check_html(html)
         ch.update({"html_key": await vendors.storage_put(ws_id, "linkedin-landing-page.html", html, "text/html; charset=utf-8", count=False),
@@ -201,6 +201,7 @@ async def get(ws_id: str):
         return None
     return {"id": ws_id, "name": b.get("name") or "", "coach": b.get("coach") or "", "open": bool(b.get("open")),
             "pdf": bool(b.get("pdf_key")), "page": bool(b.get("html_key")), "read": b.get("read") or {},
+            "ads": {"status": (b.get("ads") or {}).get("status") or "none", "view": (b.get("ads") or {}).get("view")},
             "updated_at": b.get("updated_at")}
 
 
@@ -243,6 +244,7 @@ async def everyone() -> list:
         out.append({"id": p["id"], "name": p["name"], "practice": p["practice"], "phone": p["phone"], "has": bool(b),
                     "pdf": bool(b.get("pdf_key")), "page": bool(b.get("html_key")), "open": bool(b.get("open")),
                     "coach": b.get("coach") or "", "headline": rd.get("headline") or "", "sections": len(rd.get("sections") or []),
+                    "ads": (b.get("ads") or {}).get("status") or ("none" if b else ""),
                     "updated_at": b.get("updated_at")})
     return out
 
